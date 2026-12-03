@@ -83,11 +83,18 @@ pub(super) fn native_pick_action_with_selected_data(
     impl Script for Selecting {
         fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
             if let Some(args) = self.args.take() {
-                self.handle = Some(tick.actions.begin::<Select>(args, &mut tick.cx).unwrap());
+                self.handle = Some(
+                    tick.actions
+                        .begin::<Select>(args, &mut tick.cx)
+                        .expect("begin Select action"),
+                );
             }
             assert!(tick
                 .actions
-                .poll(self.handle.as_ref().unwrap(), &mut tick.cx)
+                .poll(
+                    self.handle.as_ref().expect("Select action handle"),
+                    &mut tick.cx,
+                )
                 .is_pending());
             Ok(ScriptFlow::Continue)
         }
@@ -109,7 +116,7 @@ pub(super) fn native_pick_action_with_selected_data(
         }),
         Some(selected),
     )
-    .unwrap();
+    .expect("start_test_script for Select replay");
     let mut snapshot = GameSnapshot::new();
     snapshot.seed_ingame(2);
     slot.on_game_tick(&mut script::ScriptCtx {
@@ -141,7 +148,7 @@ pub(super) fn request(
     let facts = native
         .as_ref()
         .map(|native| Arc::clone(&native.request.facts))
-        .unwrap_or_else(|| Arc::clone(world.named_bank_facts().unwrap()));
+        .unwrap_or_else(|| Arc::clone(world.named_bank_facts().expect("world named_bank_facts")));
     let from = native.as_ref().map_or(from, |native| native.request.from);
     let preferences = native
         .as_ref()
@@ -161,7 +168,7 @@ pub(super) fn request(
         None,
         native.as_ref().map(|native| &native.request),
     );
-    let lease = nav_planner::producer::lease(world).unwrap();
+    let lease = nav_planner::producer::lease(world).expect("nav_planner producer lease");
     let allow_mage_wilderness = native
         .as_ref()
         .is_some_and(|input| input.request.allow_mage_wilderness);
@@ -242,41 +249,58 @@ pub fn measures_captured_native_bank_pick_cpu() {
 
     let input_path = std::env::var_os("BOT_BANK_PICK_CPU_INPUT")
         .expect("set BOT_BANK_PICK_CPU_INPUT to the captured live selection input");
-    let capture: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(input_path).unwrap()).unwrap();
+    let capture: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(input_path).expect("read BOT_BANK_PICK_CPU_INPUT capture"),
+    )
+    .expect("parse BOT_BANK_PICK_CPU_INPUT JSON");
     assert_eq!(capture["schema"], 1);
     assert_eq!(capture["preferences"], "default");
     assert_eq!(capture["walk_options"], "default");
     let captured = &capture["world_state"];
     assert!(captured["quest_evidence"].is_null());
     let state = WorldState {
-        inv: serde_json::from_value(captured["inv"].clone()).unwrap(),
-        worn: serde_json::from_value(captured["worn"].clone()).unwrap(),
-        inventory_ready: captured["inventory_ready"].as_bool().unwrap(),
-        equipment_ready: captured["equipment_ready"].as_bool().unwrap(),
-        allow_fetchable_worn: captured["allow_fetchable_worn"].as_bool().unwrap(),
-        stats: serde_json::from_value(captured["stats"].clone()).unwrap(),
-        combat_level: serde_json::from_value(captured["combat_level"].clone()).unwrap(),
-        varps: serde_json::from_value(captured["varps"].clone()).unwrap(),
-        quests: serde_json::from_value(captured["quests"].clone()).unwrap(),
-        map_members: captured["map_members"].as_bool().unwrap(),
+        inv: serde_json::from_value(captured["inv"].clone()).expect("decode inv"),
+        worn: serde_json::from_value(captured["worn"].clone()).expect("decode worn"),
+        inventory_ready: captured["inventory_ready"]
+            .as_bool()
+            .expect("inventory_ready bool"),
+        equipment_ready: captured["equipment_ready"]
+            .as_bool()
+            .expect("equipment_ready bool"),
+        allow_fetchable_worn: captured["allow_fetchable_worn"]
+            .as_bool()
+            .expect("allow_fetchable_worn bool"),
+        stats: serde_json::from_value(captured["stats"].clone()).expect("decode stats"),
+        combat_level: serde_json::from_value(captured["combat_level"].clone())
+            .expect("decode combat_level"),
+        varps: serde_json::from_value(captured["varps"].clone()).expect("decode varps"),
+        quests: serde_json::from_value(captured["quests"].clone()).expect("decode quests"),
+        map_members: captured["map_members"].as_bool().expect("map_members bool"),
         establishable: None,
         quest_evidence: None,
     };
-    let [x, z, level]: [i32; 3] = serde_json::from_value(capture["from"].clone()).unwrap();
+    let [x, z, level]: [i32; 3] =
+        serde_json::from_value(capture["from"].clone()).expect("decode from tile");
     let from = WorldTile { x, z, level };
-    let explicit = capture["explicit_bank"].as_str().unwrap();
+    let explicit = capture["explicit_bank"]
+        .as_str()
+        .expect("explicit_bank string");
     let pack = std::env::var_os("BOT_BANK_PICK_CPU_NAVPACK")
         .expect("set BOT_BANK_PICK_CPU_NAVPACK to the same immutable live navpack");
-    let loaded = NavWorld::load_pack(std::path::Path::new(&pack)).unwrap();
+    let loaded = NavWorld::load_pack(std::path::Path::new(&pack)).expect("load navpack");
     loaded
         .bind_named_bank_facts(
-            &api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap(),
+            &api::game_data::for_revision(api::selected::ClientRevision::R289)
+                .expect("R289 game data"),
         )
-        .unwrap();
+        .expect("bind named bank facts");
     let world = Arc::new(loaded);
     let (slot, action) = native_pick_action(
-        world.named_bank_facts().unwrap().banks().to_vec(),
+        world
+            .named_bank_facts()
+            .expect("named bank facts bound")
+            .banks()
+            .to_vec(),
         from,
         Some(explicit),
         false,
@@ -323,7 +347,9 @@ pub fn measures_captured_native_bank_pick_cpu() {
             "excludes": "pack loading, game-data binding, input decoding and native action construction",
             "from": [x, z, level],
             "explicit_bank": explicit,
-            "cpu_ns": thread_runtime_ns().checked_sub(cpu_started).unwrap(),
+            "cpu_ns": thread_runtime_ns()
+                .checked_sub(cpu_started)
+                .expect("thread CPU runtime monotonic"),
             "wall_ns": wall_started.elapsed().as_nanos(),
             "result_kind": format!("{:?}", result.kind),
             "has_route": result.route.is_some(),
@@ -331,11 +357,17 @@ pub fn measures_captured_native_bank_pick_cpu() {
         });
         let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
             .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
-        std::fs::write(out, serde_json::to_vec_pretty(&output).unwrap()).unwrap();
+        std::fs::write(
+            out,
+            serde_json::to_vec_pretty(&output).expect("serialize CPU output JSON"),
+        )
+        .expect("write BOT_BANK_PICK_CPU_OUT");
         eprintln!("bank_pick_captured_cpu {output}");
         assert_eq!(result.kind, PickKind::Reachable);
         assert_eq!(
-            request.facts.as_ref().unwrap().banks()[result.index.unwrap()].name,
+            request.facts.as_ref().expect("request bank facts").banks()
+                [result.index.expect("reachable bank index")]
+            .name,
             explicit
         );
         drop(slot);
@@ -355,8 +387,10 @@ pub fn measures_captured_native_bank_pick_cpu() {
     let cancellation = SharedCancellation::new();
     let wall_started = Instant::now();
     let cpu_started = thread_runtime_ns();
-    let (input, preflights) = request.work_input(1, false, "test").unwrap();
-    let charge_bytes = input.charge.total_bytes().unwrap();
+    let (input, preflights) = request
+        .work_input(1, false, "test")
+        .expect("build bank pick work_input");
+    let charge_bytes = input.charge.total_bytes().expect("charge total_bytes");
     let mut worker = BankPickWorkerJob::for_job(
         "test",
         BankPickJob {
@@ -375,7 +409,7 @@ pub fn measures_captured_native_bank_pick_cpu() {
             "the replay exceeded its finite slice bound"
         );
         let budget = SliceBudget::new(
-            NonZeroU32::new(64).unwrap(),
+            NonZeroU32::new(64).expect("non-zero slice budget"),
             Deadline::after(clock.now(), Duration::from_millis(10)),
         );
         let mut context = StepContext::new(clock, budget, &cancellation);
@@ -389,7 +423,9 @@ pub fn measures_captured_native_bank_pick_cpu() {
             StepOutcome::Failed(never) => match never {},
         }
     };
-    let cpu_ns = thread_runtime_ns().checked_sub(cpu_started).unwrap();
+    let cpu_ns = thread_runtime_ns()
+        .checked_sub(cpu_started)
+        .expect("thread CPU runtime monotonic");
     let wall_ns = wall_started.elapsed().as_nanos();
     let selected = request.selected(result.index, result.kind, result.access_tile);
     let output = serde_json::json!({
@@ -411,16 +447,22 @@ pub fn measures_captured_native_bank_pick_cpu() {
         "largest_slice_ns": largest_slice.as_nanos(),
         "selected": format!("{selected:?}"),
         "result_kind": format!("{:?}", result.kind),
-        "result_bytes": result.owner_result_bytes().unwrap(),
+        "result_bytes": result
+            .owner_result_bytes()
+            .expect("owner_result_bytes"),
     });
     let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
         .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
-    std::fs::write(out, serde_json::to_vec_pretty(&output).unwrap()).unwrap();
+    std::fs::write(
+        out,
+        serde_json::to_vec_pretty(&output).expect("serialize CPU output JSON"),
+    )
+    .expect("write BOT_BANK_PICK_CPU_OUT");
     eprintln!("bank_pick_captured_cpu {output}");
     assert_eq!(result.kind, PickKind::Reachable);
     let index = result.index.expect("the actual search returns a bank");
     assert_eq!(
-        request.facts.as_ref().unwrap().banks()[index].name,
+        request.facts.as_ref().expect("request bank facts").banks()[index].name,
         explicit
     );
     assert!(charge_bytes <= BANK_PICK_JOB_BYTES);
