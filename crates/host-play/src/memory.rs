@@ -3473,7 +3473,7 @@ impl Run {
     pub fn observed_script_bank_rows_for_test(&self, name: &str) -> Option<usize> {
         FRAME_DELIVERY
             .lock()
-            .unwrap()
+            .expect("frame delivery lock poisoned")
             .as_ref()
             .and_then(|slots| slots.get(name))
             .and_then(|counters| counters.bank_rows_from_script)

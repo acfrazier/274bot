@@ -171,7 +171,7 @@ pub struct ScriptNavPaint {
 impl ScriptNavPaint {
     /// The request id of `name`'s live script route, if it has one.
     pub fn route_request(&self, name: &str) -> Option<u64> {
-        let navs = self.navs.lock().unwrap();
+        let navs = self.navs.lock().expect("script navs lock poisoned");
         navs.get(name)
             .filter(|bot| bot.has_route())
             .map(|bot| bot.route_request_id)

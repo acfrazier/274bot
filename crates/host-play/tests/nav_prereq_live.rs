@@ -2167,7 +2167,7 @@ fn run_mort_myre_gift(full_bank: bool, run_gatherer: bool) {
         print_prereq_receipt("live_compat_prereq_mort_myre_started_and_gift", &receipt);
         return;
     }
-    let mut start_receipt = receipt.clone();
+    let mut start_receipt = receipt;
     assert!(
         start_receipt
             .as_object_mut()

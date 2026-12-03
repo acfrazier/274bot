@@ -687,7 +687,7 @@ fn bank_path(bank: WorldTile, bank_required: bool) -> PathDocument {
     let mut document: PathDocument =
         serde_json::from_str(COOK_PATH_JSON).expect("decode released Cook Path envelope");
     document.id = FactKey::new("cook");
-    document.display_name = "Quester bank ownership probe".to_owned();
+    "Quester bank ownership probe".clone_into(&mut document.display_name);
     document.required.clear();
     document.tested_stats = None;
     let quest = document.quest.as_mut().expect("released Cook quest header");

@@ -2272,11 +2272,11 @@ impl<'a> SlotFrameRunner<'a> {
             let nav = args
                 .slot_navs
                 .lock()
-                .unwrap()
+                .expect("slot navs lock poisoned")
                 .get(name)
                 .and_then(WalkObservation::capture);
             let slot = crate::script_runtime::script_slot_or_insert(&args.slot_scripts, name);
-            let mut slot = slot.lock().unwrap();
+            let mut slot = slot.lock().expect("slot script lock poisoned");
             file.role.owner_frame(
                 file.run,
                 c,

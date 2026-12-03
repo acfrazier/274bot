@@ -586,7 +586,7 @@ impl RunnerHandle {
 
     /// Remove the current scenario runner, staged Starts, timing, and watches.
     pub fn clear(&self) {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         state.runner.take();
         state.pending.clear();
         state.started_runs.lock().unwrap().clear();
@@ -605,7 +605,7 @@ impl RunnerHandle {
 
     /// Replace the pending scenario Starts.
     pub fn stage(&self, plan: StartPlan) {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         state.pending = plan.0;
         state.started_runs.lock().unwrap().clear();
     }
@@ -631,7 +631,7 @@ impl RunnerHandle {
             .loaded_card()
             .ok_or_else(|| "live start requires a loaded card choice".to_string())?;
         let pair = {
-            let state = self.0.lock().unwrap();
+            let state = self.0.lock().expect("live harness state lock poisoned");
             match state.core_mode {
                 Some(host_play::live_gate::LiveCore::Pair(case)) => Some((
                     case,
@@ -727,7 +727,7 @@ impl RunnerHandle {
         play: &host_play::Play,
         names: &[String],
     ) -> Result<(), String> {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         let mode = state
             .core_mode
             .ok_or_else(|| "live core mode was not resolved".to_string())?;
@@ -744,7 +744,7 @@ impl RunnerHandle {
         scenario_deadline: Duration,
         now: Instant,
     ) -> Option<Instant> {
-        let state = self.0.lock().unwrap();
+        let state = self.0.lock().expect("live harness state lock poisoned");
         host_play::live_gate::core_deadline(
             state.catalog.as_ref(),
             state.pair.as_ref(),
@@ -756,7 +756,7 @@ impl RunnerHandle {
 
     /// Evaluate all configured native watches and produce their terminal records.
     pub fn watch_decision(&self, deadline: Option<Instant>, now: Instant) -> WatchDecision {
-        let state = self.0.lock().unwrap();
+        let state = self.0.lock().expect("live harness state lock poisoned");
         let catalog =
             host_play::live_gate::catalog_core_gate(state.catalog.as_ref(), deadline, now);
         let pair = host_play::live_gate::pair_core_gate(state.pair.as_ref(), deadline, now);
@@ -784,14 +784,14 @@ impl RunnerHandle {
     pub fn pair_core_configured(&self) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .pair
             .as_ref()
             .is_some_and(host_play::paired_core::PairWatch::configured)
     }
     /// Start the bounded pair-fixture setup clock when this is a configured Flax run.
     pub fn configure_pair_setup_timing(&self, started_at: Instant, core_deadline: Option<Instant>) {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         let required = matches!(
             state.core_mode,
             Some(host_play::live_gate::LiveCore::Pair(
@@ -809,7 +809,7 @@ impl RunnerHandle {
     pub fn pair_setup_expired(&self, now: Instant) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .live_timing
             .as_ref()
             .is_some_and(|timing| {
@@ -821,7 +821,7 @@ impl RunnerHandle {
     pub fn timing_view(&self, now: Instant) -> Option<LiveTimingView> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .live_timing
             .as_ref()
             .map(|timing| LiveTimingView {
@@ -834,7 +834,7 @@ impl RunnerHandle {
     pub fn catalog_core_configured(&self) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .catalog
             .as_ref()
             .is_some_and(host_play::catalog_core::CoreWatch::configured)
@@ -864,7 +864,7 @@ impl RunnerHandle {
     pub fn external_loader_account(&self) -> Option<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .external
             .as_ref()
             .filter(|watch| watch.configured())
@@ -874,7 +874,7 @@ impl RunnerHandle {
     #[cfg(feature = "js")]
     /// Feed the witness its account's newly polled script log lines.
     pub fn note_external_loader_logs(&self, lines: &[(String, String)]) {
-        let state = self.0.lock().unwrap();
+        let state = self.0.lock().expect("live harness state lock poisoned");
         let Some(watch) = state.external.as_ref().filter(|watch| watch.configured()) else {
             return;
         };
@@ -903,7 +903,7 @@ impl RunnerHandle {
     pub fn external_loader_configured(&self) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .external
             .as_ref()
             .is_some_and(host_play::external_loader::ExternalWatch::configured)
@@ -913,7 +913,7 @@ impl RunnerHandle {
     pub fn external_loader_cleanup_pending(&self) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .external
             .as_ref()
             .is_some_and(host_play::external_loader::ExternalWatch::cleanup_pending)
@@ -923,7 +923,7 @@ impl RunnerHandle {
     pub fn external_loader_needs_terminal_hold(&self) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .external
             .as_ref()
             .is_some_and(host_play::external_loader::ExternalWatch::needs_terminal_hold)
@@ -933,7 +933,7 @@ impl RunnerHandle {
     pub fn external_loader_terminal_capture_due(&self) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .external
             .as_ref()
             .is_some_and(host_play::external_loader::ExternalWatch::terminal_capture_due)
@@ -956,7 +956,7 @@ impl RunnerHandle {
     #[cfg(feature = "js")]
     /// Record a terminal prerequisite-runner result for the external proof.
     pub fn note_external_loader_prerequisite(&self) {
-        let state = self.0.lock().unwrap();
+        let state = self.0.lock().expect("live harness state lock poisoned");
         let Some(watch) = state.external.as_ref() else {
             return;
         };
@@ -989,7 +989,7 @@ impl RunnerHandle {
         use crate::scripts::{CardSource, ScriptRunState};
         use host_play::external_loader::{Operation, SCRIPT_NAME};
 
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         let Some(watch) = state.external.clone() else {
             return;
         };
@@ -1267,7 +1267,7 @@ impl RunnerHandle {
     pub fn scenario_name(&self) -> Option<&'static str> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .map(scenario::ScenarioRunner::scenario_name)
@@ -1285,7 +1285,7 @@ impl RunnerHandle {
     pub fn failure_message(&self) -> Option<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .and_then(|runner| match runner.status() {
@@ -1298,7 +1298,7 @@ impl RunnerHandle {
     pub fn evidence_json(&self) -> Option<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .and_then(|runner| runner.evidence().map(|evidence| evidence.to_json()))
@@ -1306,7 +1306,7 @@ impl RunnerHandle {
 
     /// Build the stable failure line, preserving the adapter evidence object.
     pub fn failure_record(&self, live_name: &str, message: &str) -> String {
-        let state = self.0.lock().unwrap();
+        let state = self.0.lock().expect("live harness state lock poisoned");
         let evidence = state
             .runner
             .as_ref()
@@ -1332,7 +1332,7 @@ impl RunnerHandle {
     pub fn evidence_scenario(&self) -> Option<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .and_then(|runner| runner.evidence().map(|evidence| evidence.scenario.clone()))
@@ -1352,7 +1352,7 @@ impl RunnerHandle {
     pub fn terminal_shot(&self) -> Option<&'static str> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .and_then(scenario::ScenarioRunner::terminal_shot)
@@ -1362,7 +1362,7 @@ impl RunnerHandle {
     pub fn wait_script_stop(&self) -> Option<&'static str> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .and_then(scenario::ScenarioRunner::wait_script_stop)
@@ -1373,7 +1373,7 @@ impl RunnerHandle {
     pub fn table_self_stop_observed(&self, slot: &str, needle: &str) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .is_some_and(|runner| runner.table_self_stop_observed(slot, needle))
@@ -1383,7 +1383,7 @@ impl RunnerHandle {
     pub fn profile_name(&self) -> Option<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .map(|runner| runner.profile_name().to_string())
@@ -1393,7 +1393,7 @@ impl RunnerHandle {
     pub fn owned_profile_names(&self) -> Vec<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .map_or_else(Vec::new, scenario::ScenarioRunner::owned_profile_names)
@@ -1403,7 +1403,7 @@ impl RunnerHandle {
     pub fn companion_profile_name(&self, index: usize) -> Option<String> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .map(|runner| runner.companion_profile_name(index).to_string())
@@ -1413,7 +1413,7 @@ impl RunnerHandle {
     pub fn drives(&self, name: &str) -> bool {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .is_some_and(|runner| runner.drives(name))
@@ -1423,7 +1423,7 @@ impl RunnerHandle {
     pub fn companion_for(&self, name: &str) -> Option<usize> {
         self.0
             .lock()
-            .unwrap()
+            .expect("live harness state lock poisoned")
             .runner
             .as_ref()
             .and_then(|runner| runner.companion_for(name))
@@ -1463,7 +1463,7 @@ impl RunnerHandle {
             Option<api::snapshot::WorldTile>,
         ) -> R,
     ) -> R {
-        let state = self.0.lock().unwrap();
+        let state = self.0.lock().expect("live harness state lock poisoned");
         match state.runner.as_ref() {
             Some(runner) if runner.drives(name) => {
                 project(true, runner.armed_route(), runner.current_aim())
@@ -1473,7 +1473,7 @@ impl RunnerHandle {
     }
 
     pub(crate) fn install_play(&self, play: &host_play::Play) {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         state.start_handle = Some(play.script_start_handle());
         state.catalog = Some(play.catalog_core_watch());
         state.pair = Some(play.paired_core_watch());
@@ -1495,7 +1495,7 @@ impl RunnerHandle {
         T: Fn(&mut scenario::ScenarioRunner, &mut C, bool),
         U: Fn(&mut scenario::ScenarioRunner, usize, &mut C) -> bool,
     {
-        let mut state = self.0.lock().unwrap();
+        let mut state = self.0.lock().expect("live harness state lock poisoned");
         let RunnerState {
             runner: runner_slot,
             pending,
@@ -1692,7 +1692,7 @@ fn forward_script_failures(
     started_runs: &StartedRuns,
     only: Option<&str>,
 ) {
-    let mut started_runs = started_runs.lock().unwrap();
+    let mut started_runs = started_runs.lock().expect("started runs lock poisoned");
     started_runs.retain(|(slot, _)| {
         pending
             .iter()
@@ -1735,7 +1735,7 @@ fn script_failure_gate(
     let handle = handle.clone();
     let started_runs = std::sync::Arc::clone(started_runs);
     Box::new(move || {
-        let started_runs = started_runs.lock().unwrap();
+        let started_runs = started_runs.lock().expect("started runs lock poisoned");
         started_runs.iter().find_map(|(slot, generation)| {
             handle
                 .failure_since(slot, *generation)

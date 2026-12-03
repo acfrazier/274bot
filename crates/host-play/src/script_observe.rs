@@ -921,7 +921,7 @@ where
         }
         if cheats
             .lock()
-            .unwrap()
+            .expect("scripted cheats lock poisoned")
             .get(frame.name)
             .is_some_and(|rows| !rows.is_empty())
         {
@@ -3238,7 +3238,7 @@ fn admit_file_interact(
     if !file.role.admit_walk(file.run, snapshot, target, radius, id) {
         return None;
     }
-    let mut navs = frame.navs.lock().unwrap();
+    let mut navs = frame.navs.lock().expect("script navs lock poisoned");
     let bot = navs.entry(frame.name.to_owned()).or_default();
     **bot.file_walk.get_or_insert_default() = crate::scenario_luau::WalkTrace {
         request: id,

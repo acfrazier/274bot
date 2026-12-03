@@ -135,7 +135,7 @@ impl Control {
         simulation_scene_state: i32,
         paint_scene_state: i32,
         loading: bool,
-        census: Census,
+        census: &Census,
     ) {
         let mut state = self.state.lock().unwrap();
         state.paints = state
@@ -159,7 +159,7 @@ impl Control {
             loading_paints: state.loading_paints,
             simulation_scene_state,
             paint_scene_state,
-            census,
+            census: *census,
             path,
         });
     }
@@ -213,7 +213,7 @@ pub(crate) fn paint(
         simulation_scene_state,
         paint_scene_state,
         loading,
-        census,
+        &census,
     );
     output
 }

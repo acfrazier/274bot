@@ -183,7 +183,7 @@ fn record_observe_cost(username: &str, totals: &CumulativeTiming) {
     let Some(output) = COST_OUTPUT.as_ref() else {
         return;
     };
-    let mut output = output.lock().unwrap();
+    let mut output = output.lock().expect("observe cost output lock poisoned");
     writeln!(
         output,
         "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",

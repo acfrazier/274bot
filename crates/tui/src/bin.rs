@@ -6805,7 +6805,7 @@ fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
                 format!("tui-play --live-file {name} · {}", session.profile_label()),
                 &session.preferences,
             );
-            app.names = session.names.clone();
+            app.names.clone_from(&session.names);
             app.focused = (!app.names.is_empty()).then_some(0);
             run_loop(session, app)
         }
