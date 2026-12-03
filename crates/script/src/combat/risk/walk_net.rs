@@ -1,8 +1,6 @@
 //! Allocation-free runtime wake and net-risk floor for an already admitted walk.
 use super::consts::{LAG, PACE_AHEAD, TOPUP_WINDOW};
-use super::{
-    Crossing, CrossingGeom, KindRisk, RouteAssessment, RoutePath, Style, UnknownKind, ZoneInterval,
-};
+use super::{CrossingGeom, KindRisk, RouteAssessment, RoutePath, Style, UnknownKind, ZoneInterval};
 use crate::combat::arbiter;
 use crate::combat::frame::Frame;
 use crate::combat::policy;
@@ -11,10 +9,13 @@ use crate::combat::tables::CombatTables;
 use crate::combat::threats::{StyleObs, ThreatSet};
 use crate::combat::ActorKind;
 use api::snapshot::WorldTile;
-use nav_planner::contract::{LegView, RouteView, ZoneTableView};
+use nav_planner::contract::{LegView, RouteView, WildernessView, ZoneTableView};
 
 const RUNTIME_WORK_BUDGET: usize = 65_536;
 const MAX_DYNAMIC_EXIT_STEPS: usize = 128;
+// Engine A's W2 paths deviated by up to four tiles from the retained leg.
+// This only recovers the estimate cursor. It does not certify a movement send.
+const MAX_CURSOR_DRIFT: u32 = 4;
 
 /// A borrowed route and the pack-bound facts built for that exact route.
 #[derive(Clone, Copy)]
@@ -22,6 +23,7 @@ pub struct NetRoute<'a> {
     pub path: RouteView<'a>,
     pub assessment: &'a RouteAssessment,
     pub zones: ZoneTableView<'a>,
+    pub wilderness: WildernessView<'a>,
 }
 
 /// Runtime fire and eating floors; this kernel never dispatches movement.
@@ -72,35 +74,6 @@ fn add_pending(damage: i32, pending: Option<i32>) -> i32 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CursorMatch {
-    Missing,
-    Found(u16),
-    Ambiguous,
-}
-
-#[derive(Default)]
-struct CursorTracker {
-    index: Option<u16>,
-    ambiguous: bool,
-}
-
-impl CursorTracker {
-    fn observe(&mut self, point: WorldTile, here: WorldTile, index: u16) {
-        if point == here && self.index.replace(index).is_some() {
-            self.ambiguous = true;
-        }
-    }
-
-    fn result(&self) -> CursorMatch {
-        if self.ambiguous {
-            CursorMatch::Ambiguous
-        } else {
-            self.index.map_or(CursorMatch::Missing, CursorMatch::Found)
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 struct FootCursor<'a> {
     index: u16,
@@ -108,6 +81,39 @@ struct FootCursor<'a> {
     start: usize,
     end: usize,
     tiles: &'a [WorldTile],
+}
+
+impl FootCursor<'_> {
+    fn tile(self, index: u16) -> WorldTile {
+        self.tiles[usize::from(index) - self.start]
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Rejoin {
+    here: WorldTile,
+    anchor: WorldTile,
+    ticks: i32,
+}
+
+impl Rejoin {
+    fn new(here: WorldTile, anchor: WorldTile) -> Option<Self> {
+        (here != anchor).then(|| Self {
+            here,
+            anchor,
+            ticks: super::walk_ticks(
+                here.x.abs_diff(anchor.x).max(here.z.abs_diff(anchor.z)) as usize
+            )
+            .expect("a bounded cursor drift fits the walk clock"),
+        })
+    }
+
+    fn tiles(self) -> impl Iterator<Item = WorldTile> {
+        // Bound exposure over the small rectangle, not a guessed diagonal.
+        let x = self.here.x.min(self.anchor.x)..=self.here.x.max(self.anchor.x);
+        let z = self.here.z.min(self.anchor.z)..=self.here.z.max(self.anchor.z);
+        x.flat_map(move |x| z.clone().map(move |z| WorldTile { x, z, ..self.here }))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -248,34 +254,39 @@ pub(crate) fn evaluate(
     let live = collect_live(frame, threats, tables);
     let pending_active = pending_damage != Some(0);
     let live_active = live.len != 0 || live.global_unknown;
+    let mut work = Work::new();
+    let acquired = route.map_or(Some(false), |route| {
+        acquisition_at(route, frame.here, &mut work)
+    });
     if !live_active
         && !pending_active
         && poison_fire == 0
-        && route.is_none_or(|route| {
-            route.assessment.plan.intervals.is_empty() && route.assessment.plan.crossings.is_empty()
-        })
+        && acquired == Some(false)
+        && route.is_none_or(|route| route.assessment.plan.intervals.is_empty())
     {
         return None;
     }
-    let route_path = route.and_then(valid_route);
-    let mut work = Work::new();
-    let cursor = route_path.and_then(|path| locate_cursor(path, frame.here));
-    let top_up = route
-        .zip(route_path)
+    let cursor = route
+        .and_then(valid_route)
+        .and_then(|path| locate_cursor(path, frame.here));
+    let rejoin = cursor.and_then(|cursor| Rejoin::new(frame.here, cursor.tile(cursor.index)));
+    let exact_index = cursor
+        .filter(|_| rejoin.is_none())
+        .map(|cursor| cursor.index);
+    let plan_envelope = route.is_some_and(|route| {
+        plan_risk_at(route, frame.here, exact_index, &mut work).unwrap_or(true)
+    });
+    let mut approaching = route
         .zip(cursor)
-        .is_some_and(|((route, path), cursor)| approaching_crossing(route, path, cursor));
-    let plan_envelope = match (route, route_path, cursor) {
-        (Some(route), Some(_), Some(cursor)) => {
-            plan_risk_at(route, cursor, cursor.index, &mut work).unwrap_or(true)
-        }
-        _ => false,
-    };
-    let route_unavailable = route.is_some() && (route_path.is_none() || cursor.is_none());
+        .into_iter()
+        .flat_map(|(route, cursor)| approaching_crossings(route, cursor, rejoin.is_some()))
+        .peekable();
+    let top_up = approaching.peek().is_some();
     let active = wake_required(WakeFacts {
         live: live_active,
         pending: pending_active,
         poison: poison_fire != 0,
-        envelope: plan_envelope,
+        envelope: plan_envelope || acquired != Some(false),
         approaching: top_up,
     });
     if !active {
@@ -284,7 +295,11 @@ pub(crate) fn evaluate(
     let Some(delay) = movement_delay.map(i32::from) else {
         // An input owner with no bounded release cannot establish a priced
         // departure. An approach alone is not exposure while motion is held.
-        let exposed = plan_envelope || live_active || pending_active || poison_fire != 0;
+        let exposed = plan_envelope
+            || acquired != Some(false)
+            || live_active
+            || pending_active
+            || poison_fire != 0;
         return Some(NetRisk {
             fire_floor: exposed.then_some(i32::MAX),
             eat_floor: if exposed { i32::MAX } else { 0 },
@@ -297,19 +312,35 @@ pub(crate) fn evaluate(
         active: select::active_protect(frame, tables),
         points: arbiter::stat(frame, 5).0,
     };
-    let pre_raise = route
-        .zip(route_path)
-        .zip(cursor)
-        .and_then(|((route, path), cursor)| pre_raise(route, path, cursor, protection, &mut work));
+    let pre_raise = approaching
+        .find_map(|crossing| crossing.pre_raise)
+        .filter(|style| style_observation(*style) != protection.active);
+    if acquired.is_none()
+        || route.zip(rejoin).is_some_and(|(route, rejoin)| {
+            rejoin
+                .tiles()
+                .any(|tile| tile != frame.here && acquisition_at(route, tile, &mut work).is_none())
+        })
+    {
+        // A shortcut acquired a zone the plan cannot price. No finite join
+        // or exit estimate is available for this edge.
+        return Some(NetRisk {
+            fire_floor: Some(i32::MAX),
+            eat_floor: i32::MAX,
+            top_up,
+            pre_raise,
+        });
+    }
     let next_volley = live_volley(&live, protection, LAG);
 
     let mut fire_floor = None;
     let mut eat_floor = 0;
-    match (route, route_path, cursor) {
-        (Some(route), Some(_), Some(cursor)) => {
+    match route.zip(cursor) {
+        Some((route, cursor)) => {
             let corridor = Corridor {
                 route,
                 cursor,
+                rejoin,
                 live: &live,
                 protection,
                 poison_fire,
@@ -318,15 +349,23 @@ pub(crate) fn evaluate(
             let first = usize::from(cursor.index);
             let last = cursor.end.saturating_sub(1);
             let pace_end = first.saturating_add(usize::from(PACE_AHEAD)).min(last);
+            let rejoin_delay = rejoin.map_or(0, |rejoin| rejoin.ticks);
+            let position_clock = |index| {
+                let delay = if index == first {
+                    delay
+                } else {
+                    delay.saturating_add(rejoin_delay)
+                };
+                PositionClock::projected(first, index, delay)
+            };
             let mut fire = None;
             for raw_index in first..=pace_end {
                 let index = raw_index as u16;
                 let current = index == cursor.index;
-                let clock = PositionClock::projected(first, raw_index, delay);
+                let clock = position_clock(raw_index);
                 let risky = live.global_unknown
-                    || (current && (pending_active || poison_fire != 0))
-                    || risk_at(route, cursor, index, clock.leaves(), &live, &mut work)
-                        .unwrap_or(true);
+                    || (current && (plan_envelope || pending_active || poison_fire != 0))
+                    || risk_at(&corridor, index, clock.leaves(), &mut work).unwrap_or(true);
                 if !risky {
                     continue;
                 }
@@ -342,10 +381,10 @@ pub(crate) fn evaluate(
             let look_end = first.saturating_add(lookahead).min(last);
             for raw_index in first..=look_end {
                 let index = raw_index as u16;
-                let clock = PositionClock::projected(first, raw_index, delay);
+                let clock = position_clock(raw_index);
                 if !live.global_unknown
-                    && !risk_at(route, cursor, index, clock.leaves(), &live, &mut work)
-                        .unwrap_or(true)
+                    && !(index == cursor.index && plan_envelope)
+                    && !risk_at(&corridor, index, clock.leaves(), &mut work).unwrap_or(true)
                 {
                     continue;
                 }
@@ -357,8 +396,8 @@ pub(crate) fn evaluate(
                 );
             }
         }
-        _ => {
-            if pending_active || live_active || route_unavailable {
+        None => {
+            if pending_active || live_active || plan_envelope || acquired == Some(true) {
                 fire_floor = Some(i32::MAX);
                 eat_floor = i32::MAX;
             } else if poison_fire > 0 {
@@ -385,68 +424,93 @@ fn valid_route(route: NetRoute<'_>) -> Option<RoutePath<'_>> {
 }
 
 fn locate_cursor(path: RoutePath<'_>, here: WorldTile) -> Option<FootCursor<'_>> {
-    let mut tracker = CursorTracker::default();
-    let mut offset = 0usize;
-    for (leg_index, leg) in path.view().legs().enumerate() {
-        match leg {
-            LegView::Walk(tiles) => {
-                for (local, tile) in tiles.iter().copied().enumerate() {
-                    if let Ok(index) = u16::try_from(offset + local) {
-                        tracker.observe(tile, here, index);
+    let mut best: Option<((u32, u32), FootCursor<'_>)> = None;
+    let mut ambiguous = false;
+    let mut start = 0usize;
+    for (leg, row) in path.view().legs().enumerate() {
+        let LegView::Walk(tiles) = row else {
+            start += usize::from(!super::geometry::attached(path.view(), leg));
+            continue;
+        };
+        let end = start + tiles.len();
+        for (local, tile) in tiles.iter().copied().enumerate() {
+            if tile.level != here.level {
+                continue;
+            }
+            let dx = tile.x.abs_diff(here.x);
+            let dz = tile.z.abs_diff(here.z);
+            let distance = dx.max(dz);
+            if distance > MAX_CURSOR_DRIFT {
+                continue;
+            }
+            let score = (distance, dx * dx + dz * dz);
+            let index = (start + local) as u16; // RoutePath validates the index range.
+            if let Some((old, cursor)) = best {
+                if score >= old {
+                    if score == old {
+                        // Local ties fit in the paced window. A repeated exact
+                        // tile, another leg or a loop outside it is ambiguous.
+                        ambiguous |= distance == 0
+                            || leg != usize::from(cursor.leg)
+                            || index - cursor.index > PACE_AHEAD;
                     }
+                    continue;
                 }
-                offset += tiles.len();
             }
-            LegView::Transport(_) => {
-                if u16::try_from(offset).ok().is_some_and(|index| {
-                    path.point(index)
-                        .is_some_and(|point| usize::from(point.leg) == leg_index)
-                }) {
-                    offset += 1;
-                }
+            best = Some((
+                score,
+                FootCursor {
+                    index,
+                    leg: leg as u8,
+                    start,
+                    end,
+                    tiles,
+                },
+            ));
+            ambiguous = false;
+        }
+        start = end;
+    }
+    best.filter(|_| !ambiguous).map(|(_, cursor)| cursor)
+}
+
+/// Indexed acquisition can find a zone omitted from the retained crossing.
+/// `None` means an active acquisition has no bound row, or work ran out.
+fn acquisition_at(route: NetRoute<'_>, tile: WorldTile, work: &mut Work) -> Option<bool> {
+    let mut acquired = false;
+    for zone in route.zones.containing(tile) {
+        if !work.charge() {
+            return None;
+        }
+        if !super::geometry::active(zone, &route.assessment.input, route.wilderness, tile) {
+            continue;
+        }
+        let mut bound = false;
+        let key = zone.key();
+        for row in &route.assessment.plan.intervals {
+            if !work.charge() {
+                return None;
+            }
+            if row.zone == key {
+                bound = true;
+                break;
             }
         }
-    }
-    let CursorMatch::Found(index) = tracker.result() else {
-        return None;
-    };
-    let point = path.point(index)?;
-    offset = 0;
-    for (leg_index, leg) in path.view().legs().enumerate() {
-        match leg {
-            LegView::Walk(tiles) => {
-                let end = offset + tiles.len();
-                if leg_index == usize::from(point.leg)
-                    && usize::from(index) >= offset
-                    && usize::from(index) < end
-                {
-                    return Some(FootCursor {
-                        index,
-                        leg: point.leg,
-                        start: offset,
-                        end,
-                        tiles,
-                    });
-                }
-                offset = end;
-            }
-            LegView::Transport(_) => {
-                if u16::try_from(offset).ok().is_some_and(|at| {
-                    path.point(at)
-                        .is_some_and(|next| usize::from(next.leg) == leg_index)
-                }) {
-                    offset += 1;
-                }
-            }
+        if !bound {
+            return None;
         }
+        acquired = true;
     }
-    None
+    Some(acquired)
 }
 
 fn row_geometry(zones: ZoneTableView<'_>, row: ZoneInterval, tile: WorldTile) -> Geometry {
     let Ok(zone) = zones.zone(row.zone) else {
         return Geometry::Unknown;
     };
+    if tile.level != i32::from(zone.plane()) {
+        return Geometry::Outside;
+    }
     let fallback = if !zone.has_shape()
         && !row.hazard()
         && !row.unknown()
@@ -454,8 +518,7 @@ fn row_geometry(zones: ZoneTableView<'_>, row: ZoneInterval, tile: WorldTile) ->
     {
         let (spawn_x, spawn_z) = zone.spawn();
         Some(
-            tile.level == i32::from(zone.plane())
-                && tile.x.abs_diff(spawn_x) <= u32::from(row.r)
+            tile.x.abs_diff(spawn_x) <= u32::from(row.r)
                 && tile.z.abs_diff(spawn_z) <= u32::from(row.r),
         )
     } else {
@@ -470,16 +533,15 @@ fn attack_at(row: ZoneInterval, index: u16) -> bool {
 
 fn plan_risk_at(
     route: NetRoute<'_>,
-    cursor: FootCursor<'_>,
-    index: u16,
+    tile: WorldTile,
+    index: Option<u16>,
     work: &mut Work,
 ) -> Option<bool> {
-    let tile = cursor.tiles[usize::from(index).checked_sub(cursor.start)?];
     for row in route.assessment.plan.intervals.iter().copied() {
         if !work.charge() {
             return None;
         }
-        if !attack_at(row, index) {
+        if index.is_some_and(|index| !attack_at(row, index)) {
             continue;
         }
         match row_geometry(route.zones, row, tile) {
@@ -490,83 +552,21 @@ fn plan_risk_at(
     Some(false)
 }
 
-fn approaching_crossing(route: NetRoute<'_>, path: RoutePath<'_>, cursor: FootCursor<'_>) -> bool {
-    let crossings = &route.assessment.plan.crossings;
-    let from = crossings.partition_point(|crossing| crossing.first <= cursor.index);
-    let Some(crossing) = crossings.get(from) else {
-        return false;
-    };
-    if crossing.intervals.0 == crossing.intervals.1 || crossing.leg != cursor.leg {
-        return false;
-    }
-    let distance = usize::from(crossing.first.saturating_sub(cursor.index));
-    distance <= TOPUP_WINDOW as usize
-        && path
-            .point(crossing.first)
-            .is_some_and(|point| point.leg == cursor.leg)
-}
-
-fn pre_raise(
-    route: NetRoute<'_>,
-    path: RoutePath<'_>,
+fn approaching_crossings<'a>(
+    route: NetRoute<'a>,
     cursor: FootCursor<'_>,
-    protection: Protection,
-    work: &mut Work,
-) -> Option<Style> {
-    let start = route
-        .assessment
-        .plan
-        .crossings
-        .partition_point(|crossing| crossing.first <= cursor.index);
-    let max_first = usize::from(cursor.index).saturating_add(TOPUP_WINDOW as usize);
-    for geom in route.assessment.plan.crossings.get(start..)? {
-        if usize::from(geom.first) > max_first
-            || geom.leg != cursor.leg
-            || geom.intervals.0 == geom.intervals.1
-            || path
-                .point(geom.first)
-                .is_none_or(|point| point.leg != cursor.leg)
-        {
-            break;
-        }
-        for display in route.assessment.crossings.iter().copied() {
-            if !display.protect_credited
-                || display.first != geom.first
-                || display.last != geom.last
-                || !crossing_key_matches(route, *geom, display, work)?
-            {
-                continue;
-            }
-            let Some(observation) = style_observation(display.style) else {
-                continue;
-            };
-            if protection.active == Some(observation) {
-                return None;
-            }
-            return protectable_style(display.style);
-        }
-    }
-    None
-}
-
-fn crossing_key_matches(
-    route: NetRoute<'_>,
-    geom: CrossingGeom,
-    display: Crossing,
-    work: &mut Work,
-) -> Option<bool> {
-    let start = usize::from(geom.intervals.0);
-    let end = usize::from(geom.intervals.1);
-    let rows = route.assessment.plan.intervals.get(start..end)?;
-    for row in rows {
-        if !work.charge() {
-            return None;
-        }
-        if row.key(route.zones).ok() == Some(display.key) {
-            return Some(true);
-        }
-    }
-    Some(false)
+    off_path: bool,
+) -> impl Iterator<Item = &'a CrossingGeom> {
+    let crossings = &route.assessment.plan.crossings;
+    let first = usize::from(cursor.index) + usize::from(!off_path);
+    let from = crossings.partition_point(|crossing| usize::from(crossing.first) < first);
+    let last = usize::from(cursor.index) + TOPUP_WINDOW as usize;
+    crossings[from..]
+        .iter()
+        .take_while(move |crossing| usize::from(crossing.first) <= last)
+        .filter(move |crossing| {
+            crossing.leg == cursor.leg && crossing.intervals.0 != crossing.intervals.1
+        })
 }
 
 fn collect_live(frame: &Frame<'_>, threats: &ThreatSet, tables: &CombatTables) -> LiveRows {
@@ -703,23 +703,28 @@ fn run_ticks(tiles: usize) -> i32 {
     i32::try_from(tiles.saturating_add(1) / 2).unwrap_or(i32::MAX)
 }
 
-fn risk_at(
-    route: NetRoute<'_>,
-    cursor: FootCursor<'_>,
-    index: u16,
-    elapsed: i32,
-    live: &LiveRows,
-    work: &mut Work,
-) -> Option<bool> {
-    if plan_risk_at(route, cursor, index, work)? {
+fn risk_at(corridor: &Corridor<'_>, index: u16, elapsed: i32, work: &mut Work) -> Option<bool> {
+    let Corridor {
+        route,
+        cursor,
+        live,
+        rejoin,
+        ..
+    } = *corridor;
+    let tile = cursor.tile(index);
+    if plan_risk_at(route, tile, rejoin.is_none().then_some(index), work)? {
         return Some(true);
     }
-    let tile = cursor.tiles[usize::from(index).checked_sub(cursor.start)?];
     for row in live.rows[..live.len].iter().copied() {
         if !work.charge() {
             return None;
         }
-        if live_reaches(row, tile, elapsed.saturating_add(LAG)) {
+        let time = elapsed.saturating_add(LAG);
+        if live_reaches(row, tile, time)
+            || corridor
+                .rejoin_at(index)
+                .is_some_and(|join| live_reaches(row, join.here, time))
+        {
             return Some(true);
         }
     }
@@ -729,10 +734,17 @@ fn risk_at(
 struct Corridor<'a> {
     route: NetRoute<'a>,
     cursor: FootCursor<'a>,
+    rejoin: Option<Rejoin>,
     live: &'a LiveRows,
     protection: Protection,
     poison_fire: i32,
     pending_damage: Option<i32>,
+}
+
+impl Corridor<'_> {
+    fn rejoin_at(&self, index: u16) -> Option<Rejoin> {
+        self.rejoin.filter(|_| index == self.cursor.index)
+    }
 }
 
 fn endpoint_safe(
@@ -752,14 +764,15 @@ fn endpoint_safe(
     if index < cursor.start || index >= cursor.end || live.global_unknown {
         return false;
     }
-    let tile = cursor.tiles[index - cursor.start];
-    for row in route.assessment.plan.intervals.iter().copied() {
-        if !work.charge() {
-            return false;
-        }
-        if attack_at(row, endpoint) && row_geometry(route.zones, row, tile) != Geometry::Outside {
-            return false;
-        }
+    let tile = cursor.tile(endpoint);
+    if plan_risk_at(
+        route,
+        tile,
+        corridor.rejoin.is_none().then_some(endpoint),
+        work,
+    ) != Some(false)
+    {
+        return false;
     }
     let total_elapsed = clock.leaves().saturating_add(movement).saturating_add(LAG);
     !live.rows[..live.len]
@@ -778,7 +791,9 @@ fn minimum_candidate(
     let mut best = None;
     let mut consider = |endpoint: u16, work: &mut Work| {
         let distance = usize::from(start.abs_diff(endpoint));
-        let movement = super::walk_ticks(distance).unwrap_or(i32::MAX);
+        let movement = super::walk_ticks(distance)
+            .unwrap_or(i32::MAX)
+            .saturating_add(corridor.rejoin_at(start).map_or(0, |rejoin| rejoin.ticks));
         if !endpoint_safe(corridor, clock, endpoint, movement, work) {
             return false;
         }
@@ -855,10 +870,12 @@ fn candidate_cost(
         protection,
         poison_fire,
         pending_damage,
+        ..
     } = *corridor;
     let ticks = clock.wait.saturating_add(movement).saturating_add(LAG);
     let lo = start.min(endpoint);
     let hi = start.max(endpoint);
+    let rejoin = corridor.rejoin_at(start);
     let mut damage = 0i32;
     let mut margin = 2i32;
     let mut application = 0u8;
@@ -866,28 +883,26 @@ fn candidate_cost(
         if !work.charge() {
             return NetCost::UNBOUNDED;
         }
-        let first = lo.max(row.a.max(row.e));
-        let last = hi.min(row.b).min(row.f);
-        if first > last {
-            continue;
-        }
+        let (first, last) = if corridor.rejoin.is_some() {
+            (lo, hi)
+        } else {
+            (lo.max(row.a.max(row.e)), hi.min(row.b).min(row.f))
+        };
+        let path_tiles = (first..=last).map(|index| cursor.tile(index));
+        let join_tiles = rejoin.into_iter().flat_map(Rejoin::tiles);
         let mut exposed = false;
-        let mut uncertain = false;
-        for raw in usize::from(first)..=usize::from(last) {
+        for tile in path_tiles.chain(join_tiles) {
             if !work.charge() {
                 return NetCost::UNBOUNDED;
             }
-            let tile = cursor.tiles[raw - cursor.start];
             match row_geometry(route.zones, row, tile) {
                 Geometry::Outside => {}
-                Geometry::Inside => exposed = true,
-                Geometry::Unknown => uncertain = true,
+                Geometry::Inside => {
+                    exposed = true;
+                    break;
+                }
+                Geometry::Unknown => return NetCost::UNBOUNDED,
             }
-        }
-        if uncertain {
-            damage = i32::MAX;
-            margin = i32::MAX;
-            continue;
         }
         if !exposed {
             continue;
@@ -912,7 +927,7 @@ fn candidate_cost(
         damage = damage.saturating_add(i32::from(row.max_hit).saturating_mul(hits));
     }
 
-    let start_tile = cursor.tiles[usize::from(start) - cursor.start];
+    let start_tile = rejoin.map_or_else(|| cursor.tile(start), |rejoin| rejoin.here);
     for row in live.rows[..live.len].iter().copied() {
         if !work.charge() {
             return NetCost::UNBOUNDED;
@@ -923,17 +938,26 @@ fn candidate_cost(
             continue;
         };
         let mut exposed = false;
-        if actor.level == start_tile.level {
+        if let Some(join) = rejoin {
+            let time = clock
+                .leaves()
+                .saturating_add(join.ticks)
+                .saturating_add(LAG);
+            exposed = join.tiles().any(|tile| live_reaches(row, tile, time));
+        }
+        if !exposed && actor.level == start_tile.level {
             for raw in usize::from(lo)..=usize::from(hi) {
                 if !work.charge() {
                     return NetCost::UNBOUNDED;
                 }
                 let index = raw as u16;
-                let tile = cursor.tiles[raw - cursor.start];
+                let tile = cursor.tile(index);
                 let before = clock
                     .leaves()
                     .saturating_add(
-                        super::walk_ticks(usize::from(start.abs_diff(index))).unwrap_or(i32::MAX),
+                        super::walk_ticks(usize::from(start.abs_diff(index)))
+                            .unwrap_or(i32::MAX)
+                            .saturating_add(rejoin.map_or(0, |rejoin| rejoin.ticks)),
                     )
                     .saturating_add(LAG);
                 if live_reaches(row, tile, before) {
@@ -1021,11 +1045,6 @@ fn caution_lookahead(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use api::snapshot::WorldTile;
-
-    fn tile(x: i32) -> WorldTile {
-        WorldTile { x, z: 7, level: 0 }
-    }
 
     #[test]
     fn a_threat_mask_gap_is_not_filled_by_acquisition_geometry() {
@@ -1062,22 +1081,6 @@ mod tests {
         assert_eq!(add_pending(9, Some(7)), 16);
         assert_eq!(add_pending(9, Some(0)), 9);
         assert_eq!(add_pending(9, None), i32::MAX);
-    }
-
-    #[test]
-    fn route_cursor_requires_one_exact_foot_tile() {
-        let mut cursor = CursorTracker::default();
-        cursor.observe(tile(10), tile(10), 2);
-        assert_eq!(cursor.result(), CursorMatch::Found(2));
-
-        let mut gap = CursorTracker::default();
-        gap.observe(tile(10), tile(11), 2);
-        assert_eq!(gap.result(), CursorMatch::Missing);
-
-        let mut ambiguous = CursorTracker::default();
-        ambiguous.observe(tile(10), tile(10), 2);
-        ambiguous.observe(tile(10), tile(10), 7);
-        assert_eq!(ambiguous.result(), CursorMatch::Ambiguous);
     }
 }
 
@@ -1203,6 +1206,7 @@ mod bench {
                 retreat: first.checked_sub(1).unwrap_or(CrossingGeom::NONE),
                 forward: last.checked_add(1).unwrap_or(CrossingGeom::NONE),
                 leg: 0,
+                pre_raise: None,
             });
         }
         let assessment = RouteAssessment {
@@ -1213,7 +1217,7 @@ mod bench {
                 intervals: intervals.into_boxed_slice(),
                 crossings: crossings.into_boxed_slice(),
             },
-            crossings: Vec::<Crossing>::new().into_boxed_slice(),
+            crossings: Box::default(),
             more: 0,
             supplies: Vec::new().into_boxed_slice(),
             hp_after: 99,
@@ -1243,6 +1247,7 @@ mod bench {
             path: path_view,
             assessment: &assessment,
             zones: zone_view,
+            wilderness: producer::wilderness_view(&world).unwrap(),
         };
         let path = RoutePath::new(path_view).unwrap();
         let cursor = locate_cursor(path, tile(125)).unwrap();
@@ -1254,6 +1259,7 @@ mod bench {
         let corridor = Corridor {
             route,
             cursor,
+            rejoin: None,
             live: &live,
             protection: Protection {
                 active: None,

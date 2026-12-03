@@ -1277,7 +1277,7 @@ where
 {
     let path = RoutePath::new(route)?;
     let zones = context.zones.ok_or(UnknownWhy::NoZoneTable)?;
-    let plan = super::geometry::build_plan_cooperative(
+    let mut plan = super::geometry::build_plan_cooperative(
         path,
         zones,
         context.risks,
@@ -1426,7 +1426,7 @@ where
         verdict = Verdict::Unsurvivable;
     }
 
-    let mut display = Vec::with_capacity(plan.crossings.len().min(8));
+    let mut display = Vec::with_capacity(plan.crossings.len().min(MAX_DISPLAY_ROWS));
     let mut origin_volley = 0u64;
     let mut origin_worst = 0u64;
     let mut unaffordable_floor = None;
@@ -1445,12 +1445,13 @@ where
         }
     }
     let mut max_volley = origin_volley;
-    for (index, crossing) in plan.crossings.iter().enumerate() {
+    for index in 0..plan.crossings.len() {
+        let crossing = plan.crossings[index];
         let mut volley_max = 0u64;
         let mut floor_deep = 0u64;
         let credited = if unknown.is_none() {
             protect(
-                crossing,
+                &crossing,
                 &plan,
                 path,
                 &input,
@@ -1462,6 +1463,9 @@ where
         } else {
             false
         };
+        if credited {
+            plan.crossings[index].pre_raise = rows(&plan, &crossing).first().map(|row| row.style);
+        }
         for i in crossing.first..=crossing.last {
             volley_max = volley_max.max(
                 u64::try_from(volley(&plan, i, false, checkpoint).await?)
@@ -1490,7 +1494,7 @@ where
         }
         let mut worst = if credited { volley_max } else { 0 };
         if unknown.is_none() && !credited {
-            for row in rows(&plan, crossing) {
+            for row in rows(&plan, &crossing) {
                 let (start, end) = exposure(path, row)?;
                 let count = if row.hazard() {
                     1
@@ -1509,11 +1513,11 @@ where
         max_volley = max_volley.max(volley_max);
         let ticks = path.exposure_ticks(crossing.first, crossing.last)?;
         let ticks = u16::try_from(ticks).unwrap_or(u16::MAX);
-        if display.len() < 8 {
-            let intervals = rows(&plan, crossing);
+        if display.len() < MAX_DISPLAY_ROWS {
+            let intervals = rows(&plan, &crossing);
             let first = intervals.first().ok_or(UnknownWhy::Overflow)?;
             let max_hit = display_u8(
-                u64::try_from(margin(&plan, crossing, checkpoint).await).unwrap_or(u64::MAX),
+                u64::try_from(margin(&plan, &crossing, checkpoint).await).unwrap_or(u64::MAX),
             );
             let mut rate = u8::MAX;
             let mut has_unknown = false;
@@ -1531,7 +1535,7 @@ where
                 volley: display_u8(volley_max),
                 max_hit,
                 rate: if intervals.is_empty() { 0 } else { rate },
-                poison: crossing_pulses[index],
+                poison: crossing_pulses[display.len()],
                 style: first.style,
                 floor_deep: display_u8(floor_deep),
                 bites: 0,

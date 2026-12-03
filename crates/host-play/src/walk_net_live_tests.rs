@@ -32,6 +32,9 @@ const POST_WALK_TIMEOUT: Duration = Duration::from_secs(45);
 const PRAYER_STABLE_TICKS: usize = 3;
 const POISON_DRAIN: &str = "~stat_drain hitpoints 12 0";
 const POISON_SEED: &str = "~poison 27";
+const FIRE_HP_BASE: i32 = 40;
+const FIRE_HP: i32 = 14;
+const SENTRY_ID: i32 = 96;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Case {
@@ -55,10 +58,9 @@ impl Case {
                 "setstat attack 1",
                 "setstat strength 1",
                 "setstat defence 1",
-                "setstat prayer 43",
-                "setstat hitpoints 20",
-                "give lobster 8",
-                POISON_DRAIN,
+                "setstat prayer 1",
+                "setstat hitpoints 40",
+                "~stat_drain hitpoints 26 0",
             ],
             Self::Protect => &[
                 "setstat attack 1",
@@ -82,24 +84,17 @@ impl Case {
 
     fn fixture(self, world: &nav_planner::world::NavWorld) -> Fixture {
         match self {
-            Self::Fire => group_crossing(world, "death-plateau-throwers"),
+            Self::Fire => fire_crossing(world),
             // White wolves are aggressive melee NPCs; low-combat account state
             // makes the server's ordinary hunt logic produce a prayer witness.
-            Self::Protect => npc_crossing(world, 96),
+            Self::Protect => npc_crossing(world, SENTRY_ID),
             Self::Poison => npc_crossing(world, 134),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-enum FixtureKey {
-    Npc(u16),
-    Group(nav_planner::zones::ZoneKey),
-}
-
 #[derive(Clone, Debug)]
 struct Fixture {
-    key: FixtureKey,
     zone_index: u16,
     npc_id: i32,
     kind_id: String,
@@ -112,15 +107,11 @@ struct Fixture {
 
 impl Fixture {
     fn matches_tile(&self, table: &nav_planner::zones::ZoneTable, tile: WorldTile) -> bool {
-        table.at(tile).any(|index| match self.key {
-            FixtureKey::Npc(expected) => index == expected,
-            FixtureKey::Group(expected) => table.key(index) == expected,
-        })
+        table.at(tile).any(|index| index == self.zone_index)
     }
 
     fn evidence(&self) -> Value {
         json!({
-            "key": format!("{:?}", self.key),
             "zone_index": self.zone_index,
             "npc_id": self.npc_id,
             "kind_id": self.kind_id,
@@ -309,22 +300,8 @@ fn npc_crossing(world: &nav_planner::world::NavWorld, npc_id: i32) -> Fixture {
                 let Ok(route_view) = nav_planner::producer::route_view(world, &route) else {
                     continue;
                 };
-                if route_crosses(route_view, table, FixtureKey::Npc(zone_index)) {
-                    return Fixture {
-                        key: FixtureKey::Npc(zone_index),
-                        zone_index,
-                        npc_id,
-                        kind_id: kind.id.to_string(),
-                        kind_label: kind.label.to_string(),
-                        bounds: [zone.min_x, zone.min_z, zone.max_x, zone.max_z],
-                        spawn: WorldTile {
-                            x: zone.spawn_x,
-                            z: zone.spawn_z,
-                            level,
-                        },
-                        origin,
-                        destination,
-                    };
+                if route_crosses(route_view, table, zone_index) {
+                    return npc_fixture(table, zone_index, origin, destination);
                 }
             }
         }
@@ -332,170 +309,102 @@ fn npc_crossing(world: &nav_planner::world::NavWorld, npc_id: i32) -> Fixture {
     panic!("R289 pack has no walk-only crossing for NPC {npc_id}")
 }
 
-fn group_crossing(world: &nav_planner::world::NavWorld, group_id: &str) -> Fixture {
-    let table = world
-        .graph
-        .zones
-        .as_ref()
-        .expect("R289 pack contains the content-derived zone table");
-    let group_key = table
-        .resolve(group_id)
-        .unwrap_or_else(|| panic!("R289 pack has no zone group {group_id}"));
-    let kinds = table.kinds();
-    let state = nav_planner::WorldState::empty().with_map_members(true);
-    let options = nav_planner::router::FindOptions {
-        zones: nav_planner::zones::ZoneExempt::all(),
-        ..Default::default()
-    };
-    for (index, zone) in table.zones().iter().enumerate() {
-        let zone_index = u16::try_from(index).expect("zone index fits the pack format");
-        if table.key(zone_index) != group_key || zone.level > 3 {
-            continue;
-        }
-        let Some(kind) = kinds.get(usize::from(zone.kind)) else {
-            continue;
-        };
-        let level = i32::from(zone.level);
-        for offset in -8..=8 {
-            let z = zone.spawn_z.saturating_add(offset);
-            let x = zone.spawn_x.saturating_add(offset);
-            for (origin, destination) in [
-                (
-                    WorldTile {
-                        x: zone.min_x.saturating_sub(1),
-                        z,
-                        level,
-                    },
-                    WorldTile {
-                        x: zone.max_x.saturating_add(1),
-                        z,
-                        level,
-                    },
-                ),
-                (
-                    WorldTile {
-                        x: zone.max_x.saturating_add(1),
-                        z,
-                        level,
-                    },
-                    WorldTile {
-                        x: zone.min_x.saturating_sub(1),
-                        z,
-                        level,
-                    },
-                ),
-                (
-                    WorldTile {
-                        x,
-                        z: zone.min_z.saturating_sub(1),
-                        level,
-                    },
-                    WorldTile {
-                        x,
-                        z: zone.max_z.saturating_add(1),
-                        level,
-                    },
-                ),
-                (
-                    WorldTile {
-                        x,
-                        z: zone.max_z.saturating_add(1),
-                        level,
-                    },
-                    WorldTile {
-                        x,
-                        z: zone.min_z.saturating_sub(1),
-                        level,
-                    },
-                ),
-            ] {
-                if fixture_tile_matches(table, FixtureKey::Group(group_key), origin)
-                    || fixture_tile_matches(table, FixtureKey::Group(group_key), destination)
-                {
-                    continue;
-                }
-                let Ok(route) = nav_planner::router::find_with(
-                    &world.collision,
-                    &world.graph,
-                    origin,
-                    destination,
-                    options,
-                    &state,
-                ) else {
-                    continue;
-                };
-                let Ok(route_view) = nav_planner::producer::route_view(world, &route) else {
-                    continue;
-                };
-                if route_crosses(route_view, table, FixtureKey::Group(group_key)) {
-                    return Fixture {
-                        key: FixtureKey::Group(group_key),
-                        zone_index,
-                        npc_id: kind.npc_id,
-                        kind_id: kind.id.to_string(),
-                        kind_label: kind.label.to_string(),
-                        bounds: [zone.min_x, zone.min_z, zone.max_x, zone.max_z],
-                        spawn: WorldTile {
-                            x: zone.spawn_x,
-                            z: zone.spawn_z,
-                            level,
-                        },
-                        origin,
-                        destination,
-                    };
-                }
-            }
-        }
+fn npc_fixture(
+    table: &nav_planner::zones::ZoneTable,
+    zone_index: u16,
+    origin: WorldTile,
+    destination: WorldTile,
+) -> Fixture {
+    let zone = &table.zones()[usize::from(zone_index)];
+    let kind = &table.kinds()[usize::from(zone.kind)];
+    Fixture {
+        zone_index,
+        npc_id: kind.npc_id,
+        kind_id: kind.id.to_string(),
+        kind_label: kind.label.to_string(),
+        bounds: [zone.min_x, zone.min_z, zone.max_x, zone.max_z],
+        spawn: WorldTile {
+            x: zone.spawn_x,
+            z: zone.spawn_z,
+            level: i32::from(zone.level),
+        },
+        origin,
+        destination,
     }
-    panic!("R289 pack zone group {group_id} has no walk-only crossing")
 }
 
-fn fixture_tile_matches(
-    table: &nav_planner::zones::ZoneTable,
-    key: FixtureKey,
-    tile: WorldTile,
-) -> bool {
-    table.at(tile).any(|index| match key {
-        FixtureKey::Npc(expected) => index == expected,
-        FixtureKey::Group(expected) => table.key(index) == expected,
-    })
+fn fire_crossing(world: &nav_planner::world::NavWorld) -> Fixture {
+    // Start in the desert wolves' priced pursuit envelope, outside their
+    // five-tile wander plus one-tile hunt reach (Npc.ts:702-710,993-1019).
+    // Only two wolves can acquire along the four-step diagonal. At three
+    // damage per wolf every four ticks (R289 desert_wolf; npc_combat_melee.rs2:
+    // 2-8,27-39), two attacks apiece still leave the seeded 14 HP alive.
+    let origin = WorldTile {
+        x: 3319,
+        z: 3062,
+        level: 0,
+    };
+    let destination = WorldTile {
+        x: 3315,
+        z: 3058,
+        ..origin
+    };
+    let spawn = WorldTile {
+        x: 3323,
+        z: 3055,
+        ..origin
+    };
+    let table = world.graph.zones.as_ref().expect("R289 zone table");
+    let zone_index = table
+        .at(spawn)
+        .find(|&index| {
+            let zone = &table.zones()[usize::from(index)];
+            zone.spawn_x == spawn.x
+                && zone.spawn_z == spawn.z
+                && table.kinds()[usize::from(zone.kind)].npc_id == 839
+        })
+        .expect("R289 eastern desert wolf");
+    npc_fixture(table, zone_index, origin, destination)
 }
 
 fn route_crosses(
     route: nav_planner::contract::RouteView<'_>,
     table: &nav_planner::zones::ZoneTable,
-    key: FixtureKey,
+    zone_index: u16,
 ) -> bool {
-    route.legs().any(|leg| match leg {
-        nav_planner::contract::LegView::Walk(tiles) => tiles
-            .iter()
-            .any(|tile| fixture_tile_matches(table, key, *tile)),
-        nav_planner::contract::LegView::Transport(edge) => {
-            fixture_tile_matches(table, key, edge.anchor())
-                || fixture_tile_matches(table, key, edge.landing())
-        }
+    route.legs().any(|leg| {
+        matches!(
+            leg,
+            nav_planner::contract::LegView::Walk(tiles)
+                if tiles.iter().any(|&tile| table.at(tile).any(|index| index == zone_index))
+        )
     })
 }
 
 fn seed_ready(case: Case, snapshot: &GameSnapshot) -> bool {
     let stat = |index| snapshot.stats().iter().find(|row| row.index == index);
-    let hp = stat(HP_STAT).map(|row| row.effective).unwrap_or_default();
+    let (hp_base, hp) = stat_value(snapshot, HP_STAT).unwrap_or_default();
     let prayer = stat(PRAYER_STAT);
     let defence = stat(DEFENCE_STAT);
     let attack = stat(0);
     let strength = stat(2);
     let lobsters = inventory_count(snapshot, LOBSTER_ID);
     let antipoison = inventory_count(snapshot, ANTIPOISON_ID);
-    let combat_stats_ready = prayer.is_some_and(|row| row.base >= 43 && row.effective > 0)
+    let prayer_base = if case == Case::Fire { 1 } else { 43 };
+    let combat_stats_ready = prayer.is_some_and(|row| row.base == prayer_base && row.effective > 0)
         && defence.is_some_and(|row| row.base == 1)
         && attack.is_some_and(|row| row.base == 1)
-        && strength.is_some_and(|row| row.base == 1)
-        && lobsters >= 8;
+        && strength.is_some_and(|row| row.base == 1);
     combat_stats_ready
         && match case {
-            Case::Fire => (8..=9).contains(&hp),
-            Case::Protect => hp >= 30,
-            Case::Poison => hp >= 18 && antipoison == 1,
+            // The 100-tick health regeneration may add one point after the drain.
+            Case::Fire => {
+                hp_base == FIRE_HP_BASE
+                    && (FIRE_HP..=FIRE_HP + 1).contains(&hp)
+                    && snapshot.inventory().is_empty()
+            }
+            Case::Protect => hp >= 30 && lobsters >= 8,
+            Case::Poison => hp >= 18 && lobsters >= 8 && antipoison == 1,
         }
 }
 
@@ -843,10 +752,11 @@ fn walk_request(
     target: WorldTile,
     required_after: api::quest_progress::EvidenceStamp,
 ) -> WalkRequest {
-    let (protect, food_guard, cure_guard, allow_food) = match (case, phase) {
-        (Case::Protect, Phase::First) => (true, true, false, true),
-        (Case::Poison, Phase::First) | (Case::Fire, Phase::First) => (false, true, false, true),
-        (Case::Poison, Phase::Cure) => (false, false, true, false),
+    let (protect, food_guard, cure_guard) = match (case, phase) {
+        (Case::Fire, Phase::First) => (false, false, false),
+        (Case::Protect, Phase::First) => (true, true, false),
+        (Case::Poison, Phase::First) => (false, true, false),
+        (Case::Poison, Phase::Cure) => (false, false, true),
         (Case::Fire | Case::Protect, Phase::Cure) => unreachable!("only poison has a cure leg"),
     };
     WalkRequest {
@@ -867,9 +777,10 @@ fn walk_request(
         food_guard,
         cure_guard,
         allow: WalkAllow {
-            prayer: true,
-            food: allow_food,
-            escape: false,
+            prayer: case != Case::Fire,
+            // The return leg may eat after the higher-priority cure.
+            food: case != Case::Fire,
+            escape: case == Case::Fire,
         },
         dialogue_prefer: None,
     }
@@ -1198,27 +1109,31 @@ fn field_i32(message: &str, name: &str) -> Option<i32> {
     value.parse().ok()
 }
 
-fn fire_log(logs: &[Value]) -> Option<&Value> {
-    logs.iter().find(|row| {
+fn fire_logs(logs: &[Value]) -> impl Iterator<Item = &Value> {
+    logs.iter().filter(|row| {
         row["message"]
             .as_str()
             .is_some_and(|message| message.starts_with("walk-net would-fire "))
     })
 }
 
+fn finite_fire(message: &str, hp_max: i32) -> bool {
+    field_i32(message, "hp=")
+        .zip(field_i32(message, "floor="))
+        .is_some_and(|(hp, floor)| hp > 0 && hp <= floor && floor <= hp_max)
+        && field_u64(message, "generation=").is_some()
+        && field_i32(message, "poison=") == Some(0)
+        && message.contains("reason=EscapeDisabled")
+}
+
 fn fire_route_is_stable(routes: &[Value], request_id: u64, generation: u64, tick: u32) -> bool {
-    let before = routes
-        .iter()
-        .filter(|route| {
-            route["request_id"].as_u64() == Some(request_id)
-                && route["generation"].as_u64() == Some(generation)
-        })
-        .filter(|route| {
-            route["observed_tick"]
+    let before = routes.iter().rfind(|route| {
+        route["request_id"].as_u64() == Some(request_id)
+            && route["generation"].as_u64() == Some(generation)
+            && route["observed_tick"]
                 .as_u64()
                 .is_some_and(|observed| observed <= u64::from(tick))
-        })
-        .next_back();
+    });
     let Some(before) = before else {
         return false;
     };
@@ -1523,7 +1438,7 @@ fn run_live(case: Case) {
         unpack_dir: Some(cache),
         #[cfg(feature = "test-support")]
         vault_path: Some(_home.join("vault-walk-net")),
-        nav_pack: Some(nav_pack.clone()),
+        nav_pack: Some(nav_pack),
         ..ProfileOptions::default()
     };
     let template = options
@@ -1732,28 +1647,23 @@ fn run_live(case: Case) {
         .cloned()
         .collect::<Vec<_>>();
 
-    let fire_rows = logs
-        .iter()
-        .filter(|row| {
-            row["message"]
-                .as_str()
-                .is_some_and(|message| message.starts_with("walk-net would-fire "))
-        })
-        .collect::<Vec<_>>();
-    let fire = fire_log(&logs);
-    let fire_event_proved = if case == Case::Fire {
-        fire.is_some_and(|row| {
+    let mut fire_rows = fire_logs(&logs);
+    let fire = fire_rows.next();
+    let fire_event_proved = case != Case::Fire
+        || (fire.is_some_and(|row| {
             let message = row["message"].as_str().unwrap_or_default();
-            let hp = field_i32(message, "hp=");
-            let floor = field_i32(message, "floor=");
-            let event_generation = field_u64(message, "generation=");
-            hp.zip(floor).is_some_and(|(hp, floor)| hp <= floor)
-                && event_generation.is_some()
-                && message.contains("reason=EscapeDisabled")
-        }) && fire_rows.len() == 1
-    } else {
-        true
-    };
+            let event_tick = field_u64(message, "tick=");
+            let event_hp = field_i32(message, "hp=").map(i64::from);
+            finite_fire(message, FIRE_HP_BASE)
+                && event_hp.is_some_and(|hp| hp >= i64::from(FIRE_HP))
+                && event_tick.is_some()
+                && samples.iter().any(|sample| {
+                    sample["tick"].as_u64() == event_tick
+                        && sample["hp_base"].as_i64() == Some(i64::from(FIRE_HP_BASE))
+                        && sample["hp"].as_i64() == event_hp
+                        && sample["lobsters"] == 0
+                })
+        }) && fire_rows.next().is_none());
     let fire_followed_route = if case == Case::Fire {
         let request_id = result_request_id(first_result.as_ref());
         let message = fire.and_then(|row| row["message"].as_str());
@@ -1849,7 +1759,15 @@ fn run_live(case: Case) {
             && eat_witness.is_some()
             && cure_witness.is_some()
             && postwalk_settled);
-    let fire_proved = case != Case::Fire || (fire_event_proved && fire_followed_route);
+    let fire_proved = case != Case::Fire
+        || (fire_event_proved
+            && fire_followed_route
+            && route_crossed_fixture(
+                &routes,
+                result_request_id(first_result.as_ref()).unwrap_or_default(),
+                &fixture,
+                world.as_ref(),
+            ));
     let outcome = no_start_error
         && !timed_out
         && capture_invalid.is_none()
@@ -1925,6 +1843,19 @@ fn run_live(case: Case) {
         case.name(),
         run_dir.display()
     );
+}
+
+#[test]
+fn fire_oracle_needs_a_finite_floor_at_or_above_live_hp() {
+    let event = |floor| {
+        format!(
+            "walk-net would-fire generation=4 tick=20 hp=14 floor={floor} eat_floor=18 poison=0 reason=EscapeDisabled"
+        )
+    };
+    assert!(finite_fire(&event(14), FIRE_HP_BASE));
+    for floor in [13, FIRE_HP_BASE + 1, i32::MAX] {
+        assert!(!finite_fire(&event(floor), FIRE_HP_BASE));
+    }
 }
 
 #[test]

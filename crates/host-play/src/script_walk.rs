@@ -938,10 +938,12 @@ fn net_route<'a>(
     let world = world?;
     let path = crate::admission::retained_bot_route_view(legacy, compact, world)?;
     let zones = nav_planner::producer::zones_view(world).ok().flatten()?;
+    let wilderness = nav_planner::producer::wilderness_view(world).ok()?;
     Some(NetRoute {
         path,
         assessment,
         zones,
+        wilderness,
     })
 }
 

@@ -324,6 +324,8 @@ pub struct CrossingGeom {
     pub retreat: u16,
     pub forward: u16,
     pub leg: u8,
+    /// Style credited by the assessment, independent of the display limit.
+    pub(super) pre_raise: Option<Style>,
 }
 impl CrossingGeom {
     pub const NONE: u16 = u16::MAX;

@@ -722,7 +722,8 @@ impl WalkGuard {
             pending_damage,
             movement_delay,
         );
-        let would_fire = hp > 0
+        let would_fire = matches!(input, WalkInput::Upkeep { .. })
+            && hp > 0
             && self.flags & FLAG_FIRE_RECORDED == 0
             && risk
                 .as_ref()
