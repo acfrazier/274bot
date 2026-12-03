@@ -99,7 +99,8 @@ label in its border. Everything is plain text as well as colour.
 | --- | --- |
 | Fleet | every profile in the saved Load order, loaded or not (a profile that is not loaded is dim, state `not loaded`): a header line `card: <card> · sort: <order> · N marked`, then `[x]` row mark, `>` cursor, `*` selected bot, world, lifecycle state; `/` filter; `N/M shown · marked K (H not shown)`; Load+login / Log out buttons. A click on the header's `card: …` part opens the card picker and a click on its `sort: …` part shows the next sort (the same as `c` and `s`). The panel's Fleet window, rail and Grid read the same rows, filter, order, marks and fleet card |
 | Overview | the selected bot's buttons (Log in, Log out, Remove, Settings, Loadouts, Manual walk), status rows (same `SlotStatus` + `RandomStatus` as the panel, including active world), the status pane's script, phase and reason rows (the same rows as the panel's Status card) and inventory / stats / nearest locs |
-| Map | packed collision dots, POIs, `@` here, remaining-walk `*`; Walk-confirm is `host_play::arm_walk_on`; Walk / Teleport / Group / Search buttons. Its info line shows `zones: avoided` or `zones: crossing (z)`. The catalogue is requested only while this tab is open. |
+| Map | packed collision dots, POIs, `@` here, remaining-walk `*`; Walk-confirm is `host_play::arm_walk_on`; Walk / Teleport / Group / Search buttons. Its info line shows `zones: avoided` or `zones: crossing (z)`. The catalogue is requested only while this tab is open. `v` cycles cells → radar → full-body radar → cells. |
+| Radar | phosphor PPI scope over the same collision: terrain traced faintly, the 3 s sweep lights terrain and NPC / player echoes that fade behind it, remaining route bright, the bot's blip with a heading tick at the centre. Pan and zoom keys are the map's. Braille dots; truecolor when `COLORTERM` is `truecolor` or `24bit`, else xterm-256 greens. The loop polls every 20 ms (the game's 50 fps cycle) only while the radar is visible. |
  | Script | Browse/Start/Pause/Stop/Load, Parameters, Reload, Start fleet / Stop fleet over the compiled native cards (Gatherer, Grinch, Quester, plus Sherlock in builds with the JS runtime) plus the same JS library as the panel; `$RS2B0T` / `--catalog` cards included ([script.md](script.md)). Sherlock is available only in builds with the JS runtime. Sherlock was meant to be native. In practice it became a port of the compatibility clue machine, so it needs the JS runtime build until the native clue rewrite replaces that machine. Sherlock itself never creates a V8 isolate. |
 | Chat | game chat ring and NPC dialogue Continue / Answer; a recording script's paint shows here instead (`p` toggles back), with its buttons as `[N] label` rows. A script that uses the standard paint-controls helper shows working **Pause** (reads **Resume** while paused) and **Stop** rows; they act on the bot whose paint is shown and are dimmed when the run cannot take them ([script.md](script.md)). An open dialogue marks the tab `Chat!` and the BOT line `DIALOGUE`. |
 | Logs | the shared structured log (same filters, search, follow, Save and session file as the panel); stderr holds 256 lines of at most 1 KiB (262,400 bytes in all, reserved before an entry is allocated); a longer entry becomes numbered `[i/n]` lines and is kept or dropped whole. A full or closed queue, sender-lock contention, writer startup failure, a write error or an entry still pending, or reserved later, when the 250 ms exit wait ends drops an entry, counted in the header shown in the header |
@@ -135,6 +136,25 @@ it (you, an earlier run that left it on, or another program copy): it says
 opened or could not be opened or written, also after it had been writing. The
 failure leaves with the same 15 seconds, and nothing replaces it.
 
+## Vector demo
+
+`tui-play --vector-demo [--vector-scene 1-4]` runs the phosphor engine on
+its own (no vault, no login, no server): a spinning cube, a Lissajous
+figure, a starfield and a stroke-font title, auto-advancing every 8 s
+until the first key. Space / arrows / `1`-`4` pick a scene, `j` beam
+jitter, `b` bloom, `+` / `-` persistence, `q` / Esc quit. The demo cannot
+be combined with `--live`.
+
+`tui-play --vector-demo --vector-models` (or `--vector-models` alone)
+resolves the same `--profile` / `--cache` / `--unpack` flags as the
+operator panel, injects the local `models.bin` snapshot, and spins decoded
+NPC cache models as Battlezone-style wireframes: only creases, mesh
+boundaries and silhouettes are stroked, with back faces culled. It never
+logs in or opens a vault. Attract mode cycles the curated NPCs every 8 s;
+Space / arrows pick the next model. The status line is `Name Nf Ne`.
+NPCs whose geometry is missing from the snapshot (OnDemand-only) are
+skipped.
+
 ## Keys
 
 One routing model: an open popup or overlay takes every key (the Script
@@ -159,7 +179,7 @@ is global, and moving the fleet cursor never changes the selected bot.
 | rs2b0t import (palette **Import rs2b0t profiles…**) | type the path of rs2b0t's `rs2b0t-profiles.json`, `Enter` previews; in the preview `o` switches Skip/Overwrite for existing profiles, `u` (when the file has accounts the 289 client cannot log in with) imports those too or leaves them out, `Enter`/`y` imports, `Esc` goes back; in the report `d` asks to delete the export file (`y` deletes, `n` keeps; offered only once every chosen account is confirmed saved), `Esc` closes. See [vault.md](vault.md#importing-profiles-from-rs2b0t) |
 | New profile (`N` in the Fleet pane, palette **New profile**, or an empty vault at start) | type the username, `Tab` (or `Enter`) moves to the password, type the account's own password (shown only as a mask), `Enter` saves the profile and loads, logs in and focuses it; a refusal or a failed write shows in the form and keeps the typed draft; `Esc` closes without saving (it waits while a save is being written) |
 | Overview | `i` Log in, `u` Log out, `x` Remove…, `o` settings, `l` loadouts, `w` Manual walk, `n` Got it (background-bots notice) |
-| Map | arrows / `hjkl` pan, `+` `-` zoom, `Enter` select centre then Walk, `/` search (name or `x,z,plane`; with no text it lists the map's towns, the same place labels and order as the panel's **Towns**, Up/Down and `Enter` pick one), PgUp PgDn `0`-`3` plane, `d` `c` `r` dots / collision / reach layers, `w` wilderness overlay (persisted as `nav.show_special_areas` in the shared panel UI settings), `z` route through danger zones for this Map open (superseded while Danger routing is Always), `g` group send, `Space` select the selected bot for the group, `t` teleport (local), `R` recenter, `Esc` clear selection, then back |
+| Map | arrows / `hjkl` pan, `+` `-` zoom, `v` cells / radar / full radar, `Enter` select centre then Walk, `/` search (name or `x,z,plane`; with no text it lists the map's towns, the same place labels and order as the panel's **Towns**, Up/Down and `Enter` pick one), PgUp PgDn `0`-`3` plane, `d` `c` `r` dots / collision / reach layers, `w` wilderness overlay (persisted as `nav.show_special_areas` in the shared panel UI settings), `z` route through danger zones for this Map open (superseded while Danger routing is Always), `g` group send, `Space` select the selected bot for the group, `t` teleport (local), `R` recenter, `Esc` clear selection, then back |
 | Script | `b` Browse, `t` Start, `P` Pause/Resume, `e` Stop, `f` Load, `v` Parameters, `R` Reload/Confirm, `C` Cancel, `T` Start fleet (the fleet plan), `E` Stop fleet; in Browse, Up/Down pick and `Enter` or `Esc` close it (the pick stays for `t`); in Parameters, `Space` steps through an option's choices and `Enter` opens its choice list (searchable past 16 options) |
 | Chat | arrows / `j` `k` choose, `Space` / `Enter` continue or answer, `1`-`9` script paint buttons, `p` paint / game chat |
 | Logs, log drawer | `/` search, `v` level, `s` source, `b` scope, `f` follow, arrows PgUp PgDn Home End scroll, `w` save, `F` session file |

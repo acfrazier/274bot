@@ -13,7 +13,7 @@ use ratatui::Frame;
 use frontend_core::views::script_status_label;
 use frontend_core::{state_label, Phase};
 
-use crate::app::TuiApp;
+use crate::app::{MapMode, TuiApp};
 use crate::commands::{shortcut, Command};
 use crate::fleet::FleetTable;
 use crate::layout::{shell_rects, Pane, Screen, SizeClass, Tab};
@@ -112,6 +112,8 @@ impl TuiApp {
         // The fleet-wide capacity warning sits above the header on every
         // screen, wrapped so it is never cut off; the shell takes the rest.
         let full = frame.area();
+        // A radar scope only exists when this frame actually paints one.
+        self.radar.scope = Rect::default();
         let banner_h = self
             .capacity
             .as_deref()
@@ -531,6 +533,13 @@ impl TuiApp {
     /// Large: the selected bot's status and chat beside the detail tab
     /// (whichever the tab itself is not showing).
     fn draw_side(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        if self.screen == Screen::Map && self.map_mode == MapMode::RadarFull {
+            // Full-body radar keeps chat, like the old scope layout, but
+            // gives the status rows to the scope.
+            self.chat_area = area;
+            self.draw_chat(frame, area);
+            return;
+        }
         match self.screen {
             Screen::Overview => {
                 self.chat_area = area;

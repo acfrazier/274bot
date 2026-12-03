@@ -37,7 +37,7 @@ use nav_planner::world::NavWorld;
 use crate::chat::{chat_modal_open, Chat, ChatAction, ChatState, ChatView};
 use crate::commands::{script_command, Command, Unavailable};
 use crate::fleet::FleetState;
-use crate::layout::{Pane, Regions, Screen};
+use crate::layout::{Pane, Regions, Screen, SizeClass};
 use crate::loadouts::{LoadoutsPane, LoadoutsState};
 use crate::map::{Map, MapAction, MapView, ObservedMark, ZOOMS};
 use crate::overlay::Modal;
@@ -48,6 +48,34 @@ use crate::script_shape::{card_selection, BrowseCard, ScriptClick, ScriptPane};
 use crate::servers::{ServersPane, ServersState};
 use crate::settings::{SettingsEdit, SettingsState};
 use crate::status::StatusPane;
+use crate::vector::radar::{view_centre, RadarState, RadarView};
+
+/// What the WalkTo pane shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MapMode {
+    /// The walkable-tile cell map.
+    #[default]
+    Cells,
+    /// The phosphor radar in the map pane.
+    Radar,
+    /// The radar without the map buttons/legend, and with status hidden.
+    RadarFull,
+}
+
+impl MapMode {
+    /// `v`: cells → radar → full-body radar → cells.
+    pub fn next(self) -> Self {
+        match self {
+            MapMode::Cells => MapMode::Radar,
+            MapMode::Radar => MapMode::RadarFull,
+            MapMode::RadarFull => MapMode::Cells,
+        }
+    }
+
+    pub fn is_radar(self) -> bool {
+        self != MapMode::Cells
+    }
+}
 
 #[cfg(any(feature = "js", feature = "luau"))]
 fn default_catalog_browse_dir() -> std::path::PathBuf {
@@ -523,6 +551,11 @@ pub struct TuiApp {
     pub map_reach: Option<Arc<[u64]>>,
     /// Drawing state for the map widget (pan, plane and optional layers).
     pub map: MapView,
+    /// Cell map, pane radar, or full-body radar (`v` in the Map pane).
+    pub map_mode: MapMode,
+    /// Phosphor, outline cache, and actor samples for radar mode. Allocated
+    /// lazily on the first radar paint.
+    pub radar: RadarState,
     /// Shared host selection/action model. The TUI owns only this one
     /// application view, never a model per bot.
     pub map_model: WalkMap,
@@ -746,6 +779,8 @@ impl TuiApp {
             world: None,
             map_reach: None,
             map: MapView::new(),
+            map_mode: MapMode::Cells,
+            radar: RadarState::default(),
             map_model: WalkMap::new(),
             map_active: false,
             here: None,
@@ -1646,10 +1681,29 @@ impl TuiApp {
         self.map_search_results.clear();
     }
 
+    /// Whether the animated radar is actually on screen. Toggling `v` in
+    /// the Map pane keeps its mode when another tab is selected, but the
+    /// hidden scope must cost nothing. A zero-sized pane or a missing
+    /// collision world has no scope, so it does not poll or copy actors.
+    pub fn radar_visible(&self) -> bool {
+        let compact_fleet =
+            self.regions.class == SizeClass::Compact && self.key_focus == Pane::Fleet;
+        self.map_active
+            && self.screen == Screen::Map
+            && self.map_mode.is_radar()
+            && !compact_fleet
+            && self.world.is_some()
+            && !self.radar.scope.is_empty()
+    }
+
     /// The Map tab's own keys (after the router tried the `MAP_KEYS`
     /// commands and Esc-to-leave): plane, diagnostic layers, the group
     /// toggle for the selected bot, one-shot zone crossing, Enter select/confirm, pan and zoom.
     pub(crate) fn map_pane_key(&mut self, key: KeyEvent) -> AppAction {
+        if matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V')) {
+            self.map_mode = self.map_mode.next();
+            return AppAction::None;
+        }
         match key.code {
             KeyCode::PageUp => self.set_map_plane(self.map.plane.saturating_add(1)),
             KeyCode::PageDown => self.set_map_plane(self.map.plane.saturating_sub(1)),
@@ -2435,6 +2489,54 @@ impl TuiApp {
         frame.render_widget(pane, frame.area());
     }
 
+    /// Search and pending-selection feedback for full-body radar, which
+    /// hides the normal Map status/legend block but must not hide input.
+    fn radar_info_lines(&self) -> Vec<Line<'static>> {
+        let mut info = Vec::new();
+        if let Some(selected) = self.map.selection {
+            info.push(Line::from(format!(
+                "selected: {},{},{}",
+                selected.x, selected.z, selected.level
+            )));
+        }
+        if self.map_search_open {
+            let mut line = format!("/{}", self.map_search);
+            if self.map_search.is_empty() {
+                line.push_str("  ");
+                line.push_str(WALK_TOWNS_TITLE);
+            }
+            if let Some(row) = self
+                .map_search_results
+                .get(self.map_search_sel)
+                .and_then(|&index| self.search_hit_label(index))
+            {
+                line.push_str(&format!(
+                    "  > {row}  {}/{}",
+                    self.map_search_sel + 1,
+                    self.map_search_results.len()
+                ));
+            } else if self.map_search.is_empty() {
+                if let Some(reason) = walk_towns_unavailable(self.map_catalogue.as_deref()) {
+                    line.push_str(": ");
+                    line.push_str(reason);
+                }
+            }
+            info.push(Line::from(line));
+        } else if !self.map_search_results.is_empty() {
+            let rows = self
+                .map_search_results
+                .iter()
+                .take(2)
+                .filter_map(|&index| self.search_hit_label(index))
+                .collect::<Vec<_>>()
+                .join("  ");
+            if !rows.is_empty() {
+                info.push(Line::from(format!("POI: {rows}")));
+            }
+        }
+        info
+    }
+
     pub(crate) fn draw_map(&mut self, frame: &mut Frame<'_>, area: Rect) {
         if !self.map_active {
             let block = Block::default()
@@ -2445,32 +2547,100 @@ impl TuiApp {
         }
         self.refresh_walk_permissions();
         self.sync_walk_label();
+        let full = self.map_mode == MapMode::RadarFull;
+        let mode_label = match self.map_mode {
+            MapMode::Cells => "cells",
+            MapMode::Radar => "radar",
+            MapMode::RadarFull => "radar full",
+        };
         let title = format!(
-            "Map · plane {} · {:?} · {} · arrows/hjkl pan · +/- zoom · / search",
+            "Map · plane {} · {:?} · {} · {} · arrows/hjkl pan · +/- zoom · v view",
             self.map.plane,
             self.map_catalogue_status,
-            self.walk_send.walk_label()
+            self.walk_send.walk_label(),
+            mode_label
         );
         let block = Block::default().borders(Borders::ALL).title(title);
         let inner = block.inner(area);
         frame.render_widget(block, area);
-        let [map_area, button_area, info_area] = Layout::vertical([
-            Constraint::Min(1),
-            Constraint::Length(inner.height.min(1)),
-            // Shared permission copy wraps; keep the legend and observations visible.
-            Constraint::Length(inner.height.saturating_sub(2).min(9)),
-        ])
-        .areas(inner);
-        self.regions.map = map_area;
-        self.draw_map_buttons(frame.buffer_mut(), button_area);
+        let radar_info = if full {
+            self.radar_info_lines()
+        } else {
+            Vec::new()
+        };
+        let full_info_h = if full {
+            (radar_info.len() as u16)
+                .min(6)
+                .min(inner.height.saturating_sub(1))
+        } else {
+            0
+        };
+        let (map_area, button_area, info_area) = if full {
+            if full_info_h > 0 {
+                let [map_area, info_area] =
+                    Layout::vertical([Constraint::Min(1), Constraint::Length(full_info_h)])
+                        .areas(inner);
+                (map_area, Rect::default(), info_area)
+            } else {
+                (inner, Rect::default(), Rect::default())
+            }
+        } else {
+            let [map_area, button_area, info_area] = Layout::vertical([
+                Constraint::Min(1),
+                Constraint::Length(inner.height.min(1)),
+                // Shared permission copy wraps; keep the legend and observations visible.
+                Constraint::Length(inner.height.saturating_sub(2).min(9)),
+            ])
+            .areas(inner);
+            (map_area, button_area, info_area)
+        };
+        self.regions.map = if self.map_mode.is_radar() {
+            Rect::default()
+        } else {
+            map_area
+        };
+        if !full {
+            self.draw_map_buttons(frame.buffer_mut(), button_area);
+        }
 
-        let observed = self.observed_marks();
         let catalogue = self.map_catalogue.clone();
         let poi_count = catalogue
             .as_ref()
             .map(|c| c.entries().len())
             .unwrap_or(self.map_pois.len());
-        if let Some(world) = self.world.clone() {
+        if self.map_mode.is_radar() {
+            self.radar.scope = Rect::default();
+            let block = Block::default().borders(Borders::ALL).title("radar");
+            let scope = block.inner(map_area);
+            frame.render_widget(block, map_area);
+            if let Some(world) = self.world.clone() {
+                let level = i32::from(self.map.plane);
+                let mut centre = view_centre(self.here, self.map.pan);
+                centre.level = level;
+                let selection = self.map.selection.map(|tile| WorldTile {
+                    x: tile.x,
+                    z: tile.z,
+                    level: tile.level,
+                });
+                self.radar.scope = scope;
+                self.radar.paint(
+                    frame.buffer_mut(),
+                    scope,
+                    &world,
+                    RadarView {
+                        here: self.here,
+                        route: self.route.as_deref(),
+                        centre,
+                        zoom: self.map.zoom,
+                        selection,
+                    },
+                );
+            } else {
+                Paragraph::new("collision unavailable (nav pack not loaded)")
+                    .render(scope, frame.buffer_mut());
+            }
+        } else if let Some(world) = self.world.clone() {
+            let observed = self.observed_marks();
             let mut map = Map::new(&world, &mut self.map, |_| {})
                 .reach(self.map_reach.as_deref())
                 .selected_poi(self.map_poi_sel)
@@ -2490,6 +2660,14 @@ impl TuiApp {
         } else {
             Paragraph::new("collision unavailable (nav pack not loaded)")
                 .render(map_area, frame.buffer_mut());
+        }
+        if full {
+            if !radar_info.is_empty() {
+                Paragraph::new(radar_info)
+                    .wrap(Wrap { trim: true })
+                    .render(info_area, frame.buffer_mut());
+            }
+            return;
         }
 
         let send = match self.walk_send.mode {
@@ -2812,5 +2990,162 @@ impl TuiApp {
             .with_native_status(native)
             .with_walk_risk(self.focused_detail().and_then(|detail| detail.walk_risk()));
         frame.render_widget(pane, area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use api::snapshot::WorldTile;
+    use client::dash3d::CollisionFlag;
+    use nav_planner::collision::{pack_walk, WorldCollision};
+    use nav_planner::transport::TransportGraph;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+    fn two_plane_world() -> NavWorld {
+        let width = 24;
+        let height = 24;
+        let mut flags = vec![0_u32; 4 * width * height];
+        for z in 4..8 {
+            for x in 4..8 {
+                flags[z * width + x] |= CollisionFlag::WALK_SCENERY as u32;
+            }
+        }
+        let plane1 = width * height;
+        for z in 4..8 {
+            for x in 14..18 {
+                flags[plane1 + z * width + x] |= CollisionFlag::WALK_SCENERY as u32;
+            }
+        }
+        let (walk, blocked) = pack_walk(&flags);
+        NavWorld::from_parts(
+            WorldCollision {
+                origin: WorldTile {
+                    x: 0,
+                    z: 0,
+                    level: 0,
+                },
+                width,
+                height,
+                walk,
+                blocked,
+                flags: None,
+            },
+            TransportGraph::default(),
+            Vec::new(),
+        )
+    }
+
+    fn app_with_world() -> TuiApp {
+        let mut app = TuiApp::new("radar test");
+        app.world = Some(Arc::new(two_plane_world()));
+        app.map_active = true;
+        app.screen = Screen::Map;
+        app.key_focus = Pane::Detail;
+        app.here = Some(WorldTile {
+            x: 6,
+            z: 6,
+            level: 0,
+        });
+        app.map.zoom = ZOOMS.len() - 1;
+        app
+    }
+
+    fn buffer_text(buffer: &ratatui::buffer::Buffer) -> String {
+        buffer.content().iter().map(|cell| cell.symbol()).collect()
+    }
+
+    #[test]
+    fn radar_uses_the_selected_plane_for_terrain() {
+        let mut app = app_with_world();
+        app.map.plane = 1;
+        app.map_mode = MapMode::Radar;
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+
+        let segments = app.radar.outlines.segments();
+        assert!(!segments.is_empty(), "the plane-1 obstacle must be traced");
+        assert!(
+            segments.iter().all(|s| s.x0 >= 13.0 && s.x1 >= 13.0),
+            "radar must use the selected plane, not the bot's plane: {segments:?}"
+        );
+        assert!(app.radar_visible());
+    }
+
+    #[test]
+    fn full_radar_keeps_search_and_selection_visible() {
+        let mut app = app_with_world();
+        app.map_mode = MapMode::RadarFull;
+        app.map.selection = Some(Tile {
+            x: 16,
+            z: 16,
+            level: 1,
+        });
+        app.map_search_open = true;
+        app.map_search = "16,16,1".into();
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+
+        let text = buffer_text(terminal.backend().buffer());
+        assert!(text.contains("/16,16,1"), "full radar hid search: {text:?}");
+        assert!(
+            text.contains("selected: 16,16,1"),
+            "full radar hid the pending selection: {text:?}"
+        );
+    }
+
+    #[test]
+    fn radar_visibility_requires_a_drawable_scope() {
+        let mut app = app_with_world();
+        app.map_mode = MapMode::Radar;
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        assert!(app.radar_visible());
+
+        let mut tiny = Terminal::new(TestBackend::new(1, 1)).unwrap();
+        tiny.draw(|frame| app.draw(frame)).unwrap();
+        assert!(!app.radar_visible(), "a 1x1 pane has no radar scope");
+
+        let mut zero = Terminal::new(TestBackend::new(0, 0)).unwrap();
+        zero.draw(|frame| app.draw(frame)).unwrap();
+        assert!(!app.radar_visible(), "a 0x0 pane has no radar scope");
+
+        app.world = None;
+        let mut no_world = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        no_world.draw(|frame| app.draw(frame)).unwrap();
+        assert!(!app.radar_visible(), "no collision world means no scope");
+    }
+
+    #[test]
+    fn switching_planes_clears_old_floor_and_hides_off_plane_self() {
+        let mut app = app_with_world();
+        app.map_mode = MapMode::Radar;
+        app.map.plane = 0;
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+
+        let phosphor = app.radar.phosphor.as_ref().unwrap();
+        let (cx, cy) = phosphor.ndc_to_dot(0.0, 0.0);
+        let (cx, cy) = (cx.round() as usize, cy.round() as usize);
+        assert!(
+            phosphor.intensity_at_dot(cx, cy) > 0.0,
+            "the plane-0 bot and wall must light the centre"
+        );
+
+        app.map.plane = 1;
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let phosphor = app.radar.phosphor.as_ref().unwrap();
+        assert_eq!(
+            phosphor.intensity_at_dot(cx, cy),
+            0.0,
+            "switching planes must clear old-floor strokes and the off-plane self"
+        );
+        let segments = app.radar.outlines.segments();
+        assert!(!segments.is_empty(), "the plane-1 obstacle must be traced");
+        assert!(
+            segments.iter().all(|s| s.x0 >= 13.0 && s.x1 >= 13.0),
+            "plane switching must not keep plane-0 contours: {segments:?}"
+        );
     }
 }

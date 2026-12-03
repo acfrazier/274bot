@@ -37,6 +37,12 @@ pub struct Args {
     /// map bundle (catalogue and terrain) for `--revision`, `--cache` and
     /// `--unpack` under `OUT` and exit.
     pub map_bundle: Option<PathBuf>,
+    /// `--vector-demo`: standalone phosphor scenes, no vault/login/server.
+    pub vector_demo: bool,
+    /// `--vector-scene N`: starting demo scene (`1..=4`).
+    pub vector_scene: Option<u8>,
+    /// `--vector-models`: NPC cache-model wireframes (implies the demo).
+    pub vector_models: bool,
 }
 
 const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|289] \
@@ -44,6 +50,7 @@ const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|2
          [--engine DIR] [--cache DIR] [--unpack DIR] [--nav-pack PATH] [--nav-flags PATH] \
          [--content DIR] [--catalog DIR] [--cache-manifest DIR] [--vault-pass-stdin] \
          [--world N] [--live script_<name> [--catalog-core | --pair-core] | --live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--user USER]... \
+         [--vector-demo [--vector-scene 1-4] | --vector-models] \
          (default user: first profile in saved order)\n\
          release packaging: tui-play --map-bundle OUT --revision 274|289 --cache JAG_DIR \
          --unpack SNAPSHOT_ROOT (bakes the shipped WalkTo map bundle into OUT/map/<revision>)";
@@ -141,6 +148,9 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
         catalog_core,
         pair_core,
         map_bundle: None,
+        vector_demo: false,
+        vector_scene: None,
+        vector_models: false,
     };
     let mut core_flags: Option<(bool, bool)> = None;
     let mut it = rest.into_iter();
@@ -163,6 +173,21 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
             "--map-bundle" => {
                 parsed.map_bundle = Some(PathBuf::from(need_value(&mut it, "--map-bundle")?))
             }
+            "--vector-demo" => parsed.vector_demo = true,
+            "--vector-models" => {
+                parsed.vector_models = true;
+                parsed.vector_demo = true;
+            }
+            "--vector-scene" => {
+                let value = need_value(&mut it, "--vector-scene")?;
+                parsed.vector_scene = Some(
+                    value
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|n| (1..=4).contains(n))
+                        .ok_or_else(|| "tui-play: --vector-scene needs 1, 2, 3 or 4".to_string())?,
+                );
+            }
             "--catalog-core" => core_flags.get_or_insert((false, false)).0 = true,
             "--pair-core" => core_flags.get_or_insert((false, false)).1 = true,
             "--help" | "-h" => return Err("usage".into()),
@@ -180,16 +205,23 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
             || parsed.pair_core
             || parsed.map_bundle.is_some()
             || parsed.pass_stdin
+            || parsed.vector_demo
             || !parsed.users.is_empty())
     {
         return Err(
-            "tui-play: --live-file cannot combine with --live, --catalog-core, --pair-core, --map-bundle, --vault-pass-stdin or --user".into(),
+            "tui-play: --live-file cannot combine with --live, --catalog-core, --pair-core, --map-bundle, --vault-pass-stdin, --vector-demo, --vector-models or --user".into(),
         );
     }
     if (parsed.catalog_core || parsed.pair_core) && parsed.live.is_none() {
         return Err(
             "tui-play: --catalog-core/--pair-core qualify a --live script_<name> run".into(),
         );
+    }
+    if parsed.vector_demo && parsed.live.is_some() {
+        return Err("tui-play: --vector-demo / --vector-models cannot run with --live".into());
+    }
+    if parsed.vector_models && parsed.vector_scene.is_some() {
+        return Err("tui-play: --vector-scene picks a demo scene, not a model".into());
     }
     if parsed.map_bundle.is_some()
         && (!parsed.profile.has_revision()

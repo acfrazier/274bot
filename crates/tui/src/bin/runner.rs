@@ -64,7 +64,7 @@ fn unknown_profile_error(name: &str) -> String {
     )
 }
 
-fn wait_for_server_roster(
+pub(super) fn wait_for_server_roster(
     service: &frontend_core::launch::LocalStateService,
 ) -> Result<frontend_core::launch::ServerRoster, frontend_core::launch::ServerRosterError> {
     match service.server_roster() {
