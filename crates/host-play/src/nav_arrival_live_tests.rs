@@ -1,8 +1,10 @@
 //! Ignored live proof that a native Walk settles with its retained receipt.
 //!
 //! Run with `NAV_ARRIVAL_SCENARIO` set to `return`, `yew`, `tower-top`,
-//! `tower-basement`, `lumbridge-door`, or `gnome-maze`. Each run requires the
-//! copied cache and the caller-supplied throwaway HOME under `BOT_EVIDENCE_DIR`.
+//! `tower-basement`, `lumbridge-door`, `gnome-maze`, or `admission-immune`.
+//! Each run requires the copied cache and throwaway HOME under `BOT_EVIDENCE_DIR`.
+//! The immunity cell crosses the pack's first kind-134 zone before and after a
+//! real antipoison drink, without seeding poison or an NPC.
 //! Lumbridge door, tower top and gnome maze observe the tutorial skip before
 //! seeding. Tower top and gnome maze relog to restore the item tabs. Gnome maze
 //! proves 80 Hitpoints, 40 Defence and six lobsters before Start. Its real danger
@@ -83,6 +85,7 @@ const GNOME_MAZE_TARGET: WorldTile = WorldTile {
     level: 0,
 };
 const SETUP_TIMEOUT: Duration = Duration::from_secs(180);
+const ANTIPOISON_ID: i32 = 179;
 const WALK_TIMEOUT: Duration = Duration::from_secs(12 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +96,7 @@ enum Scenario {
     TowerBasement,
     LumbridgeDoor,
     GnomeMaze,
+    AdmissionImmune,
 }
 
 impl Scenario {
@@ -104,6 +108,7 @@ impl Scenario {
             Ok("tower-basement") => Self::TowerBasement,
             Ok("lumbridge-door") => Self::LumbridgeDoor,
             Ok("gnome-maze") => Self::GnomeMaze,
+            Ok("admission-immune") => Self::AdmissionImmune,
             other => panic!("unknown NAV_ARRIVAL_SCENARIO: {other:?}"),
         }
     }
@@ -116,6 +121,7 @@ impl Scenario {
             Self::TowerBasement => "tower-basement",
             Self::LumbridgeDoor => "lumbridge-door",
             Self::GnomeMaze => "gnome-maze",
+            Self::AdmissionImmune => "admission-immune",
         }
     }
 
@@ -138,6 +144,11 @@ impl Scenario {
             // Ordinary closed door 1533 at 0_50_50_38_10.
             Self::LumbridgeDoor => LUMBRIDGE_DOOR_START,
             Self::GnomeMaze => GNOME_MAZE_START,
+            Self::AdmissionImmune => WorldTile {
+                x: MAINLAND.0,
+                z: MAINLAND.1,
+                level: MAINLAND.2,
+            },
         }
     }
 }
@@ -281,7 +292,9 @@ struct LiveState {
     gnome_initial_facts: Option<Value>,
     gnome_ready_facts: Option<Value>,
     gnome_start_facts: Option<Value>,
+    seed: Option<WorldTile>,
     target: Option<WalkSpec>,
+    admission_immune: Option<AdmissionImmuneState>,
     scene: SceneProof,
     walk_started: bool,
     start_error: Option<String>,
@@ -335,7 +348,782 @@ impl Script for NativeWalkScript {
 struct RouteSample {
     request_id: u64,
     generation: u64,
-    route: nav_planner::router::Route,
+    route: crate::walk_plan::RoutePath,
+}
+#[derive(Default)]
+struct AdmissionImmuneState {
+    dose_seeded: bool,
+    drink_requested: bool,
+    drink_sent: bool,
+    drink_error: Option<String>,
+    drink_line_tick: Option<u32>,
+    immune_walk_ready: bool,
+    first_result: Option<Result<WalkReceipt, ActionError>>,
+    second_result: Option<Result<WalkReceipt, ActionError>>,
+    start_error: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct ImmuneFixture {
+    zone_index: u16,
+    zone_npc_id: i32,
+    zone_spawn: WorldTile,
+    zone_bounds: [i32; 4],
+    origin: WorldTile,
+    destination: WorldTile,
+}
+
+fn route_crosses_zone(
+    route: nav_planner::contract::RouteView<'_>,
+    table: &nav_planner::zones::ZoneTable,
+    zone_index: u16,
+) -> bool {
+    let mut crosses = false;
+    for leg in route.legs() {
+        let Some(tiles) = leg.walk_tiles() else {
+            return false;
+        };
+        crosses = crosses
+            || tiles
+                .iter()
+                .any(|tile| table.at(*tile).any(|index| index == zone_index));
+    }
+    crosses
+}
+
+fn first_kind_134_fixture(world: &nav_planner::world::NavWorld) -> ImmuneFixture {
+    let table = world
+        .graph
+        .zones
+        .as_ref()
+        .expect("R289 pack contains the content-derived zone table");
+    let kinds = table.kinds();
+    let (index, zone) = table
+        .zones()
+        .iter()
+        .enumerate()
+        .find(|(_, zone)| {
+            kinds
+                .get(usize::from(zone.kind))
+                .is_some_and(|kind| kind.npc_id == 134)
+        })
+        .expect("R289 pack contains a kind-134 poison zone");
+    let zone_index = u16::try_from(index).expect("zone index fits the pack format");
+    assert!(zone.level <= 3, "kind-134 zone has a world plane");
+    let level = i32::from(zone.level);
+    let state = nav_planner::WorldState::empty().with_map_members(true);
+    let options = nav_planner::router::FindOptions {
+        zones: nav_planner::zones::ZoneExempt::all(),
+        ..Default::default()
+    };
+    for offset in -8..=8 {
+        let z = zone.spawn_z.saturating_add(offset);
+        let x = zone.spawn_x.saturating_add(offset);
+        for (origin, destination) in [
+            (
+                WorldTile {
+                    x: zone.min_x.saturating_sub(1),
+                    z,
+                    level,
+                },
+                WorldTile {
+                    x: zone.max_x.saturating_add(1),
+                    z,
+                    level,
+                },
+            ),
+            (
+                WorldTile {
+                    x: zone.max_x.saturating_add(1),
+                    z,
+                    level,
+                },
+                WorldTile {
+                    x: zone.min_x.saturating_sub(1),
+                    z,
+                    level,
+                },
+            ),
+            (
+                WorldTile {
+                    x,
+                    z: zone.min_z.saturating_sub(1),
+                    level,
+                },
+                WorldTile {
+                    x,
+                    z: zone.max_z.saturating_add(1),
+                    level,
+                },
+            ),
+            (
+                WorldTile {
+                    x,
+                    z: zone.max_z.saturating_add(1),
+                    level,
+                },
+                WorldTile {
+                    x,
+                    z: zone.min_z.saturating_sub(1),
+                    level,
+                },
+            ),
+        ] {
+            if table.at(origin).any(|index| index == zone_index)
+                || table.at(destination).any(|index| index == zone_index)
+            {
+                continue;
+            }
+            let Ok(route) = nav_planner::router::find_with(
+                &world.collision,
+                &world.graph,
+                origin,
+                destination,
+                options,
+                &state,
+            ) else {
+                continue;
+            };
+            let Ok(route) = nav_planner::producer::route_view(world, &route) else {
+                continue;
+            };
+            if route_crosses_zone(route, table, zone_index) {
+                return ImmuneFixture {
+                    zone_index,
+                    zone_npc_id: kinds[usize::from(zone.kind)].npc_id,
+                    zone_spawn: WorldTile {
+                        x: zone.spawn_x,
+                        z: zone.spawn_z,
+                        level,
+                    },
+                    zone_bounds: [zone.min_x, zone.min_z, zone.max_x, zone.max_z],
+                    origin,
+                    destination,
+                };
+            }
+        }
+    }
+    panic!("first kind-134 zone {zone_index} has no walk-only crossing in its spawn neighborhood")
+}
+
+#[derive(Default)]
+struct ImmuneNavLines(std::sync::Mutex<Vec<Value>>);
+
+static IMMUNE_NAV_LINES: ImmuneNavLines = ImmuneNavLines(std::sync::Mutex::new(Vec::new()));
+static IMMUNE_NAV_INSTALL: std::sync::Once = std::sync::Once::new();
+
+impl api::hostlog::Sink for ImmuneNavLines {
+    fn record(&self, record: &api::hostlog::Record<'_>) {
+        if matches!(record.source, api::hostlog::Source::Nav) {
+            self.0.lock().unwrap().push(json!({
+                "slot": record.slot,
+                "tick": record.tick,
+                "message": record.message,
+            }));
+        }
+    }
+}
+
+fn immune_nav_logs_since(offset: usize, account: &str) -> Vec<Value> {
+    IMMUNE_NAV_LINES
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .skip(offset)
+        .filter(|row| row["slot"].as_str() == Some(account))
+        .cloned()
+        .collect()
+}
+
+fn poison_risk_line(logs: &[Value], expected: &str, pulse: &str) -> Option<Value> {
+    logs.iter()
+        .find(|row| {
+            row["message"].as_str().is_some_and(|message| {
+                message.starts_with("risk=")
+                    && message.contains(expected)
+                    && message.contains(pulse)
+            })
+        })
+        .cloned()
+}
+
+fn poison_log_tick(message: &str, field: &str) -> Option<u32> {
+    let value = message.split_once(&format!("{field}=Some("))?.1;
+    value.split_once(')')?.0.parse().ok()
+}
+
+fn condition_sample(play: &Play, account: &str) -> Option<Value> {
+    let navs = play.nav.navs.lock().unwrap();
+    let bot = navs.get(account)?;
+    let condition = bot.condition.published();
+    Some(json!({
+        "tick": condition.tick,
+        "poison": format!("{:?}", condition.poison),
+        "antipoison_doses": condition.cures.antipoison,
+        "session": format!("{:?}", condition.session),
+    }))
+}
+
+fn wait_for_clear(play: &Play, account: &str) -> Option<Value> {
+    let deadline = Instant::now() + SETUP_TIMEOUT;
+    loop {
+        if let Some(sample) = condition_sample(play, account) {
+            if sample["poison"] == "Clear" {
+                return Some(sample);
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+struct ImmuneWalkObservation {
+    route: Option<RouteSample>,
+    risk: Option<Value>,
+    result: Option<Result<WalkReceipt, ActionError>>,
+    error: Option<String>,
+}
+
+fn wait_for_immune_walk(
+    play: &Play,
+    state: &Arc<parking_lot::Mutex<LiveState>>,
+    account: &str,
+    after_request_id: Option<u64>,
+    second: bool,
+) -> ImmuneWalkObservation {
+    let deadline = Instant::now() + WALK_TIMEOUT;
+    let mut route = None;
+    let mut risk = None;
+    let (result, error) = loop {
+        if route.is_none() {
+            if let Some(sample) = route_sample(play, account) {
+                if after_request_id.is_none_or(|after| sample.request_id > after) {
+                    route = Some(sample);
+                }
+            }
+        }
+        if risk.is_none() {
+            if let (Some(route), Some(sample)) = (route.as_ref(), risk_sample(play, account)) {
+                if sample["request_id"].as_u64() == Some(route.request_id) {
+                    risk = Some(sample);
+                }
+            }
+        }
+        let (observed_result, observed_error) = {
+            let state = state.lock();
+            let proof = state
+                .admission_immune
+                .as_ref()
+                .expect("immune scenario retains its proof state");
+            (
+                if second {
+                    proof.second_result.clone()
+                } else {
+                    proof.first_result.clone()
+                },
+                proof
+                    .start_error
+                    .clone()
+                    .or_else(|| state.setup_error.clone()),
+            )
+        };
+        if observed_result.is_some() || observed_error.is_some() {
+            break (observed_result, observed_error);
+        }
+        if Instant::now() >= deadline {
+            break (
+                None,
+                Some(format!("native Walk wait exceeded {WALK_TIMEOUT:?}")),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    if route.is_none() {
+        route = route_sample(play, account)
+            .filter(|sample| after_request_id.is_none_or(|after| sample.request_id > after));
+    }
+    if risk.is_none() {
+        if let (Some(route), Some(sample)) = (route.as_ref(), risk_sample(play, account)) {
+            if sample["request_id"].as_u64() == Some(route.request_id) {
+                risk = Some(sample);
+            }
+        }
+    }
+    ImmuneWalkObservation {
+        route,
+        risk,
+        result,
+        error,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImmuneWalkStage {
+    First,
+    AwaitDrink,
+    Second,
+    Done,
+}
+
+struct AdmissionImmuneWalkScript {
+    state: Arc<parking_lot::Mutex<LiveState>>,
+    walk: WalkSpec,
+    return_target: WorldTile,
+    handle: Option<ActionHandle<Walk>>,
+    stage: ImmuneWalkStage,
+}
+
+impl Script for AdmissionImmuneWalkScript {
+    fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
+        if self.handle.is_none() {
+            if self.stage == ImmuneWalkStage::AwaitDrink
+                && self
+                    .state
+                    .lock()
+                    .admission_immune
+                    .as_ref()
+                    .is_some_and(|proof| proof.immune_walk_ready)
+            {
+                self.walk.target = self.return_target;
+                self.stage = ImmuneWalkStage::Second;
+            }
+            if matches!(self.stage, ImmuneWalkStage::First | ImmuneWalkStage::Second) {
+                self.state.lock().walk_started = true;
+                match tick
+                    .actions
+                    .begin::<Walk>(self.walk.request(tick.cx.evidence()), &mut tick.cx)
+                {
+                    Ok(handle) => self.handle = Some(handle),
+                    Err(error) => {
+                        self.state
+                            .lock()
+                            .admission_immune
+                            .as_mut()
+                            .expect("immune scenario retains its proof state")
+                            .start_error = Some(format!("native Walk begin: {error:?}"));
+                        self.stage = ImmuneWalkStage::Done;
+                    }
+                }
+            }
+        }
+        if let Some(handle) = &self.handle {
+            if let Poll::Ready(result) = tick.actions.poll(handle, &mut tick.cx) {
+                let mut state = self.state.lock();
+                let proof = state
+                    .admission_immune
+                    .as_mut()
+                    .expect("immune scenario retains its proof state");
+                if self.stage == ImmuneWalkStage::First {
+                    proof.first_result = Some(result);
+                    self.stage = ImmuneWalkStage::AwaitDrink;
+                } else {
+                    proof.second_result = Some(result);
+                    self.stage = ImmuneWalkStage::Done;
+                }
+                self.handle = None;
+            }
+        }
+        Ok(ScriptFlow::Continue)
+    }
+}
+
+fn run_admission_immune_proof(
+    evidence: &EvidenceContext<'_>,
+    run_dir: &Path,
+    mailbox: &FrameBuf,
+    state: &Arc<parking_lot::Mutex<LiveState>>,
+    walk: &WalkSpec,
+    world: &nav_planner::world::NavWorld,
+    fixture: ImmuneFixture,
+) {
+    let EvidenceContext {
+        play,
+        account,
+        stamp: timestamp,
+        ..
+    } = *evidence;
+    let setup_scene = state.lock().scene;
+    let initial_condition = wait_for_clear(play, account).unwrap_or(Value::Null);
+    let mut initial_report = evidence.document(
+        "clear-condition-with-held-dose",
+        Some(walk),
+        setup_scene,
+        None,
+        None,
+        None,
+    );
+    initial_report["antipoison_immunity"] = json!({
+        "zone": {
+            "index": fixture.zone_index,
+            "npc_id": fixture.zone_npc_id,
+            "spawn": fixture.zone_spawn,
+            "bounds": fixture.zone_bounds,
+        },
+        "condition": &initial_condition,
+        "dose_id": ANTIPOISON_ID,
+        "dose_count": initial_condition["antipoison_doses"],
+        "poison_seeded": false,
+    });
+    let initial_png = write_capture(
+        run_dir,
+        timestamp,
+        "02-clear-held-dose",
+        initial_condition["poison"] != "Clear" || initial_condition["antipoison_doses"] != 1,
+        initial_report,
+        mailbox,
+    );
+    assert!(
+        initial_png,
+        "save the clear-condition and held-dose evidence"
+    );
+    assert_eq!(
+        initial_condition["poison"], "Clear",
+        "the owned account must be observed Clear before the first admission"
+    );
+    assert_eq!(
+        initial_condition["antipoison_doses"], 1,
+        "the fresh owned account must hold exactly the seeded antipoison dose"
+    );
+
+    let initial_logs = IMMUNE_NAV_LINES.0.lock().unwrap().len();
+    let start_handle = play.script_start_handle();
+    match start_handle.start_test_script(
+        account,
+        Box::new(AdmissionImmuneWalkScript {
+            state: Arc::clone(state),
+            walk: walk.clone(),
+            return_target: fixture.origin,
+            handle: None,
+            stage: ImmuneWalkStage::First,
+        }),
+        None,
+    ) {
+        Ok(run) => {
+            if play.script_native_run(account) != Some(run) {
+                state
+                    .lock()
+                    .admission_immune
+                    .as_mut()
+                    .expect("immune scenario retains its proof state")
+                    .start_error = Some("installed native run key was not retained".into());
+            }
+            play.wake(account);
+        }
+        Err(error) => {
+            state
+                .lock()
+                .admission_immune
+                .as_mut()
+                .expect("immune scenario retains its proof state")
+                .start_error = Some(error);
+        }
+    }
+    let first = wait_for_immune_walk(play, state, account, None, false);
+    let first_scene = state.lock().scene;
+    let first_logs = immune_nav_logs_since(initial_logs, account);
+    let first_message = poison_risk_line(&first_logs, "poison=Clear", "pulse=6");
+    let first_hit = first_message
+        .as_ref()
+        .and_then(|row| row["message"].as_str())
+        .and_then(|message| poison_log_tick(message, "poison_first_hit"));
+    let first_mark = first_message
+        .as_ref()
+        .and_then(|row| row["message"].as_str())
+        .and_then(|message| poison_log_tick(message, "poison_first_mark"));
+    let table = world
+        .graph
+        .zones
+        .as_ref()
+        .expect("R289 pack contains the zone table");
+    let first_crossing = first
+        .route
+        .as_ref()
+        .and_then(|sample| sample.route.view_in(world))
+        .is_some_and(|route| {
+            route.destination() == walk.target
+                && route_crosses_zone(route, table, fixture.zone_index)
+        });
+    let first_arrived = matches!(
+        first.result.as_ref(),
+        Some(Ok(receipt)) if receipt.end == WalkEnd::Arrived
+    );
+    let first_valid = first_arrived
+        && first_crossing
+        && first.risk.as_ref().is_some_and(|risk| {
+            risk["poison"] == "Clear"
+                && risk["request_id"].as_u64()
+                    == first.route.as_ref().map(|sample| sample.request_id)
+                && risk["crossings"].as_u64().is_some_and(|count| count > 0)
+                && risk["crossing_max_poison"] == 6
+        })
+        && first_hit
+            .zip(first_mark)
+            .is_some_and(|(hit, mark)| mark == hit + 1);
+    let mut first_report = evidence.document(
+        "poison-clear-first-admission",
+        Some(walk),
+        first_scene,
+        first.route.as_ref(),
+        first.result.as_ref(),
+        first.error.as_deref(),
+    );
+    first_report["admission_immunity"] = json!({
+        "zone": {
+            "index": fixture.zone_index,
+            "npc_id": fixture.zone_npc_id,
+            "spawn": fixture.zone_spawn,
+            "bounds": fixture.zone_bounds,
+        },
+        "starting_condition": &initial_condition,
+        "route_crossed_zone": first_crossing,
+        "risk_assessment": &first.risk,
+        "nav_logs": &first_logs,
+        "poison_first_hit": first_hit,
+        "poison_first_mark": first_mark,
+        "native_walk_receipt": receipt_json(first.result.as_ref()),
+        "poison_seeded": false,
+        "passed": first_valid,
+    });
+    let first_png = write_capture(
+        run_dir,
+        timestamp,
+        "03-first-clear-walk",
+        !first_valid,
+        first_report,
+        mailbox,
+    );
+    assert!(
+        first_png,
+        "save the first clear-admission scene and evidence"
+    );
+    assert!(
+        first_valid,
+        "kind-134 native Walk must arrive with Clear poison, one held antipoison, a pulse-6 admission, and first-hit/mark ticks H/H+1; route={:?}, risk={:?}, result={:?}, log={first_message:?}",
+        route_json(first.route.as_ref(), Some(world)),
+        first.risk,
+        first.result
+    );
+    eprintln!(
+        "L-ADMIT-IMMUNE clear nav: {}",
+        first_message
+            .as_ref()
+            .and_then(|row| row["message"].as_str())
+            .unwrap_or_default()
+    );
+
+    {
+        let mut state = state.lock();
+        state
+            .admission_immune
+            .as_mut()
+            .expect("immune scenario retains its proof state")
+            .drink_requested = true;
+    }
+    play.wake(account);
+    let drink_deadline = Instant::now() + SETUP_TIMEOUT;
+    let (drink_sent, drink_line_tick, drink_error, immune_condition) = loop {
+        let (sent, line_tick, error) = {
+            let state = state.lock();
+            let proof = state
+                .admission_immune
+                .as_ref()
+                .expect("immune scenario retains its proof state");
+            (
+                proof.drink_sent,
+                proof.drink_line_tick,
+                proof.drink_error.clone(),
+            )
+        };
+        let condition = condition_sample(play, account);
+        if sent
+            && line_tick.is_some()
+            && condition.as_ref().is_some_and(|sample| {
+                sample["poison"]
+                    .as_str()
+                    .is_some_and(|poison| poison.starts_with("Immune {"))
+                    && sample["antipoison_doses"] == 0
+            })
+        {
+            break (sent, line_tick, error, condition);
+        }
+        if error.is_some() || Instant::now() >= drink_deadline {
+            break (sent, line_tick, error, condition);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let drink_ok = drink_sent
+        && drink_line_tick.is_some()
+        && drink_error.is_none()
+        && immune_condition.as_ref().is_some_and(|sample| {
+            sample["poison"]
+                .as_str()
+                .is_some_and(|poison| poison.starts_with("Immune {"))
+                && sample["antipoison_doses"] == 0
+        });
+    let (drink_scene, first_result) = {
+        let state = state.lock();
+        let proof = state
+            .admission_immune
+            .as_ref()
+            .expect("immune scenario retains its proof state");
+        (state.scene, proof.first_result.clone())
+    };
+    let mut drink_report = evidence.document(
+        "antipoison-drink-immunity-observed",
+        Some(walk),
+        drink_scene,
+        first.route.as_ref(),
+        first_result.as_ref(),
+        drink_error.as_deref(),
+    );
+    drink_report["antipoison_immunity"] = json!({
+        "item_id": ANTIPOISON_ID,
+        "alias": "1doseantipoison",
+        "starting_condition": &initial_condition,
+        "drink_sent": drink_sent,
+        "drink_line_tick": drink_line_tick,
+        "condition_after_drink": &immune_condition,
+        "dose_count_after_drink": immune_condition
+            .as_ref()
+            .map(|sample| sample["antipoison_doses"].clone()),
+        "poison_seeded": false,
+        "passed": drink_ok,
+    });
+    let drink_png = write_capture(
+        run_dir,
+        timestamp,
+        "04-antipoison-immune",
+        !drink_ok,
+        drink_report,
+        mailbox,
+    );
+    assert!(drink_png, "save the observed antipoison-immunity scene");
+    assert!(
+        drink_ok,
+        "a real one-dose antipoison Drink must be logged and publish Immune with no held dose: sent={drink_sent}, line_tick={drink_line_tick:?}, error={drink_error:?}, condition={immune_condition:?}"
+    );
+
+    let second_log_start = IMMUNE_NAV_LINES.0.lock().unwrap().len();
+    // Walk back across the same zone under the observed immunity. No second
+    // seed teleport or relog can alter the condition between the two walks.
+    state
+        .lock()
+        .admission_immune
+        .as_mut()
+        .expect("immune scenario retains its proof state")
+        .immune_walk_ready = true;
+    play.wake(account);
+    let second = wait_for_immune_walk(
+        play,
+        state,
+        account,
+        first.route.as_ref().map(|sample| sample.request_id),
+        true,
+    );
+    let second_scene = state.lock().scene;
+    let second_logs = immune_nav_logs_since(second_log_start, account);
+    let second_message = poison_risk_line(&second_logs, "poison=Immune {", "pulse=0");
+    let second_arrived = matches!(
+        second.result.as_ref(),
+        Some(Ok(receipt)) if receipt.end == WalkEnd::Arrived
+    );
+    let second_crossing = second
+        .route
+        .as_ref()
+        .and_then(|sample| sample.route.view_in(world))
+        .is_some_and(|route| {
+            route.destination() == fixture.origin
+                && route_crosses_zone(route, table, fixture.zone_index)
+        });
+    let second_valid = second_arrived
+        && second_crossing
+        && second.risk.as_ref().is_some_and(|risk| {
+            risk["poison"]
+                .as_str()
+                .is_some_and(|poison| poison.starts_with("Immune {"))
+                && risk["request_id"].as_u64()
+                    == second.route.as_ref().map(|sample| sample.request_id)
+                && risk["crossings"].as_u64().is_some_and(|count| count > 0)
+                && risk["crossing_max_poison"] == 0
+        })
+        && second_message
+            .as_ref()
+            .and_then(|row| row["message"].as_str())
+            .is_some_and(|message| {
+                message.contains("poison_first_hit=None")
+                    && message.contains("poison_first_mark=None")
+            });
+    let return_walk = WalkSpec {
+        target: fixture.origin,
+        ..walk.clone()
+    };
+    let mut final_report = evidence.document(
+        "immune-second-admission-terminal",
+        Some(&return_walk),
+        second_scene,
+        second.route.as_ref(),
+        second.result.as_ref(),
+        second.error.as_deref(),
+    );
+    final_report["admission_immunity"] = json!({
+        "zone": {
+            "index": fixture.zone_index,
+            "npc_id": fixture.zone_npc_id,
+            "spawn": fixture.zone_spawn,
+            "bounds": fixture.zone_bounds,
+        },
+        "first_clear_admission": {
+            "risk_assessment": &first.risk,
+            "nav_logs": &first_logs,
+            "native_walk_receipt": receipt_json(first.result.as_ref()),
+            "route_crossed_zone": first_crossing,
+        },
+        "antipoison": {
+            "item_id": ANTIPOISON_ID,
+            "alias": "1doseantipoison",
+            "drink_sent": drink_sent,
+            "drink_line_tick": drink_line_tick,
+            "condition_after_drink": &immune_condition,
+            "dose_count_after_drink": 0,
+        },
+        "second_immune_admission": {
+            "risk_assessment": &second.risk,
+            "nav_logs": &second_logs,
+            "native_walk_receipt": receipt_json(second.result.as_ref()),
+            "route_crossed_zone": second_crossing,
+        },
+        "poison_seeded": false,
+        "passed": second_valid,
+    });
+    let final_png = write_capture(
+        run_dir,
+        timestamp,
+        "05-second-immune-walk",
+        !second_valid,
+        final_report,
+        mailbox,
+    );
+    assert!(
+        final_png,
+        "save the second immune-admission scene and evidence"
+    );
+    assert!(
+        second_valid,
+        "kind-134 native Walk must arrive under observed antipoison immunity with zero pulse and no first poison hit/mark; route={:?}, risk={:?}, result={:?}, log={second_message:?}",
+        route_json(second.route.as_ref(), Some(world)),
+        second.risk,
+        second.result
+    );
+    eprintln!(
+        "L-ADMIT-IMMUNE immune nav: {}",
+        second_message
+            .as_ref()
+            .and_then(|row| row["message"].as_str())
+            .unwrap_or_default()
+    );
 }
 
 fn stamp_utc() -> String {
@@ -700,7 +1488,10 @@ fn frame_hook(
 ) -> impl Fn(&mut client::client::Client, &str, crate::SlotFrameInput) + Send + Sync + 'static {
     let prepare_mainland = matches!(
         scenario,
-        Scenario::GnomeMaze | Scenario::LumbridgeDoor | Scenario::TowerTop
+        Scenario::GnomeMaze
+            | Scenario::LumbridgeDoor
+            | Scenario::TowerTop
+            | Scenario::AdmissionImmune
     );
     move |client, username, _hold| {
         if username != account {
@@ -712,8 +1503,8 @@ fn frame_hook(
         let tile = snapshot
             .tile()
             .map(|(x, z, level)| WorldTile { x, z, level });
-        let seed = scenario.seed();
         let mut state = state.lock();
+        let seed = state.seed.unwrap_or_else(|| scenario.seed());
         if scenario == Scenario::Yew
             && state.target.is_none()
             && state.teleport_sent
@@ -752,6 +1543,16 @@ fn frame_hook(
             }),
             lumbridge_door,
         };
+        if let Some(proof) = state.admission_immune.as_mut() {
+            if proof.drink_line_tick.is_none()
+                && snapshot
+                    .chat_lines()
+                    .iter()
+                    .any(|line| line.text == "You drink some of your antipoison potion.")
+            {
+                proof.drink_line_tick = Some(snapshot.tick());
+            }
+        }
         if scenario == Scenario::LumbridgeDoor {
             door_state_changed.notify_all();
         }
@@ -805,12 +1606,79 @@ fn frame_hook(
                 return;
             }
         }
+        if scenario == Scenario::AdmissionImmune {
+            let dose_seeded = state
+                .admission_immune
+                .as_ref()
+                .is_some_and(|proof| proof.dose_seeded);
+            if !dose_seeded {
+                if snapshot
+                    .inventory()
+                    .iter()
+                    .any(|item| item.def.id == ANTIPOISON_ID && item.count > 0)
+                {
+                    state.setup_error =
+                        Some("fresh account already held an antipoison dose".into());
+                    return;
+                }
+                if !api::interact::cheat(client, "give 1doseantipoison 1").is_sent() {
+                    state.setup_error = Some("antipoison dose seed was refused".into());
+                    return;
+                }
+                state
+                    .admission_immune
+                    .as_mut()
+                    .expect("immune scenario retains its proof state")
+                    .dose_seeded = true;
+                return;
+            }
+            if !state.walk_started
+                && !snapshot
+                    .inventory()
+                    .iter()
+                    .any(|item| item.def.id == ANTIPOISON_ID && item.count == 1)
+            {
+                return;
+            }
+        }
         if scenario == Scenario::GnomeMaze && !prepare_gnome_account(client, &snapshot, &mut state)
         {
             return;
         }
         if !(client.ingame && client.scene_state == 2) || state.setup_error.is_some() {
             return;
+        }
+        if scenario == Scenario::AdmissionImmune {
+            let drink_requested = state
+                .admission_immune
+                .as_ref()
+                .is_some_and(|proof| proof.drink_requested && !proof.drink_sent);
+            if drink_requested {
+                let sent = snapshot
+                    .inventory()
+                    .iter()
+                    .find(|item| item.def.id == ANTIPOISON_ID && item.count > 0)
+                    .is_some_and(|item| {
+                        matches!(
+                            api::interact::Interactions::new(&snapshot, client).interact(
+                                api::interact::OpTarget::Item(item),
+                                api::interact::ActionSpec::Label("Drink".into()),
+                            ),
+                            api::interact::SendResult::Sent { .. }
+                        )
+                    });
+                let proof = state
+                    .admission_immune
+                    .as_mut()
+                    .expect("immune scenario retains its proof state");
+                if sent {
+                    proof.drink_sent = true;
+                } else {
+                    proof.drink_error =
+                        Some("real antipoison Drink interaction was not accepted".into());
+                }
+                return;
+            }
         }
         if prime_tower_door
             && matches!(scenario, Scenario::TowerTop | Scenario::TowerBasement)
@@ -1066,10 +1934,15 @@ fn frame_words(frame: FrameOutput) -> Result<(u32, u32, Vec<i32>), String> {
 fn route_sample(play: &Play, account: &str) -> Option<RouteSample> {
     let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account)?;
+    let route = bot.compact_route.clone().or_else(|| {
+        bot.route
+            .as_ref()
+            .map(|route| crate::walk_plan::RoutePath::legacy(Arc::clone(route)))
+    })?;
     Some(RouteSample {
         request_id: bot.route_request_id,
         generation: bot.route_generation,
-        route: bot.route.as_deref().cloned()?,
+        route,
     })
 }
 
@@ -1085,9 +1958,12 @@ fn risk_sample(play: &Play, account: &str) -> Option<Value> {
         "bound": assessment.bound,
         "complete": assessment.plan.complete,
         "crossings": assessment.crossings.len(),
+        "crossing_max_poison": assessment.crossings.iter().map(|row| row.poison).max().unwrap_or(0),
         "missing_facts": assessment.input.missing_facts(),
         "overflow": assessment.input.overflow(),
         "foods": assessment.input.food_iter().collect::<Vec<_>>(),
+        "poison": format!("{:?}", assessment.input.poison),
+        "poison_test": format!("{:?}", assessment.poison_test),
         "reason": assessment.reason.as_ref(),
     }))
 }
@@ -1113,31 +1989,31 @@ fn gnome_risk_proven(assessment: Option<&Value>) -> bool {
     })
 }
 
-fn route_json(sample: Option<&RouteSample>) -> Value {
-    let Some(sample) = sample else {
+fn route_json(sample: Option<&RouteSample>, world: Option<&nav_planner::world::NavWorld>) -> Value {
+    let Some((sample, route)) =
+        sample.and_then(|sample| Some((sample, sample.route.view_in(world?)?)))
+    else {
         return Value::Null;
     };
-    let legs = sample
-        .route
-        .legs
-        .iter()
+    let legs = route
+        .legs()
         .map(|leg| match leg {
-            nav_planner::router::Leg::Walk { tiles } => json!({"kind": "walk", "tiles": tiles}),
-            nav_planner::router::Leg::Transport { edge } => json!({
-                "kind": format!("{:?}", edge.kind),
-                "at": edge.at,
-                "to": edge.to,
-                "loc_id": edge.loc_id,
-                "option": edge.option,
-                "ticks": edge.ticks,
+            nav_planner::contract::LegView::Walk(tiles) => json!({"kind": "walk", "tiles": tiles}),
+            nav_planner::contract::LegView::Transport(edge) => json!({
+                "kind": format!("{:?}", edge.kind()),
+                "at": edge.anchor(),
+                "to": edge.landing(),
+                "loc_id": edge.loc_id(),
+                "option": edge.option(),
+                "ticks": edge.ticks(),
             }),
         })
         .collect::<Vec<_>>();
     json!({
         "request_id": sample.request_id,
         "generation": sample.generation,
-        "destination": sample.route.dest,
-        "ticks": sample.route.ticks,
+        "destination": route.destination(),
+        "ticks": route.ticks(),
         "legs": legs,
     })
 }
@@ -1201,6 +2077,7 @@ struct EvidenceContext<'a> {
     account: &'a str,
     stamp: &'a str,
     nav_pack: &'a Path,
+    seed: WorldTile,
     play: &'a Play,
 }
 
@@ -1215,14 +2092,18 @@ impl EvidenceContext<'_> {
         extra_error: Option<&str>,
     ) -> Value {
         json!({
-            "task": "NAV-ARRIVAL-1",
+            "task": if self.scenario == Scenario::AdmissionImmune {
+                "L-ADMIT-IMMUNE"
+            } else {
+                "NAV-ARRIVAL-1"
+            },
             "scenario": self.scenario.name(),
             "account": self.account,
             "timestamp_utc": self.stamp,
             "phase": phase,
             "client": {"bot_cpu": true, "live": true},
             "setup": {
-                "seed_tile": self.scenario.seed(),
+                "seed_tile": self.seed,
                 "slot_status": slot_status(self.play, self.account),
                 "scene": scene_json(scene),
             },
@@ -1239,7 +2120,7 @@ impl EvidenceContext<'_> {
                 "allow_bank_fetch": false,
                 "target_identity": target_json(Some(walk)),
             })),
-            "route": route_json(route),
+            "route": route_json(route, self.play.nav.world.as_deref()),
             "native_walk_receipt": receipt_json(result),
             "nav_pack": self.nav_pack.display().to_string(),
             "nav_format": nav_planner::pack::FORMAT_ID,
@@ -1639,8 +2520,13 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
         .into_iter()
         .next()
         .expect("mint one owned live account");
+    let task_name = if scenario == Scenario::AdmissionImmune {
+        "L-ADMIT-IMMUNE"
+    } else {
+        "NAV-ARRIVAL-1"
+    };
     let run_dir = evidence_root.join(format!(
-        "NAV-ARRIVAL-1_{}_{}_{}",
+        "{task_name}_{}_{}_{}",
         scenario.name(),
         account,
         timestamp
@@ -1675,7 +2561,20 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
         .expect("resolve explicit local-289 profile")
         .prepare_template()
         .expect("prepare local-289 live template with copied cache");
+    let immune_world = (scenario == Scenario::AdmissionImmune).then(|| {
+        template
+            .world()
+            .expect("template contains the selected R289 nav pack")
+    });
+    let immune_fixture = immune_world.as_deref().map(first_kind_134_fixture);
+    let run_seed = immune_fixture.map_or_else(|| scenario.seed(), |fixture| fixture.origin);
+    if scenario == Scenario::AdmissionImmune {
+        IMMUNE_NAV_INSTALL.call_once(|| {
+            assert!(api::hostlog::install_sink(&IMMUNE_NAV_LINES));
+        });
+    }
     let state = Arc::new(parking_lot::Mutex::new(LiveState {
+        seed: Some(run_seed),
         target: match scenario {
             Scenario::Return => Some(WalkSpec::return_walk()),
             Scenario::TowerTop | Scenario::TowerBasement => Some(WalkSpec::crypt_walk()),
@@ -1689,8 +2588,22 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
                 loc_actions: Vec::new(),
             }),
             Scenario::GnomeMaze => Some(WalkSpec::gnome_walk()),
+            Scenario::AdmissionImmune => {
+                let fixture = immune_fixture.expect("immune route fixture was resolved");
+                Some(WalkSpec {
+                    target: fixture.destination,
+                    radius: 0,
+                    allow_danger_zones: true,
+                    food_guard: false,
+                    loc_id: None,
+                    loc_name: None,
+                    loc_actions: Vec::new(),
+                })
+            }
             Scenario::Yew => None,
         },
+        admission_immune: (scenario == Scenario::AdmissionImmune)
+            .then(AdmissionImmuneState::default),
         ..LiveState::default()
     }));
     let mailbox = FrameBuf::new();
@@ -1743,6 +2656,7 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
         scenario,
         account: &account,
         stamp: &timestamp,
+        seed: run_seed,
         nav_pack: &nav_pack,
         play: &play,
     };
@@ -1751,7 +2665,7 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
         && target.is_some()
         && setup_scene.ingame
         && setup_scene.scene_state == 2
-        && setup_scene.player_tile == Some(scenario.seed())
+        && setup_scene.player_tile == Some(run_seed)
         && (scenario != Scenario::Yew || setup_scene.target_loc_visible)
         && (scenario != Scenario::LumbridgeDoor
             || lumbridge_door_is_closed(setup_scene.lumbridge_door))
@@ -1783,15 +2697,27 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
     );
     assert!(
         setup_ok,
-        "account must be ingame with scene_state 2 at {:?} before Walk: {:?}",
-        scenario.seed(),
-        setup_error
+        "account must be ingame with scene_state 2 at {run_seed:?} before Walk: {setup_error:?}"
     );
     assert!(
         setup_png,
         "save the real pre-script scene PNG before walking"
     );
     let walk = target.expect("setup evidence checked a selected native Walk target");
+    if scenario == Scenario::AdmissionImmune {
+        run_admission_immune_proof(
+            &evidence,
+            &run_dir,
+            &mailbox,
+            &state,
+            &walk,
+            immune_world
+                .as_ref()
+                .expect("immune scenario loaded its navigation world"),
+            immune_fixture.expect("immune scenario found its kind-134 route"),
+        );
+        return;
+    }
 
     let start_handle = play.script_start_handle();
     match start_handle.start_test_script(
