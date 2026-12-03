@@ -45,11 +45,14 @@ use crate::contract::{ContractError, NavLease, PackId, RouteView};
 use crate::essence::{EssenceSession, ESSENCE_MINE_EXIT_TICKS, ESSENCE_MINE_PORTALS};
 use crate::movement::step_ok;
 use crate::transport::{
-    select_web_action, EdgeFacts, EdgeFactsRef, EdgeRef, TransportEdge, TransportGraph,
+    select_web_action, Condition, EdgeFacts, EdgeFactsRef, EdgeRef, OperateAction, TransportEdge,
+    TransportGraph,
 };
 use crate::world_state::WorldState;
 use crate::zones::{ZoneExempt, ZoneFilter, ZoneFilterOwned, ZoneKey, ZoneTable};
 
+mod compact_result;
+use compact_result::{transport_row, EncodingSize, RouteEncoding};
 mod resources;
 #[cfg(unix)]
 mod zeroed_buffer;
@@ -175,6 +178,7 @@ fn drive_to_completion<F: Future>(future: F) -> F::Output {
 pub enum Leg {
     Walk { tiles: Vec<WorldTile> },
     Transport { edge: Box<TransportEdge> },
+    Operate { action: Box<OperateAction> },
 }
 
 /// A route from the `find` origin to `dest`. `ticks` is the total tick
@@ -236,6 +240,30 @@ pub enum CompactRouteLeg<'a> {
     Walk(&'a [WorldTile]),
     /// A transport edge or session-only essence return.
     Transport(CompactTransportStep<'a>),
+    /// A loc interaction that ends on its stand, without movement.
+    Operate(CompactOperateStep<'a>),
+}
+
+/// The operate transition borrows its action from the route's graph lease.
+#[derive(Clone, Copy, Debug)]
+pub struct CompactOperateStep<'a> {
+    row: u32,
+    action: &'a OperateAction,
+    at: WorldTile,
+}
+
+impl<'a> CompactOperateStep<'a> {
+    pub const fn row(self) -> u32 {
+        self.row
+    }
+
+    pub const fn action(self) -> &'a OperateAction {
+        self.action
+    }
+
+    pub const fn at(self) -> WorldTile {
+        self.at
+    }
 }
 
 /// Borrowed transport facts plus the exact route-relative landing.
@@ -374,6 +402,7 @@ impl<'a> std::iter::Iterator for CompactDebugIter<'a> {
         self.cursor.next_leg().map(|leg| match leg {
             CompactRouteLeg::Walk(tiles) => CompactDebugLeg::Walk(tiles),
             CompactRouteLeg::Transport(step) => CompactDebugLeg::Transport(step),
+            CompactRouteLeg::Operate(step) => CompactDebugLeg::Operate(step),
         })
     }
 }
@@ -381,6 +410,7 @@ impl<'a> std::iter::Iterator for CompactDebugIter<'a> {
 enum CompactDebugLeg<'a> {
     Walk(&'a [WorldTile]),
     Transport(CompactTransportStep<'a>),
+    Operate(CompactOperateStep<'a>),
 }
 
 impl std::fmt::Debug for CompactDebugLeg<'_> {
@@ -391,32 +421,15 @@ impl std::fmt::Debug for CompactDebugLeg<'_> {
                 .debug_struct("Transport")
                 .field("edge", &CompactEdgeDebug(*step))
                 .finish(),
+            Self::Operate(step) => f
+                .debug_struct("Operate")
+                .field("action", &step.action())
+                .finish(),
         }
     }
 }
 
 struct CompactEdgeDebug<'a>(CompactTransportStep<'a>);
-
-struct QuestGatesFieldDebug<'a>(&'a [api::selected::QuestGate]);
-
-impl std::fmt::Debug for QuestGatesFieldDebug<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        struct GateSetDebug<'a>(&'a [api::selected::QuestGate]);
-        impl std::fmt::Debug for GateSetDebug<'_> {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.debug_struct("GateSet").field("gates", &self.0).finish()
-            }
-        }
-        if self.0.is_empty() {
-            return f.write_str("None");
-        }
-        f.write_str("Some(")?;
-        f.debug_tuple("QuestGates")
-            .field(&GateSetDebug(self.0))
-            .finish()?;
-        f.write_str(")")
-    }
-}
 
 impl std::fmt::Debug for CompactEdgeDebug<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -427,32 +440,7 @@ impl std::fmt::Debug for CompactEdgeDebug<'_> {
             } else {
                 edge.to()
             };
-            return f
-                .debug_struct("TransportEdge")
-                .field("kind", &edge.kind())
-                .field("at", &edge.at())
-                .field("to", &to)
-                .field("takeoff", &edge.takeoff())
-                .field("player_delta", &edge.player_delta())
-                .field("loc_id", &edge.loc_id())
-                .field("option", &edge.option())
-                .field("ticks", &edge.ticks())
-                .field("dir", &edge.dir())
-                .field("open_loc_id", &edge.open_loc_id())
-                .field("skill_req", &edge.skill_req())
-                .field("item_req", &edge.item_req())
-                .field("consumed_req", &edge.consumed_req())
-                .field("item_returns", &edge.item_returns())
-                .field("quest_req", &edge.quest_req())
-                .field("varp_req", &edge.varp_req())
-                .field("worn_req", &edge.worn_req())
-                .field("worn_all_req", &edge.worn_all_req())
-                .field("forbidden_held", &edge.forbidden_held())
-                .field("forbidden_worn", &edge.forbidden_worn())
-                .field("members_req", &edge.members_req())
-                .field("wildy_cap", &edge.wildy_cap())
-                .field("quest_gates", &QuestGatesFieldDebug(edge.quest_gates()))
-                .finish();
+            return crate::transport::fmt_edge(f, edge, to, edge.extra_debug());
         }
         let empty_pairs: &[(i32, i32)] = &[];
         let empty_quests: &[String] = &[];
@@ -611,9 +599,16 @@ impl CompactRoute {
     /// Materialize one leg for the existing Traveller state machine or its
     /// legacy callback. Compact walk legs are otherwise borrowed directly.
     pub(crate) fn owned_leg(&self, graph: &TransportGraph, index: usize) -> Option<Leg> {
-        Some(match self.leg_at(graph, index)? {
+        self.materialize_leg(self.leg_at(graph, index)?)
+    }
+
+    fn materialize_leg(&self, leg: CompactRouteLeg<'_>) -> Option<Leg> {
+        Some(match leg {
             CompactRouteLeg::Walk(tiles) => Leg::Walk {
                 tiles: tiles.to_vec(),
+            },
+            CompactRouteLeg::Operate(step) => Leg::Operate {
+                action: Box::new(step.action().clone()),
             },
             CompactRouteLeg::Transport(step) => {
                 let edge = if let Some(edge) = step.source() {
@@ -640,31 +635,10 @@ impl CompactRoute {
     pub fn to_route(&self, graph: &TransportGraph) -> Route {
         let mut legs = Vec::with_capacity(self.leg_count as usize);
         for leg in self.cursor(graph) {
-            match leg {
-                CompactRouteLeg::Walk(tiles) => legs.push(Leg::Walk {
-                    tiles: tiles.to_vec(),
-                }),
-                CompactRouteLeg::Transport(step) => {
-                    let edge = if let Some(edge) = step.source() {
-                        let mut edge = edge.to_owned();
-                        if edge.player_delta.is_some() {
-                            edge.to = step.actual_to();
-                        }
-                        edge
-                    } else {
-                        crate::essence::essence_return_edge(
-                            ESSENCE_MINE_PORTALS[usize::from(
-                                step.portal_index
-                                    .expect("essence return carries its portal index"),
-                            )],
-                            &self.essence.expect("essence route retains its session"),
-                        )
-                    };
-                    legs.push(Leg::Transport {
-                        edge: Box::new(edge),
-                    });
-                }
-            }
+            legs.push(
+                self.materialize_leg(leg)
+                    .expect("compact route has valid leg sources"),
+            );
         }
         Route {
             legs,
@@ -719,6 +693,13 @@ impl<'a> CompactRouteCursor<'a> {
             1 | 2 => {
                 let (edge_index, edge) = if tag == 1 {
                     let edge = self.graph.edge(index as usize)?;
+                    if let Some((action, ..)) = self.graph.sequence_parts(edge) {
+                        return Some(CompactRouteLeg::Operate(CompactOperateStep {
+                            row: index,
+                            action,
+                            at: self.tile,
+                        }));
+                    }
                     (Some(index), edge)
                 } else {
                     let edge = self.graph.teleport(index as usize)?;
@@ -845,23 +826,9 @@ impl CompactRoute {
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
             } else {
                 work_unit().await;
-                let tag = self.tag(cursor.transition);
-                cursor.transition += 1;
-                cursor.leg += 1;
-                let index = *self
-                    .edge_ids
-                    .get(cursor.edge)
+                cursor
+                    .next_leg()
                     .ok_or(SearchCursorError::ResultNotRepresentable)?;
-                cursor.edge += 1;
-                cursor.tile = match tag {
-                    1 => graph
-                        .edge(index as usize)
-                        .and_then(|edge| edge.landing_from(cursor.tile)),
-                    2 => graph.teleport(index as usize).map(|edge| edge.to()),
-                    3 => self.essence.as_ref().map(|session| session.return_tile),
-                    _ => None,
-                }
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
             }
             if leg & 1 == 0 {
                 cursor.leg += 1;
@@ -1983,6 +1950,8 @@ pub enum SearchCursorError {
     ResultNotRepresentable,
     #[error("search request does not fit the preflighted reservation")]
     PreflightMismatch,
+    #[error(transparent)]
+    Contract(#[from] ContractError),
 }
 
 type SearchFuture =
@@ -2008,6 +1977,7 @@ impl SearchCursor {
         if request.max_settles() > NODE_BUDGET {
             return Err(SearchCursorError::SettleCapTooLarge);
         }
+        state.check_loc_pack(lease.identity().pack())?;
         let shape = SearchRequestShape::from_request(&request)
             .ok_or(SearchCursorError::RetainedBytesOverflow)?;
         let preflight = Self::preflight(shape, &lease, &state)
@@ -2026,6 +1996,7 @@ impl SearchCursor {
         if request.max_settles() > NODE_BUDGET {
             return Err(SearchCursorError::SettleCapTooLarge);
         }
+        state.check_loc_pack(lease.identity().pack())?;
         let shape = SearchRequestShape::from_request(&request)
             .ok_or(SearchCursorError::RetainedBytesOverflow)?;
         if !preflight.covers(lease.identity().pack(), shape) {
@@ -2067,7 +2038,9 @@ impl SearchCursor {
         if !shape.is_consistent() || shape.max_settles() > NODE_BUDGET {
             return None;
         }
-        if !shape.matches_pack(lease.identity().pack()) {
+        if !shape.matches_pack(lease.identity().pack())
+            || state.check_loc_pack(lease.identity().pack()).is_err()
+        {
             return None;
         }
         let input_bytes = shape.retained_input_bytes()?;
@@ -2316,6 +2289,7 @@ fn search_worst_case_reservation(
     {
         return route_missing_requirements_reservation(route_bytes, edge_capacity, envelope);
     }
+    let route_transitions = graph.route_transition_budget(settles)?;
 
     let options = shape.options();
     let carry_rows = envelope.carry_rows;
@@ -2557,7 +2531,7 @@ fn search_worst_case_reservation(
         std::mem::size_of::<SearchOutcome>().checked_add(std::mem::size_of::<SearchCompletion>())?;
     match shape {
         SearchRequestShape::Single { .. } => {
-            add_reserved(&mut result_bytes, route_result_bytes(settles)?)?;
+            add_reserved(&mut result_bytes, route_result_bytes(route_transitions)?)?;
         }
         SearchRequestShape::Many {
             reconstruct_best, ..
@@ -2567,13 +2541,13 @@ fn search_worst_case_reservation(
                 target_count.checked_mul(std::mem::size_of::<Result<TargetCost, TargetError>>())?,
             )?;
             if reconstruct_best {
-                add_reserved(&mut result_bytes, route_result_bytes(settles)?)?;
+                add_reserved(&mut result_bytes, route_result_bytes(route_transitions)?)?;
             }
         }
         SearchRequestShape::First { .. } => {
             add_reserved(
                 &mut result_bytes,
-                CompactFirstRouteSearch::storage_upper_bound(settles)?,
+                CompactFirstRouteSearch::storage_upper_bound(route_transitions)?,
             )?;
         }
         SearchRequestShape::MissingItemReqs { .. } => {
@@ -2631,13 +2605,19 @@ fn search_worst_case_reservation(
                 &mut materialization_phase,
                 resources::packed_predecessor_storage_bound(settles)?,
             )?;
-            add_reserved(&mut materialization_phase, route_result_bytes(settles)?)?;
+            add_reserved(
+                &mut materialization_phase,
+                route_result_bytes(route_transitions)?,
+            )?;
         }
         SearchRequestShape::BlockingZones { .. }
         | SearchRequestShape::UnresolvedQuestGates { .. }
         | SearchRequestShape::ActionableQuestGates { .. }
         | SearchRequestShape::EntranceRequirements { .. } => {
-            add_reserved(&mut materialization_phase, route_result_bytes(settles)?)?;
+            add_reserved(
+                &mut materialization_phase,
+                route_result_bytes(route_transitions)?,
+            )?;
         }
         SearchRequestShape::Many { .. } | SearchRequestShape::First { .. } => {}
         SearchRequestShape::MissingItemReqsForRoute { .. } => {
@@ -2735,50 +2715,23 @@ impl RouteTrace {
         })
     }
 
-    async fn materialize(self, graph: &TransportGraph) -> Result<CompactRoute, SearchCursorError> {
-        let transitions = self.steps.len();
-        let mut edge_count = 0usize;
+    async fn materialize(
+        self,
+        graph: &TransportGraph,
+        settles: usize,
+    ) -> Result<CompactRoute, SearchCursorError> {
+        let mut size = EncodingSize::default();
         for &step in &self.steps {
             work_unit().await;
-            if step >> 30 != 0 {
-                edge_count += 1;
-            }
+            size.count(graph, (step >> 30) as u8, (step & ((1 << 30) - 1)) as usize)?;
         }
-        let walk_capacity = transitions
-            .checked_add(1)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        let tag_capacity = transitions
-            .checked_add(3)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?
-            / 4;
-        let transition_count =
-            u32::try_from(transitions).map_err(|_| SearchCursorError::ResultNotRepresentable)?;
-        let leg_count = edge_count
-            .checked_mul(2)
-            .and_then(|count| count.checked_add(1))
-            .and_then(|count| u32::try_from(count).ok())
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        let mut walk_tiles = Vec::new();
-        walk_tiles
-            .try_reserve_exact(walk_capacity)
-            .map_err(|_| SearchCursorError::Allocation)?;
-        let mut tags = Vec::new();
-        tags.try_reserve_exact(tag_capacity)
-            .map_err(|_| SearchCursorError::Allocation)?;
-        for _ in 0..tag_capacity {
-            work_unit().await;
-            tags.push(0);
-        }
-        let mut edge_ids = Vec::new();
-        edge_ids
-            .try_reserve_exact(edge_count)
-            .map_err(|_| SearchCursorError::Allocation)?;
+        let mut encoding = RouteEncoding::new(size, graph, settles, Some(self.origin)).await?;
         let mut tile = self.origin;
-        walk_tiles.push(tile);
-        for (index, &step) in self.steps.iter().enumerate() {
+        for &step in &self.steps {
             work_unit().await;
             let tag = (step >> 30) as u8;
-            let value = (step & ((1 << 30) - 1)) as usize;
+            let row = step & ((1 << 30) - 1);
+            let value = row as usize;
             tile = match tag {
                 0 => {
                     let &(dx, dz) = STEPS
@@ -2797,12 +2750,18 @@ impl RouteTrace {
                     }
                 }
                 1 | 2 => {
-                    let edge = if tag == 1 {
-                        graph.edge(value)
-                    } else {
-                        graph.teleport(value)
+                    let edge = transport_row(graph, tag, value)
+                        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                    if let Some((action, path, crossing)) = graph.sequence_parts(edge) {
+                        if tile != action.stand {
+                            return Err(SearchCursorError::ResultNotRepresentable);
+                        }
+                        tile = crossing
+                            .landing_from(path[path.len() - 1])
+                            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                        encoding.push_sequence(row, path, crossing, tile).await?;
+                        continue;
                     }
-                    .ok_or(SearchCursorError::ResultNotRepresentable)?;
                     edge.landing_from(tile)
                         .ok_or(SearchCursorError::ResultNotRepresentable)?
                 }
@@ -2816,29 +2775,20 @@ impl RouteTrace {
                         .return_tile
                 }
             };
-            walk_tiles.push(tile);
-            tags[index >> 2] |= tag << ((index & 3) * 2);
-            if tag != 0 {
-                edge_ids.push(step & ((1 << 30) - 1));
-            }
+            encoding.push(tile, tag, row)?;
         }
         if tile != self.destination {
             return Err(SearchCursorError::ResultNotRepresentable);
         }
-        let mut route = CompactRoute::from_compact_parts(CompactRouteParts {
-            origin: self.origin,
-            dest: self.destination,
-            ticks: self.ticks,
-            walk_tiles: walk_tiles.into_boxed_slice(),
-            tags: tags.into_boxed_slice(),
-            transition_count,
-            leg_count,
-            edge_ids: edge_ids.into_boxed_slice(),
-            essence: self.essence,
-            checkpoints: Box::default(),
-        });
-        route.build_checkpoints(graph).await?;
-        Ok(route)
+        encoding
+            .finish(
+                self.origin,
+                self.destination,
+                self.ticks,
+                self.essence,
+                graph,
+            )
+            .await
     }
 }
 
@@ -2849,119 +2799,60 @@ async fn compact_route_from_predecessors(
     came_from: &Predecessors,
     graph: &TransportGraph,
     essence: Option<EssenceSession>,
+    settles: usize,
 ) -> Result<CompactRoute, SearchCursorError> {
     let mut trace = came_from
         .backtrace(destination)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let mut transitions = 0usize;
-    let mut edge_count = 0usize;
+    let mut size = EncodingSize::default();
     while let Some(step) = trace.next() {
         work_unit().await;
-        transitions = transitions
-            .checked_add(1)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        if !matches!(step, BacktraceStep::Walk { .. }) {
-            edge_count = edge_count
-                .checked_add(1)
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        }
+        let (tag, index) = match step {
+            BacktraceStep::Walk { .. } => (0, 0),
+            BacktraceStep::Transport { index, .. } => (1, index),
+            BacktraceStep::Teleport { index, .. } => (2, index),
+            BacktraceStep::EssenceReturn { portal, .. } => (3, portal),
+        };
+        size.count(graph, tag, index)?;
     }
     if trace.current_tile() != origin {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
 
-    let walk_capacity = transitions
-        .checked_add(1)
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let tag_capacity = transitions
-        .checked_add(3)
-        .ok_or(SearchCursorError::ResultNotRepresentable)?
-        .checked_div(4)
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let transition_count =
-        u32::try_from(transitions).map_err(|_| SearchCursorError::ResultNotRepresentable)?;
-    let leg_count = edge_count
-        .checked_mul(2)
-        .and_then(|count| count.checked_add(1))
-        .and_then(|count| u32::try_from(count).ok())
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-
-    let mut walk_tiles = Vec::new();
-    walk_tiles
-        .try_reserve_exact(walk_capacity)
-        .map_err(|_| SearchCursorError::Allocation)?;
-    let mut tags = Vec::new();
-    tags.try_reserve_exact(tag_capacity)
-        .map_err(|_| SearchCursorError::Allocation)?;
-    for _ in 0..tag_capacity {
-        work_unit().await;
-        tags.push(0);
-    }
-    let mut edge_ids = Vec::new();
-    edge_ids
-        .try_reserve_exact(edge_count)
-        .map_err(|_| SearchCursorError::Allocation)?;
+    let mut encoding = RouteEncoding::new(size, graph, settles, None).await?;
 
     let mut trace = came_from
         .backtrace(destination)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let mut reverse_index = 0usize;
     while let Some(step) = trace.next() {
         work_unit().await;
-        let (tile, tag, edge) = match step {
-            BacktraceStep::Walk { tile } => (tile, 0u8, None),
-            BacktraceStep::Transport { tile, index } => (
-                tile,
-                1,
-                Some(u32::try_from(index).map_err(|_| SearchCursorError::ResultNotRepresentable)?),
-            ),
-            BacktraceStep::Teleport { tile, index } => (
-                tile,
-                2,
-                Some(u32::try_from(index).map_err(|_| SearchCursorError::ResultNotRepresentable)?),
-            ),
-            BacktraceStep::EssenceReturn { tile, portal } => (
-                tile,
-                3,
-                Some(u32::try_from(portal).map_err(|_| SearchCursorError::ResultNotRepresentable)?),
-            ),
+        let (tile, tag, row) = match step {
+            BacktraceStep::Walk { tile } => (tile, 0, 0),
+            BacktraceStep::Transport { tile, index } => (tile, 1, index),
+            BacktraceStep::Teleport { tile, index } => (tile, 2, index),
+            BacktraceStep::EssenceReturn { tile, portal } => (tile, 3, portal),
         };
-        walk_tiles.push(tile);
-        if let Some(edge) = edge {
-            edge_ids.push(edge);
+        let row = u32::try_from(row).map_err(|_| SearchCursorError::ResultNotRepresentable)?;
+        if tag == 1 && graph.state.is_some() {
+            let edge = graph
+                .edge(row as usize)
+                .ok_or(SearchCursorError::ResultNotRepresentable)?;
+            if let Some((action, path, crossing)) = graph.sequence_parts(edge) {
+                if trace.current_tile() != action.stand {
+                    return Err(SearchCursorError::ResultNotRepresentable);
+                }
+                encoding.push_sequence(row, path, crossing, tile).await?;
+                continue;
+            }
         }
-        let forward_index = transitions
-            .checked_sub(reverse_index + 1)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        let tag_byte = tags
-            .get_mut(forward_index >> 2)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        *tag_byte |= tag << ((forward_index & 3) * 2);
-        reverse_index = reverse_index
-            .checked_add(1)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        encoding.push(tile, tag, row)?;
     }
-    if reverse_index != transitions || trace.current_tile() != origin {
+    if trace.current_tile() != origin {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
-    walk_tiles.push(origin);
-    reverse_cooperative(&mut walk_tiles).await;
-    reverse_cooperative(&mut edge_ids).await;
-
-    let mut route = CompactRoute::from_compact_parts(CompactRouteParts {
-        origin,
-        dest: destination,
-        ticks,
-        walk_tiles: walk_tiles.into_boxed_slice(),
-        tags: tags.into_boxed_slice(),
-        transition_count,
-        leg_count,
-        edge_ids: edge_ids.into_boxed_slice(),
-        essence,
-        checkpoints: Box::default(),
-    });
-    route.build_checkpoints(graph).await?;
-    Ok(route)
+    encoding
+        .finish(origin, destination, ticks, essence, graph)
+        .await
 }
 async fn run_single_compact_search(
     env: SearchEnv<'_, '_>,
@@ -2982,6 +2873,7 @@ async fn run_single_compact_search(
             &Predecessors::empty(),
             graph,
             options.essence,
+            budget,
         )
         .await?;
         return Ok((Ok(route), SearchCapacities::default(), 0));
@@ -3020,6 +2912,7 @@ async fn run_single_compact_search(
             &search.came_from,
             graph,
             options.essence,
+            budget,
         )
         .await?),
         _ if search.stop == SearchStop::Budget => Err(RouteError::BudgetExhausted),
@@ -3055,6 +2948,7 @@ async fn run_nearest_compact_search(
                 &Predecessors::empty(),
                 graph,
                 options.essence,
+                budget,
             )
             .await?;
             return Ok((Ok(route), 0));
@@ -3098,6 +2992,7 @@ async fn run_nearest_compact_search(
             &search.came_from,
             graph,
             options.essence,
+            budget,
         )
         .await?),
         _ if search.stop == SearchStop::Budget => Err(RouteError::BudgetExhausted),
@@ -3779,7 +3674,7 @@ async fn many_cursor_search(
         }
     }
     let best = match best {
-        Some((index, trace)) => Some((index, trace.materialize(graph).await?)),
+        Some((index, trace)) => Some((index, trace.materialize(graph, limits.budget).await?)),
         None => None,
     };
     Ok((results, best, forward_settled))
@@ -3821,9 +3716,10 @@ impl FirstRouteCandidate {
     async fn into_compact_route(
         self,
         graph: &TransportGraph,
+        settles: usize,
     ) -> Result<CompactRoute, SearchCursorError> {
         match self.payload {
-            FirstRoutePayload::Compact(trace) => trace.materialize(graph).await,
+            FirstRoutePayload::Compact(trace) => trace.materialize(graph, settles).await,
             FirstRoutePayload::DiagnosticEdges(_) => {
                 unreachable!("diagnostic candidates are never published as compact routes")
             }
@@ -3959,14 +3855,15 @@ fn into_first_pass(mut pass: CompactFirstPass, fallback_only: bool) -> CompactFi
 async fn into_compact_first_search(
     pass: CompactFirstPass,
     graph: &TransportGraph,
+    settles: usize,
 ) -> Result<CompactFirstRouteSearch, SearchCursorError> {
     let preferred = match pass.preferred {
-        Ok(route) => Ok(route.into_compact_route(graph).await?),
+        Ok(route) => Ok(route.into_compact_route(graph, settles).await?),
         Err(error) => Err(error),
     };
     let fallback = match pass.fallback {
         Some(FirstFallbackCandidate::Routed(route)) => Some(CompactFallbackRoute::Routed(
-            route.into_compact_route(graph).await?,
+            route.into_compact_route(graph, settles).await?,
         )),
         Some(FirstFallbackCandidate::Failed(error)) => Some(CompactFallbackRoute::Failed(error)),
         Some(FirstFallbackCandidate::Undecided) => Some(CompactFallbackRoute::Undecided),
@@ -4188,7 +4085,7 @@ async fn first_cursor_search(
         FirstRouteMaterialization::Compact,
     )
     .await?;
-    into_compact_first_search(pass, graph).await
+    into_compact_first_search(pass, graph, flimits.reachable_budget).await
 }
 
 async fn first_cursor_search_with_output(
@@ -5860,6 +5757,7 @@ pub fn find_blocking_zones(
                 ));
                 previous = arrival;
             }
+            Leg::Operate { .. } => {}
         }
     }
     blocking_zone_keys(graph.zones.as_ref()?, blockers)
@@ -6068,6 +5966,7 @@ async fn route_blockers_cooperative(
                 }
                 previous = arrival;
             }
+            CompactRouteLeg::Operate(_) => {}
         }
     }
     Ok(())
@@ -6493,7 +6392,7 @@ pub fn missing_item_reqs(route: &Route, state: &WorldState) -> Vec<MissingReq> {
 fn route_transport_edges_rev(route: &Route) -> impl Iterator<Item = &TransportEdge> {
     route.legs.iter().rev().filter_map(|leg| match leg {
         Leg::Transport { edge } => Some(&**edge),
-        Leg::Walk { .. } => None,
+        Leg::Walk { .. } | Leg::Operate { .. } => None,
     })
 }
 
@@ -6508,23 +6407,33 @@ fn missing_item_reqs_relaxed(
     relax: Relax,
 ) -> Vec<MissingReq> {
     missing_item_reqs_over(
-        route_transport_edges_rev(route).map(|edge| {
-            match drive_to_completion(diagnostic_variant(
-                graph,
-                state,
-                relax,
-                EdgeFactsRef::Owned(edge),
-            )) {
-                Some(variant) => (
-                    graph
-                        .edge(variant.index)
-                        .map(EdgeFactsRef::Compact)
-                        .unwrap_or(EdgeFactsRef::Owned(edge)),
-                    variant.carried_too,
-                ),
-                None => (EdgeFactsRef::Owned(edge), false),
-            }
-        }),
+        route
+            .legs
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(|(index, leg)| {
+                let Leg::Transport { edge } = leg else {
+                    return None;
+                };
+                let actions = route.legs[..index].iter().rev().map(|leg| match leg {
+                    Leg::Operate { action } => Some(action.as_ref()),
+                    _ => None,
+                });
+                let edge = EdgeFactsRef::Owned(edge);
+                let variant =
+                    drive_to_completion(diagnostic_variant(graph, state, relax, edge, actions));
+                Some(match variant {
+                    Some(variant) => (
+                        graph
+                            .edge(variant.index)
+                            .map(EdgeFactsRef::Compact)
+                            .unwrap_or(edge),
+                        variant.carried_too,
+                    ),
+                    None => (edge, false),
+                })
+            }),
         state,
     )
 }
@@ -6551,7 +6460,13 @@ fn is_crossing_variant<'a, 'b>(
     candidate.loc_id() == edge.loc_id()
         && candidate.at() == edge.at()
         && edge.same_crossing_other_requirements(candidate)
-        && edge_allowed(state, candidate, relax)
+        && state.fixed_reqs_allow_without_loc_state(candidate)
+        && state.worn_all_req_allows(candidate)
+        && match state.quest_gates(candidate) {
+            Truth::True => true,
+            Truth::Unknown => matches!(relax, Relax::CarryWornUnknownQuest),
+            Truth::False => false,
+        }
 }
 
 /// The variant of `edge`'s crossing a relaxed diagnosis reports. A relaxed
@@ -6582,7 +6497,24 @@ async fn diagnostic_variant<'a>(
     state: &WorldState,
     relax: Relax,
     edge: EdgeFactsRef<'a>,
+    actions_last_to_first: impl Iterator<Item = Option<&'a OperateAction>> + Clone,
 ) -> Option<DiagnosticVariant> {
+    // Variants of this crossing have the same loc conditions. Resolve each
+    // once, using the latest preceding operate value when there is one.
+    for condition in edge.conditions() {
+        let Condition::State(term) = condition;
+        let mut planned = None;
+        for action in actions_last_to_first.clone() {
+            work_unit().await;
+            if let Some(action) = action.filter(|action| action.var == term.var) {
+                planned = Some(action.to);
+                break;
+            }
+        }
+        if planned.or_else(|| state.state_value(term.var)) != Some(term.want) {
+            return None;
+        }
+    }
     let mut best: Option<(usize, usize)> = None;
     for (index, candidate) in graph.edges().enumerate() {
         work_unit().await;
@@ -7089,12 +7021,24 @@ async fn missing_item_reqs_edges(
 ) -> Result<Vec<MissingReqEntry>, SearchCursorError> {
     let mut accumulator =
         MissingReqAccumulator::new(max_requests, max_carry_ids, max_worn_ids, route_edges.len())?;
-    for &packed_edge in route_edges {
+    for (position, &packed_edge) in route_edges.iter().enumerate() {
         work_unit().await;
         let edge =
             diagnostic_edge(graph, packed_edge).ok_or(SearchCursorError::ResultNotRepresentable)?;
+        let (edge, packed_edge) = graph
+            .sequence_parts(edge)
+            .map_or((edge, packed_edge), |(_, _, crossing)| {
+                (crossing, crossing.row())
+            });
         let variant = if packed_edge & DIAGNOSTIC_TELEPORT_BIT == 0 {
-            diagnostic_variant(graph, state, relax, EdgeFactsRef::Compact(edge)).await
+            // The diagnostic trace retains one row per search transition.
+            // A sequence's own operate precedes its real crossing.
+            let actions = route_edges[position..].iter().map(|&row| {
+                graph
+                    .sequence_parts(diagnostic_edge(graph, row)?)
+                    .map(|(action, ..)| action)
+            });
+            diagnostic_variant(graph, state, relax, EdgeFactsRef::Compact(edge), actions).await
         } else {
             None
         };
@@ -7161,6 +7105,9 @@ async fn missing_item_reqs_compact_route(
                     graph.teleport(index)
                 }
                 .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                if edge.sequence().is_some() {
+                    continue;
+                }
                 let packed_edge = if tag == 1 {
                     packed_index
                 } else {
@@ -7591,35 +7538,34 @@ async fn run_search_request(
                 for transition in 0..route.transition_count as usize {
                     work_unit().await;
                     let tag = route.tag(transition);
-                    if tag != 0 {
-                        if tag == 1 || tag == 2 {
-                            let index = *route
-                                .edge_ids
-                                .get(edge_position)
-                                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-                            let edge = if tag == 1 {
-                                graph.edge(index as usize)
-                            } else {
-                                graph.teleport(index as usize)
-                            }
-                            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-                            let failure = state.exclusion_failure(edge).or_else(|| {
-                                edge.worn_all_req()
-                                    .iter()
-                                    .find(|id| !state.worn.contains(id))
-                                    .map(|&id| {
-                                        crate::world_state::EntranceRequirement::MissingWorn {
-                                            id,
-                                            at: edge.at(),
-                                        }
-                                    })
-                            });
-                            if let Some(failure) = failure {
-                                first_failure = Some(failure);
-                                break;
-                            }
-                        }
-                        edge_position += 1;
+                    if tag == 0 {
+                        continue;
+                    }
+                    let index = *route
+                        .edge_ids
+                        .get(edge_position)
+                        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                    edge_position += 1;
+                    if tag == 3 {
+                        continue;
+                    }
+                    let edge = transport_row(graph, tag, index as usize)
+                        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                    if edge.sequence().is_some() {
+                        continue;
+                    }
+                    let failure = state.exclusion_failure(edge).or_else(|| {
+                        edge.worn_all_req()
+                            .iter()
+                            .find(|id| !state.worn.contains(id))
+                            .map(|&id| crate::world_state::EntranceRequirement::MissingWorn {
+                                id,
+                                at: edge.at(),
+                            })
+                    });
+                    if let Some(failure) = failure {
+                        first_failure = Some(failure);
+                        break;
                     }
                 }
                 first_failure
@@ -9659,7 +9605,7 @@ async fn search_kernel_budget<B: Budget>(
                         z: cur.z + dz,
                         level: cur.level,
                     };
-                    for ei in graph.rows_at(at) {
+                    'edge: for ei in graph.rows_at(at) {
                         let ei = ei as usize;
                         work_unit().await;
                         if at != cur && graph.approach(ei).is_some() {
@@ -9671,26 +9617,111 @@ async fn search_kernel_budget<B: Budget>(
                         if !graph.admissible_from(collision, ei, cur) {
                             continue;
                         }
+                        let sequence = graph.sequence_parts(edge);
+                        if let Some((action, ..)) = sequence {
+                            if state
+                                .state_value(action.var)
+                                .is_some_and(|value| value != action.from)
+                            {
+                                continue;
+                            }
+                        }
                         if !resources.allowed(state, edge, relax) {
                             continue;
                         }
                         if prefer_worn_slash_for_web(graph, edge, state, relax) {
                             continue;
                         }
-                        let Some(to) = edge.landing_from(cur) else {
+                        let (takeoff, cost, crossing) = if let Some((action, path, crossing)) =
+                            sequence
+                        {
+                            for step in path.windows(2) {
+                                work_unit().await;
+                                let (from, arrival) = (step[0], step[1]);
+                                if (!avoid.is_empty()
+                                    && !tile_in_any_avoid(from, avoid)
+                                    && tile_in_any_avoid(arrival, avoid))
+                                    || !wildy_step_ok(graph, from, arrival, allow_wilderness)
+                                {
+                                    continue 'edge;
+                                }
+                                if let Some(filter) = zones {
+                                    let target = goals.is_target(arrival);
+                                    // This predecessor encodes a complete sequence, not
+                                    // an operated prefix. Ordinary walking may settle the target.
+                                    if target
+                                        && filter.destination_only_at(&graph.wilderness, arrival)
+                                    {
+                                        continue 'edge;
+                                    }
+                                    let mut blocked = filter.blocking_transition_at(
+                                        &graph.wilderness,
+                                        from,
+                                        arrival,
+                                        &|| target,
+                                    );
+                                    if let Some(first) = blocked.next() {
+                                        if goals.is_frontier() {
+                                            match resources
+                                                .cross(
+                                                    current,
+                                                    EdgeFactsRef::Compact(edge),
+                                                    state,
+                                                    relax,
+                                                )
+                                                .await
+                                            {
+                                                Ok(Some(_)) => {
+                                                    goals
+                                                        .record_blockers(
+                                                            std::iter::once(first).chain(blocked),
+                                                        )
+                                                        .await
+                                                }
+                                                Ok(None) => {}
+                                                Err(()) => {
+                                                    budget_spent = true;
+                                                    break 'search;
+                                                }
+                                            }
+                                        }
+                                        continue 'edge;
+                                    }
+                                }
+                            }
+                            (
+                                path[path.len() - 1],
+                                f64::from(action.ticks)
+                                    + walk_ticks(path, model)
+                                    + f64::from(crossing.ticks()),
+                                crossing,
+                            )
+                        } else {
+                            (cur, f64::from(edge.ticks()), edge)
+                        };
+                        let Some(to) = crossing.landing_from(takeoff) else {
                             continue;
                         };
-                        if !avoid.is_empty() && !escaping && tile_in_any_avoid(to, avoid) {
+                        if !avoid.is_empty()
+                            && tile_in_any_avoid(to, avoid)
+                            && !(if takeoff == cur {
+                                escaping
+                            } else {
+                                tile_in_any_avoid(takeoff, avoid)
+                            })
+                        {
                             continue;
                         }
-                        if !wildy_step_ok(graph, cur, to, allow_wilderness) {
+                        if !wildy_step_ok(graph, takeoff, to, allow_wilderness) {
                             continue;
                         }
                         if let Some(filter) = zones {
-                            let mut blocked =
-                                filter.blocking_transition_at(&graph.wilderness, cur, to, &|| {
-                                    goals.is_target(to)
-                                });
+                            let mut blocked = filter.blocking_transition_at(
+                                &graph.wilderness,
+                                takeoff,
+                                to,
+                                &|| goals.is_target(to),
+                            );
                             if let Some(first) = blocked.next() {
                                 if goals.is_frontier() {
                                     match resources
@@ -9731,7 +9762,7 @@ async fn search_kernel_budget<B: Budget>(
                             maximum_table_capacity,
                             PackedCandidate {
                                 key: next,
-                                cost: current_cost + edge.ticks() as f64,
+                                cost: current_cost + cost,
                                 parent: node_id,
                                 action: 1,
                                 action_index: ei,
@@ -10003,7 +10034,9 @@ fn reconstruct_packed(
                 ticks += walk_ticks(&walk_rev, model);
                 walk_rev.reverse();
                 legs_rev.push(Leg::Walk { tiles: walk_rev });
-                let mut edge = graph.edge(index).expect("edge index in range").to_owned();
+                let row = graph.edge(index).expect("edge index in range");
+                let sequence = graph.sequence_parts(row);
+                let mut edge = sequence.map_or(row, |(_, _, crossing)| crossing).to_owned();
                 if edge.player_delta().is_some() {
                     edge.to = tile;
                 }
@@ -10011,6 +10044,15 @@ fn reconstruct_packed(
                 legs_rev.push(Leg::Transport {
                     edge: Box::new(edge),
                 });
+                if let Some((action, path, _)) = sequence {
+                    ticks += f64::from(action.ticks) + walk_ticks(path, model);
+                    legs_rev.push(Leg::Walk {
+                        tiles: path.to_vec(),
+                    });
+                    legs_rev.push(Leg::Operate {
+                        action: Box::new(action.clone()),
+                    });
+                }
                 walk_rev = vec![trace.current_tile()];
             }
             BacktraceStep::Teleport { index, .. } => {

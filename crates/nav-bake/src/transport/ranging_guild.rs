@@ -60,6 +60,7 @@ pub(super) fn rangingguild_door_edges(
         (exit_at, exit_to, vec![]),
     ] {
         graph.edges.push(TransportEdge {
+            extra: None,
             takeoff: None,
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),

@@ -9,6 +9,7 @@ use api::selected::{FactKey, InclusiveRange, QuestGate, RunKey, StageWindow, Tru
 use crate::quest_gates::QuestEvidence;
 
 pub mod source_scan;
+pub mod state_route;
 
 /// A stand-in for the runner's pinned provider: the values fresh evidence
 /// still allows per `(quest, signal)` and journal completion per quest,

@@ -182,6 +182,7 @@ pub(super) fn door_edges(
                 observable.admit_edge(
                     graph,
                     TransportEdge {
+                        extra: None,
                         takeoff: None,
                         worn_all_req: Vec::new(),
                         forbidden_held: Vec::new(),

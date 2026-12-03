@@ -338,6 +338,22 @@ fn sweep_row(route: &nav_planner::router::Route) -> String {
                     fnv_step(&mut hash, value);
                 }
             }
+            nav_planner::router::Leg::Operate { action } => {
+                locs.push(format!("operate:{}", action.loc_id));
+                for value in [
+                    -2,
+                    action.loc_id,
+                    action.at.x,
+                    action.at.z,
+                    action.at.level,
+                    action.stand.x,
+                    action.stand.z,
+                    action.stand.level,
+                    i32::from(action.option),
+                ] {
+                    fnv_step(&mut hash, value);
+                }
+            }
         }
     }
     format!("{}\t{}\t{hash:016x}", route.ticks, locs.join(">"))

@@ -105,6 +105,7 @@ pub(super) fn scripted_door_edges(
                 };
                 let gated = guild.skill.is_some() && dir == gated_dir;
                 graph.edges.push(TransportEdge {
+                    extra: None,
                     takeoff: None,
                     worn_all_req: Vec::new(),
                     forbidden_held: Vec::new(),

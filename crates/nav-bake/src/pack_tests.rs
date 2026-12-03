@@ -779,6 +779,7 @@ fn roundtrip_collision_and_transport_graph() {
     };
     let mut graph = TransportGraph::default();
     let door = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -812,6 +813,7 @@ fn roundtrip_collision_and_transport_graph() {
         quest_gates: None,
     };
     let ladder = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -849,6 +851,7 @@ fn roundtrip_collision_and_transport_graph() {
     let li = graph.edges.len();
     graph.edges.push(ladder);
     let glider = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -886,6 +889,7 @@ fn roundtrip_collision_and_transport_graph() {
     // A spirit-tree edge (kind 7) and the reserved NPC kind (8) ride
     // the same wire byte without a version bump.
     let spirit = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -921,6 +925,7 @@ fn roundtrip_collision_and_transport_graph() {
     let si = graph.edges.len();
     graph.edges.push(spirit);
     let npc = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -958,6 +963,7 @@ fn roundtrip_collision_and_transport_graph() {
     // The any-tile teleport layer (Varrock spell): stored as a kind-4
     // edge in the same array, split back out on decode.
     graph.teleports.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -1642,6 +1648,7 @@ fn v8_roundtrips_worn_req() {
         flags: None,
     };
     let door = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -1705,6 +1712,7 @@ fn v9_roundtrips_members_req_true_and_false() {
         flags: None,
     };
     let edge = |members_req| TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -2511,6 +2519,7 @@ fn v10_roundtrips_wilderness_rules_and_wildy_cap() {
         ..TransportGraph::default()
     };
     graph.teleports.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -2597,6 +2606,7 @@ fn tiny_collision() -> WorldCollision {
 /// One door crossing carrying `quest_gates`.
 fn gated_door(quest_gates: Option<QuestGates>) -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

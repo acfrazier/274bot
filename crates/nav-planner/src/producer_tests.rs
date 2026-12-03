@@ -126,6 +126,7 @@ fn route_view_borrows_the_owner_route_under_the_world_identity() {
                     members_req: false,
                     wildy_cap: None,
                     quest_gates: None,
+                    extra: None,
                 }),
             },
         ],

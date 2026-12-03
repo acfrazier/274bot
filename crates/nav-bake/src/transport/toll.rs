@@ -122,6 +122,7 @@ pub(super) fn toll_edges(
                     continue;
                 };
                 let edge = |consumed_req, quest_req| TransportEdge {
+                    extra: None,
                     takeoff: None,
                     worn_all_req: Vec::new(),
                     forbidden_held: Vec::new(),
@@ -234,6 +235,7 @@ pub(super) fn toll_shantay_henge_edges(
             level: desert_at.level,
         };
         graph.edges.push(TransportEdge {
+            extra: None,
             takeoff: None,
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),
@@ -259,6 +261,7 @@ pub(super) fn toll_shantay_henge_edges(
             quest_gates: None,
         });
         graph.edges.push(TransportEdge {
+            extra: None,
             takeoff: Some(desert_at),
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),

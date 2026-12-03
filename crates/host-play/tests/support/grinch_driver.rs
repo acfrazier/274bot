@@ -3243,7 +3243,7 @@ fn bank_candidates(
             .iter()
             .map(|leg| match leg {
                 Leg::Walk { tiles } => tiles.len(),
-                Leg::Transport { .. } => 0,
+                Leg::Transport { .. } | Leg::Operate { .. } => 0,
             })
             .sum::<usize>();
         candidates.push(BankCandidate {

@@ -47,6 +47,7 @@ fn client() -> Client {
 /// test covers all five vectors.
 fn gated_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -318,6 +319,7 @@ fn allows_requires_every_req_kind() {
         quest_evidence: None,
         establishable: None,
         combat_level: None,
+        loc_state: None,
     };
     assert!(s.allows(&e), "all facts present");
     // One missing fact at a time, each failing closed.
@@ -1029,6 +1031,7 @@ fn world_state_shared_retained_bytes_counts_one_arc_and_owned_buffers() {
 
 fn bare_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

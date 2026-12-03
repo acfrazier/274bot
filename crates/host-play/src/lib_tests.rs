@@ -358,6 +358,7 @@ fn knife_nav_world_with_target(knife_id: i32, solid_target: bool) -> NavWorld {
         flags[z * 5 + 2] |= client::dash3d::CollisionFlag::W_W as u32;
     }
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

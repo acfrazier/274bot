@@ -107,10 +107,12 @@ impl RoutePath {
             Self::Legacy(route) => match route.legs.first()? {
                 nav_planner::router::Leg::Walk { tiles } => tiles.first().copied(),
                 nav_planner::router::Leg::Transport { edge } => Some(edge.at),
+                nav_planner::router::Leg::Operate { action } => Some(action.stand),
             },
             Self::Compact { plan, lease, .. } => match plan.view(lease).ok()?.leg(0).ok()? {
                 LegView::Walk(tiles) => tiles.first().copied(),
                 LegView::Transport(edge) => Some(edge.anchor()),
+                LegView::Operate(action) => Some(action.stand()),
             },
         }
     }

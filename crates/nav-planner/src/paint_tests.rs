@@ -32,6 +32,7 @@ fn bake(width: usize, height: usize, extras: &[(i32, i32, u32)]) -> WorldCollisi
 
 fn edge(kind: TransportKind, at: WorldTile, to: WorldTile, loc_id: i32) -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -65,6 +66,7 @@ fn route(legs: Vec<Leg>) -> Route {
         .find_map(|l| match l {
             Leg::Walk { tiles } => tiles.last().copied(),
             Leg::Transport { edge } => Some(edge.to),
+            Leg::Operate { action } => Some(action.stand),
         })
         .unwrap_or(tile(0, 0, 0));
     Route {
@@ -81,6 +83,59 @@ fn view(route: &Route) -> RouteView<'_> {
         vec![],
     );
     crate::producer::route_view(&world, route).unwrap()
+}
+
+#[test]
+fn operate_draws_a_loc_marker_without_detouring_the_path() {
+    use crate::transport::{OperateAction, StateVar, StateVarId};
+    let origin = tile(4, 4, 0);
+    let loc = tile(5, 4, 0);
+    let next = tile(4, 5, 0);
+    let route = route(vec![
+        Leg::Walk {
+            tiles: vec![origin],
+        },
+        Leg::Operate {
+            action: Box::new(OperateAction {
+                loc_id: 33,
+                option: 1,
+                at: loc,
+                layer: api::snapshot::LocLayer::Ground,
+                stand: origin,
+                ticks: 2,
+                var: StateVarId(0),
+                spec: std::sync::Arc::new(StateVar {
+                    values: Box::new([]),
+                }),
+                from: 0,
+                to: 1,
+                life: 90,
+            }),
+        },
+        Leg::Walk {
+            tiles: vec![origin, next],
+        },
+    ]);
+    let route = view(&route);
+    let tiles: Vec<_> = remaining_path_tiles(route, None)
+        .iter()
+        .map(|point| point.tile)
+        .collect();
+    assert_eq!(tiles, [origin, next]);
+    assert_eq!(
+        hop_captions(route, None),
+        [HopCaption {
+            at: loc,
+            text: "Operate".into(),
+        }],
+    );
+    assert_eq!(
+        hull_targets(route, None, 0),
+        [HullTarget {
+            at: loc,
+            loc_id: 33
+        }]
+    );
 }
 
 #[test]

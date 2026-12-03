@@ -93,7 +93,7 @@ fn nav_seers_crabs() {
         .iter()
         .flat_map(|l| match l {
             Leg::Walk { tiles } => tiles.clone(),
-            Leg::Transport { .. } => vec![],
+            Leg::Transport { .. } | Leg::Operate { .. } => Vec::new(),
         })
         .collect();
     if !walked.iter().all(|t| t.level == 0) {

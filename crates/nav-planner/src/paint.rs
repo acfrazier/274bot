@@ -57,6 +57,7 @@ pub fn remaining_path_tiles(route: RouteView<'_>, here: Option<WorldTile>) -> Ve
                 push_tile(&mut out, hop.anchor(), true);
                 push_tile(&mut out, hop.landing(), true);
             }
+            LegView::Operate(_) => {}
         }
     }
     out
@@ -71,6 +72,7 @@ fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
         .take_while(|leg| match leg {
             LegView::Walk(tiles) => tiles.last().is_some_and(|last| *last == here),
             LegView::Transport(hop) => hop.landing() == here,
+            LegView::Operate(_) => false,
         })
         .count()
 }
@@ -271,19 +273,24 @@ pub fn hop_captions(route: RouteView<'_>, here: Option<WorldTile>) -> Vec<HopCap
     let leg = first_remaining_leg(route, here);
     let mut out = Vec::new();
     for l in route.legs().skip(leg) {
-        if let LegView::Transport(hop) = l {
-            let text = if hop.loc_id() == 733 {
-                Some("Web")
-            } else {
-                hop_kind_word(hop.kind())
-            };
-            if let Some(text) = text {
-                if out.last().is_none_or(|c: &HopCaption| c.at != hop.anchor()) {
-                    out.push(HopCaption {
-                        at: hop.anchor(),
-                        text: text.into(),
-                    });
-                }
+        let (at, text) = match l {
+            LegView::Walk(_) => continue,
+            LegView::Operate(action) => (action.anchor(), Some("Operate")),
+            LegView::Transport(hop) => (
+                hop.anchor(),
+                if hop.loc_id() == 733 {
+                    Some("Web")
+                } else {
+                    hop_kind_word(hop.kind())
+                },
+            ),
+        };
+        if let Some(text) = text {
+            if out.last().is_none_or(|c: &HopCaption| c.at != at) {
+                out.push(HopCaption {
+                    at,
+                    text: text.into(),
+                });
             }
         }
     }
@@ -345,6 +352,17 @@ pub fn hull_targets(
                     }
                 }
                 tile_idx += 2;
+            }
+            LegView::Operate(action) => {
+                let target = HullTarget {
+                    loc_id: action.loc_id(),
+                    at: action.anchor(),
+                };
+                let next = !seen_loc_hop;
+                seen_loc_hop = true;
+                if (next || tile_idx <= next_only_plus) && !out.contains(&target) {
+                    out.push(target);
+                }
             }
         }
     }

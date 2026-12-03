@@ -11,6 +11,7 @@ use api::work::InputRevision;
 
 use crate::producer::OwnerResultReservation;
 use crate::router::{CompactRoute, CompactRouteCursor, CompactRouteLeg, Leg, Route};
+use crate::transport::OperateAction;
 
 use super::transport::TransportView;
 use super::{ContractError, NavLease, PackId};
@@ -228,22 +229,17 @@ impl<'a> RouteView<'a> {
     /// Bounded leg access. Out of range is [`ContractError::NoSuchLeg`].
     pub fn leg(self, index: usize) -> Result<LegView<'a>, ContractError> {
         if let Some(route) = self.source.legacy() {
-            return match route.legs.get(index) {
-                Some(Leg::Walk { tiles }) => Ok(LegView::Walk(tiles.as_slice())),
-                Some(Leg::Transport { edge }) => {
-                    Ok(LegView::Transport(TransportView::from_edge(edge)))
-                }
-                None => Err(ContractError::NoSuchLeg),
-            };
+            return route
+                .legs
+                .get(index)
+                .map(LegView::legacy)
+                .ok_or(ContractError::NoSuchLeg);
         }
         let (route, graph) = self.source.compact().expect("route source is valid");
-        match route.leg_at(graph, index) {
-            Some(CompactRouteLeg::Walk(tiles)) => Ok(LegView::Walk(tiles)),
-            Some(CompactRouteLeg::Transport(step)) => {
-                Ok(LegView::Transport(TransportView::from_compact_step(step)))
-            }
-            None => Err(ContractError::NoSuchLeg),
-        }
+        route
+            .leg_at(graph, index)
+            .map(LegView::compact)
+            .ok_or(ContractError::NoSuchLeg)
     }
 
     /// Borrowed iterator over legs. Allocates/copies nothing.
@@ -267,16 +263,8 @@ impl<'a> Iterator for RouteLegIter<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            Self::Legacy(legs) => legs.next().map(|leg| match leg {
-                Leg::Walk { tiles } => LegView::Walk(tiles.as_slice()),
-                Leg::Transport { edge } => LegView::Transport(TransportView::from_edge(edge)),
-            }),
-            Self::Compact(legs) => legs.next_leg().map(|leg| match leg {
-                CompactRouteLeg::Walk(tiles) => LegView::Walk(tiles),
-                CompactRouteLeg::Transport(step) => {
-                    LegView::Transport(TransportView::from_compact_step(step))
-                }
-            }),
+            Self::Legacy(legs) => legs.next().map(LegView::legacy),
+            Self::Compact(legs) => legs.next_leg().map(LegView::compact),
         }
     }
 }
@@ -299,22 +287,68 @@ pub enum LegView<'a> {
     Walk(&'a [WorldTile]),
     /// One transport hop.
     Transport(TransportView<'a>),
+    /// A loc interaction on a stand.
+    Operate(OperateView<'a>),
 }
 
 impl<'a> LegView<'a> {
+    fn legacy(leg: &'a Leg) -> Self {
+        match leg {
+            Leg::Walk { tiles } => Self::Walk(tiles),
+            Leg::Transport { edge } => Self::Transport(TransportView::from_edge(edge)),
+            Leg::Operate { action } => Self::Operate(OperateView(action)),
+        }
+    }
+
+    fn compact(leg: CompactRouteLeg<'a>) -> Self {
+        match leg {
+            CompactRouteLeg::Walk(tiles) => Self::Walk(tiles),
+            CompactRouteLeg::Transport(step) => {
+                Self::Transport(TransportView::from_compact_step(step))
+            }
+            CompactRouteLeg::Operate(step) => Self::Operate(OperateView(step.action())),
+        }
+    }
+
     /// Walk tiles, if this is a walk leg.
     pub const fn walk_tiles(self) -> Option<&'a [WorldTile]> {
         match self {
             Self::Walk(tiles) => Some(tiles),
-            Self::Transport(_) => None,
+            Self::Transport(_) | Self::Operate(_) => None,
         }
     }
 
     /// Transport facts, if this is a transport leg.
     pub const fn transport(self) -> Option<TransportView<'a>> {
         match self {
-            Self::Walk(_) => None,
+            Self::Walk(_) | Self::Operate(_) => None,
             Self::Transport(view) => Some(view),
         }
+    }
+}
+
+/// Borrowed loc operation. The loc and the player's stand may differ.
+#[derive(Clone, Copy, Debug)]
+pub struct OperateView<'a>(&'a OperateAction);
+
+impl OperateView<'_> {
+    pub const fn loc_id(self) -> i32 {
+        self.0.loc_id
+    }
+
+    pub const fn option(self) -> u8 {
+        self.0.option
+    }
+
+    pub const fn anchor(self) -> WorldTile {
+        self.0.at
+    }
+
+    pub const fn stand(self) -> WorldTile {
+        self.0.stand
+    }
+
+    pub const fn ticks(self) -> i32 {
+        self.0.ticks
     }
 }

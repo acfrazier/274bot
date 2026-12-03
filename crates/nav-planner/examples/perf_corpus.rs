@@ -429,6 +429,7 @@ fn main() -> Result<(), String> {
                     .map(|leg| match leg {
                         nav_planner::router::Leg::Walk { tiles } => tiles.len(),
                         nav_planner::router::Leg::Transport { .. } => 1,
+                        nav_planner::router::Leg::Operate { .. } => 0,
                     })
                     .sum::<usize>()
             });

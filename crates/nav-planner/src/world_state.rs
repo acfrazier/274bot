@@ -20,8 +20,9 @@ use api::prereq_steps::proves;
 use api::selected::{QuestGate, StageWindow, Truth};
 use api::snapshot::GameSnapshot;
 
+use crate::contract::{ContractError, NavLease, PackId};
 use crate::quest_gates::{test_gate_list, QuestEvidence};
-use crate::transport::EdgeFacts;
+use crate::transport::{Condition, EdgeFacts, Observed, StateVarId};
 
 /// The quest journal's "completed" green as the **client stores it**: the
 /// server sends `if_setcolour` as 15-bit 5-5-5 (`^green_rgb = 0xFF00` →
@@ -75,6 +76,15 @@ pub struct WorldState {
     /// never taken. [`WorldState::from_snapshot`] cannot fill it: the
     /// snapshot's varps and quest list are not stage evidence.
     pub quest_evidence: Option<QuestEvidence>,
+    /// Completed observations belonging to one pack.
+    pub loc_state: Option<Box<LocState>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocState {
+    pub pack: PackId,
+    /// Sorted by variable ID. An omitted variable is unknown.
+    pub observed: Box<[(StateVarId, u8)]>,
 }
 
 /// Tri-state transport admission used by atlas proofs and routing diagnosis.
@@ -97,6 +107,7 @@ pub enum MissingRequirement {
     VarpObservation { varp: i32 },
     QuestJournalObservation,
     WorldBinding,
+    LocStateObservation { var: StateVarId },
 }
 /// A content entrance requirement that the route state cannot prove.
 /// These are not bank-fetch requirements: diagnosis never changes the
@@ -254,11 +265,18 @@ impl WorldState {
             .quests
             .iter()
             .try_fold(bytes, |total, quest| total.checked_add(quest.capacity()))?;
-        bytes.checked_add(
+        let bytes = bytes.checked_add(
             self.quest_evidence
                 .as_ref()
                 .map_or(0, QuestEvidence::owned_provider_bytes),
-        )
+        )?;
+        if let Some(state) = self.loc_state.as_deref() {
+            bytes
+                .checked_add(std::mem::size_of::<LocState>())?
+                .checked_add(std::mem::size_of_val(state.observed.as_ref()))
+        } else {
+            Some(bytes)
+        }
     }
 
     /// Bound the existing and prospective capacity of the bank-mutated
@@ -366,6 +384,7 @@ impl WorldState {
             map_members: false,
             establishable: None,
             quest_evidence: None,
+            loc_state: None,
         }
     }
     /// Attach the prerequisite-stage windows that an API-owned step can
@@ -406,6 +425,53 @@ impl WorldState {
         self
     }
 
+    /// Attach completed loc observations from one snapshot to their pack.
+    pub fn with_loc_state(mut self, lease: &NavLease, snapshot: &GameSnapshot) -> Self {
+        let observed: Box<[_]> = lease
+            .graph()
+            .state_vars()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, spec)| match spec.observe(snapshot) {
+                Observed::Value(value) => Some((StateVarId(i as u16), value)),
+                Observed::Unknown(_) => None,
+            })
+            .collect();
+        self.loc_state = (!observed.is_empty()).then(|| {
+            Box::new(LocState {
+                pack: lease.identity().pack(),
+                observed,
+            })
+        });
+        self
+    }
+
+    pub(crate) fn check_loc_pack(&self, pack: PackId) -> Result<(), ContractError> {
+        if self
+            .loc_state
+            .as_ref()
+            .is_some_and(|state| state.pack != pack)
+        {
+            return Err(ContractError::PackMismatch);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn state_value(&self, var: StateVarId) -> Option<u8> {
+        let state = self.loc_state.as_deref()?;
+        let index = state
+            .observed
+            .binary_search_by_key(&var, |&(id, _)| id)
+            .ok()?;
+        Some(state.observed[index].1)
+    }
+
+    pub(crate) fn conditions_hold(&self, conditions: &[Condition]) -> bool {
+        conditions.iter().all(|condition| match condition {
+            Condition::State(term) => self.state_value(term.var) == Some(term.want),
+        })
+    }
+
     /// Whether the edge's requirements are all satisfied: every
     /// `skill_req` level met, every held `item_req` and per-hop
     /// `consumed_req` count carried, every `quest_req` completed, every
@@ -424,6 +490,19 @@ impl WorldState {
     pub fn admission<'a>(&self, e: impl EdgeFacts<'a>) -> EdgeAdmission {
         if e.members_req() && !self.map_members {
             return EdgeAdmission::Denied;
+        }
+        for condition in e.conditions() {
+            match condition {
+                Condition::State(term) => match self.state_value(term.var) {
+                    Some(value) if value == term.want => {}
+                    Some(_) => return EdgeAdmission::Denied,
+                    None => {
+                        return EdgeAdmission::Unknown(MissingRequirement::LocStateObservation {
+                            var: term.var,
+                        })
+                    }
+                },
+            }
         }
         if !e.item_req().is_empty() && !self.inventory_ready {
             return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
@@ -643,6 +722,18 @@ impl WorldState {
     // diagnosis sibling repeats these checks to omit exclusions.
     #[inline(always)]
     pub(crate) fn fixed_reqs_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        self.fixed_reqs_allow_without_loc_state(e) && self.conditions_hold(e.conditions())
+    }
+
+    /// Fixed requirements against the snapshot, except loc conditions that a
+    /// finished-route pass checks against the preceding route operations.
+    #[inline(always)]
+    pub(crate) fn fixed_reqs_allow_without_loc_state<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        self.fixed_reqs_common(e) && self.exclusions_allow(e)
+    }
+
+    #[inline(always)]
+    fn fixed_reqs_common<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.members_ok(e)
             && e.skill_req()
                 .iter()
@@ -651,20 +742,12 @@ impl WorldState {
             && e.varp_req()
                 .iter()
                 .all(|&(varp, min)| self.varps.get(&varp).is_some_and(|&v| v >= min))
-            && self.exclusions_allow(e)
     }
 
     /// The fixed snapshot requirements other than content exclusions.
     #[inline(always)]
     pub(crate) fn fixed_reqs_allow_ignoring_exclusions<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.members_ok(e)
-            && e.skill_req()
-                .iter()
-                .all(|&(skill, level)| self.stats.get(&skill).is_some_and(|&l| l >= level))
-            && e.quest_req().iter().all(|q| self.quests.contains(q))
-            && e.varp_req()
-                .iter()
-                .all(|&(varp, min)| self.varps.get(&varp).is_some_and(|&v| v >= min))
+        self.fixed_reqs_common(e) && self.conditions_hold(e.conditions())
     }
 
     fn members_ok<'a>(&self, e: impl EdgeFacts<'a>) -> bool {

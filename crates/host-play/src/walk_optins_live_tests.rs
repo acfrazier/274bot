@@ -205,6 +205,7 @@ fn nav_sample(play: &Play, account: &str, combat: Option<i32>) -> Option<(u64, V
                 .flat_map(|leg| match leg {
                     nav_planner::router::Leg::Walk { tiles } => tiles.as_slice(),
                     nav_planner::router::Leg::Transport { edge } => std::slice::from_ref(&edge.to),
+                    nav_planner::router::Leg::Operate { .. } => &[],
                 })
                 .fold((0usize, 0usize), |(active, transit), &tile| {
                     let mut active_tile = false;
@@ -227,6 +228,7 @@ fn nav_sample(play: &Play, account: &str, combat: Option<i32>) -> Option<(u64, V
     let legs = bot.route.as_ref().map(|route| route.legs.iter().map(|leg| match leg {
         nav_planner::router::Leg::Walk { tiles } => json!({"kind": "walk", "tiles": tiles}),
         nav_planner::router::Leg::Transport { edge } => json!({"kind": format!("{:?}", edge.kind), "at": edge.at, "to": edge.to, "option": edge.option, "ticks": edge.ticks}),
+        nav_planner::router::Leg::Operate { action } => json!({"kind": "operate", "loc_id": action.loc_id, "at": action.at, "stand": action.stand, "option": action.option, "ticks": action.ticks}),
     }).collect::<Vec<_>>());
     Some((
         bot.walk_request_id,

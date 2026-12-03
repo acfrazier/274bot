@@ -713,7 +713,7 @@ fn used_loc_ids(route: &nav_planner::router::Route) -> Vec<i32> {
         .iter()
         .filter_map(|leg| match leg {
             Leg::Transport { edge } => Some(edge.loc_id),
-            Leg::Walk { .. } => None,
+            Leg::Walk { .. } | Leg::Operate { .. } => None,
         })
         .collect()
 }

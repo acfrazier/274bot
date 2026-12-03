@@ -2065,6 +2065,7 @@ pub(super) fn gated_edge(
             .expect("content-derived complete gates")
     });
     TransportEdge {
+        extra: None,
         kind,
         player_delta: None,
         at,

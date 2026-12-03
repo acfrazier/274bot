@@ -103,6 +103,7 @@ fn assert_route_is_chain(route: &Route, from: WorldTile, to: WorldTile) {
                 }
             }
             Leg::Transport { edge } => previous = edge.to,
+            Leg::Operate { .. } => {}
         }
     }
     assert_eq!(previous, to, "route legs do not end at the destination");

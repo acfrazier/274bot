@@ -108,6 +108,7 @@ impl FoodRoute {
             let (tiles, hold) = match leg {
                 LegView::Walk(tiles) => (tiles, None),
                 LegView::Transport(hop) => (&[][..], Some(hop.effective_takeoff())),
+                LegView::Operate(action) => (&[][..], Some(action.stand())),
             };
             for tile in tiles.iter().copied().chain(hold) {
                 for zone in zones.containing(tile) {
@@ -127,9 +128,14 @@ impl FoodRoute {
             let mut walk = FoodTrack::default();
             let mut run = FoodTrack::default();
             let mut remaining = run_ticks;
+            let mut operated_stand = None;
             for leg in route.legs() {
                 match leg {
                     LegView::Walk(tiles) => {
+                        let skip = operated_stand
+                            .take()
+                            .is_some_and(|stand| tiles.first() == Some(&stand));
+                        let tiles = &tiles[usize::from(skip)..];
                         let mut second = false;
                         for &tile in tiles {
                             walk.visit(tile, 1, zone, kind)?;
@@ -155,6 +161,14 @@ impl FoodRoute {
                         if run_ticks != 0 {
                             run.visit(hop.effective_takeoff(), ticks, zone, kind)?;
                             run.visit(hop.landing(), 0, zone, kind)?;
+                        }
+                    }
+                    LegView::Operate(action) => {
+                        operated_stand = Some(action.stand());
+                        let ticks = u32::try_from(action.ticks()).ok()?;
+                        walk.visit(action.stand(), ticks, zone, kind)?;
+                        if run_ticks != 0 {
+                            run.visit(action.stand(), ticks, zone, kind)?;
                         }
                     }
                 }

@@ -139,6 +139,7 @@ pub(super) fn push_spell_teleport(
         consumed_req.push((id, *count));
     }
     graph.teleports.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -230,6 +231,7 @@ pub(super) fn jewellery_teleports(
                 };
                 for dest in &dests {
                     graph.teleports.push(TransportEdge {
+                        extra: None,
                         takeoff: None,
                         worn_all_req: Vec::new(),
                         forbidden_held: Vec::new(),

@@ -2005,6 +2005,7 @@ mod tests {
     #[test]
     fn edge_diff_names_every_changed_transport_field() {
         let left = TransportEdge {
+            extra: None,
             kind: TransportKind::Door,
             at: test_tile(10, 20, 0),
             to: test_tile(11, 20, 0),

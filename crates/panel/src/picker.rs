@@ -1045,8 +1045,15 @@ fn report_flood_sizes(world: &NavWorld, player: WorldTile, dest: WorldTile, arm_
 
 type RouteTiles = Vec<(WorldTile, bool)>;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum SpanKind {
+    Walk,
+    Transport,
+    Operate,
+}
+
 struct LegSpan {
-    transport: bool,
+    kind: SpanKind,
     start: usize,
     end: usize,
 }
@@ -1055,6 +1062,7 @@ struct RouteTileCache {
     source: WalkRouteSource,
     generation: u64,
     tiles: RouteTiles,
+    operates: Vec<(usize, WorldTile)>,
     legs: Vec<LegSpan>,
     start: usize,
 }
@@ -1071,16 +1079,21 @@ fn push_flat(tiles: &mut RouteTiles, tile: WorldTile, transport: bool) {
     tiles.push((tile, transport));
 }
 
-fn flatten_route(route: WalkRoutePath<'_>) -> (RouteTiles, Vec<LegSpan>) {
-    let mut tiles = Vec::new();
-    let mut legs = Vec::new();
+fn flatten_route(cache: &mut RouteTileCache, route: WalkRoutePath<'_>) {
+    let RouteTileCache {
+        tiles,
+        legs,
+        operates,
+        ..
+    } = cache;
     match route {
         WalkRoutePath::Legacy(route) => {
             for leg in &route.legs {
                 match leg {
-                    Leg::Walk { tiles: walk } => push_walk_leg(&mut tiles, &mut legs, walk),
-                    Leg::Transport { edge } => {
-                        push_transport_leg(&mut tiles, &mut legs, edge.at, edge.to)
+                    Leg::Walk { tiles: walk } => push_walk_leg(tiles, legs, walk),
+                    Leg::Transport { edge } => push_transport_leg(tiles, legs, edge.at, edge.to),
+                    Leg::Operate { action } => {
+                        push_operate_leg(tiles, legs, operates, action.stand, action.at)
                     }
                 }
             }
@@ -1088,18 +1101,17 @@ fn flatten_route(route: WalkRoutePath<'_>) -> (RouteTiles, Vec<LegSpan>) {
         WalkRoutePath::Compact(view) => {
             for leg in view.legs() {
                 match leg {
-                    LegView::Walk(walk) => push_walk_leg(&mut tiles, &mut legs, walk),
-                    LegView::Transport(transport) => push_transport_leg(
-                        &mut tiles,
-                        &mut legs,
-                        transport.anchor(),
-                        transport.landing(),
-                    ),
+                    LegView::Walk(walk) => push_walk_leg(tiles, legs, walk),
+                    LegView::Transport(hop) => {
+                        push_transport_leg(tiles, legs, hop.anchor(), hop.landing())
+                    }
+                    LegView::Operate(action) => {
+                        push_operate_leg(tiles, legs, operates, action.stand(), action.anchor())
+                    }
                 }
             }
         }
     }
-    (tiles, legs)
 }
 
 fn push_walk_leg(tiles: &mut RouteTiles, legs: &mut Vec<LegSpan>, walk: &[WorldTile]) {
@@ -1117,7 +1129,7 @@ fn push_walk_leg(tiles: &mut RouteTiles, legs: &mut Vec<LegSpan>, walk: &[WorldT
     };
     if !tiles.is_empty() {
         legs.push(LegSpan {
-            transport: false,
+            kind: SpanKind::Walk,
             start,
             end: tiles.len() - 1,
         });
@@ -1134,9 +1146,26 @@ fn push_transport_leg(
     let at_idx = tiles.len() - 1;
     push_flat(tiles, to, true);
     legs.push(LegSpan {
-        transport: true,
+        kind: SpanKind::Transport,
         start: at_idx,
         end: tiles.len() - 1,
+    });
+}
+
+fn push_operate_leg(
+    tiles: &mut RouteTiles,
+    legs: &mut Vec<LegSpan>,
+    operates: &mut Vec<(usize, WorldTile)>,
+    stand: WorldTile,
+    at: WorldTile,
+) {
+    push_flat(tiles, stand, false);
+    let index = tiles.len() - 1;
+    operates.push((index, at));
+    legs.push(LegSpan {
+        kind: SpanKind::Operate,
+        start: index,
+        end: index,
     });
 }
 
@@ -1155,14 +1184,15 @@ fn remaining_start(
     let mut index = 0;
     while index < legs.len() {
         let span = &legs[index];
-        if tiles.get(span.end).is_some_and(|tile| tile.0 == here) {
+        if span.kind != SpanKind::Operate && tiles.get(span.end).is_some_and(|tile| tile.0 == here)
+        {
             index += 1;
             continue;
         }
         break;
     }
     let computed = match legs.get(index) {
-        Some(span) if !span.transport => tiles[span.start..=span.end]
+        Some(span) if span.kind == SpanKind::Walk => tiles[span.start..=span.end]
             .iter()
             .position(|tile| tile.0 == here)
             .map(|pos| span.start + pos)
@@ -1192,15 +1222,17 @@ fn update_route_cache(
         row.start = start;
         return;
     }
-    let (tiles, legs) = flatten_route(route);
-    let start = remaining_start(&tiles, &legs, here, 0);
-    *cache = Some(RouteTileCache {
+    let mut row = RouteTileCache {
         source,
         generation,
-        tiles,
-        legs,
-        start,
-    });
+        tiles: Vec::new(),
+        operates: Vec::new(),
+        legs: Vec::new(),
+        start: 0,
+    };
+    flatten_route(&mut row, route);
+    row.start = remaining_start(&row.tiles, &row.legs, here, 0);
+    *cache = Some(row);
 }
 
 /// Remaining route tiles for the focused slot, cached by `(source, generation)`. `here`
@@ -1258,6 +1290,14 @@ impl RoutePathGuard {
             }
             None => &[],
         }
+    }
+
+    fn operate_markers(&self) -> &[(usize, WorldTile)] {
+        self.path.as_ref().map_or(&[], |row| {
+            &row.operates[row
+                .operates
+                .partition_point(|&(index, _)| index < row.start)..]
+        })
     }
 }
 
@@ -1804,6 +1844,7 @@ fn draw_canvas(
                     sel: pending_highlight(session),
                     here: here_tile,
                     dest: dest_tile,
+                    operates: path.operate_markers(),
                 },
                 overlay_zoom_in,
             );

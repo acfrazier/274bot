@@ -29,7 +29,8 @@ use crate::contract::{
     NavLease, PackId, RoutePlanLease, RouteView, WildernessView, ZoneTableView,
 };
 use crate::router::{
-    CompactRoute, CompactRouteCursor, CompactRouteLeg, CompactTransportStep, Route,
+    CompactOperateStep, CompactRoute, CompactRouteCursor, CompactRouteLeg, CompactTransportStep,
+    Route,
 };
 use crate::world::NavWorld;
 use crate::zones::{ZoneExempt, ZoneKey};
@@ -357,6 +358,8 @@ pub enum RoutePlanLeg<'a> {
     Walk(&'a [WorldTile]),
     /// One packed transport or synthetic essence-return hop.
     Transport(RouteTransportStep<'a>),
+    /// A packed operate transition.
+    Operate(CompactOperateStep<'a>),
 }
 
 /// A transport step with stable compact edge identity and actual landing.
@@ -373,6 +376,7 @@ impl<'a> RoutePlanCursor<'a> {
         self.cursor.next_leg().map(|leg| match leg {
             CompactRouteLeg::Walk(tiles) => RoutePlanLeg::Walk(tiles),
             CompactRouteLeg::Transport(step) => RoutePlanLeg::Transport(step),
+            CompactRouteLeg::Operate(step) => RoutePlanLeg::Operate(step),
         })
     }
 }
@@ -387,6 +391,11 @@ pub fn route_plan_cursor(plan: &RoutePlanLease) -> Result<RoutePlanCursor<'_>, C
     Ok(RoutePlanCursor {
         cursor: route.cursor(graph),
     })
+}
+
+/// Upper bound on an admitted compact search result for this pack.
+pub fn compact_route_upper_bound(lease: &NavLease, max_settles: usize) -> Option<usize> {
+    CompactRoute::storage_upper_bound(lease.graph().route_transition_budget(max_settles)?)
 }
 
 /// Bytes retained by a compact route plan, excluding the shared reservation

@@ -91,6 +91,7 @@ const UNGUARDED_BOARD_PLANKS: &[BoardPlank] = &[
 /// anchor.
 fn gangplank_edge(loc_id: i32, at: WorldTile, to: WorldTile) -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -468,6 +469,7 @@ pub(super) fn boat_edges(
         gates.admit_edge(
             graph,
             TransportEdge {
+                extra: None,
                 takeoff: None,
                 worn_all_req: Vec::new(),
                 forbidden_held,
@@ -591,6 +593,7 @@ pub(super) fn cart_edges(
             Vec::new()
         };
         graph.edges.push(TransportEdge {
+            extra: None,
             takeoff: None,
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),

@@ -26,7 +26,10 @@ use nav_planner::executor_adapter::{
     CELLAR_SHIFT, SHANTAY_HENGE_LOC_ID,
 };
 use nav_planner::router::{Leg, Route};
-use nav_planner::transport::{DoorDir, EdgeFacts, GraphView, TransportEdge, TransportKind};
+use nav_planner::transport::{
+    Condition, DoorDir, EdgeFacts, GraphView, Observed, OperateAction, Probe, ProbeSeen,
+    SlotContent, StateVarId, TransportEdge, TransportKind, UnknownWhy,
+};
 use thiserror::Error;
 
 mod dialog;
@@ -115,6 +118,7 @@ pub enum TravelWaitReason {
     StallRecovery,
     Walk,
     Transport(TransportKind),
+    Operate,
     SceneSettle,
 }
 
@@ -140,6 +144,7 @@ impl TravelWaitReason {
                 TransportKind::Npc => "npc",
                 TransportKind::EssenceExit => "essence exit",
             },
+            Self::Operate => "operate",
             Self::SceneSettle => "scene settle",
         }
     }
@@ -211,6 +216,24 @@ fn blocked_target_word(kind: &TransportKind) -> &'static str {
     } else {
         "loc"
     }
+}
+
+/// The last blocker observed while an operate leg waited within its hop budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum OperateNotAllowedReason {
+    #[error("state observation is unknown: {0:?}")]
+    StateUnknown(UnknownWhy),
+    #[error("lever observation is unknown: {0:?}")]
+    LeverUnknown(UnknownWhy),
+    #[error("the expected lever is absent at its tile")]
+    LeverAbsent,
+    #[error("operate requires stand {expected:?}, observed {observed:?}")]
+    WrongStand {
+        expected: WorldTile,
+        observed: WorldTile,
+    },
+    #[error("the operation was refused: {0:?}")]
+    SendRefused(SendReason),
 }
 
 /// The typed reason a route leg could not be worked.
@@ -343,6 +366,62 @@ pub enum BlockedWhy {
     /// The NPC hop exhausted its bounded reach retries.
     #[error("npc hop {loc_id} gave up after {attempts} attempts: reach failure")]
     NpcReachRetriesExhausted { loc_id: i32, attempts: u32 },
+    /// A state-dependent crossing was not proved at the hop budget.
+    #[error("state condition {var:?} was not met: {observed:?}")]
+    StateConditionUnmet { var: StateVarId, observed: Observed },
+    /// The operation's state variable holds a value other than its source or destination.
+    #[error("operate loc {loc_id} at {at:?} observed unexpected state value {value}")]
+    OperateStateUnexpected {
+        loc_id: i32,
+        at: WorldTile,
+        value: u8,
+    },
+    /// The operation remained unknown or otherwise unavailable through its hop budget.
+    #[error("operate loc {loc_id} at {at:?} was not allowed: {why}")]
+    OperateNotAllowed {
+        loc_id: i32,
+        at: WorldTile,
+        why: OperateNotAllowedReason,
+    },
+    /// One or more operations were sent, but none produced the requested state.
+    #[error("operate loc {loc_id} at {at:?} had no effect after {sends} sends")]
+    OperateNoEffect {
+        loc_id: i32,
+        at: WorldTile,
+        sends: u32,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum ConditionState {
+    Ready,
+    Waiting { var: StateVarId, observed: Observed },
+    Unmet { var: StateVarId, observed: Observed },
+}
+
+fn observe_state_condition(edge: &TransportEdge, snapshot: &GameSnapshot) -> ConditionState {
+    let Some(extra) = edge.extra.as_deref() else {
+        return ConditionState::Ready;
+    };
+    let mut unknown = None;
+    for condition in &extra.conditions {
+        let Condition::State(term) = condition;
+        match term.spec.observe(snapshot) {
+            Observed::Value(value) if value == term.want => {}
+            observed @ Observed::Value(_) => {
+                return ConditionState::Unmet {
+                    var: term.var,
+                    observed,
+                };
+            }
+            observed @ Observed::Unknown(_) => {
+                unknown = Some((term.var, observed));
+            }
+        }
+    }
+    unknown.map_or(ConditionState::Ready, |(var, observed)| {
+        ConditionState::Waiting { var, observed }
+    })
 }
 
 /// The terminal outcome of a [`Traveller::follow`] run.
@@ -738,14 +817,19 @@ impl Traveller {
             ));
         }
         if let Some(transport) = &run.transport {
-            let Leg::Transport { edge } = &transport.leg else {
-                return None;
-            };
-            return Some((
-                TravelWaitReason::Transport(edge.kind),
-                Some(edge.at),
-                Some(LocId::new(edge.loc_id)),
-            ));
+            return Some(match &transport.leg {
+                Leg::Transport { edge } => (
+                    TravelWaitReason::Transport(edge.kind),
+                    Some(edge.at),
+                    Some(LocId::new(edge.loc_id)),
+                ),
+                Leg::Operate { action } => (
+                    TravelWaitReason::Operate,
+                    Some(action.at),
+                    Some(LocId::new(action.loc_id)),
+                ),
+                Leg::Walk { .. } => unreachable!("active hop retains a non-walk leg"),
+            });
         }
         if run.settle_until.is_some() {
             let pending = run.pending_leg.as_ref().and_then(wait_status_for_leg);
@@ -925,9 +1009,10 @@ impl FollowLeg {
     fn walk_tiles(&self) -> Option<&[WorldTile]> {
         match self {
             Self::Legacy(Leg::Walk { tiles }) => Some(tiles),
-            Self::Legacy(Leg::Transport { .. }) => None,
+            Self::Legacy(Leg::Transport { .. } | Leg::Operate { .. }) => None,
             Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
-                nav_planner::router::CompactRouteLeg::Transport(_) => None,
+                nav_planner::router::CompactRouteLeg::Transport(_)
+                | nav_planner::router::CompactRouteLeg::Operate(_) => None,
                 nav_planner::router::CompactRouteLeg::Walk(tiles) => Some(tiles),
             },
         }
@@ -936,9 +1021,10 @@ impl FollowLeg {
     fn transport_takeoff(&self) -> Option<WorldTile> {
         match self {
             Self::Legacy(Leg::Transport { edge }) => Some(edge.takeoff.unwrap_or(edge.at)),
-            Self::Legacy(Leg::Walk { .. }) => None,
+            Self::Legacy(Leg::Walk { .. } | Leg::Operate { .. }) => None,
             Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
-                nav_planner::router::CompactRouteLeg::Walk(_) => None,
+                nav_planner::router::CompactRouteLeg::Walk(_)
+                | nav_planner::router::CompactRouteLeg::Operate(_) => None,
                 nav_planner::router::CompactRouteLeg::Transport(step) => {
                     Some(step.source().map_or(step.anchor(), |edge| {
                         edge.takeoff().unwrap_or_else(|| edge.at())
@@ -948,14 +1034,26 @@ impl FollowLeg {
         }
     }
 
+    fn operate_action(&self) -> Option<&OperateAction> {
+        match self {
+            Self::Legacy(Leg::Operate { action }) => Some(action),
+            Self::Legacy(Leg::Walk { .. } | Leg::Transport { .. }) => None,
+            Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
+                nav_planner::router::CompactRouteLeg::Operate(step) => Some(step.action()),
+                nav_planner::router::CompactRouteLeg::Walk(_)
+                | nav_planner::router::CompactRouteLeg::Transport(_) => None,
+            },
+        }
+    }
+
     fn into_transport(self) -> Leg {
         match self {
-            Self::Legacy(leg @ Leg::Transport { .. }) => leg,
+            Self::Legacy(leg @ (Leg::Transport { .. } | Leg::Operate { .. })) => leg,
             Self::Legacy(Leg::Walk { .. }) => unreachable!("walk leg routed as transport"),
             Self::Plan { plan, index } => {
                 let leg = plan_owned_leg(&plan, index)
                     .expect("retained route plan leg remains addressable");
-                if !matches!(leg, Leg::Transport { .. }) {
+                if matches!(leg, Leg::Walk { .. }) {
                     unreachable!("compact route walk leg routed as transport");
                 }
                 leg
@@ -998,6 +1096,11 @@ fn wait_status_for_leg(
             Some(edge.at),
             Some(LocId::new(edge.loc_id)),
         )),
+        FollowLeg::Legacy(Leg::Operate { action }) => Some((
+            TravelWaitReason::Operate,
+            Some(action.at),
+            Some(LocId::new(action.loc_id)),
+        )),
         FollowLeg::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
             nav_planner::router::CompactRouteLeg::Walk(tiles) => {
                 Some((TravelWaitReason::Walk, tiles.last().copied(), None))
@@ -1006,6 +1109,11 @@ fn wait_status_for_leg(
                 TravelWaitReason::Transport(step.kind()),
                 Some(step.anchor()),
                 Some(LocId::new(step.loc_id())),
+            )),
+            nav_planner::router::CompactRouteLeg::Operate(step) => Some((
+                TravelWaitReason::Operate,
+                Some(step.at()),
+                Some(LocId::new(step.action().loc_id)),
             )),
         },
     }
@@ -1023,6 +1131,8 @@ struct FollowRun {
     leg_index: usize,
     /// First route-path index after the leg currently being worked.
     route_index_next: usize,
+    /// The next walk's p0 is the stand already indexed by its operate leg.
+    walk_after_operate: bool,
     /// Route-path index of the current leg, cached while a transport retries.
     current_route_index: Option<usize>,
     /// End of the preceding walk, used to match risk geometry's attached hop.
@@ -1080,6 +1190,7 @@ impl FollowRun {
             pending_leg: None,
             leg_index: 0,
             route_index_next: 0,
+            walk_after_operate: false,
             current_route_index: None,
             previous_walk_end: None,
             hops: 0,
@@ -1129,22 +1240,41 @@ impl FollowRun {
 
     fn index_route_leg(&mut self, leg: &FollowLeg) -> usize {
         if let Some(tiles) = leg.walk_tiles() {
+            if self.walk_after_operate {
+                self.walk_after_operate = false;
+                let start = self.route_index_next.saturating_sub(1);
+                self.route_index_next = self
+                    .route_index_next
+                    .saturating_add(tiles.len().saturating_sub(1));
+                self.previous_walk_end = tiles.last().copied();
+                return start;
+            }
             let start = self.route_index_next;
             self.route_index_next = self.route_index_next.saturating_add(tiles.len());
             self.previous_walk_end = tiles.last().copied();
-            start
-        } else {
-            let attached = leg
-                .transport_takeoff()
-                .is_some_and(|takeoff| self.previous_walk_end == Some(takeoff));
-            self.previous_walk_end = None;
-            if attached {
+            return start;
+        }
+        if let Some(action) = leg.operate_action() {
+            let attached = self.previous_walk_end == Some(action.stand);
+            self.walk_after_operate = true;
+            self.previous_walk_end = Some(action.stand);
+            return if attached {
                 self.route_index_next.saturating_sub(1)
             } else {
-                let start = self.route_index_next;
-                self.route_index_next = self.route_index_next.saturating_add(1);
-                start
-            }
+                self.route_index_next
+            };
+        }
+        let attached = leg
+            .transport_takeoff()
+            .is_some_and(|takeoff| self.previous_walk_end == Some(takeoff));
+        self.previous_walk_end = None;
+        self.walk_after_operate = false;
+        if attached {
+            self.route_index_next.saturating_sub(1)
+        } else {
+            let start = self.route_index_next;
+            self.route_index_next = self.route_index_next.saturating_add(1);
+            start
         }
     }
 
@@ -1220,7 +1350,36 @@ impl FollowRun {
                 return None;
             }
             let leg = route_leg.into_transport();
-            return self.start_transport_leg(d, snapshot, options, leg);
+            if let Leg::Transport { edge } = &leg {
+                if edge
+                    .extra
+                    .as_ref()
+                    .is_some_and(|extra| !extra.conditions.is_empty())
+                    && conditioned_landing(edge, here(snapshot), self.close_enough)
+                {
+                    fire_leg(options, &leg, LegPhase::Start);
+                    fire_leg(options, &leg, LegPhase::Done);
+                    self.leg_index += 1;
+                    self.current_route_index = None;
+                    continue;
+                }
+            }
+            match leg {
+                Leg::Operate { .. } => {
+                    match self.start_operate_leg(d, snapshot, options, leg, essence) {
+                        Poll::Watching => return None,
+                        Poll::Terminal(outcome) => return Some(outcome),
+                        Poll::LegDone => {
+                            self.current_route_index = None;
+                            continue;
+                        }
+                    }
+                }
+                Leg::Transport { .. } => {
+                    return self.start_transport_leg(d, snapshot, options, leg);
+                }
+                Leg::Walk { .. } => unreachable!("walk leg reached a transport arm"),
+            }
         }
     }
 
@@ -1341,6 +1500,23 @@ impl FollowRun {
         self.send_walk_hop(d, snapshot, options, hop, here)
     }
 
+    fn start_operate_leg<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        options: &mut TravelOptions<'_>,
+        leg: Leg,
+        essence: &mut Option<EssenceSession>,
+    ) -> Poll {
+        let Leg::Operate { action } = &leg else {
+            unreachable!("operate arm holds an operate leg");
+        };
+        let stand = action.stand;
+        fire_leg(options, &leg, LegPhase::Start);
+        self.transport = Some(TransportHop::new(leg, stand, here(snapshot), snapshot));
+        self.poll_transport(d, snapshot, options, essence)
+    }
+
     fn start_transport_leg<D: Driver>(
         &mut self,
         d: &mut D,
@@ -1350,15 +1526,57 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = match &leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("route transport materialized as a walk leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("route transport materialized as a non-transport leg")
+            }
         };
         fire_leg(options, &leg, LegPhase::Start);
         let here = here(snapshot);
+        match observe_state_condition(edge, snapshot) {
+            ConditionState::Ready => {}
+            ConditionState::Waiting { var, observed } => {
+                return self.wait_or_block_transport(
+                    leg,
+                    here,
+                    snapshot.tick(),
+                    options,
+                    BlockedWhy::StateConditionUnmet { var, observed },
+                );
+            }
+            ConditionState::Unmet { var, observed } => {
+                fire_leg(options, &leg, LegPhase::Failed);
+                return Some(TravelOutcome::Blocked {
+                    at: here,
+                    leg: self.leg_index,
+                    why: BlockedWhy::StateConditionUnmet { var, observed },
+                });
+            }
+        }
         if let Some(outcome) =
             self.check_transport_gate(edge, here, snapshot, options.quest_evidence)
         {
             fire_leg(options, &leg, LegPhase::Failed);
             return Some(outcome);
+        }
+
+        if edge.extra.as_ref().is_some_and(|extra| extra.walk_through) {
+            let to = edge.to;
+            let mut ix = Interactions::new(snapshot, d);
+            let result = ix.walk(to);
+            report_walk(options, snapshot, here, to, &result);
+            return match result {
+                SendResult::Sent { .. } => {
+                    self.restart_loc_wait();
+                    let mut hop = TransportHop::new(leg, to, here, snapshot);
+                    hop.tries = 1;
+                    self.transport = Some(hop);
+                    None
+                }
+                SendResult::Refused { reason, .. } => {
+                    fire_leg(options, &leg, LegPhase::Failed);
+                    Some(TravelOutcome::Refused { at: here, reason })
+                }
+            };
         }
         // A packed Teleport hop is any-tile: no approach and no loc/npc target —
         // the edge names the op itself (the held-item Rub on the charged
@@ -1417,7 +1635,9 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = match &leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("teleport arm holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("teleport arm holds a non-transport leg")
+            }
         };
         match teleport_send(snapshot, d, edge, options.staves) {
             TeleportSend::Sent => {
@@ -1457,7 +1677,9 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = match &leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("open-door arm holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("open-door arm holds a non-transport leg")
+            }
         };
         let to = edge.to;
         let mut ix = Interactions::new(snapshot, d);
@@ -1527,7 +1749,9 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = match &leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("approach arm holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("approach arm holds a non-transport leg")
+            }
         };
         if self
             .settle_until
@@ -1623,7 +1847,9 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = match &leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("send arm holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("send arm holds a non-transport leg")
+            }
         };
         let Some(target) = find_transport_target_instance(snapshot, edge, selected_npc_index)
         else {
@@ -1891,10 +2117,17 @@ struct TransportHop {
     /// the edge's `at`. `None` after the interaction is sent (or on a hop
     /// with no interact, like the open-leaf walk-through).
     approach: Option<ApproachHop>,
+    /// Last reason an operate leg could not send or observe its target.
+    last_operate_reason: Option<OperateNotAllowedReason>,
 }
 
 impl TransportHop {
     fn new(leg: Leg, to: WorldTile, here: WorldTile, snapshot: &GameSnapshot) -> Self {
+        let chat_seq = if matches!(&leg, Leg::Transport { .. }) {
+            chat_seq(snapshot)
+        } else {
+            0
+        };
         Self {
             leg,
             to,
@@ -1908,11 +2141,12 @@ impl TransportHop {
             open_sent_tick: None,
             door_retry: DoorRetry::default(),
             occupied: OccupiedRetry::default(),
-            chat_seq: chat_seq(snapshot),
+            chat_seq,
             refusal_watch: None,
             pass_watch: None,
             dialog_page: None,
             approach: None,
+            last_operate_reason: None,
         }
     }
 }
@@ -2119,6 +2353,7 @@ mod wait_status_tests {
         let mut run = empty_run();
         run.pending_leg = Some(FollowLeg::Legacy(Leg::Transport {
             edge: Box::new(TransportEdge {
+                extra: None,
                 takeoff: None,
                 worn_all_req: Vec::new(),
                 forbidden_held: Vec::new(),

@@ -536,7 +536,7 @@ impl FollowRun {
         if let Some(leg) = &self.pending_leg {
             return match leg {
                 FollowLeg::Legacy(Leg::Transport { edge }) => matches(EdgeFactsRef::Owned(edge)),
-                FollowLeg::Legacy(Leg::Walk { .. }) => false,
+                FollowLeg::Legacy(Leg::Walk { .. } | Leg::Operate { .. }) => false,
                 FollowLeg::Plan { plan, index } => plan_matches(plan, *index),
             };
         }

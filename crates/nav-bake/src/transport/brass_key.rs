@@ -75,6 +75,7 @@ pub(super) fn brass_key_door_edges(
             (replacement, closed, opposite(open_dir)),
         ] {
             graph.edges.push(TransportEdge {
+                extra: None,
                 takeoff: None,
                 worn_all_req: Vec::new(),
                 forbidden_held: Vec::new(),

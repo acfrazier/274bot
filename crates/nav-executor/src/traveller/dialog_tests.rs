@@ -6,6 +6,7 @@ fn tile(x: i32, z: i32) -> WorldTile {
 
 fn edge(kind: TransportKind) -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

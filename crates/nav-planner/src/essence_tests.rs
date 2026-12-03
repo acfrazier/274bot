@@ -44,6 +44,7 @@ fn entry_edges_are_the_wizard_npc_hops_only() {
     };
     assert!(is_essence_entry_edge(&entry));
     let cart = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

@@ -53,6 +53,7 @@ fn combat_51_walks_around_the_back_of_white_wolf_mountain() {
             match leg {
                 Leg::Walk { tiles: walk } => tiles.extend(walk.iter().copied()),
                 Leg::Transport { edge } => tiles.extend([edge.at, edge.to]),
+                Leg::Operate { .. } => {}
             }
         }
         let mut inactive = std::collections::BTreeSet::new();

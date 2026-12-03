@@ -38,6 +38,7 @@ fn start_sent_hop(
     let mut run = FollowRun::start(route, options);
     let leg = run.next_leg().expect("one transport leg").into_transport();
     run.transport = Some(TransportHop {
+        last_operate_reason: None,
         leg,
         to: edge.to,
         ticks_waited: super::super::TickCount::sent_at(snapshot.tick()),
