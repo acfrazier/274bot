@@ -73,13 +73,23 @@ pub(crate) struct StagedMarkedWalk {
 }
 
 impl StagedMarkedWalk {
-    pub(crate) fn new(map: &mut WalkMap, context: WalkMapContext, options: FindOptions) -> Self {
+    pub(crate) fn new(
+        map: &mut WalkMap,
+        context: WalkMapContext,
+        options: FindOptions,
+        danger_override: bool,
+    ) -> Self {
         let destination = map
             .pending()
             .map(|selection| selection.reported_destination());
         let prepared = map
             .confirm_walk_plan(context, options)
-            .map(|plan| (context.to_host(), plan))
+            .map(|plan| {
+                (
+                    context.to_host(),
+                    plan.with_danger_override(danger_override),
+                )
+            })
             .map_err(WalkActionError::into_host);
         Self {
             prepared,

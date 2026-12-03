@@ -402,6 +402,7 @@ impl MapDesk {
         context: WalkMapContext,
         origin: Option<Tile>,
         options: FindOptions,
+        danger_override: bool,
     ) {
         self.clear_map_confirmation();
         let destination = map
@@ -409,7 +410,9 @@ impl MapDesk {
             .map(|selection| selection.reported_destination());
         self.walk = Some(StagedMapAction {
             context,
-            command: map.confirm(WalkActionKind::Walk, context, origin, options),
+            command: map
+                .confirm(WalkActionKind::Walk, context, origin, options)
+                .map(|command| command.with_danger_override(danger_override)),
             destination,
             options,
         });
@@ -421,10 +424,14 @@ impl MapDesk {
         map: &mut WalkMap,
         context: WalkMapContext,
         options: FindOptions,
+        danger_override: bool,
     ) {
         self.clear_map_confirmation();
         self.group_walk = Some(crate::group_walk::StagedMarkedWalk::new(
-            map, context, options,
+            map,
+            context,
+            options,
+            danger_override,
         ));
     }
 
