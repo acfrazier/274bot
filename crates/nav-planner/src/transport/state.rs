@@ -73,7 +73,7 @@ pub struct Sequence {
 }
 
 /// Pack-owned state descriptions and sequences; absent in a pack without state rows.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StateTables {
     pub vars: Box<[Arc<StateVar>]>,
     pub actions: Box<[OperateAction]>,
@@ -92,6 +92,22 @@ pub enum ProbeSeen {
 pub enum Observed {
     Value(u8),
     Unknown(UnknownWhy),
+}
+/// Read every variable's current value from the snapshot, indexed by its
+/// position in the pack's state-variable table. Variables whose probes are
+/// outside the active zones, ambiguous, or otherwise unobservable are
+/// omitted; an omitted variable makes its `state_is` condition unknown.
+pub(crate) fn observe_values(
+    vars: &[Arc<StateVar>],
+    snapshot: &GameSnapshot,
+) -> Box<[(StateVarId, u8)]> {
+    vars.iter()
+        .enumerate()
+        .filter_map(|(index, spec)| match spec.observe(snapshot) {
+            Observed::Value(value) => Some((StateVarId(index as u16), value)),
+            Observed::Unknown(_) => None,
+        })
+        .collect()
 }
 
 /// In completeness-check order across all probes in a variable.

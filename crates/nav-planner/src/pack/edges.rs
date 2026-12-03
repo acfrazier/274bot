@@ -3,18 +3,20 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use crate::collision::WorldCollision;
+use crate::quest_gates::QuestGates;
+use crate::transport::EdgeFacts;
+use crate::transport::{
+    pack_approach, pack_run, Condition, DoorDir, EdgeBody as CompactEdgeBody,
+    EdgeRow as CompactEdgeRow, ReqSet, ReqTable, StateTerm, StateVar, StateVarId, TransportGraph,
+    TransportKind, MAX_RUN_LEN, MAX_RUN_START, MEMBERS_FLAG, NO_OPEN_LOC, PLAYER_RELATIVE,
+    REQ_RUN_COUNT, RUN_CONDITIONS, RUN_CONSUMED, RUN_FORBIDDEN_HELD, RUN_FORBIDDEN_WORN, RUN_ITEM,
+    RUN_QUEST, RUN_RETURNS, RUN_SKILL, RUN_STATE_CONDITIONS, RUN_VARP, RUN_WORN, RUN_WORN_ALL,
+    TAKEOFF_PRESENT,
+};
 use api::query::loc_approach::LocApproach;
 use api::selected::{FactKey, FactStrings, InclusiveRange, QuestGate, StageWindow};
 use api::snapshot::WorldTile;
-
-use crate::quest_gates::QuestGates;
-use crate::transport::{
-    pack_approach, pack_run, DoorDir, EdgeBody as CompactEdgeBody, EdgeRow as CompactEdgeRow,
-    ReqSet, ReqTable, TransportGraph, TransportKind, MAX_RUN_LEN, MAX_RUN_START, MEMBERS_FLAG,
-    NO_OPEN_LOC, PLAYER_RELATIVE, REQ_RUN_COUNT, RUN_CONDITIONS, RUN_CONSUMED, RUN_FORBIDDEN_HELD,
-    RUN_FORBIDDEN_WORN, RUN_ITEM, RUN_QUEST, RUN_RETURNS, RUN_SKILL, RUN_VARP, RUN_WORN,
-    RUN_WORN_ALL, TAKEOFF_PRESENT,
-};
 
 use super::{kind_from_u8, read_i32, read_u16, read_u32, read_u8, PackError, PackRead};
 
@@ -57,11 +59,12 @@ pub enum TermKind {
     QuestComplete,
     QuestWindow,
     QuestWindowOrComplete,
+    StateIs,
 }
 
 impl TermKind {
     /// The canonical kind-table order written by nav-bake.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::SkillMin,
         Self::HeldMin,
         Self::Consumes,
@@ -77,6 +80,7 @@ impl TermKind {
         Self::QuestComplete,
         Self::QuestWindow,
         Self::QuestWindowOrComplete,
+        Self::StateIs,
     ];
 
     /// Canonical wire name.
@@ -97,6 +101,7 @@ impl TermKind {
             Self::QuestComplete => "quest_complete",
             Self::QuestWindow => "quest_window",
             Self::QuestWindowOrComplete => "quest_window_or_complete",
+            Self::StateIs => "state_is",
         }
     }
 
@@ -112,6 +117,7 @@ impl TermKind {
             }
             Self::WildyMax => ONE_INTEGER,
             Self::QuestWindow | Self::QuestWindowOrComplete => QUEST_WINDOW_WORDS,
+            Self::StateIs => TWO_INTEGERS,
         }
     }
 
@@ -137,16 +143,20 @@ pub enum EdgeAttribute {
     Dir,
     OpenLoc,
     Approach,
+    WalkThrough,
+    Sequence,
 }
 
 impl EdgeAttribute {
     /// The canonical attribute-table order written by nav-bake.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Takeoff,
         Self::PlayerRelative,
         Self::Dir,
         Self::OpenLoc,
         Self::Approach,
+        Self::WalkThrough,
+        Self::Sequence,
     ];
 
     /// Canonical wire name.
@@ -157,6 +167,8 @@ impl EdgeAttribute {
             Self::Dir => "dir",
             Self::OpenLoc => "open_loc",
             Self::Approach => "approach",
+            Self::WalkThrough => "walk_through",
+            Self::Sequence => "sequence",
         }
     }
 
@@ -164,8 +176,8 @@ impl EdgeAttribute {
     pub const fn words(self) -> u8 {
         match self {
             Self::Takeoff | Self::Approach => 3,
-            Self::PlayerRelative => 0,
-            Self::Dir | Self::OpenLoc => 1,
+            Self::PlayerRelative | Self::WalkThrough => 0,
+            Self::Dir | Self::OpenLoc | Self::Sequence => 1,
         }
     }
 
@@ -220,11 +232,12 @@ pub(super) struct Requirements {
 impl Requirements {
     /// Convert the parsed sets into the shared flat requirement table. Set
     /// indexes stay exactly as the REQS section declared them.
-    fn into_compact(self) -> Result<ReqTable, PackError> {
+    fn into_compact(self, vars: &[Arc<StateVar>]) -> Result<ReqTable, PackError> {
         let mut pairs = Vec::new();
         let mut ids = Vec::new();
         let mut names = Vec::new();
         let mut conditions = Vec::new();
+        let mut state_conditions = Vec::new();
         let mut sets = Vec::with_capacity(self.sets.len());
         let mut skill = Vec::new();
         let mut item = Vec::new();
@@ -237,6 +250,7 @@ impl Requirements {
         let mut forbidden_held = Vec::new();
         let mut forbidden_worn = Vec::new();
         let mut quest_gates = Vec::new();
+        let mut state_terms = Vec::new();
         for run in &self.sets {
             skill.clear();
             item.clear();
@@ -249,6 +263,7 @@ impl Requirements {
             forbidden_held.clear();
             forbidden_worn.clear();
             quest_gates.clear();
+            state_terms.clear();
             let mut runs = [0; REQ_RUN_COUNT];
             let mut has_worn_any = false;
             let mut members = false;
@@ -318,6 +333,31 @@ impl Requirements {
                             QuestGate::WindowOrComplete(window)
                         });
                     }
+                    TermKind::StateIs => {
+                        let var = u16::try_from(term.words[0].integer()).map_err(|_| {
+                            PackError::SequenceInvalid {
+                                fault: super::SequenceFault::StateVariable,
+                            }
+                        })?;
+                        let want = u8::try_from(term.words[1].integer()).map_err(|_| {
+                            PackError::SequenceInvalid {
+                                fault: super::SequenceFault::StateValue,
+                            }
+                        })?;
+                        let spec = vars.get(var as usize).ok_or(PackError::SequenceInvalid {
+                            fault: super::SequenceFault::StateVariable,
+                        })?;
+                        if usize::from(want) >= spec.values.len() {
+                            return Err(PackError::SequenceInvalid {
+                                fault: super::SequenceFault::StateValue,
+                            });
+                        }
+                        state_terms.push(StateTerm {
+                            var: StateVarId(var),
+                            want,
+                            spec: Arc::clone(spec),
+                        });
+                    }
                 }
             }
             if has_returns && !has_consumed {
@@ -364,6 +404,11 @@ impl Requirements {
                 gates_owner.gates()
             };
             runs[RUN_CONDITIONS] = append_conditions(&mut conditions, gates)?;
+            if !state_terms.is_empty() {
+                runs[RUN_STATE_CONDITIONS] =
+                    checked_run(state_conditions.len(), state_terms.len())?;
+                state_conditions.append(&mut state_terms);
+            }
             sets.push(ReqSet {
                 runs,
                 wildy_cap,
@@ -376,6 +421,7 @@ impl Requirements {
             ids: ids.into_boxed_slice(),
             names: names.into_boxed_slice(),
             conditions: conditions.into_boxed_slice(),
+            state_conditions: state_conditions.into_boxed_slice(),
             sets: sets.into_boxed_slice(),
         })
     }
@@ -626,6 +672,8 @@ struct EdgeBody {
     dir: Option<DoorDir>,
     open_loc_id: Option<i32>,
     approach: Option<LocApproach>,
+    walk_through: bool,
+    sequence: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -686,6 +734,8 @@ pub(super) fn read_edges<R: PackRead>(reader: &mut R) -> Result<Edges, PackError
             dir: None,
             open_loc_id: None,
             approach: None,
+            walk_through: false,
+            sequence: None,
         };
         let mut seen = 0u16;
         for _ in 0..body_attr_count {
@@ -754,6 +804,12 @@ pub(super) fn read_edges<R: PackRead>(reader: &mut R) -> Result<Edges, PackError
                     };
                     validate_approach(kind, approach)?;
                     body.approach = Some(approach);
+                }
+                EdgeAttribute::WalkThrough => body.walk_through = true,
+                EdgeAttribute::Sequence => {
+                    let sequence = u16::try_from(words[0])
+                        .map_err(|_| PackError::BadLength("sequence index is not a u16".into()))?;
+                    body.sequence = Some(sequence);
                 }
             }
         }
@@ -854,8 +910,15 @@ fn read_row_table<R: PackRead>(
 
 impl Edges {
     /// Build the compact shared graph directly from the parsed sections.
-    pub(super) fn expand(self, requirements: Requirements) -> Result<TransportGraph, PackError> {
-        let reqs = requirements.into_compact()?;
+    pub(super) fn expand(
+        self,
+        requirements: Requirements,
+        tables: Option<crate::transport::StateTables>,
+    ) -> Result<TransportGraph, PackError> {
+        let vars = tables
+            .as_ref()
+            .map_or(&[][..], |tables| tables.vars.as_ref());
+        let reqs = requirements.into_compact(vars)?;
         for row in self.rows.iter().chain(&self.teleport_rows) {
             if row.set as usize >= reqs.sets.len() {
                 return Err(PackError::BadLength(format!(
@@ -863,6 +926,21 @@ impl Edges {
                     row.set
                 )));
             }
+        }
+        let mut attrs = vec![(false, None); self.rows.len()];
+        for (index, row) in self.rows.iter().enumerate() {
+            let body = &self.bodies[row.body as usize];
+            attrs[index] = (body.walk_through, body.sequence);
+        }
+        if tables.is_none()
+            && (attrs
+                .iter()
+                .any(|&(walk, sequence)| walk || sequence.is_some())
+                || !reqs.state_conditions.is_empty())
+        {
+            return Err(PackError::SequenceInvalid {
+                fault: super::SequenceFault::SequenceIndex,
+            });
         }
         let mut bodies = Vec::with_capacity(self.bodies.len());
         for body in &self.bodies {
@@ -886,14 +964,178 @@ impl Edges {
             })
             .collect::<Vec<_>>()
             .into_boxed_slice();
-        Ok(TransportGraph {
+        let mut graph = TransportGraph {
             bodies: bodies.into_boxed_slice(),
             rows,
             teleport_rows,
             reqs,
             ..TransportGraph::default()
-        })
+        };
+        if let Some(tables) = tables {
+            let mut state_rows = Vec::new();
+            for (index, row) in graph.rows.iter().enumerate() {
+                let set = graph.reqs.sets[row.set as usize];
+                let conditions = set
+                    .state_conditions(&graph.reqs)
+                    .iter()
+                    .cloned()
+                    .map(Condition::State)
+                    .collect::<Vec<_>>();
+                let (walk_through, sequence) = attrs[index];
+                if !conditions.is_empty() || walk_through || sequence.is_some() {
+                    state_rows.push((index as u32, conditions, walk_through, sequence));
+                }
+            }
+            graph.install_state(tables, state_rows);
+        }
+        Ok(graph)
     }
+}
+
+fn sequence_fault(fault: super::SequenceFault) -> PackError {
+    PackError::SequenceInvalid { fault }
+}
+
+fn has_state(edge: crate::transport::EdgeRef<'_>, var: StateVarId, want: u8) -> bool {
+    edge.conditions().iter().any(|condition| {
+        matches!(condition, Condition::State(term) if term.var == var && term.want == want)
+    })
+}
+
+fn crossing_takeoff(edge: crate::transport::EdgeRef<'_>) -> Option<WorldTile> {
+    if let Some(takeoff) = edge.takeoff() {
+        return Some(takeoff);
+    }
+    if edge.kind() != TransportKind::Door || edge.player_delta().is_some() {
+        return None;
+    }
+    let (dx, dz) = match edge.dir()? {
+        DoorDir::N => (0, 1),
+        DoorDir::E => (1, 0),
+        DoorDir::S => (0, -1),
+        DoorDir::W => (-1, 0),
+    };
+    let at = edge.at();
+    if edge.to() == at {
+        Some(WorldTile {
+            x: at.x - dx,
+            z: at.z - dz,
+            level: at.level,
+        })
+    } else if edge.to()
+        == (WorldTile {
+            x: at.x + dx,
+            z: at.z + dz,
+            level: at.level,
+        })
+    {
+        Some(at)
+    } else {
+        None
+    }
+}
+
+/// Validate every ACTS row against the decoded EDGE rows and the collision
+/// owner. A sequence argument or path that cannot describe a real crossing
+/// fails closed here, before any route search sees the graph.
+pub(super) fn validate_sequences(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+) -> Result<(), PackError> {
+    let Some(tables) = graph.state_tables() else {
+        return Ok(());
+    };
+    for sequence in &tables.sequences {
+        let action = tables
+            .actions
+            .get(usize::from(sequence.action))
+            .ok_or(super::SequenceFault::ActionIndex)
+            .map_err(sequence_fault)?;
+        let path = tables
+            .paths
+            .get(usize::from(sequence.path))
+            .ok_or(super::SequenceFault::PathIndex)
+            .map_err(sequence_fault)?;
+        if !(2..=64).contains(&path.len()) {
+            return Err(sequence_fault(super::SequenceFault::PathLength));
+        }
+        if path.first() != Some(&action.stand) {
+            return Err(sequence_fault(super::SequenceFault::PathStart));
+        }
+        if !collision.standable(action.stand) {
+            return Err(sequence_fault(super::SequenceFault::PathStand));
+        }
+        if path.iter().any(|tile| tile.level != action.stand.level) {
+            return Err(sequence_fault(super::SequenceFault::PathLevel));
+        }
+        for step in path.windows(2) {
+            let delta = (step[1].x - step[0].x, step[1].z - step[0].z);
+            if !crate::movement::step_ok(collision, step[0], delta) {
+                return Err(sequence_fault(super::SequenceFault::PathStep));
+            }
+        }
+        let crossing = graph
+            .edge(sequence.crossing as usize)
+            .ok_or(super::SequenceFault::CrossingIndex)
+            .map_err(sequence_fault)?;
+        let takeoff = crossing_takeoff(crossing)
+            .ok_or(super::SequenceFault::PathTakeoff)
+            .map_err(sequence_fault)?;
+        if path.last() != Some(&takeoff) {
+            return Err(sequence_fault(super::SequenceFault::PathTakeoff));
+        }
+        if crossing.sequence().is_some() {
+            return Err(sequence_fault(super::SequenceFault::CrossingRow));
+        }
+        if !has_state(crossing, action.var, action.to) {
+            return Err(sequence_fault(super::SequenceFault::CrossingState));
+        }
+    }
+    for row in 0..graph.edge_count() {
+        let edge = graph.edge(row).expect("row in range");
+        let Some(sequence_index) = edge.sequence() else {
+            continue;
+        };
+        let sequence = tables
+            .sequences
+            .get(usize::from(sequence_index))
+            .ok_or(super::SequenceFault::SequenceIndex)
+            .map_err(sequence_fault)?;
+        let action = tables
+            .actions
+            .get(usize::from(sequence.action))
+            .ok_or(super::SequenceFault::ActionIndex)
+            .map_err(sequence_fault)?;
+        let crossing = graph
+            .edge(sequence.crossing as usize)
+            .ok_or(super::SequenceFault::CrossingIndex)
+            .map_err(sequence_fault)?;
+        if edge.takeoff() != Some(action.stand) {
+            return Err(sequence_fault(super::SequenceFault::SequenceTakeoff));
+        }
+        if edge.walk_through() {
+            return Err(sequence_fault(super::SequenceFault::SequenceWalkThrough));
+        }
+        if edge.kind() != crossing.kind()
+            || edge.at() != crossing.at()
+            || edge.to() != crossing.to()
+            || edge.loc_id() != crossing.loc_id()
+            || edge.option() != crossing.option()
+            || edge.dir() != crossing.dir()
+            || edge.open_loc_id() != crossing.open_loc_id()
+            || edge.ticks() != action.ticks.saturating_add(crossing.ticks())
+        {
+            return Err(sequence_fault(super::SequenceFault::SequenceShape));
+        }
+        if edge
+            .conditions()
+            .iter()
+            .any(|condition| matches!(condition, Condition::State(term) if term.var == action.var))
+        {
+            return Err(sequence_fault(super::SequenceFault::CrossingRequirement));
+        }
+    }
+    Ok(())
 }
 
 fn compact_body(body: &EdgeBody) -> Result<CompactEdgeBody, PackError> {

@@ -16,7 +16,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use api::snapshot::WorldTile;
+use api::snapshot::{GameSnapshot, WorldTile};
 
 use crate::collision::{WorldCollision, SQ_BLOCKED, WALK_BLOCK_FLAGS};
 use crate::contract::{NavIdentity, SearchGraphEnvelope};
@@ -24,8 +24,10 @@ use crate::grid::StepGrid;
 use crate::pack::{decode_any_reader, decode_full, decode_grid, BankStand, PackError};
 use crate::reachability::ReachabilityAtlas;
 use crate::transport::{
-    EdgeFacts, TransportEdge, TransportGraph, TransportGraphBuilder, TransportKind, WildernessRules,
+    observe_values, EdgeFacts, TransportEdge, TransportGraph, TransportGraphBuilder, TransportKind,
+    WildernessRules,
 };
+use crate::world_state::{LocState, WorldState};
 
 /// A fully-blocked stamp: every directional `PL_WALK_*` mask, so the
 /// router's directional step test rejects the tile from any direction
@@ -74,6 +76,29 @@ impl NavWorld {
             .get_or_init(|| Box::new(build()))
             .downcast_ref()
             .expect("one admission fact type per navigation world")
+    }
+
+    /// Attach the world's `state_is` observations to a route state built from
+    /// a snapshot. This is the `&NavWorld` entry point used by routes that do
+    /// not carry a [`crate::contract::NavLease`]; the lease entry point is
+    /// [`WorldState::with_loc_state`]. A pack without state variables leaves
+    /// the state untouched (and any stale observation cleared).
+    pub fn attach_loc_state(&self, mut state: WorldState, snapshot: &GameSnapshot) -> WorldState {
+        state.loc_state = None;
+        if !self.graph.has_state_vars() {
+            return state;
+        }
+        let Ok(identity) = crate::producer::identity(self) else {
+            return state;
+        };
+        let observed = observe_values(self.graph.state_vars(), snapshot);
+        state.loc_state = (!observed.is_empty()).then(|| {
+            Box::new(LocState {
+                pack: identity.pack(),
+                observed,
+            })
+        });
+        state
     }
 
     /// Shared compatibility rules derived from this world's packed graph.

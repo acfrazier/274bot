@@ -394,6 +394,10 @@ fn is_unconditional(edge: &TransportEdge) -> bool {
         && !edge.members_req
         && edge.wildy_cap.is_none()
         && edge.quest_gates.is_none()
+        && edge
+            .extra
+            .as_ref()
+            .is_none_or(|extra| extra.conditions.is_empty())
 }
 
 enum JoinResult {
@@ -1182,7 +1186,7 @@ mod closure_tests {
         }
     }
 
-    fn bake(collision: &WorldCollision, edges: Vec<TransportEdge>) -> ReachabilityAtlas {
+    fn bake_graph(collision: &WorldCollision, graph: TransportGraph) -> ReachabilityAtlas {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "atlas-bake-{}-{}",
@@ -1190,13 +1194,19 @@ mod closure_tests {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let graph = TransportGraph {
-            edges,
-            ..TransportGraph::default()
-        };
         let atlas = bake_atlas(collision, &graph, &dir, &LocDefs::default());
         let _ = std::fs::remove_dir_all(&dir);
         atlas.unwrap()
+    }
+
+    fn bake(collision: &WorldCollision, edges: Vec<TransportEdge>) -> ReachabilityAtlas {
+        bake_graph(
+            collision,
+            TransportGraph {
+                edges,
+                ..TransportGraph::default()
+            },
+        )
     }
 
     #[test]
@@ -1273,6 +1283,103 @@ mod closure_tests {
             .transport_closure(west_condensed)
             .unwrap()
             .any(|id| id == east_condensed));
+    }
+
+    #[test]
+    fn state_direct_row_is_conditional_join_and_sequence_row_is_transport_closure() {
+        use nav_planner::transport::{
+            Condition, EdgeExtra, OperateAction, Sequence, StateTables, StateTerm, StateVar,
+            StateVarId, TransportGraphBuilder,
+        };
+        use std::sync::Arc;
+
+        let spec = Arc::new(StateVar {
+            values: Box::new([]),
+        });
+        let mut direct = door(3201, 3202);
+        direct.takeoff = Some(tile(3200));
+        direct.extra = Some(Box::new(EdgeExtra {
+            conditions: vec![Condition::State(StateTerm {
+                var: StateVarId(0),
+                want: 1,
+                spec: Arc::clone(&spec),
+            })],
+            walk_through: true,
+            sequence: None,
+        }));
+        let mut sequence = door(3201, 3202);
+        sequence.takeoff = Some(tile(3200));
+        sequence.extra = Some(Box::new(EdgeExtra {
+            conditions: Vec::new(),
+            walk_through: false,
+            sequence: Some(0),
+        }));
+        let tables = StateTables {
+            vars: Box::new([Arc::clone(&spec)]),
+            actions: Box::new([OperateAction {
+                loc_id: 1,
+                option: 1,
+                at: tile(3201),
+                layer: api::snapshot::LocLayer::Wall,
+                stand: tile(3200),
+                ticks: 1,
+                var: StateVarId(0),
+                spec,
+                from: 0,
+                to: 1,
+                life: 500,
+            }]),
+            paths: Box::new([vec![tile(3200), tile(3200)].into_boxed_slice()]),
+            sequences: Box::new([Sequence {
+                action: 0,
+                path: 0,
+                crossing: 0,
+            }]),
+        };
+        let direct_graph = TransportGraphBuilder {
+            edges: vec![direct.clone()],
+            state: Some(tables.clone()),
+            ..TransportGraphBuilder::default()
+        };
+        let sequence_graph = TransportGraphBuilder {
+            edges: vec![direct, sequence],
+            state: Some(tables),
+            ..TransportGraphBuilder::default()
+        };
+
+        let collision = row_collision(&[0, BLOCKED, 0]);
+        let direct_only = bake_graph(&collision, direct_graph);
+        let west = direct_only.base_at(tile(3200)).unwrap().unwrap();
+        let east = direct_only.base_at(tile(3202)).unwrap().unwrap();
+        let west_condensed = direct_only.condensed_of(west).unwrap();
+        let east_condensed = direct_only.condensed_of(east).unwrap();
+        assert!(
+            !direct_only
+                .transport_closure(west_condensed)
+                .unwrap()
+                .any(|id| id == east_condensed),
+            "a conditioned direct row is not an unconditional closure arc"
+        );
+        assert!(
+            direct_only
+                .conditional_joins()
+                .iter()
+                .any(|join| join.edge == 0),
+            "the direct row is a conditional join"
+        );
+
+        let atlas = bake_graph(&collision, sequence_graph);
+        assert!(
+            atlas
+                .transport_closure(west_condensed)
+                .unwrap()
+                .any(|id| id == east_condensed),
+            "the unconditioned sequence row joins the transport closure"
+        );
+        assert!(
+            !atlas.conditional_joins().iter().any(|join| join.edge == 1),
+            "the sequence row is not a second conditional join"
+        );
     }
 
     #[test]

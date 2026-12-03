@@ -11730,3 +11730,387 @@ p_telejump(movecoord(coord(), 0, 0, 6400));
         "a gated descent certifies neither entry state"
     );
 }
+
+// ---- Clock Tower rat gate state producer (V21 Slice 4 §5.9) ----
+
+const LG_GATE: i32 = 37;
+const LG_LEAF: i32 = 1541;
+const LG_LEVER: i32 = 33;
+const LG_LEVER_UP: i32 = 35;
+
+fn lg_defs() -> LocDefs {
+    LocDefs::from_locs(&[
+        LocType {
+            id: LG_GATE,
+            width: 1,
+            length: 1,
+            blockwalk: true,
+            ..Default::default()
+        },
+        LocType {
+            id: LG_LEAF,
+            width: 1,
+            length: 1,
+            blockwalk: true,
+            ..Default::default()
+        },
+        LocType {
+            id: LG_LEVER,
+            width: 1,
+            length: 1,
+            ..Default::default()
+        },
+        LocType {
+            id: LG_LEVER_UP,
+            width: 1,
+            length: 1,
+            ..Default::default()
+        },
+    ])
+}
+
+fn lg_map_at(fx: &Fixture, lever_x: i32, lever_z: i32) {
+    use std::fmt::Write as _;
+    let mut map = String::from("==== MAP ====\n");
+    for z in 0..64 {
+        for x in 0..64 {
+            writeln!(map, "0 {x} {z}: h1 o6 u48").unwrap();
+        }
+    }
+    writeln!(map, "==== LOC ====").unwrap();
+    writeln!(map, "0 35 57: 37 0 2").unwrap();
+    writeln!(map, "0 {lever_x} {lever_z}: 33 4 3").unwrap();
+    fx.write("maps/m40_150.jm2", &map);
+    fx.write(
+        "pack/loc.pack",
+        "33=ctlevera\n35=ctlevera2\n37=ctratgatea\n38=ctratgateb\n1541=loc_1541\n",
+    );
+    fx.write(
+        "scripts/doors/configs/lever_fixture.loc",
+        "[37]\nop1=Open\ncategory=door_closed\nnext_loc_stage=38\n",
+    );
+}
+
+/// Flat collision in map square (40,150), with the rat gate wall and lever.
+fn lg_map(fx: &Fixture) {
+    lg_map_at(fx, 31, 61);
+}
+
+const LG_LEVER_BODY: &str = "\
+[oploc1,ctlevera]
+p_delay(0);
+facesquare(movecoord(loc_coord,0, 0, -1));
+anim(human_leverdown, 0);
+sound_synth(lever, 1, 0);
+loc_del(500);
+loc_add(loc_coord, ctlevera2, loc_angle, loc_shape, 500);
+
+if(loc_find(0_40_150_35_57, ctratgatea) = true) {
+    loc_del(500);
+    loc_add(movecoord(loc_coord, 1, 0, 0), loc_1541, 3, loc_shape, 500);
+}
+";
+
+const LG_GATE_OPEN_BODY: &str = "\
+[oploc1,ctratgatea]
+switch_coord (loc_coord) {
+    case 0_40_150_35_57 : @clock_tower_first_door_for_rat_cage;
+    case default : mes(\"This door doesn't seem to open from here...\");
+}
+
+[label,clock_tower_first_door_for_rat_cage]
+def_boolean $is_inside = ~check_axis(coord, loc_coord, loc_angle);
+if($is_inside = true) {
+    loc_del(500);
+    loc_add(movecoord(loc_coord, 1, 0, 0), loc_1541, 3, loc_shape, 500);
+} else {
+    mes(\"The door doesn't seem to open from here...\");
+}
+";
+
+fn lg_write_scripts(fx: &Fixture, lever: &str, gate_with_label: Option<&str>, lever_path: &str) {
+    fx.write(lever_path, lever);
+    fx.write(
+        "scripts/areas/area_taverly/dungeon/scripts/jail_doors.rs2",
+        gate_with_label.unwrap_or(""),
+    );
+}
+
+fn lg_build(
+    lever: &str,
+    gate_with_label: Option<&str>,
+    lever_path: &str,
+) -> (Fixture, LocDefs, WorldCollision, TransportGraph) {
+    let fx = Fixture::new();
+    lg_map(&fx);
+    lg_write_scripts(&fx, lever, gate_with_label, lever_path);
+    let defs = lg_defs();
+    let doors = HashSet::from([LG_GATE]);
+    let collision = bake_collision(&fx, &defs, &doors);
+    let (graph, _skipped) = derive_transports_with_skips(fx.path(), &defs, &collision);
+    (fx, defs, collision, graph)
+}
+fn lg_skips(lever: &str, lever_path: &str) -> HashMap<&'static str, usize> {
+    let fx = Fixture::new();
+    lg_map(&fx);
+    lg_write_scripts(&fx, lever, None, lever_path);
+    let defs = lg_defs();
+    let doors = HashSet::from([LG_GATE]);
+    let collision = bake_collision(&fx, &defs, &doors);
+    let (_graph, skipped) = derive_transports_with_skips(fx.path(), &defs, &collision);
+    skipped
+}
+
+fn lg_state(graph: &TransportGraph) -> &nav_planner::transport::StateTables {
+    graph.state.as_ref().expect("lever gate state tables")
+}
+
+fn lg_has_state(edge: &TransportEdge) -> bool {
+    edge.extra.as_ref().is_some_and(|extra| {
+        extra
+            .conditions
+            .iter()
+            .any(|condition| matches!(condition, nav_planner::transport::Condition::State(_)))
+    })
+}
+
+#[test]
+fn lever_gate_base_rows_state_actions_sequences_and_outward_proof() {
+    let path = "scripts/quests/quest_cog/scripts/locs/quest_cog_gates_and_levers.rs2";
+    let (_fx, _defs, _collision, graph) = lg_build(LG_LEVER_BODY, None, path);
+    let state = lg_state(&graph);
+    assert_eq!(state.vars.len(), 1, "one lever state variable");
+    assert_eq!(state.actions.len(), 1, "one operate action");
+    assert_eq!(state.paths.len(), 1, "one recorded walk");
+    assert_eq!(state.sequences.len(), 1, "one sequence row");
+    let gate_edges: Vec<_> = graph
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, edge)| edge.loc_id == LG_GATE)
+        .collect();
+    assert_eq!(gate_edges.len(), 3, "inward, outward, sequence");
+    let mut direct_conditioned = 0;
+    for (_, edge) in &gate_edges {
+        if let Some(extra) = edge.extra.as_ref().filter(|extra| extra.sequence.is_some()) {
+            assert!(
+                extra.conditions.is_empty(),
+                "the sequence action carries the closed state"
+            );
+            assert!(!extra.walk_through, "sequence rows are transport closures");
+            continue;
+        }
+        if lg_has_state(edge) {
+            direct_conditioned += 1;
+        }
+    }
+    assert_eq!(direct_conditioned, 2);
+    let seq = &state.sequences[0];
+    let action = &state.actions[usize::from(seq.action)];
+    assert_eq!(action.loc_id, LG_LEVER);
+    assert_eq!(
+        action.at,
+        WorldTile {
+            x: 2591,
+            z: 9661,
+            level: 0
+        }
+    );
+    assert_eq!((action.from, action.to), (0, 1));
+    assert!(action.ticks > 0);
+    let sequence_row = gate_edges
+        .iter()
+        .find(|(_, edge)| {
+            edge.extra
+                .as_ref()
+                .is_some_and(|extra| extra.sequence.is_some())
+        })
+        .map(|(index, _)| *index)
+        .unwrap();
+    assert_ne!(seq.crossing as usize, sequence_row);
+    let crossing = &graph.edges[seq.crossing as usize];
+    assert!(crossing
+        .extra
+        .as_ref()
+        .is_some_and(|extra| extra.sequence.is_none()));
+    assert!(
+        lg_has_state(crossing),
+        "the ACTS sequence closes on the open direct crossing"
+    );
+
+    // Same gate with its own inside-open proof: the outward row is unconditioned.
+    let (_fx2, _defs2, _collision2, graph2) =
+        lg_build(LG_LEVER_BODY, Some(LG_GATE_OPEN_BODY), path);
+    let mut direct_unconditioned = 0;
+    let mut direct_conditioned = 0;
+    for edge in graph2.edges.iter().filter(|edge| edge.loc_id == LG_GATE) {
+        if edge
+            .extra
+            .as_ref()
+            .is_some_and(|extra| extra.sequence.is_some())
+        {
+            continue;
+        }
+        if lg_has_state(edge) {
+            direct_conditioned += 1;
+        } else {
+            direct_unconditioned += 1;
+        }
+    }
+    assert_eq!(
+        direct_unconditioned, 1,
+        "own Open from inside frees only outward"
+    );
+    assert_eq!(
+        direct_conditioned, 1,
+        "the other direct row still needs the lever"
+    );
+}
+
+#[test]
+fn lever_gate_atlas_class_is_direct_conditional_join_and_sequence_closure() {
+    let path = "scripts/quests/quest_cog/scripts/locs/quest_cog_gates_and_levers.rs2";
+    let (fx, defs, collision, graph) = lg_build(LG_LEVER_BODY, Some(LG_GATE_OPEN_BODY), path);
+    let state = lg_state(&graph);
+    let sequence = &state.sequences[0];
+    let sequence_row = graph
+        .edges
+        .iter()
+        .position(|edge| {
+            edge.extra
+                .as_ref()
+                .is_some_and(|extra| extra.sequence == Some(0))
+        })
+        .expect("the sequence row");
+    let atlas = crate::reachability::bake_atlas(&collision, &graph, &fx.path().join("maps"), &defs)
+        .expect("atlas for lever gate");
+    assert!(
+        atlas
+            .conditional_joins()
+            .iter()
+            .any(|join| join.edge == sequence.crossing),
+        "the state-conditioned direct row is a conditional join"
+    );
+    assert!(
+        !atlas
+            .conditional_joins()
+            .iter()
+            .any(|join| join.edge == sequence_row as u32),
+        "the sequence row is not another conditional join"
+    );
+}
+
+#[test]
+fn lever_gate_rejects_nested_call_interpolation_and_swap_expression() {
+    let path = "scripts/quests/quest_cog/scripts/locs/quest_cog_gates_and_levers.rs2";
+    for lever in [
+        LG_LEVER_BODY.replace(
+            "facesquare(movecoord(loc_coord,0, 0, -1));",
+            "p_delay(~evil());",
+        ),
+        LG_LEVER_BODY.replace("sound_synth(lever, 1, 0);", "mes(\"<~evil()>\");"),
+        LG_LEVER_BODY.replace(
+            "loc_add(loc_coord, ctlevera2, loc_angle",
+            "loc_add(loc_coord, ~evil(), loc_angle",
+        ),
+    ] {
+        let (_fx, _defs, _collision, graph) = lg_build(&lever, None, path);
+        assert!(
+            graph.state.is_none(),
+            "nested call must void the lever gate block"
+        );
+        assert!(!graph.edges.iter().any(|edge| edge.loc_id == LG_GATE
+            && edge
+                .extra
+                .as_ref()
+                .is_some_and(|extra| extra.sequence.is_some())));
+    }
+}
+
+#[test]
+fn lever_gate_zone_distance_and_walk_life() {
+    let path = "scripts/quests/quest_cog/scripts/locs/quest_cog_gates_and_levers.rs2";
+    let (_fx, _defs, _collision, graph) = lg_build(LG_LEVER_BODY, None, path);
+    assert!(graph.state.is_some());
+
+    let two_fx = Fixture::new();
+    lg_map_at(&two_fx, 51, 61);
+    lg_write_scripts(&two_fx, LG_LEVER_BODY, None, path);
+    let two_defs = lg_defs();
+    let two_doors = HashSet::from([LG_GATE]);
+    let two_collision = bake_collision(&two_fx, &two_defs, &two_doors);
+    let (two_graph, _) = derive_transports_with_skips(two_fx.path(), &two_defs, &two_collision);
+    assert!(
+        two_graph.state.is_some(),
+        "a lever exactly two zones from the stand still bakes rows"
+    );
+
+    let fx = Fixture::new();
+    lg_map_at(&fx, 57, 61);
+    lg_write_scripts(&fx, LG_LEVER_BODY, None, path);
+    let defs = lg_defs();
+    let doors = HashSet::from([LG_GATE]);
+    let collision = bake_collision(&fx, &defs, &doors);
+    let (_graph, skipped) = derive_transports_with_skips(fx.path(), &defs, &collision);
+    assert!(
+        skipped.contains_key(SKIP_LEVER_GATE_ZONE),
+        "zone skip is reported: {skipped:?}"
+    );
+
+    let far_probe = LG_LEVER_BODY.replace(
+        "movecoord(loc_coord, 1, 0, 0), loc_1541",
+        "movecoord(loc_coord, 24, 0, 0), loc_1541",
+    );
+    let (_fx_probe, _defs_probe, _collision_probe, graph_probe) = lg_build(&far_probe, None, path);
+    assert!(
+        graph_probe.state.is_none(),
+        "a probe more than two zones from the stand gives no rows"
+    );
+    let skipped = lg_skips(&far_probe, path);
+    assert!(
+        skipped.contains_key(SKIP_LEVER_GATE_ZONE),
+        "probe zone skip is reported: {skipped:?}"
+    );
+
+    // Walk longer than life: keep the near lever but shorten the gate life.
+    let short_life = LG_LEVER_BODY.replace("500", "5");
+    let (_fx3, _defs3, _collision3, graph3) = lg_build(&short_life, None, path);
+    let state3 = lg_state(&graph3);
+    assert!(
+        state3.sequences.is_empty(),
+        "walk longer than life gives no sequence row"
+    );
+    let skipped = lg_skips(&short_life, path);
+    assert!(
+        skipped.contains_key(SKIP_LEVER_GATE_LIFE),
+        "life skip is reported: {skipped:?}"
+    );
+}
+
+#[test]
+fn lever_gate_action_must_open_crossing_and_invalid_extra_actions_are_reported() {
+    let path = "scripts/quests/quest_cog/scripts/locs/quest_cog_gates_and_levers.rs2";
+    // The leaf blocks the crossing in both from/to even after the swap.
+    let blocking = LG_LEVER_BODY.replace("loc_1541, 3,", "loc_1541, 0,");
+    let (_fx, _defs, _collision, graph) = lg_build(&blocking, None, path);
+    assert!(
+        graph.state.is_none(),
+        "non-opening action is not baked as state"
+    );
+    let skipped = lg_skips(&blocking, path);
+    assert!(
+        skipped.contains_key(SKIP_LEVER_GATE_NO_OPEN),
+        "non-opening action skip is reported: {skipped:?}"
+    );
+
+    // A second wall-mutating action voids the whole candidate.
+    let mut two = LG_LEVER_BODY.trim_end().to_string();
+    two.push_str(
+        "\nif(loc_find(0_40_150_35_57, ctratgatea) = true) {\n    loc_del(500);\n    loc_add(movecoord(loc_coord, 1, 0, 0), loc_1541, 3, loc_shape, 500);\n}\n",
+    );
+    let (_fx2, _defs2, _collision2, graph2) = lg_build(&two, None, path);
+    assert!(
+        graph2.state.is_none(),
+        "a second action is not a single lever gate"
+    );
+}

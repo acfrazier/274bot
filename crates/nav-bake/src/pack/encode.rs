@@ -1,14 +1,14 @@
 use nav_planner::collision::WorldCollision;
 use nav_planner::grid::StepGrid;
 use nav_planner::pack::{
-    encode_atlas_sections, encode_multiway_keys, BankStand, PackError, SectionId as Id, DOOR_BYTES,
-    ENTRY_BYTES, HEADER_BYTES, MAGIC, MAGIC_GRID, MAX_GRID, REQUIRED, REQUIRED_SECTIONS, VERSION,
-    VERSION_GRID,
+    encode_atlas_sections, encode_multiway_keys, BankStand, PackError, DOOR_BYTES, ENTRY_BYTES,
+    HEADER_BYTES, MAGIC, MAGIC_GRID, MAX_GRID, OPTIONAL_SECTIONS, REQUIRED, REQUIRED_SECTIONS,
+    VERSION, VERSION_GRID,
 };
 use nav_planner::reachability::ReachabilityAtlas;
 use nav_planner::transport::{TransportGraphBuilder as TransportGraph, WildernessRules};
 
-use super::{banks::write_bank_stands, edges::encode_transport, zones};
+use super::{banks::write_bank_stands, edges::encode_transport, state, zones};
 
 /// Serialize `g` to the 274N grid byte format.
 pub fn encode_grid(g: &StepGrid) -> Vec<u8> {
@@ -64,7 +64,8 @@ pub fn encode_with_atlas(
     atlas: &ReachabilityAtlas,
 ) -> Result<Vec<u8>, PackError> {
     validate_collision(collision, graph, atlas)?;
-    let (requirements, edges) = encode_transport(collision, graph)?;
+    let state = state::encode_state(graph.state.as_ref())?;
+    let (requirements, edges) = encode_transport(collision, graph, state.is_some())?;
     let mut bank_bytes = Vec::new();
     write_bank_stands(&mut bank_bytes, banks)?;
     let mut wild_bytes = Vec::new();
@@ -73,12 +74,10 @@ pub fn encode_with_atlas(
     let multiway = encode_multiway_keys(&graph.multiway)?;
     let [labels, reach_graph, placements, stands] = encode_atlas_sections(atlas)?;
 
-    let table_end = HEADER_BYTES + REQUIRED_SECTIONS.len() * ENTRY_BYTES;
-    let blocked_size = collision.blocked.len() * 8;
-    let lengths = [
+    let mut lengths = vec![
         20,
         collision.walk.len(),
-        blocked_size,
+        collision.blocked.len() * 8,
         requirements.len(),
         edges.len(),
         bank_bytes.len(),
@@ -91,7 +90,12 @@ pub fn encode_with_atlas(
         placements.len(),
         stands.len(),
     ];
-    let capacity = lengths.into_iter().try_fold(table_end, |end, len| {
+    if let Some((stat, acts)) = &state {
+        lengths.push(stat.len());
+        lengths.push(acts.len());
+    }
+    let table_end = HEADER_BYTES + lengths.len() * ENTRY_BYTES;
+    let capacity = lengths.iter().copied().try_fold(table_end, |end, len| {
         end.checked_next_multiple_of(8)
             .and_then(|offset| offset.checked_add(len))
             .ok_or_else(|| PackError::BadLength("nav pack size overflows usize".into()))
@@ -105,12 +109,19 @@ pub fn encode_with_atlas(
     out.resize(table_end, 0);
     out[..4].copy_from_slice(MAGIC);
     out[4] = VERSION;
-    out[8..12].copy_from_slice(&(REQUIRED_SECTIONS.len() as u32).to_le_bytes());
-    for (index, (section, len)) in REQUIRED_SECTIONS.iter().zip(lengths).enumerate() {
+    out[8..12].copy_from_slice(&(lengths.len() as u32).to_le_bytes());
+    for (index, len) in lengths.into_iter().enumerate() {
+        let (id, version) = if index < REQUIRED_SECTIONS.len() {
+            let section = REQUIRED_SECTIONS[index];
+            (section.id, section.version)
+        } else {
+            let section = OPTIONAL_SECTIONS[index - REQUIRED_SECTIONS.len()];
+            (section.id, section.version)
+        };
         let offset = out.len().next_multiple_of(8);
         out.resize(offset, 0);
-        match section.id {
-            Id::GEOM => {
+        match index {
+            0 => {
                 for v in [
                     collision.origin.x,
                     collision.origin.z,
@@ -121,36 +132,48 @@ pub fn encode_with_atlas(
                 out.extend_from_slice(&(collision.width as u32).to_le_bytes());
                 out.extend_from_slice(&(collision.height as u32).to_le_bytes());
             }
-            Id::WALK => out.extend_from_slice(&collision.walk),
-            Id::BLKD => {
+            1 => out.extend_from_slice(&collision.walk),
+            2 => {
                 for word in &collision.blocked {
                     out.extend_from_slice(&word.to_le_bytes());
                 }
             }
-            Id::REQS => out.extend_from_slice(&requirements),
-            Id::EDGE => out.extend_from_slice(&edges),
-            Id::BANK => out.extend_from_slice(&bank_bytes),
-            Id::WILD => out.extend_from_slice(&wild_bytes),
-            Id::ZONE => zones::write_table(&mut out, graph.zones.as_ref())?,
-            Id::THRT => zones::write_threats(&mut out, graph.zones.as_ref())?,
-            Id::MWAY => out.extend_from_slice(&multiway),
-            Id::RLAB => out.extend_from_slice(&labels),
-            Id::RGRA => out.extend_from_slice(&reach_graph),
-            Id::RPLC => out.extend_from_slice(&placements),
-            Id::RSTD => out.extend_from_slice(&stands),
-            id => {
+            3 => out.extend_from_slice(&requirements),
+            4 => out.extend_from_slice(&edges),
+            5 => out.extend_from_slice(&bank_bytes),
+            6 => out.extend_from_slice(&wild_bytes),
+            7 => zones::write_table(&mut out, graph.zones.as_ref())?,
+            8 => zones::write_threats(&mut out, graph.zones.as_ref())?,
+            9 => out.extend_from_slice(&multiway),
+            10 => out.extend_from_slice(&labels),
+            11 => out.extend_from_slice(&reach_graph),
+            12 => out.extend_from_slice(&placements),
+            13 => out.extend_from_slice(&stands),
+            14 => {
+                let (stat, _) = state.as_ref().ok_or_else(|| {
+                    PackError::BadLength("STAT length present without its body".into())
+                })?;
+                out.extend_from_slice(stat);
+            }
+            15 => {
+                let (_, acts) = state.as_ref().ok_or_else(|| {
+                    PackError::BadLength("ACTS length present without its body".into())
+                })?;
+                out.extend_from_slice(acts);
+            }
+            _ => {
                 return Err(PackError::BadLength(format!(
-                    "no writer for required section {id}"
+                    "no writer for section index {index}"
                 )))
             }
         }
         if out.len() - offset != len {
-            return Err(PackError::SectionLength { id: section.id });
+            return Err(PackError::SectionLength { id });
         }
         let start = HEADER_BYTES + index * ENTRY_BYTES;
         let entry = &mut out[start..start + ENTRY_BYTES];
-        entry[..4].copy_from_slice(&section.id.0);
-        entry[4..6].copy_from_slice(&section.version.to_le_bytes());
+        entry[..4].copy_from_slice(&id.0);
+        entry[4..6].copy_from_slice(&version.to_le_bytes());
         entry[6..8].copy_from_slice(&REQUIRED.to_le_bytes());
         entry[8..16].copy_from_slice(&(offset as u64).to_le_bytes());
         entry[16..24].copy_from_slice(&(len as u64).to_le_bytes());

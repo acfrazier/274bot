@@ -463,10 +463,65 @@ fn crossing_export_has_exact_schema_and_serde_quest_gate_values() {
                 },
                 "standable": true,
                 "admissible": true,
-                "quest_gate_alternatives": [[{"Complete": "quest"}]]
+                "quest_gate_alternatives": [[{"Complete": "quest"}]],
+                "state_is": []
             }],
             "identical_edge_groups": []
         })
+    );
+}
+
+#[test]
+fn crossing_export_marks_conditioned_state_rows() {
+    use nav_planner::transport::{
+        Condition, EdgeExtra, StateTables, StateTerm, StateValue, StateVar, StateVarId,
+    };
+    use std::sync::Arc;
+
+    let collision = crossing_collision(&[]);
+    let at = crossing_tile(12, 22, 0);
+    let to = crossing_tile(13, 22, 0);
+    let mut edge = crossing_edge(
+        nav_planner::transport::TransportKind::Door,
+        at,
+        to,
+        None,
+        37,
+        1,
+        Some(nav_planner::transport::DoorDir::E),
+    );
+    let spec = Arc::new(StateVar {
+        values: Box::new([
+            StateValue {
+                probes: Box::new([]),
+            },
+            StateValue {
+                probes: Box::new([]),
+            },
+        ]),
+    });
+    edge.extra = Some(Box::new(EdgeExtra {
+        conditions: vec![Condition::State(StateTerm {
+            var: StateVarId(7),
+            want: 1,
+            spec: Arc::clone(&spec),
+        })],
+        walk_through: true,
+        sequence: None,
+    }));
+    let mut graph = nav_planner::transport::TransportGraphBuilder::default();
+    graph.edges.push(edge);
+    graph.state = Some(StateTables {
+        vars: vec![spec; 8].into(),
+        actions: Box::new([]),
+        paths: Box::new([]),
+        sequences: Box::new([]),
+    });
+    let json = crossing_export_json(&collision, &graph.build()).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        value["crossings"][0]["state_is"],
+        serde_json::json!([{"var": 7, "want": 1}])
     );
 }
 

@@ -550,6 +550,17 @@ pub enum TravelEvent {
         option: i32,
         refusal: Option<SendReason>,
     },
+    /// An operate action was sent (or refused) from its proven stand. This is
+    /// the operate-leg counterpart of `TransportAttempt`; a pull counted here
+    /// happened on the wire, not only in the route plan.
+    OperateAttempt {
+        tick: u32,
+        loc_id: i32,
+        actual_id: i32,
+        target: WorldTile,
+        option: i32,
+        refusal: Option<SendReason>,
+    },
     /// An agility crossing was refused because another player holds the
     /// obstacle, or never began. `message` is the content's refusal line
     /// (`None`: the player never left its send tile within the crossing time).

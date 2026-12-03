@@ -328,7 +328,7 @@ fn crossing_unknown_ends_at_budget_with_observed_reason() {
 }
 
 #[test]
-fn crossing_rechecks_state_while_walk_is_pending() {
+fn closed_early_expiry_open_leaf_disappears_gate_returns_typed_block() {
     let mut client = scene_client();
     plant_loc(&mut client, OPEN_ID, "Open gate", "Close", 2, 0);
     let mut snapshot = snap_at(&mut client, 0, 0);
@@ -453,6 +453,41 @@ fn operate_closed_with_settled_lever_sends_once_then_completes() {
         recorder.loc_ops, 1,
         "the completed value suppresses another send"
     );
+}
+
+#[test]
+fn operate_send_emits_wire_attempt_event() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let (_client, mut snapshot) = fixture(Some(CLOSED_ID), Some(LEVER_ID), (0, 0));
+    mark(&mut snapshot, &[GATE, LEVER], &[]);
+    let route = operate_route(operate_action(state_var(GATE, CLOSED_ID, OPEN_ID)));
+    let mut traveller = Traveller::new();
+    let mut recorder = FollowRec::default();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&events);
+    let mut options = TravelOptions {
+        on_event: Some(Box::new(move |event| sink.borrow_mut().push(event))),
+        ..TravelOptions::default()
+    };
+
+    assert!(traveller
+        .follow(&mut recorder, &snapshot, route, &mut options)
+        .is_none());
+    assert_eq!(recorder.loc_ops, 1);
+    let events = events.borrow();
+    assert!(matches!(
+        events.as_slice(),
+        [TravelEvent::OperateAttempt {
+            loc_id: LEVER_ID,
+            actual_id: LEVER_ID,
+            target: LEVER,
+            option: 1,
+            refusal: None,
+            ..
+        }]
+    ));
 }
 
 #[test]

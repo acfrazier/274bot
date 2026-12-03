@@ -16,7 +16,7 @@ use crate::collision::WorldCollision;
 use crate::quest_gates::QuestGates;
 use crate::zones::ZoneTable;
 
-use super::{Condition, EdgeExtra, OperateAction, StateTables, StateVar};
+use super::{Condition, EdgeExtra, OperateAction, StateTables, StateTerm, StateVar};
 use super::{
     DoorDir, EdgeFacts, EdgeFactsRef, NameList, TransportEdge, TransportKind, WildernessRules,
 };
@@ -272,7 +272,7 @@ pub struct ReqSet {
 
 const _: () = assert!(std::mem::size_of::<ReqSet>() <= 64);
 
-pub(crate) const REQ_RUN_COUNT: usize = 11;
+pub(crate) const REQ_RUN_COUNT: usize = 12;
 pub(crate) const RUN_SKILL: usize = 0;
 pub(crate) const RUN_ITEM: usize = 1;
 pub(crate) const RUN_CONSUMED: usize = 2;
@@ -284,6 +284,7 @@ pub(crate) const RUN_WORN_ALL: usize = 7;
 pub(crate) const RUN_FORBIDDEN_HELD: usize = 8;
 pub(crate) const RUN_FORBIDDEN_WORN: usize = 9;
 pub(crate) const RUN_CONDITIONS: usize = 10;
+pub(crate) const RUN_STATE_CONDITIONS: usize = 11;
 pub(crate) const MEMBERS_FLAG: u8 = 1;
 
 impl ReqSet {
@@ -311,6 +312,11 @@ impl ReqSet {
         &table.conditions[start..start + len]
     }
 
+    pub(crate) fn state_conditions(self, table: &ReqTable) -> &[StateTerm] {
+        let (start, len) = self.run(RUN_STATE_CONDITIONS);
+        &table.state_conditions[start..start + len]
+    }
+
     fn members(self) -> bool {
         self.flags & MEMBERS_FLAG != 0
     }
@@ -323,6 +329,7 @@ pub struct ReqTable {
     pub(crate) ids: Box<[i32]>,
     pub(crate) names: Box<[Box<str>]>,
     pub(crate) conditions: Box<[QuestGate]>,
+    pub(crate) state_conditions: Box<[StateTerm]>,
     pub(crate) sets: Box<[ReqSet]>,
 }
 
@@ -367,6 +374,54 @@ pub struct TransportGraph {
 impl TransportGraph {
     pub(crate) fn state_vars(&self) -> &[std::sync::Arc<StateVar>] {
         self.state.as_ref().map_or(&[], |state| &state.tables.vars)
+    }
+
+    pub(crate) fn state_tables(&self) -> Option<&StateTables> {
+        self.state.as_ref().map(|state| &state.tables)
+    }
+
+    /// Whether this graph carries any loc-state variables. Route entry points
+    /// use this to avoid manufacturing a state box for ordinary worlds.
+    pub fn has_state_vars(&self) -> bool {
+        self.state
+            .as_ref()
+            .is_some_and(|state| !state.tables.vars.is_empty())
+    }
+
+    /// Install decoded state rows in ascending row order. The caller has
+    /// already validated every sequence reference and the requirement's
+    /// state terms are already resolved against `tables`.
+    pub(crate) fn install_state(
+        &mut self,
+        tables: StateTables,
+        rows: Vec<(u32, Vec<Condition>, bool, Option<u16>)>,
+    ) {
+        let mut sequences = 0usize;
+        let mut max_expansion = 0usize;
+        let mut state_rows = Vec::with_capacity(rows.len());
+        for (row, conditions, walk_through, sequence) in rows {
+            if let Some(index) = sequence {
+                sequences += 1;
+                if let Some(sequence) = tables.sequences.get(usize::from(index)) {
+                    if let Some(path) = tables.paths.get(usize::from(sequence.path)) {
+                        max_expansion = max_expansion.max(path.len());
+                    }
+                }
+            }
+            state_rows.push((
+                row,
+                RowState {
+                    conditions: conditions.into_boxed_slice(),
+                    walk_through,
+                    sequence,
+                },
+            ));
+        }
+        self.state = Some(Box::new(GraphState {
+            rows: state_rows.into_boxed_slice(),
+            tables,
+            result_extra: sequences.saturating_mul(max_expansion),
+        }));
     }
 
     /// One longest expansion per distinct sequence row is the extra allowance.
@@ -843,6 +898,7 @@ impl ReqTableBuilder {
             ids: self.ids.into_boxed_slice(),
             names: self.names.into_boxed_slice(),
             conditions: self.conditions.into_boxed_slice(),
+            state_conditions: Box::new([]),
             sets: self.sets.into_boxed_slice(),
         }
     }
@@ -859,56 +915,106 @@ pub struct TransportGraphBuilder {
     pub wilderness: WildernessRules,
     pub zones: Option<ZoneTable>,
     pub multiway: Box<[u32]>,
+    pub state: Option<StateTables>,
+}
+
+fn owned_takeoff(edge: &TransportEdge) -> Option<WorldTile> {
+    if let Some(takeoff) = edge.takeoff {
+        return Some(takeoff);
+    }
+    if edge.kind != TransportKind::Door || edge.player_delta.is_some() {
+        return None;
+    }
+    let (dx, dz) = match edge.dir? {
+        DoorDir::N => (0, 1),
+        DoorDir::E => (1, 0),
+        DoorDir::S => (0, -1),
+        DoorDir::W => (-1, 0),
+    };
+    let at = edge.at;
+    if edge.to == at {
+        Some(WorldTile {
+            x: at.x - dx,
+            z: at.z - dz,
+            level: at.level,
+        })
+    } else if edge.to
+        == (WorldTile {
+            x: at.x + dx,
+            z: at.z + dz,
+            level: at.level,
+        })
+    {
+        Some(at)
+    } else {
+        None
+    }
+}
+
+fn state_rows(
+    edges: &[TransportEdge],
+    tables: &StateTables,
+) -> Option<(Vec<(u32, RowState)>, usize)> {
+    let mut rows = Vec::new();
+    let mut sequences = 0usize;
+    let mut max_expansion = 0usize;
+    for (index, edge) in edges.iter().enumerate() {
+        let Some(extra) = edge.extra.as_deref() else {
+            continue;
+        };
+        if let Some(sequence) = extra.sequence {
+            let sequence = tables.sequences.get(usize::from(sequence))?;
+            let action = tables.actions.get(usize::from(sequence.action))?;
+            let path = tables.paths.get(usize::from(sequence.path))?;
+            let crossing = edges.get(sequence.crossing as usize)?;
+            let crossing_takeoff = owned_takeoff(crossing)?;
+            if !(2..=64).contains(&path.len())
+                || path.first() != Some(&action.stand)
+                || edge.takeoff != Some(action.stand)
+                || Some(crossing_takeoff) != path.last().copied()
+                || crossing.to != edge.to
+            {
+                return None;
+            }
+            sequences += 1;
+            max_expansion = max_expansion.max(path.len());
+        }
+        rows.push((
+            u32::try_from(index).ok()?,
+            RowState {
+                conditions: extra.conditions.clone().into_boxed_slice(),
+                walk_through: extra.walk_through,
+                sequence: extra.sequence,
+            },
+        ));
+    }
+    Some((rows, sequences.checked_mul(max_expansion)?))
 }
 
 impl TransportGraphBuilder {
-    /// Assemble in-memory test packs. The on-disk state producer is separate.
+    /// Assemble an in-memory state graph. The on-disk pack path builds the
+    /// same rows from requirement subjects and edge attributes.
     #[cfg(any(test, feature = "test-support"))]
     pub fn build_with_state(mut self, tables: StateTables) -> Option<TransportGraph> {
-        let mut rows = Vec::new();
-        let mut sequences = 0usize;
-        let mut max_expansion = 0usize;
-        for index in 0..self.edges.len() {
-            let Some(extra) = self.edges[index].extra.take() else {
-                continue;
-            };
-            if let Some(sequence) = extra.sequence {
-                let sequence = tables.sequences.get(usize::from(sequence))?;
-                let action = tables.actions.get(usize::from(sequence.action))?;
-                let path = tables.paths.get(usize::from(sequence.path))?;
-                let crossing = self.edges.get(sequence.crossing as usize)?;
-                if !(2..=64).contains(&path.len())
-                    || path.first() != Some(&action.stand)
-                    || self.edges[index].takeoff != Some(action.stand)
-                    || crossing.takeoff != path.last().copied()
-                    || crossing.to != self.edges[index].to
-                {
-                    return None;
-                }
-                sequences += 1;
-                max_expansion = max_expansion.max(path.len());
-            }
-            rows.push((
-                u32::try_from(index).ok()?,
-                RowState {
-                    conditions: extra.conditions.into_boxed_slice(),
-                    walk_through: extra.walk_through,
-                    sequence: extra.sequence,
-                },
-            ));
-        }
-        let result_extra = sequences.checked_mul(max_expansion)?;
-        let mut graph = self.build();
-        graph.state = Some(Box::new(GraphState {
-            rows: rows.into_boxed_slice(),
-            tables,
-            result_extra,
-        }));
-        Some(graph)
+        state_rows(&self.edges, &tables)?;
+        self.state = Some(tables);
+        Some(self.build())
     }
 
-    /// Compact rows and interned bodies/sets, without a takeoff index.
     pub fn build(self) -> TransportGraph {
+        let state_tables = self.state;
+        let state = match state_tables {
+            Some(tables) => {
+                let (rows, result_extra) = state_rows(&self.edges, &tables)
+                    .expect("validated state tables must build rows");
+                Some(Box::new(GraphState {
+                    rows: rows.into_boxed_slice(),
+                    tables,
+                    result_extra,
+                }))
+            }
+            None => None,
+        };
         let at_entries = self
             .at
             .iter()
@@ -924,7 +1030,7 @@ impl TransportGraphBuilder {
         let mut teleport_rows = Vec::with_capacity(self.teleports.len());
         for (index, edge) in self.edges.iter().enumerate() {
             assert!(
-                edge.extra.is_none(),
+                edge.extra.is_none() || state.is_some(),
                 "state attributes require state tables"
             );
             let approach = self.approaches.get(index).copied().flatten();
@@ -966,7 +1072,7 @@ impl TransportGraphBuilder {
             wilderness: self.wilderness,
             zones: self.zones,
             multiway: self.multiway,
-            state: None,
+            state,
         }
     }
 

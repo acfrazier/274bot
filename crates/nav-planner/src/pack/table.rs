@@ -35,6 +35,8 @@ impl SectionId {
     pub const RGRA: Self = Self(*b"RGRA");
     pub const RPLC: Self = Self(*b"RPLC");
     pub const RSTD: Self = Self(*b"RSTD");
+    pub const STAT: Self = Self(*b"STAT");
+    pub const ACTS: Self = Self(*b"ACTS");
 }
 
 /// The header and the validated table, without any section bodies.
@@ -116,6 +118,40 @@ pub const REQUIRED_SECTIONS: [KnownSection; 14] = {
     let mut i = 0;
     while i < sections.len() {
         sections[i].id = ids[i];
+        i += 1;
+    }
+    sections
+};
+
+/// Optional sections understood by this reader. They are not required of an
+/// older V21 pack; when present the pack writer marks them REQUIRED.
+pub const OPTIONAL_SECTIONS: [KnownSection; 2] = [
+    KnownSection {
+        id: SectionId::STAT,
+        version: 1,
+        needed: false,
+    },
+    KnownSection {
+        id: SectionId::ACTS,
+        version: 1,
+        needed: false,
+    },
+];
+
+/// Full reader vocabulary: mandatory sections plus optional state sections.
+pub const KNOWN_SECTIONS: [KnownSection; 16] = {
+    let mut sections = [KnownSection {
+        id: SectionId::GEOM,
+        version: 1,
+        needed: true,
+    }; 16];
+    let mut i = 0;
+    while i < REQUIRED_SECTIONS.len() {
+        sections[i] = REQUIRED_SECTIONS[i];
+        i += 1;
+    }
+    while i < sections.len() {
+        sections[i] = OPTIONAL_SECTIONS[i - REQUIRED_SECTIONS.len()];
         i += 1;
     }
     sections

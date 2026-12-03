@@ -7,11 +7,12 @@ use crate::collision::WorldCollision;
 use crate::reachability::ReachabilityAtlas;
 use crate::transport::{EdgeFacts, TransportGraph};
 
-use super::edges::{read_edges, read_requirements};
+use super::edges::{read_edges, read_requirements, validate_sequences};
+use super::state;
 use super::{
     multiway, reach, read_bank_stands, read_i32, read_u32, read_wilderness_rules,
     validate_takeoff_admission, zones, BankStand, BoundedReader, PackError, PackRead, PackTable,
-    SectionEntry, SectionId as Id, MAX_GRID, REQUIRED_SECTIONS,
+    SectionEntry, SectionId as Id, KNOWN_SECTIONS, MAX_GRID,
 };
 
 pub(super) type DecodedPack = (
@@ -144,7 +145,15 @@ fn validate_and_index(
     for index in 0..graph.edge_count() {
         let edge = graph.edge(index).expect("edge index in range");
         if let Some(takeoff) = edge.takeoff() {
-            validate_takeoff_admission(collision, edge, takeoff, graph.approach(index))?;
+            if edge.sequence().is_some() {
+                if !collision.standable(takeoff) || takeoff.level != edge.at().level {
+                    return Err(PackError::SequenceInvalid {
+                        fault: super::SequenceFault::PathStand,
+                    });
+                }
+            } else {
+                validate_takeoff_admission(collision, edge, takeoff, graph.approach(index))?;
+            }
         }
     }
     for edge in graph.teleports() {
@@ -160,11 +169,12 @@ pub(super) fn read_world<R: Read + Seek>(
     reader: &mut R,
     table: &PackTable,
 ) -> Result<DecodedPack, PackError> {
-    table.check(&REQUIRED_SECTIONS)?;
+    table.check(&KNOWN_SECTIONS)?;
     let mut sections = SectionReader::new(reader);
     let mut keys = FactStrings::default();
     let (mut geometry, mut walk, mut blocked) = (None, None, None);
     let (mut requirements, mut edges) = (None, None);
+    let (mut stat, mut acts) = (None, None);
     let (mut banks, mut wilderness, mut zone_rows, mut threats, mut multiway) =
         (None, None, None, None, None);
     let mut atlas = reach::empty_atlas();
@@ -189,6 +199,8 @@ pub(super) fn read_world<R: Read + Seek>(
             Id::MWAY => {
                 multiway = Some(sections.read(entry, |body| multiway::decode_multiway_keys(body))?)
             }
+            Id::STAT => stat = Some(sections.read(entry, |body| state::read_stat(body))?),
+            Id::ACTS => acts = Some(sections.read(entry, |body| state::read_acts(body))?),
             Id::RLAB | Id::RGRA | Id::RPLC | Id::RSTD => {
                 sections.read(entry, |body| {
                     reach::read_section(body, entry.id, &mut atlas)
@@ -214,7 +226,9 @@ pub(super) fn read_world<R: Read + Seek>(
         blocked,
         flags: None, // Raw flags remain in the separate debug-paint sidecar.
     };
-    let mut graph = required(edges, Id::EDGE)?.expand(required(requirements, Id::REQS)?)?;
+    let state_tables = state::finish_state(stat, acts)?;
+    let mut graph =
+        required(edges, Id::EDGE)?.expand(required(requirements, Id::REQS)?, state_tables)?;
     graph.wilderness = required(wilderness, Id::WILD)?;
     graph.zones = Some(required(zone_rows, Id::ZONE)?.finish(
         geometry.origin,
@@ -224,6 +238,7 @@ pub(super) fn read_world<R: Read + Seek>(
         required(threats, Id::THRT)?,
     )?);
     graph.multiway = required(multiway, Id::MWAY)?;
+    validate_sequences(&collision, &graph)?;
     validate_and_index(&collision, &mut graph)?;
     atlas.validate(&collision, &graph)?;
     Ok((collision, graph, required(banks, Id::BANK)?, atlas))
@@ -242,10 +257,11 @@ pub(crate) fn decode_transport<R: Read + Seek>(
     collision: &WorldCollision,
 ) -> Result<TransportGraph, PackError> {
     let table = PackTable::read(reader, file_len)?;
-    table.check(&REQUIRED_SECTIONS)?;
+    table.check(&KNOWN_SECTIONS)?;
     let mut sections = SectionReader::new(reader);
     let mut keys = FactStrings::default();
     let (mut requirements, mut edges) = (None, None);
+    let (mut stat, mut acts) = (None, None);
     for entry in table.entries() {
         match entry.id {
             Id::REQS => {
@@ -253,10 +269,15 @@ pub(crate) fn decode_transport<R: Read + Seek>(
                     Some(sections.read(entry, |body| read_requirements(body, &mut keys))?)
             }
             Id::EDGE => edges = Some(sections.read(entry, |body| read_edges(body))?),
+            Id::STAT => stat = Some(sections.read(entry, |body| state::read_stat(body))?),
+            Id::ACTS => acts = Some(sections.read(entry, |body| state::read_acts(body))?),
             _ => {}
         }
     }
-    let mut graph = required(edges, Id::EDGE)?.expand(required(requirements, Id::REQS)?)?;
+    let state_tables = state::finish_state(stat, acts)?;
+    let mut graph =
+        required(edges, Id::EDGE)?.expand(required(requirements, Id::REQS)?, state_tables)?;
+    validate_sequences(collision, &graph)?;
     validate_and_index(collision, &mut graph)?;
     Ok(graph)
 }

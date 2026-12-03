@@ -213,6 +213,8 @@ export type ProjectionEntry = {
      * conditions for this same physical crossing. An empty inner array is an
      * unconditional alternative. Arrays are preserved exactly, never unioned. */
     quest_gate_alternatives: unknown[][];
+    /** state_is terms on source rows (Slice 4 crossing annotation). */
+    state_is?: { var: number; want: number }[];
 };
 export type ValidatedProjection = {
     entries: ProjectionEntry[];
@@ -339,8 +341,10 @@ export function loadPrereqCrossingProjection(
     const seen = new Set<string>();
     parsed.crossings.forEach((raw: unknown, index: number) => {
         const label = `projection crossings[${index}]`;
-        if (!isRecord(raw) || Object.keys(raw).sort().join(',') !== 'admissible,crossing,quest_gate_alternatives,standable') {
-            throw new Error(`prereq_steps: ${label} must be exactly {crossing,standable,admissible,quest_gate_alternatives}`);
+        const rawKeys = Object.keys(raw).sort().join(',');
+        if (!isRecord(raw) || (rawKeys !== 'admissible,crossing,quest_gate_alternatives,standable'
+            && rawKeys !== 'admissible,crossing,quest_gate_alternatives,standable,state_is')) {
+            throw new Error(`prereq_steps: ${label} must be exactly {crossing,standable,admissible,quest_gate_alternatives,state_is}`);
         }
         if (typeof raw.standable !== 'boolean' || typeof raw.admissible !== 'boolean') {
             throw new Error(`prereq_steps: ${label} standable/admissible must be booleans`);
@@ -371,6 +375,19 @@ export function loadPrereqCrossingProjection(
             admissible: raw.admissible,
             quest_gate_alternatives,
         };
+        if (raw.state_is !== undefined) {
+            if (!Array.isArray(raw.state_is)) {
+                throw new Error(`prereq_steps: ${label}.state_is must be a list`);
+            }
+            entry.state_is = raw.state_is.map((term: unknown, termIndex: number) => {
+                if (!isRecord(term) || Object.keys(term).sort().join(',') !== 'var,want'
+                    || !Number.isInteger(term.var) || (term.var as number) < 0 || (term.var as number) > 65535
+                    || !Number.isInteger(term.want) || (term.want as number) < 0 || (term.want as number) > 255) {
+                    throw new Error(`prereq_steps: ${label}.state_is[${termIndex}] must be exactly {var:u16,want:u8}`);
+                }
+                return { var: term.var as number, want: term.want as number };
+            });
+        }
         const key = projectionIdentityKey(entry.crossing);
         if (seen.has(key)) throw new Error(`prereq_steps: duplicate crossing identity in the projection (${label})`);
         seen.add(key);

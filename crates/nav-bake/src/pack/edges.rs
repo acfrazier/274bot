@@ -12,7 +12,7 @@ use nav_planner::pack::{
     MAX_EDGE_ATTRIBUTE_WORDS,
 };
 use nav_planner::transport::{
-    DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    Condition, DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -41,6 +41,8 @@ struct Body {
     dir: Option<DoorDir>,
     open_loc_id: Option<i32>,
     approach: Option<(u8, u8, u8)>,
+    walk_through: bool,
+    sequence: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -115,9 +117,21 @@ impl ReqsBuilder {
 pub(super) fn encode_transport(
     collision: &WorldCollision,
     graph: &TransportGraph,
+    state_present: bool,
 ) -> Result<(Vec<u8>, Vec<u8>), PackError> {
     let mut reqs = ReqsBuilder::default();
     reqs.intern_set(Vec::new())?;
+    if !state_present
+        && graph.edges.iter().chain(&graph.teleports).any(|edge| {
+            edge.extra.as_ref().is_some_and(|extra| {
+                !extra.conditions.is_empty() || extra.walk_through || extra.sequence.is_some()
+            })
+        })
+    {
+        return Err(PackError::BadLength(
+            "state edge attributes require STAT and ACTS".into(),
+        ));
+    }
 
     let mut bodies = Vec::new();
     let mut body_indexes = HashMap::new();
@@ -191,7 +205,19 @@ fn validate_edge(
         validate_approach(edge.kind, approach)?;
     }
     if let Some(takeoff) = edge.takeoff {
-        validate_takeoff_admission(collision, edge, takeoff, approach)?;
+        if edge
+            .extra
+            .as_ref()
+            .is_some_and(|extra| extra.sequence.is_some())
+        {
+            if !collision.standable(takeoff) {
+                return Err(PackError::BadLength(
+                    "sequence stand takeoff is not standable".into(),
+                ));
+            }
+        } else {
+            validate_takeoff_admission(collision, edge, takeoff, approach)?;
+        }
     }
     validate_resource_requirements(edge)
 }
@@ -238,6 +264,11 @@ fn body_from_edge(edge: &TransportEdge, approach: Option<LocApproach>) -> Result
         dir: edge.dir,
         open_loc_id: edge.open_loc_id,
         approach: approach.map(|value| (value.width, value.length, value.blocked_sides)),
+        walk_through: edge
+            .extra
+            .as_deref()
+            .is_some_and(|extra| extra.walk_through),
+        sequence: edge.extra.as_deref().and_then(|extra| extra.sequence),
     })
 }
 
@@ -336,6 +367,16 @@ fn requirement_terms(
                         strings,
                     )?);
                 }
+            }
+        }
+    }
+    if let Some(extra) = edge.extra.as_deref() {
+        for condition in &extra.conditions {
+            match condition {
+                Condition::State(term) => terms.push(integer_term(
+                    TermKind::StateIs,
+                    &[i32::from(term.var.0), i32::from(term.want)],
+                )),
             }
         }
     }
@@ -594,6 +635,10 @@ fn encode_edges(bodies: &[Body], rows: &[Row], teleports: &[Row]) -> Result<Vec<
                         out.extend_from_slice(&i32::from(value).to_le_bytes());
                     }
                 }
+                EdgeAttribute::WalkThrough => {}
+                EdgeAttribute::Sequence => out.extend_from_slice(
+                    &i32::from(body.sequence.expect("presence checked")).to_le_bytes(),
+                ),
             }
         }
     }
@@ -614,6 +659,8 @@ fn body_attribute_count(body: Body) -> usize {
         + usize::from(u8::from(body.dir.is_some()))
         + usize::from(u8::from(body.open_loc_id.is_some()))
         + usize::from(u8::from(body.approach.is_some()))
+        + usize::from(u8::from(body.walk_through))
+        + usize::from(u8::from(body.sequence.is_some()))
 }
 
 fn body_has_attribute(body: Body, attribute: EdgeAttribute) -> bool {
@@ -623,6 +670,8 @@ fn body_has_attribute(body: Body, attribute: EdgeAttribute) -> bool {
         EdgeAttribute::Dir => body.dir.is_some(),
         EdgeAttribute::OpenLoc => body.open_loc_id.is_some(),
         EdgeAttribute::Approach => body.approach.is_some(),
+        EdgeAttribute::WalkThrough => body.walk_through,
+        EdgeAttribute::Sequence => body.sequence.is_some(),
     }
 }
 

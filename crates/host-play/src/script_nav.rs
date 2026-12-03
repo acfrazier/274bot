@@ -667,6 +667,26 @@ pub(crate) fn route_world_state(
     armed.unwrap_or_else(|| Arc::new(WorldState::from_snapshot(snapshot)))
 }
 
+/// Attach the loc-state observations of the snapshot to a route state.
+/// Worlds without state variables keep the existing state and allocation.
+pub(crate) fn observe_route_world_state(
+    world: &Arc<NavWorld>,
+    snapshot: &GameSnapshot,
+    state: Option<Arc<WorldState>>,
+) -> Option<Arc<WorldState>> {
+    if !world.graph.has_state_vars() {
+        return state;
+    }
+    let observed = match state {
+        Some(state) => match Arc::try_unwrap(state) {
+            Ok(state) => state,
+            Err(shared) => (*shared).clone(),
+        },
+        None => WorldState::empty(),
+    };
+    Some(Arc::new(world.attach_loc_state(observed, snapshot)))
+}
+
 /// Attach evidence to a request-owned view without changing the cached base; an
 /// unchanged empty value shares the original backing. A private-copy allocation
 /// failure returns `RouteJobError::Allocation`.

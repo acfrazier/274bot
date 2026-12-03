@@ -18,13 +18,14 @@ mod wilderness;
 pub(crate) use compact::{
     pack_approach, pack_run, MAX_RUN_LEN, MAX_RUN_START, MEMBERS_FLAG, NO_OPEN_LOC,
     PLAYER_RELATIVE, REQ_RUN_COUNT, RUN_CONDITIONS, RUN_CONSUMED, RUN_FORBIDDEN_HELD,
-    RUN_FORBIDDEN_WORN, RUN_ITEM, RUN_QUEST, RUN_RETURNS, RUN_SKILL, RUN_VARP, RUN_WORN,
-    RUN_WORN_ALL, TAKEOFF_PRESENT,
+    RUN_FORBIDDEN_WORN, RUN_ITEM, RUN_QUEST, RUN_RETURNS, RUN_SKILL, RUN_STATE_CONDITIONS,
+    RUN_VARP, RUN_WORN, RUN_WORN_ALL, TAKEOFF_PRESENT,
 };
 pub use compact::{
     EdgeBody, EdgeRef, EdgeRow, GraphCounts, GraphView, ReqSet, ReqTable, RowRun, TakeoffIndex,
     TransportGraph, TransportGraphBuilder,
 };
+pub(crate) use state::observe_values;
 pub use state::{
     Condition, EdgeExtra, Observed, OperateAction, Probe, ProbeSeen, Sequence, SlotContent,
     StateTables, StateTerm, StateValue, StateVar, StateVarId, UnknownWhy,

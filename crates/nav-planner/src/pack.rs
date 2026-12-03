@@ -35,6 +35,7 @@ mod mapsquare;
 mod multiway;
 mod reach;
 mod sidecars;
+mod state;
 mod table;
 mod zones;
 use banks::read_bank_stands;
@@ -55,9 +56,10 @@ pub use sidecars::{
     ReachSidecar, ReachSidecarHeader, ReachSidecarLoad, FLAGS_HEADER_LEN, MAGIC_CANLIGHT,
     MAGIC_FLAGS, MAGIC_REACH, VERSION_CANLIGHT, VERSION_FLAGS, VERSION_REACH,
 };
+pub use state::SequenceFault;
 pub use table::{
     KnownSection, PackTable, SectionEntry, SectionId, TableFault, ENTRY_BYTES, HEADER_BYTES,
-    MAX_SECTIONS, REQUIRED, REQUIRED_SECTIONS,
+    KNOWN_SECTIONS, MAX_SECTIONS, OPTIONAL_SECTIONS, REQUIRED, REQUIRED_SECTIONS,
 };
 pub use zones::MAX_PACKED_INDEX;
 
@@ -123,6 +125,12 @@ pub enum PackError {
     UnknownEdgeAttribute {
         name: Box<str>,
     },
+    UnknownStateKind {
+        name: Box<str>,
+    },
+    SequenceInvalid {
+        fault: SequenceFault,
+    },
 }
 
 impl fmt::Display for PackError {
@@ -158,6 +166,12 @@ impl fmt::Display for PackError {
             ),
             PackError::UnknownEdgeAttribute { name } => {
                 write!(f, "unknown edge attribute or shape {name:?}; rebake it with nav-pack")
+            }
+            PackError::UnknownStateKind { name } => {
+                write!(f, "unknown state kind {name:?}; rebake it with nav-pack")
+            }
+            PackError::SequenceInvalid { fault } => {
+                write!(f, "invalid state sequence ({fault}); rebake it with nav-pack")
             }
         }
     }
@@ -573,3 +587,7 @@ fn read_u64<R: PackRead>(r: &mut R) -> Result<u64, PackError> {
 #[cfg(test)]
 #[path = "pack_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pack/sequence_checks_tests.rs"]
+mod sequence_checks_tests;

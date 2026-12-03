@@ -24,6 +24,7 @@ mod gates;
 mod gliders;
 mod index;
 mod legends;
+mod lever_gates;
 mod levers;
 mod magic_guild;
 mod membergate;
@@ -114,6 +115,7 @@ pub(crate) use index::{
     loc_ids_by_name, loc_positions, npc_positions, visit_loc_configs, Placement,
 };
 use legends::*;
+use lever_gates::*;
 use levers::*;
 use magic_guild::*;
 use membergate::*;
@@ -347,6 +349,15 @@ fn derive_transports_with_audit(
         &mut audit,
     );
     lever_edges(content_root, &ids, &positions, &mut graph, &mut skipped);
+    let lever_state = lever_gate_edges(
+        content_root,
+        &ids,
+        &positions,
+        loc_defs,
+        &mut graph,
+        collision,
+        &mut skipped,
+    );
     toll_edges(
         content_root,
         &ids,
@@ -414,6 +425,23 @@ fn derive_transports_with_audit(
     // its inputs, so edges are put in a canonical order before indexing.
     graph.edges.sort_by(edge_order);
     graph.teleports.sort_by(edge_order);
+    graph.state = if lever_state.is_empty() {
+        None
+    } else {
+        match lever_state.finish(&graph) {
+            Some(tables) => Some(tables),
+            None => {
+                let before = graph.edges.len();
+                graph.edges.retain(|edge| edge.extra.is_none());
+                bump(
+                    &mut skipped,
+                    SKIP_LEVER_GATE_STATE,
+                    before - graph.edges.len(),
+                );
+                None
+            }
+        }
+    };
     graph.approaches = graph
         .edges
         .iter()
@@ -560,6 +588,13 @@ const SKIP_MEMBERGATE_PAIR: &str = "membergate has no complementary paired place
 const SKIP_MEMBERGATE_SHAPE: &str = "membergate declares no Open op or the wrong closed category";
 const SKIP_LEVER_SOURCE: &str = "wilderness lever script or constants did not load";
 const SKIP_LEVER_ROUTE: &str = "wilderness lever oploc1 block did not resolve to a hop";
+const SKIP_LEVER_GATE_PLACEMENT: &str = "state lever block has no placed lever or wall";
+const SKIP_LEVER_GATE_LANDING: &str = "state lever crossing has no two standable endpoints";
+const SKIP_LEVER_GATE_ZONE: &str =
+    "state lever, stand or probe is more than two zones from the crossing";
+const SKIP_LEVER_GATE_NO_OPEN: &str = "state lever action does not open the crossing collaterally";
+const SKIP_LEVER_GATE_LIFE: &str = "state lever walk does not fit inside the open life";
+const SKIP_LEVER_GATE_STATE: &str = "state lever rows could not be indexed after sort";
 const SKIP_TOLL_OBJ_PACK: &str = "toll or shantay item name missing from pack/obj.pack";
 const SKIP_TOLL_CONFIG: &str = "Al Kharid border_gate.loc did not load or parse toll gates";
 const SKIP_TOLL_GATE: &str = "Al Kharid border toll gate placement did not derive crossings";
