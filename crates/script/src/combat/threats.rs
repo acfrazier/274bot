@@ -608,6 +608,23 @@ impl ThreatSet {
         self.rows.iter().filter(move |row| row.is_live(tick))
     }
 
+    /// A launched impact is still charged at its raw maximum. Toggling
+    /// protection now cannot change a hit the server has already queued.
+    pub(crate) fn pending_raw_damage(&self, tick: u16) -> Option<i32> {
+        if self.has_overflow(tick)
+            || (self.flags & GLOBAL_UNKNOWN != 0 && !tick_reached(tick, self.unknown_tick))
+            || self.has_unattributed_event(tick)
+        {
+            return None;
+        }
+        self.rows
+            .iter()
+            .filter(|row| row.has_due())
+            .try_fold(0i32, |sum, row| {
+                Some(sum.saturating_add(i32::from(row.max_hit_est()?)))
+            })
+    }
+
     /// Sum one attack event's residual damage. `None` is explicitly Unknown.
     pub fn danger(
         &self,

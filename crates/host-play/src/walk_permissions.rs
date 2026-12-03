@@ -294,9 +294,9 @@ impl WalkGlobals {
     }
 }
 
-/// Whether one danger decision both credits food and arms its danger-food
-/// guard. Enforced routes count even when the runtime net is not yet active.
-pub(crate) fn walk_arms_danger_food_guard(
+/// Whether danger upkeep may spend food. Observing does not depend on this
+/// permission and never broadens it.
+pub(crate) fn walk_may_eat_at_net_line(
     decision: DangerDecision,
     allow_food: bool,
     compat_v1: bool,

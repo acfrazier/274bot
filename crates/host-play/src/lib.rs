@@ -551,6 +551,9 @@ mod manual_takeover_compat_live_tests;
 #[path = "walk_guard_live_tests.rs"]
 mod walk_guard_live_tests;
 
+#[cfg(all(test, feature = "live-harness", feature = "test-support"))]
+mod walk_net_live_tests;
+
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;

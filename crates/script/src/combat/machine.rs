@@ -2814,6 +2814,7 @@ impl Combat {
                 hp_max: max,
                 tick,
                 eat_floor: 0,
+                top_up: false,
             },
             protected_items,
         ) else {

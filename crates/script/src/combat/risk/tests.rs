@@ -35,22 +35,26 @@ fn tile(x: i32) -> WorldTile {
 
 fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
     let mut graph = TransportGraph::default();
+    let mut kinds = Vec::<ZoneKind>::new();
     let zones = sites
         .iter()
-        .enumerate()
-        .map(|(index, &(x, _))| Zone::npc(tile(x), 0, ZoneClass::Always, u16::MAX, index as u16))
-        .collect();
-    let kinds = sites
-        .iter()
-        .map(|&(_, id)| {
-            ZoneKind::new(
-                format!("npc-{id}"),
-                format!("NPC {id}"),
-                id,
-                0,
-                false,
-                false,
-            )
+        .map(|&(x, id)| {
+            let kind = kinds
+                .iter()
+                .position(|kind| kind.npc_id == id)
+                .unwrap_or_else(|| {
+                    let index = kinds.len();
+                    kinds.push(ZoneKind::new(
+                        format!("npc-{id}"),
+                        format!("NPC {id}"),
+                        id,
+                        0,
+                        false,
+                        false,
+                    ));
+                    index
+                });
+            Zone::npc(tile(x), 0, ZoneClass::Always, u16::MAX, kind as u16)
         })
         .collect();
     let origin = WorldTile {
@@ -137,6 +141,139 @@ fn estimate<'a>(
         generation: 1,
         permitted: true,
     }
+}
+
+fn observe_walk(
+    world: &NavWorld,
+    route: &Route,
+    assessment: &RouteAssessment,
+    here: WorldTile,
+    poison: i32,
+    combat: &CombatTables,
+) -> Option<walk_net::NetRisk> {
+    use crate::combat::{frame::Frame, ThreatSet};
+
+    let local = crate::quester::families::tests::local_player(here);
+    let frame = Frame {
+        here,
+        combat_tab: None,
+        tick: 1_001,
+        stats: &[],
+        inventory: &[],
+        equipment: &[],
+        npcs: &[],
+        players: &[],
+        local: &local,
+        world: &Default::default(),
+        projectiles: &[],
+        hitmarks: [api::snapshot::HitmarkView {
+            value: 0,
+            kind: 0,
+            cycle: 0,
+        }; 4],
+        loop_cycle: 0,
+        prayers: [false; 15],
+        varps: &[],
+        in_combat: api::snapshot::CombatView {
+            in_combat: false,
+            target: None,
+        },
+        reach: None,
+        wilderness: None,
+    };
+    walk_net::evaluate(
+        Some(walk_net::NetRoute {
+            path: producer::route_view(world, route).unwrap(),
+            assessment,
+            zones: producer::zones_view(world).unwrap().unwrap(),
+            wilderness: producer::wilderness_view(world).unwrap(),
+        }),
+        &frame,
+        &ThreatSet::default(),
+        combat,
+        poison,
+        Some(0),
+        Some(0),
+    )
+}
+
+#[test]
+fn off_path_approach_uses_crossings_after_the_display_limit() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let sites = std::array::from_fn::<_, 9, _>(|i| (113 + 20 * i as i32, 96));
+    let (world, route) = fixture(&sites, false, 290);
+    let assessment = assess(
+        producer::route_view(&world, &route).unwrap(),
+        &estimate(&world, combat, risks),
+        input(PoisonState::Clear),
+    );
+    assert_eq!(assessment.crossings.len(), 8);
+    assert_eq!(assessment.more, 1);
+    let here = WorldTile {
+        z: tile(271).z + 1,
+        ..tile(271)
+    };
+    let risk = observe_walk(&world, &route, &assessment, here, 0, combat)
+        .expect("an off-path approach must wake before acquisition");
+    assert!(risk.top_up);
+    assert_eq!(risk.pre_raise, Some(Style::Melee));
+
+    let here = WorldTile { x: 273, ..here };
+    let risk = observe_walk(&world, &route, &assessment, here, 0, combat)
+        .expect("off-path envelope exposure needs no live attacker");
+    let floor = risk
+        .fire_floor
+        .expect("price the observed tile as well as the route");
+    assert!((2..100).contains(&floor));
+    assert!((2..100).contains(&risk.eat_floor));
+}
+
+#[test]
+fn lost_cursor_checks_actual_envelope_and_indexed_acquisition() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, mut route) = fixture(&[(113, 96)], false, 130);
+    let context = estimate(&world, combat, risks);
+    let assess_route = |route: &Route| {
+        assess(
+            producer::route_view(&world, route).unwrap(),
+            &context,
+            input(PoisonState::Clear),
+        )
+    };
+    let assessment = assess_route(&route);
+    let here = WorldTile { z: 13, ..tile(113) };
+    assert!(context.zones.unwrap().containing(here).next().is_none());
+    let risk = observe_walk(&world, &route, &assessment, here, 0, combat)
+        .expect("the retained envelope still contains the observed tile");
+    assert_eq!(risk.fire_floor, Some(i32::MAX)); // no corresponding foot corridor
+
+    let outside = WorldTile { z: 15, ..here };
+    assert!(observe_walk(&world, &route, &assessment, outside, 0, combat).is_none());
+    assert_eq!(
+        observe_walk(&world, &route, &assessment, outside, 6, combat)
+            .unwrap()
+            .fire_floor,
+        Some(8)
+    );
+
+    // The off-route shortcut enters an acquisition tile which the route
+    // assessment never visited. An empty plan must not hide that exposure.
+    let Leg::Walk { tiles } = &mut route.legs[0] else {
+        unreachable!()
+    };
+    for tile in tiles {
+        tile.z = 13;
+    }
+    route.dest.z = 13;
+    let assessment = assess_route(&route);
+    assert!(assessment.plan.intervals.is_empty());
+    let risk = observe_walk(&world, &route, &assessment, tile(113), 0, combat)
+        .expect("actual-tile acquisition wakes outside the plan");
+    assert_eq!(risk.fire_floor, Some(i32::MAX));
 }
 
 fn collected<'a>(

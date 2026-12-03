@@ -444,6 +444,8 @@ pub(crate) fn arm_walk_on_with_prereq(
     }
 }
 
+// Adapt route state only. WalkGuard and prayer debt live on the slot NavBot
+// and are observed before the frontend is allowed to enter this projection.
 fn with_walk_arm_bot<R>(arm: &mut WalkArm, run: impl FnOnce(&mut NavBot) -> R) -> R {
     let mut bot = NavBot {
         route: arm.route.take(),

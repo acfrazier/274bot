@@ -527,7 +527,9 @@ pub(crate) struct NavBot {
     /// replaces its route; only a held walk is eligible for automatic carry
     /// dispatch. Boxed only while held or recovering.
     pub(crate) carried_walk: Option<Box<CarriedWalk>>,
+    /// Exactly one guard per slot, whether the script or the frontend owns the walk.
     pub(crate) walk_guard: Option<script::combat::WalkGuard>,
+    pub(crate) manual_guard_generation: Option<u64>,
     pub(crate) walk_guard_off: Option<super::script_walk::WalkGuardOff>,
     pub(crate) combat_prayer_off: Option<super::script_walk::CombatPrayerOff>,
     /// Non-terminal protection warnings, drained to the correlated owner.

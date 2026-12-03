@@ -49,8 +49,9 @@ use crate::script_runtime::{
     hold_script_nav, nav_world_state_for_observe, observe_script_inv, publish_script_paint,
     publish_script_survival, reset_script_nav, script_active, script_frame,
     script_observe_cached_with_channels, script_paint_of, script_slot, script_slot_or_insert,
-    script_survival_of, slot_arrival_reach, step_nav_bot, take_manual_walk_ownership, NavBot,
-    ObserveInputs, ScriptSlot, ScriptWall,
+    script_survival_of, slot_arrival_reach, step_manual_walk_guard, step_nav_bot,
+    step_script_walk_guard, take_manual_walk_ownership, NavBot, ObserveInputs, ScriptSlot,
+    ScriptWall,
 };
 #[cfg(feature = "test-support")]
 use crate::tick_engine_test_support::TickEngineTestHook;
@@ -901,6 +902,7 @@ pub(super) fn reset_slot_session_work(
     // from the old session into the new one, even if its route is held.
     if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         bot.walk_guard = None;
+        bot.manual_guard_generation = None;
         bot.walk_guard_off = None;
         bot.combat_prayer_off = None;
     }
@@ -1249,6 +1251,7 @@ struct DispatchWiresInput {
     exclusive: bool,
     nav_facts: bool,
     tick_edge: bool,
+    manual_guard_observed: bool,
 }
 
 /// Borrowed snapshot reference matching test-support mutability rules.
@@ -2254,16 +2257,44 @@ impl<'a> SlotFrameRunner<'a> {
             frame,
         ));
         let nav_facts = script_state_builds_nav_facts(script_state);
+        let tick_edge = should_emit_tick(drain.packet_delta);
+        let mut manual_guard_observed = false;
         let (nav_owned, nav_armed) = self
             .ctx
             .args
             .slot_navs
             .lock()
             .expect("slot_navs mutex poisoned")
-            .get(name)
+            .get_mut(name)
             .map_or((false, false), |bot| {
+                let tick = self.nav_snapshot.tick() as u16;
+                let nav_owned = bot.ordinary_movement_owned(tick);
+                if tick_edge
+                    && !crate::script_runtime::script_movement_owned(script_state)
+                    && !bot.walk_observation_active()
+                {
+                    if let Some(arm) = bot.manual_arm.as_ref().and_then(std::sync::Weak::upgrade) {
+                        let arm = arm.lock().expect("manual walk arm mutex poisoned");
+                        bot.cure_poison = self.ctx.args.arm.cure_poison();
+                        manual_guard_observed = step_manual_walk_guard(
+                            c,
+                            &self.nav_snapshot,
+                            bot,
+                            &arm,
+                            self.ctx.args.slot_world.as_deref(),
+                            name,
+                            hold || manual,
+                        )
+                        .is_some();
+                    }
+                }
+                let manual_input_locked = bot.manual_guard_generation.is_some()
+                    && bot
+                        .walk_guard
+                        .as_ref()
+                        .is_some_and(|guard| guard.blocks_follow(tick));
                 (
-                    bot.ordinary_movement_owned(self.nav_snapshot.tick() as u16),
+                    nav_owned || manual_input_locked,
                     bot.has_route() || bot.bank_fetch.is_some(),
                 )
             });
@@ -2322,7 +2353,6 @@ impl<'a> SlotFrameRunner<'a> {
             self.mainland_sent = true;
             host_log!(Category::Lifecycle, Level::Info, "mainland hop queued");
         }
-        let tick_edge = should_emit_tick(drain.packet_delta);
         *self.ctx.script_tick = self.ctx.script_tick.wrapping_add(drain.packet_delta);
         #[cfg(feature = "test-support")]
         if let Some(test_hook) = TickEngineTestHook::current() {
@@ -2452,6 +2482,7 @@ impl<'a> SlotFrameRunner<'a> {
                 exclusive,
                 nav_facts,
                 tick_edge,
+                manual_guard_observed,
             },
         );
         self.ctx.slot_requires_tick(running, frame_delivered)
@@ -2815,6 +2846,7 @@ impl<'a> SlotObserveCtx<'a> {
             exclusive,
             nav_facts,
             tick_edge,
+            manual_guard_observed,
         } = input;
         let hold = pass.hold;
         let name = self.username;
@@ -2850,8 +2882,29 @@ impl<'a> SlotObserveCtx<'a> {
                 }
             }
         }
+        let observe_only = hold || exclusive || !wires.is_empty();
         if !wires.is_empty() {
             dispatch_wires(c, nav_snapshot, wires.into(), hold);
+        }
+        let nav_key = (c.gens.player, pass.here);
+        // Observe before polling the worker or gating follow. Held and
+        // exclusive player edges still settle admitted guard operations.
+        if tick_edge && !manual_guard_observed {
+            let mut navs = self
+                .args
+                .slot_navs
+                .lock()
+                .expect("slot_navs mutex poisoned");
+            if let Some(bot) = navs.get_mut(name) {
+                step_script_walk_guard(
+                    c,
+                    nav_snapshot,
+                    bot,
+                    self.args.slot_world.as_deref(),
+                    name,
+                    observe_only,
+                );
+            }
         }
         // Poll work independently of the per-player follow latch.
         crate::script_runtime::pump_route_work(&self.args.slot_navs, name);
@@ -2860,7 +2913,6 @@ impl<'a> SlotObserveCtx<'a> {
         // not re-sent every 20 ms frame. The snapshot was already rebuilt
         // above. Guardian hold and a dispatched batch freeze follow for this
         // key; the armed route resumes at the next key.
-        let nav_key = (c.gens.player, pass.here);
         if nav_step_due(&mut self.last_nav_step, nav_key, hold, exclusive, || {
             self.args
                 .slot_navs
@@ -2871,6 +2923,7 @@ impl<'a> SlotObserveCtx<'a> {
                     b.has_route()
                         || b.route_work_pending()
                         || b.bank_fetch.is_some()
+                        || (b.walk_guard.is_some() && b.manual_guard_generation.is_none())
                         || b.walk_guard_off.is_some()
                         || b.combat_prayer_off.is_some()
                 })
@@ -2946,8 +2999,6 @@ impl<'a> SlotObserveCtx<'a> {
                 observer(c, name);
             }
         }
-        #[cfg(not(any(test, feature = "test-support")))]
-        let _ = tick_edge;
     }
 
     fn slot_requires_tick(&self, running: bool, frame_delivered: bool) -> bool {

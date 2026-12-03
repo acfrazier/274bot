@@ -16,6 +16,19 @@ use nav_planner::contract::{LegView, MultiwayView, RouteView, WildernessView};
 use std::fmt::{self, Write};
 use std::future::Future;
 
+pub(crate) fn replay_bite(
+    frame: &Frame<'_>,
+    tables: &CombatTables,
+    schedule: &Schedule,
+    inputs: policy::EatInputs,
+) -> Option<i32> {
+    if schedule.locked(inputs.tick) || schedule.pending(OpKind::Eat) {
+        return None;
+    }
+    policy::eat_choice_excluding(frame, tables, schedule, inputs, &[])
+        .and_then(|choice| choice.ordinary)
+}
+
 /// The owner-boundary facts an assessment runs over: the pack's zone table
 /// and wilderness views (both of the route's pack), the NPC-keyed risk
 /// facts, and the selected combat tables.
@@ -356,8 +369,7 @@ where
     Ok(value)
 }
 
-/// Intended threshold. Callers must gate hp <= this exact value before using
-/// S1's rounded danger conversion (an even line must not become line + 1).
+/// Exact caller line. It raises caution without changing the observed burst.
 pub fn eat_line(
     path: RoutePath<'_>,
     plan: &RoutePlan,
@@ -904,6 +916,7 @@ where
         if allow.food
             && !input_held
             && pending.is_none()
+            && hp < cap
             && schedule.ready(OpKind::Eat, tick as u16)
         {
             let line =
@@ -924,80 +937,62 @@ where
                     }
                 }
             }
-            let smallest_heal = inventory
-                .iter()
-                .filter(|food| food.count > 0)
-                .filter_map(|food| tables.food(food.def.id))
-                .map(|food| food.heal)
-                .min();
-            let topup = outside_crossing
-                && upcoming_crossing
-                && smallest_heal.is_some_and(|heal| hp + heal <= cap);
-            let intended = if topup { cap } else { line };
-            // Exact threshold gating avoids C6's even-line rounding error.
-            if (topup || hp <= intended) && intended > 1 {
-                let frame = Frame {
-                    here: input.pos,
-                    combat_tab: None,
+            let frame = Frame {
+                here: input.pos,
+                combat_tab: None,
+                tick: tick as u16,
+                stats: &[],
+                inventory: &inventory,
+                equipment: &[],
+                npcs: &[],
+                players: &[],
+                local: &local,
+                world: &world,
+                projectiles: &[],
+                hitmarks: [HitmarkView {
+                    value: 0,
+                    kind: 0,
+                    cycle: 0,
+                }; 4],
+                loop_cycle: 0,
+                prayers: [false; 15],
+                varps: &[],
+                in_combat: CombatView {
+                    in_combat: false,
+                    target: None,
+                },
+                reach: None,
+                wilderness: None,
+            };
+            // The exact caller floor already includes its poison reserve.
+            // Pass the pulse separately for the live danger and burst tiers.
+            let (danger, burst) =
+                window_damage(path, plan, tick, input, tables, allow, checkpoint).await?;
+            if let Some(id) = replay_bite(
+                &frame,
+                tables,
+                &schedule,
+                policy::EatInputs {
+                    danger: Some(danger),
+                    burst: Some(burst),
+                    poison_fire: charge.bite_reserve(tick, account),
+                    hp,
+                    hp_max: cap,
                     tick: tick as u16,
-                    stats: &[],
-                    inventory: &inventory,
-                    equipment: &[],
-                    npcs: &[],
-                    players: &[],
-                    local: &local,
-                    world: &world,
-                    projectiles: &[],
-                    hitmarks: [HitmarkView {
-                        value: 0,
-                        kind: 0,
-                        cycle: 0,
-                    }; 4],
-                    loop_cycle: 0,
-                    prayers: [false; 15],
-                    varps: &[],
-                    in_combat: CombatView {
-                        in_combat: false,
-                        target: None,
-                    },
-                    reach: None,
-                    wilderness: None,
-                };
-                // The same two-tier choice the real eater makes. Its danger
-                // and burst come from the plan's own rows over the ticks
-                // before this bite takes effect; the replay's line is its
-                // caller floor. The line already charges the poison term, so
-                // only the critical floor takes the pulse.
-                let (danger, burst) =
-                    window_damage(path, plan, tick, input, tables, allow, checkpoint).await?;
-                if let Some(id) = policy::eat_choice_excluding(
-                    &frame,
-                    tables,
-                    &schedule,
-                    policy::EatInputs {
-                        danger: Some(danger),
-                        burst: Some(burst),
-                        poison_fire: charge.bite_reserve(tick, account),
-                        hp,
-                        hp_max: cap,
-                        tick: tick as u16,
-                        eat_floor: intended,
-                    },
-                    &[],
-                )
-                .and_then(|choice| choice.ordinary)
-                {
-                    let food = tables.food(id).ok_or(UnknownWhy::MissingFacts)?;
-                    let slot = inventory
-                        .iter()
-                        .position(|item| item.def.id == id && item.count > 0)
-                        .ok_or(UnknownWhy::MissingFacts)?;
-                    inventory[slot].count -= 1;
-                    pending = Some((add(tick, LAG)?, food.heal));
-                    schedule.admitted(OpKind::Eat, tick as u16, 0, false, InputEffect::Food(food));
-                    bites = bites.checked_add(1).ok_or(UnknownWhy::Overflow)?;
-                    bite = Some(id);
-                }
+                    eat_floor: line,
+                    top_up: upcoming_crossing,
+                },
+            ) {
+                let food = tables.food(id).ok_or(UnknownWhy::MissingFacts)?;
+                let slot = inventory
+                    .iter()
+                    .position(|item| item.def.id == id && item.count > 0)
+                    .ok_or(UnknownWhy::MissingFacts)?;
+                inventory[slot].count -= 1;
+                pending = Some((add(tick, LAG)?, food.heal));
+                schedule.admitted(OpKind::Eat, tick as u16, 0, false, InputEffect::Food(food));
+                bites = bites.checked_add(1).ok_or(UnknownWhy::Overflow)?;
+                bite = Some(id);
             }
         }
         observe(tick, i, hp, landed, bite);
@@ -1169,6 +1164,8 @@ fn scheduled_bound(
                 danger: Some(danger),
                 burst: Some(burst),
                 poison_fire: charge.bite_reserve(tick, observed_account),
+                eat_floor: 0,
+                top_up: false,
                 input_locked: point.is_some_and(|point| point.input_held(tick)),
             }
         },
@@ -1280,7 +1277,7 @@ where
 {
     let path = RoutePath::new(route)?;
     let zones = context.zones.ok_or(UnknownWhy::NoZoneTable)?;
-    let plan = super::geometry::build_plan_cooperative(
+    let mut plan = super::geometry::build_plan_cooperative(
         path,
         zones,
         context.risks,
@@ -1429,7 +1426,7 @@ where
         verdict = Verdict::Unsurvivable;
     }
 
-    let mut display = Vec::with_capacity(plan.crossings.len().min(8));
+    let mut display = Vec::with_capacity(plan.crossings.len().min(MAX_DISPLAY_ROWS));
     let mut origin_volley = 0u64;
     let mut origin_worst = 0u64;
     let mut unaffordable_floor = None;
@@ -1448,12 +1445,13 @@ where
         }
     }
     let mut max_volley = origin_volley;
-    for (index, crossing) in plan.crossings.iter().enumerate() {
+    for index in 0..plan.crossings.len() {
+        let crossing = plan.crossings[index];
         let mut volley_max = 0u64;
         let mut floor_deep = 0u64;
         let credited = if unknown.is_none() {
             protect(
-                crossing,
+                &crossing,
                 &plan,
                 path,
                 &input,
@@ -1465,6 +1463,9 @@ where
         } else {
             false
         };
+        if credited {
+            plan.crossings[index].pre_raise = rows(&plan, &crossing).first().map(|row| row.style);
+        }
         for i in crossing.first..=crossing.last {
             volley_max = volley_max.max(
                 u64::try_from(volley(&plan, i, false, checkpoint).await?)
@@ -1493,7 +1494,7 @@ where
         }
         let mut worst = if credited { volley_max } else { 0 };
         if unknown.is_none() && !credited {
-            for row in rows(&plan, crossing) {
+            for row in rows(&plan, &crossing) {
                 let (start, end) = exposure(path, row)?;
                 let count = if row.hazard() {
                     1
@@ -1512,11 +1513,11 @@ where
         max_volley = max_volley.max(volley_max);
         let ticks = path.exposure_ticks(crossing.first, crossing.last)?;
         let ticks = u16::try_from(ticks).unwrap_or(u16::MAX);
-        if display.len() < 8 {
-            let intervals = rows(&plan, crossing);
+        if display.len() < MAX_DISPLAY_ROWS {
+            let intervals = rows(&plan, &crossing);
             let first = intervals.first().ok_or(UnknownWhy::Overflow)?;
             let max_hit = display_u8(
-                u64::try_from(margin(&plan, crossing, checkpoint).await).unwrap_or(u64::MAX),
+                u64::try_from(margin(&plan, &crossing, checkpoint).await).unwrap_or(u64::MAX),
             );
             let mut rate = u8::MAX;
             let mut has_unknown = false;
@@ -1534,7 +1535,7 @@ where
                 volley: display_u8(volley_max),
                 max_hit,
                 rate: if intervals.is_empty() { 0 } else { rate },
-                poison: crossing_pulses[index],
+                poison: crossing_pulses[display.len()],
                 style: first.style,
                 floor_deep: display_u8(floor_deep),
                 bites: 0,

@@ -442,6 +442,7 @@ pub(crate) struct EatChoice {
     pub basis: crate::survival::eat::Basis,
 }
 /// The scalar state used to choose food for one observation.
+#[derive(Clone, Copy)]
 pub(crate) struct EatInputs {
     pub danger: Option<i32>,
     /// The most damage that can land before this bite takes effect
@@ -452,6 +453,35 @@ pub(crate) struct EatInputs {
     pub hp_max: i32,
     pub tick: u16,
     pub eat_floor: i32,
+    /// Before a crossing, allow a fitting bite even above the eat line.
+    pub top_up: bool,
+}
+
+impl EatInputs {
+    pub(crate) fn tier(self) -> BiteTier {
+        let tier = bite_tier(
+            self.hp,
+            self.hp_max,
+            self.danger,
+            self.burst,
+            self.poison_fire,
+            self.eat_floor,
+        );
+        match tier {
+            BiteTier::None if self.top_up && self.hp > 0 && self.hp < self.hp_max => {
+                BiteTier::Caution
+            }
+            tier => tier,
+        }
+    }
+
+    pub(crate) fn accepts(self, heal: i32) -> bool {
+        match self.tier() {
+            BiteTier::None => false,
+            BiteTier::Critical => true,
+            BiteTier::Caution => self.hp.saturating_add(heal) <= self.hp_max,
+        }
+    }
 }
 /// Ticks between sending a bite and its heal: the route model's own `LAG`.
 pub(crate) const BITE_DELAY: i32 = super::risk::consts::LAG;
@@ -534,11 +564,13 @@ pub(crate) fn bite_tier(
 ) -> BiteTier {
     if hp <= 0
         || hp >= hp_max
-        || (danger == Some(0) && poison_fire == 0 && eat_floor < select::lines(danger, hp_max).eat)
+        || (danger == Some(0) && burst.unwrap_or(0) == 0 && poison_fire == 0 && eat_floor <= 0)
         || hp > eat_line(danger, burst, hp_max, poison_fire, eat_floor)
     {
         BiteTier::None
-    } else if hp <= critical_floor(danger, burst, hp_max, poison_fire) {
+    } else if (danger != Some(0) || burst.unwrap_or(0) > 0 || poison_fire > 0)
+        && hp <= critical_floor(danger, burst, hp_max, poison_fire)
+    {
         BiteTier::Critical
     } else {
         BiteTier::Caution
@@ -556,11 +588,17 @@ pub(crate) fn eats_food(
     poison_fire: i32,
     eat_floor: i32,
 ) -> bool {
-    match bite_tier(hp, hp_max, danger, burst, poison_fire, eat_floor) {
-        BiteTier::None => false,
-        BiteTier::Critical => true,
-        BiteTier::Caution => hp.saturating_add(heal) <= hp_max,
+    EatInputs {
+        hp,
+        hp_max,
+        danger,
+        burst,
+        poison_fire,
+        eat_floor,
+        tick: 0,
+        top_up: false,
     }
+    .accepts(heal)
 }
 /// Shared food selection for Combat, WalkGuard and runner survival checks.
 /// The caller owns admission and pending-operation policy; this function only
@@ -574,10 +612,9 @@ pub(crate) fn eats_food(
 /// best-fitting food is eaten even when it overheals. **Caution**: above that
 /// and up to the eat line (`2 * danger + 1`, half the maximum when the danger
 /// is unknown, or the caller's floor) only a food whose heal fits the missing
-/// HP is chosen, so no bite is wasted; when none fits nothing is eaten (the
-/// damage that can land before the bite cannot kill). A combo bite keeps
-/// its own lock-survival gate in both tiers: its purpose is to carry the bot
-/// through the input lock, so it may overheal.
+/// HP is chosen, so no bite is wasted. A combo bite also has its own
+/// lock-survival gate. Pre-entry top-up only picks a single fitting bite;
+/// a critical threat still takes priority over that optional heal.
 pub(crate) fn eat_choice_excluding(
     frame: &Frame<'_>,
     tables: &CombatTables,
@@ -592,27 +629,51 @@ pub(crate) fn eat_choice_excluding(
         hp,
         hp_max,
         tick,
-        eat_floor,
+        top_up,
+        ..
     } = inputs;
     let lines = select::lines(danger, hp_max).with_poison(poison_fire);
     let critical = critical_floor(danger, burst, hp_max, poison_fire);
-    let tier = bite_tier(hp, hp_max, danger, burst, poison_fire, eat_floor);
+    let tier = inputs.tier();
     if tier == BiteTier::None {
         return None;
     }
     let basis = crate::survival::eat::Basis::new(critical, danger);
-    let ordinary = food_for_tier(
-        tier,
-        &FoodPick {
-            hp,
-            hp_max,
-            tables,
-            gate: None,
-            protected_items,
-        },
-        frame.inventory.iter().map(|row| (row.def.id, row.count)),
-        |food| food.eat_delay_arg.is_some() && schedule.food_ready(food, tick),
-    );
+    let pick = FoodPick {
+        hp,
+        hp_max,
+        tables,
+        gate: None,
+        protected_items,
+    };
+    let inventory = frame.inventory.iter().map(|row| (row.def.id, row.count));
+    let combo_fits_lock = |food: &FoodFact, scheduled_heal: i32| {
+        let Some(delay) = food.message_delay else {
+            return false;
+        };
+        let gate = danger.map_or((hp_max + 1) / 2, |danger| {
+            danger.saturating_mul(delay + 2).saturating_add(1)
+        });
+        let after = hp.saturating_add(scheduled_heal).saturating_add(food.heal);
+        food.eat_delay_arg.is_none()
+            && after.min(hp_max) > gate
+            && (tier == BiteTier::Critical || after <= hp_max)
+    };
+    if top_up && tier == BiteTier::Caution {
+        let id = food_for_tier(tier, &pick, inventory, |food| {
+            (food.eat_delay_arg.is_some() && schedule.food_ready(food, tick))
+                || combo_fits_lock(food, 0)
+        })?;
+        let ordinary = tables.food(id)?.eat_delay_arg.is_some();
+        return Some(EatChoice {
+            ordinary: ordinary.then_some(id),
+            combo: (!ordinary).then_some(id),
+            basis,
+        });
+    }
+    let ordinary = food_for_tier(tier, &pick, inventory.clone(), |food| {
+        food.eat_delay_arg.is_some() && schedule.food_ready(food, tick)
+    });
     let heal = ordinary
         .and_then(|id| tables.food(id))
         .map_or(0, |food| food.heal);
@@ -626,24 +687,11 @@ pub(crate) fn eat_choice_excluding(
     let combo = food_by_excluding(
         hp,
         hp_max,
-        frame.inventory.iter().map(|row| (row.def.id, row.count)),
+        inventory,
         tables,
         None,
         protected_items,
-        |food| {
-            let Some(delay) = food.message_delay else {
-                return false;
-            };
-            let gate = danger.map_or((hp_max + 1) / 2, |danger| {
-                danger.saturating_mul(delay + 2).saturating_add(1)
-            });
-            food.eat_delay_arg.is_none()
-                && hp
-                    .saturating_add(heal)
-                    .saturating_add(food.heal)
-                    .min(hp_max)
-                    > gate
-        },
+        |food| combo_fits_lock(food, heal),
     );
     (ordinary.is_some() || combo.is_some()).then_some(EatChoice {
         ordinary,

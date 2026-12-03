@@ -223,7 +223,7 @@ impl<'a> RoutePath<'a> {
 /// A transport leg is attached when the preceding walk ends on its
 /// effective takeoff: the hop then charges its hold on that walk tile
 /// instead of occupying a route index of its own.
-fn attached(view: RouteView<'_>, leg: usize) -> bool {
+pub(super) fn attached(view: RouteView<'_>, leg: usize) -> bool {
     let Ok(LegView::Transport(hop)) = view.leg(leg) else {
         return false;
     };
@@ -401,7 +401,7 @@ where
 }
 /// The router's activity predicate at one tile, against the assessed combat
 /// level (unknown activates every level-rule zone, as the router does).
-fn active(
+pub(super) fn active(
     zone: ZoneView<'_>,
     input: &RiskInput,
     wilderness: WildernessView<'_>,
@@ -544,6 +544,7 @@ where
             intervals: (start as u16, end as u16),
             retreat,
             forward,
+            pre_raise: None,
         });
         count += 1;
         start = end;

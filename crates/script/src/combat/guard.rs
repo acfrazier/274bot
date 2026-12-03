@@ -1,9 +1,10 @@
-//! Host-side followed-route safety driver. It holds protection and can eat,
-//! but never attacks or flicks. The host native follow site owns one driver per armed route.
+//! One followed-walk observer and upkeep clock. It can hold protection and
+//! eat, but never attacks, flicks, or dispatches movement.
 use super::arbiter;
 use super::frame::Frame;
 use super::policy;
 use super::prayer::RaisedPrayers;
+use super::risk::walk_net::{self, NetRisk, NetRoute};
 use super::schedule::{
     elapsed, reached, InputEffect, OpKind, Schedule, EAT_OBSERVATION_WINDOW_TICKS,
 };
@@ -70,6 +71,41 @@ pub enum GuardRefusal {
     PrayerDisallowed,
     Snapshot,
     Tables,
+}
+
+/// The slot can observe even when another owner holds input. Off debt only
+/// bars a new protect, not food or cure.
+#[derive(Clone, Copy)]
+pub enum WalkInput {
+    ObserveOnly,
+    Upkeep { raise_prayer: bool },
+}
+
+/// Observation and optional upkeep proposal for one player edge. The net
+/// can record a fire, never dispatch it.
+pub struct WalkObservation {
+    pub risk: Option<NetRisk>,
+    pub would_fire: bool,
+    pub hp: i32,
+    pub poison_fire: i32,
+    pub poison_changed: bool,
+    pub op: Option<GuardOp>,
+}
+
+struct Upkeep<'a> {
+    condition: Option<&'a BotCondition>,
+    cure_policy: CurePoison,
+    risk: Option<&'a NetRisk>,
+    poison_fire: i32,
+    pending_damage: Option<i32>,
+    raise_prayer: bool,
+}
+
+struct WalkStats {
+    hp: i32,
+    hp_max: i32,
+    prayer: i32,
+    prayer_base: i32,
 }
 
 /// Passive receipt vocabulary for the runtime escape net. S2b publishes these
@@ -168,6 +204,7 @@ pub struct WalkGuard {
     eat_hp: i16,
     eat_basis: eat::Basis,
     eat_admission_tick: u16,
+    last_poison_fire: i32,
 }
 
 const FLAG_FOLLOW: u8 = 1;
@@ -177,6 +214,7 @@ const FLAG_NO_POINTS_REPORTED: u8 = 8;
 const FLAG_FOOD_ONLY: u8 = 16;
 const FLAG_CURE_FRUIT: u8 = 32;
 const FLAG_DEFER_LOCKS: u8 = 64;
+const FLAG_FIRE_RECORDED: u8 = 128;
 
 // The 64-bit baseline measured 264 bytes; Path food reserves add a 16-byte
 // Arc slice handle, and a 344-byte cap preserves at least 64 bytes of headroom.
@@ -326,6 +364,18 @@ impl WalkGuard {
         Ok(Self::new(tables, request.allow.food, true, protected_items))
     }
 
+    /// Construct a slot observer with the upkeep authority of the owning walk.
+    /// Unlike explicit script protect, observation does not require the account
+    /// to be able to raise a protection prayer.
+    pub fn observer(
+        tables: Arc<CombatTables>,
+        may_eat: bool,
+        may_protect: bool,
+        protected_items: Option<Arc<[super::FoodReserve]>>,
+    ) -> Self {
+        Self::new(tables, may_eat, !may_protect, protected_items)
+    }
+
     /// Whether any recognized, unreserved food remains in the observed inventory.
     /// Missing inventory is unknown, not exhausted.
     pub fn has_food(&self, snapshot: &SnapshotView<'_>) -> Option<bool> {
@@ -461,6 +511,7 @@ impl WalkGuard {
             eat_hp: 0,
             eat_basis: eat::Basis::default(),
             eat_admission_tick: 0,
+            last_poison_fire: 0,
         }
     }
 
@@ -611,89 +662,211 @@ impl WalkGuard {
         }
     }
 
-    /// Observe one tick with the slot-owned condition and current cure policy.
-    /// Commit a sent proposal with [`Self::admitted`]. An absent condition adds
-    /// no poison fire to the eat line. While [`Self::defer_lock_upkeep`] is on,
-    /// a proposal that would lock input is dropped, as a refused send is.
+    /// Compatibility and standalone upkeep (e.g. a combat child's walk out)
+    /// use the same clock and eater without the route net.
     pub fn tick(
         &mut self,
         snapshot: &SnapshotView<'_>,
         condition: Option<&BotCondition>,
         cure_policy: CurePoison,
     ) -> Option<GuardOp> {
-        let op = self.propose(snapshot, condition, cure_policy)?;
-        if self.flags & FLAG_DEFER_LOCKS != 0 && self.locks_input(&op, snapshot) {
-            return None;
-        }
-        Some(op)
+        let frame = Frame::borrow(*snapshot)?;
+        let stats = self.observe(&frame)?;
+        let upkeep = Upkeep {
+            condition,
+            cure_policy,
+            risk: None,
+            poison_fire: crate::survival::math::poison_fire(
+                condition,
+                &self.threats,
+                &self.tables,
+                frame.tick,
+            ),
+            pending_damage: Some(0),
+            raise_prayer: true,
+        };
+        self.propose_upkeep(snapshot, &frame, stats, upkeep)
     }
 
-    fn propose(
+    /// Observe and settle on every new player edge, even with no installed
+    /// route or permission to send input. Only an active net considers upkeep.
+    pub fn tick_walk(
         &mut self,
         snapshot: &SnapshotView<'_>,
         condition: Option<&BotCondition>,
         cure_policy: CurePoison,
-    ) -> Option<GuardOp> {
+        route: Option<NetRoute<'_>>,
+        input: WalkInput,
+    ) -> Option<WalkObservation> {
         let frame = Frame::borrow(*snapshot)?;
+        let stats = self.observe(&frame)?;
+        let hp = stats.hp;
+        let poison_fire =
+            crate::survival::math::poison_fire(condition, &self.threats, &self.tables, frame.tick);
+        let poison_changed =
+            std::mem::replace(&mut self.last_poison_fire, poison_fire) != poison_fire;
+        let pending_damage = self.threats.pending_raw_damage(frame.tick);
+        let movement_delay = match input {
+            WalkInput::ObserveOnly => None,
+            WalkInput::Upkeep { .. } => Some(
+                self.lock_end(frame.tick)
+                    .map_or(0, |end| end.wrapping_sub(frame.tick)),
+            ),
+        };
+        let risk = walk_net::evaluate(
+            route,
+            &frame,
+            &self.threats,
+            &self.tables,
+            poison_fire,
+            pending_damage,
+            movement_delay,
+        );
+        let would_fire = matches!(input, WalkInput::Upkeep { .. })
+            && hp > 0
+            && self.flags & FLAG_FIRE_RECORDED == 0
+            && risk
+                .as_ref()
+                .and_then(|risk| risk.fire_floor)
+                .is_some_and(|floor| hp <= floor);
+        if would_fire {
+            self.flags |= FLAG_FIRE_RECORDED;
+        }
+        let op = match input {
+            WalkInput::Upkeep { raise_prayer } if hp > 0 && risk.is_some() => self.propose_upkeep(
+                snapshot,
+                &frame,
+                stats,
+                Upkeep {
+                    condition,
+                    cure_policy,
+                    risk: risk.as_ref(),
+                    poison_fire,
+                    pending_damage,
+                    raise_prayer,
+                },
+            ),
+            _ => None,
+        };
+        Some(WalkObservation {
+            risk,
+            would_fire,
+            hp,
+            poison_fire,
+            poison_changed,
+            op,
+        })
+    }
+
+    fn observe(&mut self, frame: &Frame<'_>) -> Option<WalkStats> {
         let tick = frame.tick;
         if self.flags & FLAG_SEEN != 0 && tick == self.last_tick {
             return None;
         }
         self.flags |= FLAG_SEEN;
         self.last_tick = tick;
-        self.threats.observe(&frame, &self.tables, tick);
-        let (hp, hp_max) = arbiter::stat(&frame, HITPOINTS_STAT);
-        self.settle_eat(&frame, tick, hp, hp_max);
+        self.threats.observe(frame, &self.tables, tick);
+        let (hp, hp_max) = arbiter::stat(frame, HITPOINTS_STAT);
+        self.settle_eat(frame, tick, hp, hp_max);
+        let (prayer, prayer_base) = arbiter::stat(frame, PRAYER_STAT);
+        if self.flags & FLAG_FOOD_ONLY == 0 {
+            self.observe_protect(frame);
+        }
+        self.settle_drink(frame, tick, prayer);
+        Some(WalkStats {
+            hp,
+            hp_max,
+            prayer,
+            prayer_base,
+        })
+    }
+
+    fn propose_upkeep(
+        &mut self,
+        snapshot: &SnapshotView<'_>,
+        frame: &Frame<'_>,
+        stats: WalkStats,
+        upkeep: Upkeep<'_>,
+    ) -> Option<GuardOp> {
+        let op = self.propose(frame, stats, upkeep)?;
+        if self.flags & FLAG_DEFER_LOCKS != 0 && self.locks_input(&op, snapshot) {
+            return None;
+        }
+        Some(op)
+    }
+
+    fn choose_eat(
+        &mut self,
+        frame: &Frame<'_>,
+        inputs: policy::EatInputs,
+    ) -> Option<policy::EatChoice> {
+        if self.flags & FLAG_FOOD_ALLOWED == 0 || self.blocks_follow(inputs.tick) {
+            return None;
+        }
+        if inputs.tier() == policy::BiteTier::Critical {
+            self.release_stale_bite(frame, inputs.tick, inputs.hp, inputs.hp_max);
+        }
+        if self.schedule.pending(OpKind::Eat) || self.schedule.unsettled[OpKind::Eat.index()] >= 3 {
+            return None;
+        }
+        policy::eat_choice_excluding(
+            frame,
+            &self.tables,
+            &self.schedule,
+            inputs,
+            self.protected_items.as_deref().unwrap_or(&[]),
+        )
+    }
+
+    fn propose(
+        &mut self,
+        frame: &Frame<'_>,
+        stats: WalkStats,
+        upkeep: Upkeep<'_>,
+    ) -> Option<GuardOp> {
+        let WalkStats {
+            hp,
+            hp_max,
+            prayer: points,
+            prayer_base: base,
+        } = stats;
+        let tick = frame.tick;
         if self.blocks_follow(tick) {
             return Some(GuardOp::Locked {
-                until: if self.schedule.locked(tick) {
-                    self.schedule.input_lock
-                } else {
-                    self.follow_until
-                },
+                until: self.lock_end(tick)?,
             });
         }
-        let (points, base) = arbiter::stat(&frame, PRAYER_STAT);
-        if self.flags & FLAG_FOOD_ONLY == 0 {
-            self.observe_protect(&frame);
-        }
-        self.settle_drink(&frame, tick, points);
-        let danger = self
-            .threats
-            .danger(&frame, &self.tables, tick, false, false);
-        if let Some(op) = self.cure_op(&frame, condition, cure_policy, danger, tick) {
+        let raw_impact = |live: Option<i32>| {
+            live.zip(upkeep.pending_damage)
+                .map(|(live, raw)| live.saturating_add(raw))
+        };
+        let danger = raw_impact(self.threats.danger(frame, &self.tables, tick, false, false));
+        let eat_floor = upkeep.risk.as_ref().map_or(0, |risk| risk.eat_floor);
+        if let Some(op) = self.cure_op(
+            frame,
+            upkeep.condition,
+            upkeep.cure_policy,
+            danger,
+            tick,
+            eat_floor,
+        ) {
             return Some(op);
         }
-        let burst = self.threats.burst(&frame, &self.tables, tick, false, false);
-        let poison_fire =
-            crate::survival::math::poison_fire(condition, &self.threats, &self.tables, tick);
-        if policy::bite_tier(hp, hp_max, danger, burst, poison_fire, 0)
-            == policy::BiteTier::Critical
-        {
-            self.release_stale_bite(&frame, tick, hp, hp_max);
-        }
-        let eat_choice = if self.flags & FLAG_FOOD_ALLOWED != 0
-            && !self.schedule.pending(OpKind::Eat)
-            && self.schedule.unsettled[OpKind::Eat.index()] < 3
-        {
-            policy::eat_choice_excluding(
-                &frame,
-                &self.tables,
-                &self.schedule,
-                policy::EatInputs {
-                    danger,
-                    burst,
-                    poison_fire,
-                    hp,
-                    hp_max,
-                    tick,
-                    eat_floor: 0,
-                },
-                self.protected_items.as_deref().unwrap_or(&[]),
-            )
-        } else {
-            None
-        };
+        let burst = raw_impact(self.threats.burst(frame, &self.tables, tick, false, false));
+        let poison_fire = upkeep.poison_fire;
+        let eat_choice = self.choose_eat(
+            frame,
+            policy::EatInputs {
+                danger,
+                burst,
+                poison_fire,
+                hp,
+                hp_max,
+                tick,
+                eat_floor,
+                top_up: upkeep.risk.as_ref().is_some_and(|risk| risk.top_up),
+            },
+        );
         if let Some(choice) = &eat_choice {
             self.eat_basis = choice.basis;
         }
@@ -706,24 +879,31 @@ impl WalkGuard {
                     .emergency
                     .max(policy::critical_floor(danger, burst, hp_max, poison_fire))
         {
-            if let Some(eat) = self.eat_op(&frame, eat_choice) {
+            if let Some(eat) = self.eat_op(frame, eat_choice) {
                 return Some(eat);
             }
         }
         if self.flags & FLAG_FOOD_ONLY != 0 {
-            return self.eat_op(&frame, eat_choice);
+            return self.eat_op(frame, eat_choice);
         }
-        let Some(wanted) =
-            policy::wanted_protect(&self.threats, &frame, &self.tables, tick, false, false)
-        else {
-            return self.eat_op(&frame, eat_choice);
+        let wanted = policy::wanted_protect(&self.threats, frame, &self.tables, tick, false, false)
+            .or_else(|| {
+                let style = upkeep.risk.and_then(|risk| risk.pre_raise)?;
+                select::protect_fact(&self.tables, style.into())
+            });
+        let Some(wanted) = wanted else {
+            return self.eat_op(frame, eat_choice);
         };
         let Some(kind) = protect_kind(&self.tables, wanted) else {
-            return self.eat_op(&frame, eat_choice);
+            return self.eat_op(frame, eat_choice);
         };
+        let on = select::prayer_on(frame, wanted.varp);
+        if !on && !upkeep.raise_prayer {
+            return self.eat_op(frame, eat_choice);
+        }
         if points == 0
             && !self.schedule.pending(OpKind::Drink)
-            && arbiter::potion_id(&frame, &self.tables, PotionKind::Prayer).is_none()
+            && arbiter::potion_id(frame, &self.tables, PotionKind::Prayer).is_none()
             && self.flags & FLAG_NO_POINTS_REPORTED == 0
         {
             self.flags |= FLAG_NO_POINTS_REPORTED;
@@ -735,7 +915,7 @@ impl WalkGuard {
         if base < wanted.level {
             let bit = kind_bit(kind);
             if self.unprotectable & bit != 0 {
-                return self.eat_op(&frame, eat_choice);
+                return self.eat_op(frame, eat_choice);
             }
             self.unprotectable |= bit;
             return Some(GuardOp::Unprotectable {
@@ -743,25 +923,25 @@ impl WalkGuard {
                 reason: GuardFailure::PrayerLevel,
             });
         }
-        if select::prayer_on(&frame, wanted.varp) {
+        if on {
             return self
-                .maybe_floor_sip(&frame, tick, points, base, hp, hp_max)
-                .or_else(|| self.eat_op(&frame, eat_choice));
+                .maybe_floor_sip(frame, tick, points, base, hp, hp_max)
+                .or_else(|| self.eat_op(frame, eat_choice));
         }
         let same_toggle = self.pending_com == wanted.button_com;
         if self.schedule.pending(OpKind::Prayer) && same_toggle {
             if !self.schedule.ready(OpKind::Prayer, tick) {
-                return self.eat_op(&frame, eat_choice);
+                return self.eat_op(frame, eat_choice);
             }
             self.schedule.timeout(OpKind::Prayer);
         }
         if !self.schedule.ready(OpKind::Prayer, tick) && same_toggle {
-            return self.eat_op(&frame, eat_choice);
+            return self.eat_op(frame, eat_choice);
         }
         if points == 0 {
             return self
-                .drink(&frame, tick, hp, hp_max, true)
-                .or_else(|| self.eat_op(&frame, eat_choice));
+                .drink(frame, tick, hp, hp_max, true)
+                .or_else(|| self.eat_op(frame, eat_choice));
         }
         Some(GuardOp::IfButton {
             component: wanted.button_com,
@@ -774,6 +954,7 @@ impl WalkGuard {
         policy: CurePoison,
         danger: Option<i32>,
         tick: u16,
+        eat_floor: i32,
     ) -> Option<GuardOp> {
         let decision = cure::cure_choice(
             &CureInputs {
@@ -788,7 +969,7 @@ impl WalkGuard {
                 clue_reserve: false,
                 tick,
                 q_unknown: self.tables.unknown_poison_pulse(),
-                eat_floor: 0,
+                eat_floor,
             },
             self.protected_items.as_deref().unwrap_or(&[]),
         );
@@ -1002,3 +1183,7 @@ fn item_name(frame: &Frame<'_>, id: i32) -> Option<Arc<str>> {
         .and_then(|row| row.def.name.as_deref())
         .map(Arc::<str>::from)
 }
+
+#[cfg(test)]
+#[path = "guard_net_tests.rs"]
+mod net_tests;
