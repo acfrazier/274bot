@@ -2447,6 +2447,8 @@ fn gnome_maze_samples_current_success_before_retained_refusal() {
             hp_after: 80,
             volley: 0,
             bound: 0.0,
+            fire: None,
+            death_before_fire: None,
             poison: Default::default(),
             poison_test: PoisonTest::NotNeeded,
             input: Default::default(),

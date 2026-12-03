@@ -665,7 +665,7 @@ where
     Ok(damage)
 }
 
-fn input_problem(input: &RiskInput, tables: &CombatTables) -> Option<UnknownWhy> {
+pub(super) fn input_problem(input: &RiskInput, tables: &CombatTables) -> Option<UnknownWhy> {
     if input.overflow() || input.live_len > 4 || input.food_len > 6 {
         return Some(UnknownWhy::Overflow);
     }
@@ -1254,6 +1254,8 @@ where
                 hp_after: input.hp,
                 volley: u8::MAX,
                 bound: 1.0,
+                fire: None,
+                death_before_fire: None,
                 poison: PoisonReceipt::default(),
                 poison_test: PoisonTest::NotNeeded,
                 input,
@@ -1747,6 +1749,8 @@ where
         hp_after: input.hp,
         volley: display_u8(max_volley),
         bound,
+        fire: None,
+        death_before_fire: None,
         poison: poison_receipt,
         poison_test,
         input,

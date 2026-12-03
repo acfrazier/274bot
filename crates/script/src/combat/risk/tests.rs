@@ -231,6 +231,37 @@ fn off_path_approach_uses_crossings_after_the_display_limit() {
 }
 
 #[test]
+fn a_retreat_inside_the_threat_mask_is_not_a_way_out_before_acquisition() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, mut route) = fixture(&[(113, 96)], false, 117);
+    let Leg::Walk { tiles } = &mut route.legs[0] else {
+        unreachable!()
+    };
+    tiles.drain(..9);
+    let mut condition = input(PoisonState::Clear);
+    condition.pos = tile(109);
+    let context = estimate(&world, combat, risks);
+    let assessment = assess(
+        producer::route_view(&world, &route).unwrap(),
+        &context,
+        condition,
+    );
+    let crossing = &assessment.plan.crossings[0];
+    assert!(crossing.first > 0, "the origin is outside acquisition");
+    assert!(
+        !crossing.has_way_out(),
+        "admission has no exit from this leg"
+    );
+    for here in [tile(113), WorldTile { z: 9, ..tile(113) }] {
+        let risk = observe_walk(&world, &route, &assessment, here, 0, combat).unwrap();
+        assert_eq!(risk.fire_floor, Some(i32::MAX), "position {here:?}");
+        assert_eq!(risk.eat_floor, i32::MAX, "position {here:?}");
+    }
+}
+
+#[test]
 fn lost_cursor_checks_actual_envelope_and_indexed_acquisition() {
     let Some((combat, risks)) = facts() else {
         return;
@@ -713,6 +744,36 @@ fn a_live_poison_kind_attacker_is_charged_not_refused() {
 }
 
 #[test]
+fn fire_bound_refuses_an_unidentified_threat_already_inside() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER)], false, 131);
+    let view = producer::route_view(&world, &route).unwrap();
+    let context = estimate(&world, combat, risks);
+    let mut observed = input(PoisonState::Unknown { since: 999 });
+    observed.pos = tile(113);
+    observed.live_len = 1;
+    observed.live[0] = LiveRow {
+        actor: ActorRef {
+            kind: ActorKind::Npc,
+            index: 1,
+        },
+        ident: -1,
+        max_hit: 3,
+        rate: 4,
+        due_tick: observed.tick + 1,
+    };
+    let assessed = assess(view, &context, observed);
+    let candidate = fire_candidate(view, &context, &assessed, 60);
+    assert_eq!(
+        candidate.verdict,
+        Verdict::Unknown(UnknownWhy::AlreadyEngaged)
+    );
+    assert_eq!(candidate.bounds, None);
+}
+
+#[test]
 fn content_poison_preserves_account_marks_in_the_attack_tail() {
     let Some((combat, risks)) = facts() else {
         return;
@@ -878,6 +939,69 @@ fn poison_replay_timing() {
             samples.len(),
             samples[128],
             samples[243]
+        );
+    }
+}
+
+#[test]
+#[ignore = "bounded armed-route allocation and timing measurements"]
+fn u9_assessment_allocation_and_cpu_measurement() {
+    let Some((combat, risks)) = facts() else {
+        panic!("the measurement needs selected combat data");
+    };
+    let (wolf_world, wolf_route) = fixture(&[(113, 96)], false, 134);
+    let (phase_world, phase_route) = fixture(&[(113, TRIBESMAN)], true, 210);
+    // Overlapping poisonous rows cross the cap on modeled applications, not
+    // merely a bad input flag. The part-1 input is otherwise complete.
+    let dense_sites: Vec<_> = (100..=140).map(|x| (x, TRIBESMAN)).collect();
+    let (dense_world, dense_route) = fixture(&dense_sites, true, 235);
+    let initial = input(PoisonState::Clear);
+    let mut refreshed = initial;
+    refreshed.tick += 1;
+    refreshed.hp = 40;
+    refreshed.poison = PoisonState::Unknown {
+        since: initial.tick,
+    };
+
+    for (name, world, route, observation) in [
+        ("armed", &wolf_world, &wolf_route, initial),
+        ("refreshed", &wolf_world, &wolf_route, refreshed),
+        ("worst-phase", &phase_world, &phase_route, initial),
+        ("overflow", &dense_world, &dense_route, initial),
+    ] {
+        let view = producer::route_view(world, route).unwrap();
+        let context = estimate(world, combat, risks);
+        let assess_and_compare = || {
+            let base = assess(view, &context, observation);
+            fire_candidate(view, &context, &base, 60)
+        };
+        let candidate = assess_and_compare();
+        if name == "overflow" {
+            assert_eq!(candidate.verdict, Verdict::Unknown(UnknownWhy::Overflow));
+        } else {
+            assert!(candidate.bounds.is_some(), "{candidate:?}");
+        }
+        let memory = allocation_counter::measure(|| {
+            std::hint::black_box(assess_and_compare());
+        });
+        let mut samples = [0; 64];
+        for ns in &mut samples {
+            let start = Instant::now();
+            std::hint::black_box(assess_and_compare());
+            *ns = start.elapsed().as_nanos();
+        }
+        samples.sort_unstable();
+        println!(
+            "u9 {name}: visits={} worker_budget={FIRE_WORK_BUDGET} scratch_peak_bytes={} allocations={} alloc_bytes={} allocation_peak_bytes={} n={} p50_ns={} p95_ns={} verdict={:?}",
+            candidate.visits,
+            candidate.scratch_peak_bytes,
+            memory.count_total,
+            memory.bytes_total,
+            memory.bytes_max,
+            samples.len(),
+            samples[samples.len() / 2],
+            samples[samples.len() * 95 / 100],
+            candidate.verdict,
         );
     }
 }
