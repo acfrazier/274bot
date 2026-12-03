@@ -9,7 +9,7 @@ use crate::combat::tables::CombatTables;
 use crate::combat::threats::{StyleObs, ThreatSet};
 use crate::combat::ActorKind;
 use api::snapshot::WorldTile;
-use nav_planner::contract::{LegView, RouteView, WildernessView, ZoneTableView};
+use nav_planner::contract::{RouteView, WildernessView, ZoneTableView};
 
 const RUNTIME_WORK_BUDGET: usize = 65_536;
 const MAX_DYNAMIC_EXIT_STEPS: usize = 128;
@@ -427,9 +427,11 @@ fn locate_cursor(path: RoutePath<'_>, here: WorldTile) -> Option<FootCursor<'_>>
     let mut best: Option<((u32, u32), FootCursor<'_>)> = None;
     let mut ambiguous = false;
     let mut start = 0usize;
-    for (leg, row) in path.view().legs().enumerate() {
-        let LegView::Walk(tiles) = row else {
-            start += usize::from(!super::geometry::attached(path.view(), leg));
+    for (leg, row) in super::geometry::projected_legs(path.view()).enumerate() {
+        let super::geometry::PathLeg::Walk(tiles) = row else {
+            if let super::geometry::PathLeg::Hold { attached, .. } = row {
+                start += usize::from(!attached);
+            }
             continue;
         };
         let end = start + tiles.len();

@@ -370,8 +370,8 @@ impl RouteSubmission {
             .map_or(0, |zones| zones.zones().len());
         let zone_filter_bytes =
             ZoneFilterOwned::worst_case_bytes(zone_count).ok_or(RouteJobError::Budget)?;
-        let route_bytes =
-            CompactRoute::storage_upper_bound(max_settles).ok_or(RouteJobError::Budget)?;
+        let route_bytes = nav_planner::producer::compact_route_upper_bound(lease, max_settles)
+            .ok_or(RouteJobError::Budget)?;
         let edge_capacity = request
             .world
             .graph

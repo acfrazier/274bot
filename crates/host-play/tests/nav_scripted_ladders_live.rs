@@ -574,7 +574,7 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
         .rev()
         .find_map(|leg| match leg {
             Leg::Walk { tiles } => tiles.last().copied(),
-            Leg::Transport { .. } => None,
+            Leg::Transport { .. } | Leg::Operate { .. } => None,
         })
         .unwrap_or(origin);
     assert_eq!(

@@ -108,6 +108,11 @@ pub(crate) fn route_fingerprint(route: Option<&Route>) -> u64 {
                 tile_hash(edge.to, &mut state);
                 edge.loc_id.hash(&mut state);
             }
+            Leg::Operate { action } => {
+                2u8.hash(&mut state);
+                tile_hash(action.at, &mut state);
+                action.loc_id.hash(&mut state);
+            }
         }
     }
     state.finish()

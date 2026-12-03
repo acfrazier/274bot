@@ -428,6 +428,7 @@ mod tests {
             level: 0,
         };
         TransportEdge {
+            extra: None,
             kind: TransportKind::Door,
             at: tile,
             to: tile,

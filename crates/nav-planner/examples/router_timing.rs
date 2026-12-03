@@ -143,6 +143,7 @@ fn validate_route(route: &Route, from: WorldTile, to: WorldTile) -> Result<(), S
                 }
             }
             Leg::Transport { edge } => previous = edge.to,
+            Leg::Operate { .. } => {}
         }
     }
     if previous != to {

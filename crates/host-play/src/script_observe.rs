@@ -3861,6 +3861,7 @@ pub(super) fn try_clone_world_state(
         map_members: state.map_members,
         establishable: state.establishable.clone(),
         quest_evidence: state.quest_evidence.clone(),
+        loc_state: state.loc_state.clone(),
     })
 }
 

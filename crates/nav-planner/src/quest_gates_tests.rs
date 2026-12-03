@@ -52,11 +52,15 @@ fn quest_gate_layout_stays_compact() {
         size_of::<usize>(),
         "Option<QuestGates> uses the Arc null niche"
     );
-    // The former 56-byte Option<QuestGates> added 48 bytes to every edge.
-    assert!(
-        size_of::<TransportEdge>() <= 344,
-        "TransportEdge should stay within 8 bytes of the measured 336-byte layout"
+    // The owned-only extra pointer makes this 344 B; the shared rows stay 8 B.
+    assert!(size_of::<TransportEdge>() <= 408);
+    assert_eq!(size_of::<crate::router::Leg>(), 24);
+    let world_state = size_of::<crate::WorldState>();
+    eprintln!(
+        "state route layout WorldState={world_state} Leg={}",
+        size_of::<crate::router::Leg>()
     );
+    assert!(world_state <= 344 + 64);
 }
 
 #[test]

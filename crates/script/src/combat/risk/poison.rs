@@ -2,13 +2,13 @@
 //! the fire tick can refresh severity, but a hit in the delivery tick cannot
 //! change the queued amount (`poison.rs2:1–30`, `Player.ts:891–961`).
 use super::consts::{MAX_EVENTS, POISON_PERIOD};
+use super::geometry::{projected_legs, walk_ticks, PathLeg};
 use super::{
     checkpoint, KindRisk, PoisonReceipt, RiskInput, RoutePath, RoutePlan, UnknownWhy,
     MAX_DISPLAY_ROWS,
 };
 use crate::combat::tables::CombatTables;
 use api::condition::PoisonState;
-use nav_planner::contract::LegView;
 use std::cmp::Reverse;
 use std::future::Future;
 use std::ops::Range;
@@ -295,11 +295,11 @@ impl<'a> Exposure<'a> {
         let mut len = 0;
         let mut elapsed = 0i32;
         let mut boundary = 0;
-        for leg in self.path.view().legs() {
+        for leg in projected_legs(self.path.view()) {
             match leg {
-                LegView::Walk(tiles) => elapsed += super::geometry::walk_ticks(tiles.len())?,
-                LegView::Transport(hop) => {
-                    elapsed += hop.ticks();
+                PathLeg::Walk(tiles) => elapsed += walk_ticks(tiles.len())?,
+                PathLeg::Hold { ticks, .. } => {
+                    elapsed += ticks;
                     if elapsed > boundary && elapsed < i32::from(last) {
                         ends[len] = elapsed as u16;
                         len += 1;

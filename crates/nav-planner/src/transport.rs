@@ -10,6 +10,7 @@ use crate::collision::WorldCollision;
 use crate::quest_gates::QuestGates;
 
 mod compact;
+mod state;
 mod static_routes;
 mod webs;
 mod wilderness;
@@ -23,6 +24,10 @@ pub(crate) use compact::{
 pub use compact::{
     EdgeBody, EdgeRef, EdgeRow, GraphCounts, GraphView, ReqSet, ReqTable, RowRun, TakeoffIndex,
     TransportGraph, TransportGraphBuilder,
+};
+pub use state::{
+    Condition, EdgeExtra, Observed, OperateAction, Probe, ProbeSeen, Sequence, SlotContent,
+    StateTables, StateTerm, StateValue, StateVar, StateVarId, UnknownWhy,
 };
 pub use static_routes::{CartFareRoute, SHILO_CART_ROUTES};
 pub(crate) use webs::select_web_action;
@@ -102,6 +107,9 @@ pub trait EdgeFacts<'a>: Copy {
     fn members_req(self) -> bool;
     fn wildy_cap(self) -> Option<i32>;
     fn quest_gates(self) -> &'a [QuestGate];
+    fn conditions(self) -> &'a [Condition];
+    fn walk_through(self) -> bool;
+    fn sequence(self) -> Option<u16>;
     fn approach(self) -> Option<LocApproach>;
     fn row(self) -> u32;
     fn landing_from(self, from: WorldTile) -> Option<WorldTile>;
@@ -156,6 +164,9 @@ pub trait EdgeFacts<'a>: Copy {
             && self.forbidden_worn() == other.forbidden_worn()
             && self.members_req() == other.members_req()
             && self.wildy_cap() == other.wildy_cap()
+            && self.conditions() == other.conditions()
+            && self.walk_through() == other.walk_through()
+            && self.sequence() == other.sequence()
     }
 
     /// Whether `carried` is the carried form of this worn-any variant.
@@ -339,6 +350,24 @@ impl<'a> EdgeFacts<'a> for EdgeFactsRef<'a> {
             Self::Compact(edge) => edge.approach(),
         }
     }
+    fn conditions(self) -> &'a [Condition] {
+        match self {
+            Self::Owned(edge) => edge.conditions(),
+            Self::Compact(edge) => edge.conditions(),
+        }
+    }
+    fn walk_through(self) -> bool {
+        match self {
+            Self::Owned(edge) => edge.walk_through(),
+            Self::Compact(edge) => edge.walk_through(),
+        }
+    }
+    fn sequence(self) -> Option<u16> {
+        match self {
+            Self::Owned(edge) => edge.sequence(),
+            Self::Compact(edge) => edge.sequence(),
+        }
+    }
     fn row(self) -> u32 {
         match self {
             Self::Owned(edge) => edge.row(),
@@ -458,6 +487,17 @@ impl<'a> EdgeFacts<'a> for &'a TransportEdge {
     fn quest_gates(self) -> &'a [QuestGate] {
         self.quest_gates.as_ref().map_or(&[], QuestGates::gates)
     }
+    fn conditions(self) -> &'a [Condition] {
+        self.extra.as_deref().map_or(&[], |extra| &extra.conditions)
+    }
+    fn walk_through(self) -> bool {
+        self.extra
+            .as_deref()
+            .is_some_and(|extra| extra.walk_through)
+    }
+    fn sequence(self) -> Option<u16> {
+        self.extra.as_deref().and_then(|extra| extra.sequence)
+    }
     fn approach(self) -> Option<LocApproach> {
         None
     }
@@ -547,6 +587,15 @@ impl<'a, 'b: 'a> EdgeFacts<'a> for &'b &'a TransportEdge {
     }
     fn quest_gates(self) -> &'a [QuestGate] {
         (*self).quest_gates()
+    }
+    fn conditions(self) -> &'a [Condition] {
+        (*self).conditions()
+    }
+    fn walk_through(self) -> bool {
+        (*self).walk_through()
+    }
+    fn sequence(self) -> Option<u16> {
+        (*self).sequence()
     }
     fn approach(self) -> Option<LocApproach> {
         (*self).approach()
@@ -638,6 +687,15 @@ impl<'a, 'b: 'a> EdgeFacts<'a> for &'b Box<TransportEdge> {
     fn quest_gates(self) -> &'a [QuestGate] {
         self.quest_gates.as_ref().map_or(&[], QuestGates::gates)
     }
+    fn conditions(self) -> &'a [Condition] {
+        self.as_ref().conditions()
+    }
+    fn walk_through(self) -> bool {
+        self.as_ref().walk_through()
+    }
+    fn sequence(self) -> Option<u16> {
+        self.as_ref().sequence()
+    }
     fn approach(self) -> Option<LocApproach> {
         None
     }
@@ -714,7 +772,7 @@ pub enum DoorDir {
 /// equipment gate: every listed obj id must currently be equipped. `option` 0
 /// on a loc hop means use the first `item_req` obj on the loc (`oplocu`);
 /// option 1 is `oploc1`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TransportEdge {
     pub kind: TransportKind,
     pub at: WorldTile,
@@ -764,6 +822,79 @@ pub struct TransportEdge {
     /// selected progress signal. Only resolved progress evidence can open
     /// a gated edge; snapshot varps and the quest list never do.
     pub quest_gates: Option<QuestGates>,
+    /// State conditions and attributes carried by an owned edge only.
+    pub extra: Option<Box<EdgeExtra>>,
+}
+
+struct QuestGatesFieldDebug<'a>(&'a [api::selected::QuestGate]);
+
+impl std::fmt::Debug for QuestGatesFieldDebug<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        struct GateSetDebug<'a>(&'a [api::selected::QuestGate]);
+        impl std::fmt::Debug for GateSetDebug<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct("GateSet").field("gates", &self.0).finish()
+            }
+        }
+        if self.0.is_empty() {
+            return f.write_str("None");
+        }
+        f.write_str("Some(")?;
+        f.debug_tuple("QuestGates")
+            .field(&GateSetDebug(self.0))
+            .finish()?;
+        f.write_str(")")
+    }
+}
+
+impl std::fmt::Debug for TransportEdge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt_edge(
+            f,
+            self,
+            self.to,
+            self.extra
+                .as_deref()
+                .map(|extra| extra as &dyn std::fmt::Debug),
+        )
+    }
+}
+
+/// Format the same facts from owned and compact edges without cloning them.
+pub(crate) fn fmt_edge<'a>(
+    f: &mut std::fmt::Formatter<'_>,
+    edge: impl EdgeFacts<'a>,
+    to: WorldTile,
+    extra: Option<&dyn std::fmt::Debug>,
+) -> std::fmt::Result {
+    let mut out = f.debug_struct("TransportEdge");
+    out.field("kind", &edge.kind())
+        .field("at", &edge.at())
+        .field("to", &to)
+        .field("takeoff", &edge.takeoff())
+        .field("player_delta", &edge.player_delta())
+        .field("loc_id", &edge.loc_id())
+        .field("option", &edge.option())
+        .field("ticks", &edge.ticks())
+        .field("dir", &edge.dir())
+        .field("open_loc_id", &edge.open_loc_id())
+        .field("skill_req", &edge.skill_req())
+        .field("item_req", &edge.item_req())
+        .field("consumed_req", &edge.consumed_req())
+        .field("item_returns", &edge.item_returns())
+        .field("quest_req", &edge.quest_req())
+        .field("varp_req", &edge.varp_req())
+        .field("worn_req", &edge.worn_req())
+        .field("worn_all_req", &edge.worn_all_req())
+        .field("forbidden_held", &edge.forbidden_held())
+        .field("forbidden_worn", &edge.forbidden_worn())
+        .field("members_req", &edge.members_req())
+        .field("wildy_cap", &edge.wildy_cap())
+        .field("quest_gates", &QuestGatesFieldDebug(edge.quest_gates()));
+    if let Some(extra) = extra {
+        out.field("extra", extra);
+    }
+    out.finish()
 }
 
 impl TransportEdge {

@@ -2655,7 +2655,7 @@ fn route_crosses_zone_edge(route: &Route) -> bool {
             step[0].x.div_euclid(8) != step[1].x.div_euclid(8)
                 || step[0].z.div_euclid(8) != step[1].z.div_euclid(8)
         }),
-        Leg::Transport { .. } => false,
+        Leg::Transport { .. } | Leg::Operate { .. } => false,
     })
 }
 
@@ -2681,6 +2681,9 @@ fn route_movement_tick_budget(route: &Route) -> u32 {
                 ticks = ticks
                     .saturating_add(edge.ticks.max(0) as u64)
                     .saturating_add(1);
+            }
+            Leg::Operate { action } => {
+                ticks = ticks.saturating_add(action.ticks.max(0) as u64);
             }
         }
     }

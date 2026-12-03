@@ -60,6 +60,7 @@ fn walled_5x5() -> WorldCollision {
 /// One door crossing the wall, gated on a worn knife.
 fn knife_graph() -> TransportGraph {
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

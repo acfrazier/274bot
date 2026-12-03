@@ -1046,6 +1046,25 @@ pub(super) fn door_dir_none_arrived(
     }
 }
 
+pub(super) fn conditioned_landing(
+    edge: &TransportEdge,
+    here: WorldTile,
+    close_enough: i32,
+) -> bool {
+    if edge.takeoff.is_some() {
+        return here == edge.to;
+    }
+    if edge.kind == TransportKind::Door && edge.dir.is_some() {
+        return here.level == edge.to.level
+            && door_crossed(edge, here)
+            && cheb(here, edge.to) <= close_enough;
+    }
+    if edge.kind == TransportKind::Door {
+        return door_dir_none_arrived(edge, here, close_enough);
+    }
+    here.level == edge.to.level && cheb(here, edge.to) <= close_enough
+}
+
 /// The terminal outcome of a transport hop whose budget is spent: the player
 /// never left the send tile (`Dropped`) or has not finished the crossing
 /// (`Expired`). It carries the real send count and the last refusal.
@@ -1102,10 +1121,69 @@ impl FollowRun {
     ) -> Poll {
         let mut hop = self.transport.take().expect("transport hop present");
         let here = here(snapshot);
-        // Before the interaction: an approach still pending sends it on this
-        // poll. Once sent, the crossing is not rechecked; aborting it would
-        // report a physically completed crossing as unproven.
+
+        if let Leg::Operate { .. } = &hop.leg {
+            let poll = self.poll_operate(d, snapshot, &mut hop, here, options);
+            if matches!(poll, Poll::Watching) {
+                self.transport = Some(hop);
+            }
+            return poll;
+        }
+        if let Leg::Transport { edge } = &hop.leg {
+            if edge
+                .extra
+                .as_ref()
+                .is_some_and(|extra| !extra.conditions.is_empty())
+                && conditioned_landing(edge, here, self.close_enough)
+            {
+                let entry_wizard = is_essence_entry_edge(edge).then_some(edge.loc_id);
+                let poll = self.handle_hop_arrived(
+                    snapshot,
+                    &mut hop,
+                    here,
+                    entry_wizard,
+                    options,
+                    essence,
+                );
+                if matches!(poll, Poll::Watching) {
+                    self.transport = Some(hop);
+                }
+                return poll;
+            }
+            if edge.extra.as_ref().is_some_and(|extra| extra.walk_through) {
+                let poll = self.poll_walk_through(snapshot, &mut hop, here, options, essence);
+                if matches!(poll, Poll::Watching) {
+                    self.transport = Some(hop);
+                }
+                return poll;
+            }
+        }
+        // Before an approach sends the interaction, its state condition must
+        // still hold. A sent crossing is final; only the landing can settle it.
         if let (Some(_), Leg::Transport { edge }) = (&hop.approach, &hop.leg) {
+            match observe_state_condition(edge, snapshot) {
+                ConditionState::Ready => {}
+                ConditionState::Waiting { var, observed } => {
+                    if hop.ticks_waited.observe(snapshot.tick()) > self.budget {
+                        fire_leg(options, &hop.leg, LegPhase::Failed);
+                        return Poll::Terminal(TravelOutcome::Blocked {
+                            at: here,
+                            leg: self.leg_index,
+                            why: BlockedWhy::StateConditionUnmet { var, observed },
+                        });
+                    }
+                    self.transport = Some(hop);
+                    return Poll::Watching;
+                }
+                ConditionState::Unmet { var, observed } => {
+                    fire_leg(options, &hop.leg, LegPhase::Failed);
+                    return Poll::Terminal(TravelOutcome::Blocked {
+                        at: here,
+                        leg: self.leg_index,
+                        why: BlockedWhy::StateConditionUnmet { var, observed },
+                    });
+                }
+            }
             if let Some(outcome) =
                 self.check_transport_gate(edge, here, snapshot, options.quest_evidence)
             {
@@ -1178,7 +1256,9 @@ impl FollowRun {
         let hop_seq = hop.chat_seq;
         let edge = match &hop.leg {
             Leg::Transport { edge } => edge.clone(),
-            Leg::Walk { .. } => unreachable!("transport hop holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("transport hop holds a transport leg")
+            }
         };
         // The latch target, read before the arrive-arm builder below moves
         // `edge` into the door closure: a completed essence entry hop records
@@ -1250,6 +1330,174 @@ impl FollowRun {
             self.transport = Some(hop);
         }
         poll
+    }
+
+    fn poll_operate<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        here: WorldTile,
+        options: &mut TravelOptions<'_>,
+    ) -> Poll {
+        let Leg::Operate { action } = &hop.leg else {
+            unreachable!("operate polling holds an operate leg");
+        };
+        let elapsed = hop.ticks_waited.observe(snapshot.tick());
+        match action.spec.observe(snapshot) {
+            Observed::Value(value) if value == action.to => {
+                fire_leg(options, &hop.leg, LegPhase::Done);
+                self.leg_index += 1;
+                return Poll::LegDone;
+            }
+            Observed::Value(value) if value != action.from => {
+                fire_leg(options, &hop.leg, LegPhase::Failed);
+                return Poll::Terminal(TravelOutcome::Blocked {
+                    at: here,
+                    leg: self.leg_index,
+                    why: BlockedWhy::OperateStateUnexpected {
+                        loc_id: action.loc_id,
+                        at: action.at,
+                        value,
+                    },
+                });
+            }
+            Observed::Value(_) => {}
+            Observed::Unknown(why) => {
+                hop.last_operate_reason = Some(OperateNotAllowedReason::StateUnknown(why));
+                return self.operate_wait_or_expire(hop, action, here, elapsed, options);
+            }
+        }
+        if here != action.stand {
+            hop.last_operate_reason = Some(OperateNotAllowedReason::WrongStand {
+                expected: action.stand,
+                observed: here,
+            });
+            return self.operate_wait_or_expire(hop, action, here, elapsed, options);
+        }
+        match (Probe {
+            tile: action.at,
+            layer: action.layer,
+            content: SlotContent::Loc(action.loc_id),
+        })
+        .observe(snapshot)
+        {
+            ProbeSeen::Holds => {}
+            ProbeSeen::Differs => {
+                hop.last_operate_reason = Some(OperateNotAllowedReason::LeverAbsent);
+                return self.operate_wait_or_expire(hop, action, here, elapsed, options);
+            }
+            ProbeSeen::Unknown(why) => {
+                hop.last_operate_reason = Some(OperateNotAllowedReason::LeverUnknown(why));
+                return self.operate_wait_or_expire(hop, action, here, elapsed, options);
+            }
+        }
+        if elapsed > self.budget {
+            return self.operate_wait_or_expire(hop, action, here, elapsed, options);
+        }
+        if !hop.door_retry.may_reopen(snapshot.tick()) {
+            return Poll::Watching;
+        }
+        let loc = snapshot
+            .locs()
+            .iter()
+            .find(|loc| {
+                loc.id == action.loc_id && loc.tile == action.at && loc.layer == action.layer
+            })
+            .expect("a satisfied operation probe has its live loc");
+        let result = Interactions::new(snapshot, d).interact(
+            OpTarget::Loc(loc),
+            ActionSpec::Operation(i32::from(action.option)),
+        );
+        match result {
+            SendResult::Sent { .. } => {
+                hop.tries = hop.tries.saturating_add(1);
+                hop.door_retry.sent(snapshot.tick());
+                hop.last_operate_reason = None;
+            }
+            SendResult::Refused { reason, .. } => {
+                hop.last_operate_reason = Some(OperateNotAllowedReason::SendRefused(reason));
+            }
+        }
+        Poll::Watching
+    }
+
+    fn operate_wait_or_expire(
+        &mut self,
+        hop: &TransportHop,
+        action: &OperateAction,
+        here: WorldTile,
+        elapsed: u32,
+        options: &mut TravelOptions<'_>,
+    ) -> Poll {
+        if elapsed <= self.budget {
+            return Poll::Watching;
+        }
+        let why = if hop.tries == 0 {
+            BlockedWhy::OperateNotAllowed {
+                loc_id: action.loc_id,
+                at: action.at,
+                why: hop
+                    .last_operate_reason
+                    .expect("an operation without sends expires after an observed blocker"),
+            }
+        } else {
+            BlockedWhy::OperateNoEffect {
+                loc_id: action.loc_id,
+                at: action.at,
+                sends: hop.tries,
+            }
+        };
+        fire_leg(options, &hop.leg, LegPhase::Failed);
+        Poll::Terminal(TravelOutcome::Blocked {
+            at: here,
+            leg: self.leg_index,
+            why,
+        })
+    }
+
+    fn poll_walk_through(
+        &mut self,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        here: WorldTile,
+        options: &mut TravelOptions<'_>,
+        essence: &mut Option<EssenceSession>,
+    ) -> Poll {
+        let Leg::Transport { edge } = &hop.leg else {
+            unreachable!("walk-through polling holds a transport leg");
+        };
+        if conditioned_landing(edge, here, self.close_enough) {
+            let entry_wizard = is_essence_entry_edge(edge).then_some(edge.loc_id);
+            return self.handle_hop_arrived(snapshot, hop, here, entry_wizard, options, essence);
+        }
+        match observe_state_condition(edge, snapshot) {
+            ConditionState::Ready => {
+                if hop.ticks_waited.observe(snapshot.tick()) > self.budget {
+                    fire_leg(options, &hop.leg, LegPhase::Failed);
+                    return Poll::Terminal(hop_stalled(here, hop));
+                }
+            }
+            ConditionState::Waiting { var, observed } => {
+                if hop.ticks_waited.observe(snapshot.tick()) > self.budget {
+                    fire_leg(options, &hop.leg, LegPhase::Failed);
+                    return Poll::Terminal(TravelOutcome::Blocked {
+                        at: here,
+                        leg: self.leg_index,
+                        why: BlockedWhy::StateConditionUnmet { var, observed },
+                    });
+                }
+            }
+            ConditionState::Unmet { var, observed } => {
+                fire_leg(options, &hop.leg, LegPhase::Failed);
+                return Poll::Terminal(TravelOutcome::Blocked {
+                    at: here,
+                    leg: self.leg_index,
+                    why: BlockedWhy::StateConditionUnmet { var, observed },
+                });
+            }
+        }
+        Poll::Watching
     }
 
     /// Restart the loc once only when its selected content answer says the
@@ -1488,7 +1736,9 @@ impl FollowRun {
         }
         let edge = match &hop.leg {
             Leg::Transport { edge } => edge.clone(),
-            Leg::Walk { .. } => unreachable!("transport hop holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("transport hop holds a transport leg")
+            }
         };
         if edge.kind == TransportKind::Door && edge_loc_open(snapshot, &edge) {
             // The leaf opened (another player, or a slashed web) while the
@@ -2012,7 +2262,7 @@ impl FollowRun {
         }
         let edge = match &hop.leg {
             Leg::Transport { edge } => edge.clone(),
-            Leg::Walk { .. } => return None,
+            Leg::Walk { .. } | Leg::Operate { .. } => return None,
         };
         // A target out of the scene keeps the hop waiting; the hop clock
         // bounds that wait.
@@ -2039,7 +2289,9 @@ impl FollowRun {
         // NPC-backed approaches use poll_npc_approach and one leg clock.
         let edge = match &hop.leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("transport approach holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("transport approach holds a transport leg")
+            }
         };
         let at = approach.at;
         let ready = if let Some(takeoff) = edge.takeoff {
@@ -2145,7 +2397,9 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = match &hop.leg {
             Leg::Transport { edge } => edge,
-            Leg::Walk { .. } => unreachable!("troll hop holds a transport leg"),
+            Leg::Walk { .. } | Leg::Operate { .. } => {
+                unreachable!("troll hop holds a transport leg")
+            }
         };
         let here = here(snapshot);
         let crossed = edge.dir.is_some() && here.level == edge.to.level && door_crossed(edge, here);

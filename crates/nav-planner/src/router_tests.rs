@@ -42,6 +42,9 @@ use crate::zones::{Zone, ZoneClass, ZoneExempt, ZoneFilterOwned, ZoneKey, ZoneKi
 #[path = "first_goal_area_tests.rs"]
 mod first_goal_area;
 
+#[path = "router/state_routes_tests.rs"]
+mod state_routes;
+
 #[test]
 fn synchronous_driver_skips_suspension_and_restores_cooperative_mode() {
     fn unit_is_ready() -> bool {
@@ -595,6 +598,7 @@ fn blocked_door_fixture() -> WorldCollision {
 /// One directed door edge `at -> to` (loc 1530, `Open` op 1).
 fn door(at: WorldTile, to: WorldTile, ticks: i32) -> TransportGraph {
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -785,6 +789,7 @@ fn teleport(
 ) -> TransportGraph {
     let mut graph = TransportGraph::default();
     graph.teleports.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -889,6 +894,7 @@ fn router_prefers_worn_slash_web_action_when_knife_and_blade_are_both_available(
     let at = tile(1, 2, 0);
     let to = tile(2, 2, 0);
     let edge = |option, item_req, worn_req| TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -1042,6 +1048,7 @@ fn find_face_flags_block_only_the_matching_direction() {
 fn find_transport_changes_level_and_walks_upstairs() {
     let wc = bake(4, 4, &[]);
     let ladder = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -2088,6 +2095,7 @@ fn sealed_room(door: bool) -> (WorldCollision, TransportGraph) {
         let at = tile(199, 201, 0);
         graph.at.entry(at).or_default().push(0);
         graph.edges.push(TransportEdge {
+            extra: None,
             takeoff: None,
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),
@@ -2774,6 +2782,7 @@ fn shared_fallback_matches_a_fallback_only_search_on_random_worlds() {
         seed % bound
     };
     let edge = |kind, at, to, ticks, item_req| TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -3765,6 +3774,10 @@ fn validate_real_route(
                 sum += edge.ticks as f64;
                 current = Some(edge.to);
             }
+            Leg::Operate { action } => {
+                assert_eq!(current, Some(action.stand));
+                sum += f64::from(action.ticks);
+            }
         }
     }
     assert_eq!(current, Some(route.dest));
@@ -4190,6 +4203,7 @@ fn variant_scan_cursor(graph: TransportGraph) -> (super::SearchCursor, VariantCe
                 &state,
                 super::Relax::CarryWorn,
                 crate::transport::EdgeFactsRef::Owned(&edge),
+                std::iter::empty(),
             )
             .await;
             *cell.lock().unwrap() = Some(variant);
@@ -4821,7 +4835,7 @@ fn find_with_avoid_walk_rules_outside_in_start_inside_and_destination() {
         .iter()
         .flat_map(|l| match l {
             Leg::Walk { tiles } => tiles.clone(),
-            Leg::Transport { .. } => vec![],
+            Leg::Transport { .. } | Leg::Operate { .. } => Vec::new(),
         })
         .collect();
     assert!(
@@ -5480,7 +5494,7 @@ fn route_walk_tiles(route: &crate::router::Route) -> impl Iterator<Item = WorldT
         .iter()
         .flat_map(|leg| match leg {
             Leg::Walk { tiles } => tiles.as_slice(),
-            Leg::Transport { .. } => &[],
+            Leg::Transport { .. } | Leg::Operate { .. } => &[],
         })
         .copied()
 }
@@ -6962,6 +6976,7 @@ fn zone_route_cell_count(route: &crate::router::Route) -> usize {
         .map(|leg| match leg {
             Leg::Walk { tiles } => tiles.len(),
             Leg::Transport { .. } => 1,
+            Leg::Operate { .. } => 0,
         })
         .sum()
 }
@@ -7001,6 +7016,10 @@ fn assert_zone_route_clear(
                 continue;
             }
             Leg::Transport { edge } => edge.to,
+            Leg::Operate { action } => {
+                assert_eq!(previous, action.stand);
+                continue;
+            }
         };
         assert!(
             filter
@@ -7811,6 +7830,7 @@ fn linked_battle_mage_hunts_on_the_raw_plane_used_by_routes() {
             .iter()
             .any(|&cell| { table.at(cell).any(|index| table.key(index) == mage) }),
         Leg::Transport { edge } => table.at(edge.to).any(|index| table.key(index) == mage),
+        Leg::Operate { .. } => false,
     }));
     assert!(matches!(
         find_with(&world.collision, &world.graph, from, to, opts, &state),
@@ -8928,7 +8948,7 @@ fn partition_action_trace_preserves_full_i32_coordinates_and_all_step_kinds() {
             return_tile: destination,
         }),
     };
-    let route = super::drive_to_completion(trace.materialize(&graph))
+    let route = super::drive_to_completion(trace.materialize(&graph, 6))
         .expect("lossless action trace materializes");
     assert_eq!(
         &*route.walk_tiles,
@@ -8949,7 +8969,7 @@ fn partition_action_trace_preserves_full_i32_coordinates_and_all_step_kinds() {
         .cursor(&graph)
         .filter_map(|leg| match leg {
             super::CompactRouteLeg::Transport(step) => Some(step.actual_to()),
-            super::CompactRouteLeg::Walk(_) => None,
+            super::CompactRouteLeg::Walk(_) | super::CompactRouteLeg::Operate(_) => None,
         })
         .collect();
     assert_eq!(landings, [after_relative, after_teleport, destination]);

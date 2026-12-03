@@ -83,9 +83,14 @@ const BANK_STEP_ATTEMPTS: u32 = 32;
 fn legacy_route_tile(route: &Route, index: u16) -> Option<WorldTile> {
     let target = usize::from(index);
     let mut offset = 0usize;
+    let mut operated_stand = None;
     for (leg_index, leg) in route.legs.iter().enumerate() {
         match leg {
             Leg::Walk { tiles } => {
+                let skip = operated_stand
+                    .take()
+                    .is_some_and(|stand| tiles.first() == Some(&stand));
+                let tiles = &tiles[usize::from(skip)..];
                 if target >= offset {
                     if let Some(tile) = tiles.get(target - offset) {
                         return Some(*tile);
@@ -104,6 +109,18 @@ fn legacy_route_tile(route: &Route, index: u16) -> Option<WorldTile> {
                 if !attached {
                     if offset == target {
                         return Some(takeoff);
+                    }
+                    offset = offset.checked_add(1)?;
+                }
+            }
+            Leg::Operate { action } => {
+                operated_stand = Some(action.stand);
+                let attached = leg_index.checked_sub(1).is_some_and(|previous| {
+                    matches!(&route.legs[previous], Leg::Walk { tiles } if tiles.last() == Some(&action.stand))
+                });
+                if !attached {
+                    if offset == target {
+                        return Some(action.stand);
                     }
                     offset = offset.checked_add(1)?;
                 }
@@ -1799,6 +1816,7 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
                                 || !walk_door(edge.loc_id, edge.at, edge.option)
                                 || !in_walk_ground(edge.to)
                         }
+                        Leg::Operate { .. } => true,
                     })
                 } else {
                     !route.view().is_some_and(|view| {

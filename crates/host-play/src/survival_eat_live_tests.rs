@@ -815,7 +815,8 @@ fn route_sample(play: &super::Play, account: &str) -> Option<RouteSample> {
                 .iter()
                 .map(|leg| match leg {
                     nav_planner::router::Leg::Walk { tiles } => tiles.len(),
-                    nav_planner::router::Leg::Transport { .. } => 0,
+                    nav_planner::router::Leg::Transport { .. }
+                    | nav_planner::router::Leg::Operate { .. } => 0,
                 })
                 .sum(),
         ),
@@ -824,7 +825,8 @@ fn route_sample(play: &super::Play, account: &str) -> Option<RouteSample> {
             view.legs()
                 .map(|leg| match leg {
                     nav_planner::contract::LegView::Walk(tiles) => tiles.len(),
-                    nav_planner::contract::LegView::Transport(_) => 0,
+                    nav_planner::contract::LegView::Transport(_)
+                    | nav_planner::contract::LegView::Operate(_) => 0,
                 })
                 .sum(),
         ),

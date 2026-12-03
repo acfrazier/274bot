@@ -291,6 +291,7 @@ pub fn measures_captured_native_bank_pick_cpu() {
         map_members: captured["map_members"].as_bool().expect("map_members bool"),
         establishable: None,
         quest_evidence: None,
+        loc_state: None,
     };
     let [x, z, level]: [i32; 3] =
         serde_json::from_value(capture["from"].clone()).expect("decode from tile");

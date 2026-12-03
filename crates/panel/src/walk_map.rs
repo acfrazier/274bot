@@ -502,7 +502,12 @@ impl WalkMapRenderer {
             reach,
             ..
         } = paint;
-        let PoiMarkers { sel, here, dest } = markers;
+        let PoiMarkers {
+            sel,
+            here,
+            dest,
+            operates,
+        } = markers;
         let mut gpu = gpu;
         // Route is vector-drawn; overlay must not depend on bot movement.
         self.sync_open(
@@ -561,6 +566,23 @@ impl WalkMapRenderer {
         }
         self.draw_pois(&draw, origin, size, view, sel, here);
         draw_route(&draw, origin, size, view, path, colors);
+        let mut count = 0;
+        for &(_, loc) in operates {
+            let (x, z) = (f64::from(loc.x) + 0.5, f64::from(loc.z) + 0.5);
+            if loc.level != i32::from(view.plane)
+                || !(view.west..=view.east).contains(&x)
+                || !(view.south..=view.north).contains(&z)
+            {
+                continue;
+            }
+            let [x, y] = canvas_point(view, origin, size, x, z);
+            draw.add_rect([x - 3.0, y - 3.0], [x + 3.0, y + 3.0], ACCENT)
+                .build();
+            count += 1;
+            if count == MAX_SYMBOLS {
+                break;
+            }
+        }
         if let Some(dest) = dest {
             draw_dest_marker(&draw, origin, size, view, dest, colors);
         }
@@ -1838,12 +1860,13 @@ pub struct MapCanvas {
     pub view: View,
 }
 
-/// The selection, bot position and destination tiles drawn over the map.
+/// Selection, position, destination, and stationary actions drawn over the map.
 #[derive(Clone, Copy)]
-pub struct PoiMarkers {
+pub struct PoiMarkers<'a> {
     pub sel: Option<Tile>,
     pub here: Option<Tile>,
     pub dest: Option<Tile>,
+    pub operates: &'a [(usize, WorldTile)],
 }
 
 /// Map a world point onto the canvas using the view's world span, not physical

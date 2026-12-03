@@ -87,6 +87,7 @@ pub(super) fn lever_edges(
             };
             for to in &tos {
                 graph.edges.push(TransportEdge {
+                    extra: None,
                     takeoff: None,
                     worn_all_req: Vec::new(),
                     forbidden_held: Vec::new(),

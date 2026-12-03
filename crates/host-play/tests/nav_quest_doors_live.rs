@@ -2162,6 +2162,12 @@ fn run_phoenix_native_and_crossing(
                     "at": edge.at,
                     "to": edge.to,
                 }),
+                Leg::Operate { action } => json!({
+                    "kind": "operate",
+                    "loc_id": action.loc_id,
+                    "at": action.at,
+                    "stand": action.stand,
+                }),
             }).collect::<Vec<_>>(),
         });
         detail["plan"] = plan;

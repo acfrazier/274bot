@@ -49,6 +49,33 @@ const FIXTURE_BANK_SIZE: i32 = 64;
 /// threats retain priority over local-source candidates.
 pub const MAX_PROJECTILES_PER_SNAPSHOT: usize = 32;
 
+const REPLAY_ZONE_SIDE: usize = 13;
+const REPLAY_ZONE_WORDS: usize = 3;
+
+#[derive(Default)]
+struct LocObservation {
+    replay_complete: [u64; REPLAY_ZONE_WORDS],
+    unsettled_slots: Vec<(WorldTile, LocLayer)>,
+}
+
+fn scene_zone_bit(scene: &SceneView, tile: WorldTile) -> Option<(usize, u64)> {
+    if !scene.available || tile.level != scene.level || scene.width <= 0 || scene.height <= 0 {
+        return None;
+    }
+    let x = i64::from(tile.x) - i64::from(scene.base_x);
+    let z = i64::from(tile.z) - i64::from(scene.base_z);
+    if x < 0 || z < 0 || x >= i64::from(scene.width) || z >= i64::from(scene.height) {
+        return None;
+    }
+    let zone_x = (x / 8) as usize;
+    let zone_z = (z / 8) as usize;
+    if zone_x >= REPLAY_ZONE_SIDE || zone_z >= REPLAY_ZONE_SIDE {
+        return None;
+    }
+    let bit = zone_x * REPLAY_ZONE_SIDE + zone_z;
+    Some((bit / 64, 1u64 << (bit % 64)))
+}
+
 /// Generation-stamped read model with cheap local-state refreshes.
 /// Family reads borrow their caches without allocating.
 /// Serializes to the whole-window shot sidecar JSON (the terminal state).
@@ -133,6 +160,10 @@ pub struct GameSnapshot {
     /// Placed locs from the last loc rebuild (sweeps the sim world's four
     /// layers at `minusedlevel`).
     loc: Vec<LocView>,
+    /// Replay-complete scene zones and loc slots still waiting in the client.
+    /// The queue is read anew on every drain, independently of loc geometry.
+    #[serde(skip)]
+    loc_observation: LocObservation,
     /// Ground-object stacks from the last ground-item rebuild.
     ground_item: Vec<GroundItemView>,
     /// The built scene's collision grid from the last scene rebuild.
@@ -404,6 +435,7 @@ impl Default for GameSnapshot {
             scene_state: 0,
             attached: false,
             loc: Vec::new(),
+            loc_observation: LocObservation::default(),
             ground_item: Vec::new(),
             scene: SceneView::default(),
             projection_scene: ProjectionSceneView::default(),
@@ -554,6 +586,24 @@ impl GameSnapshot {
     /// Offline fixture observation of the decoded player's absolute world tile.
     pub fn seed_tile(&mut self, tile: WorldTile) {
         self.tile = Some((tile.x, tile.z, tile.level));
+    }
+
+    /// Offline fixture seed for replay completion and queued loc changes.
+    #[cfg(feature = "test-support")]
+    pub fn seed_loc_observation(
+        &mut self,
+        replay_complete: &[WorldTile],
+        unsettled: &[(WorldTile, LocLayer)],
+    ) {
+        self.loc_observation.replay_complete = [0; REPLAY_ZONE_WORDS];
+        for &tile in replay_complete {
+            if let Some((word, mask)) = scene_zone_bit(&self.scene, tile) {
+                self.loc_observation.replay_complete[word] |= mask;
+            }
+        }
+        let slots = &mut self.loc_observation.unsettled_slots;
+        slots.clear();
+        slots.extend_from_slice(unsettled);
     }
 
     pub fn seed_quest_statuses(&mut self, rows: Vec<QuestStatusView>, available: bool) {
@@ -1012,6 +1062,7 @@ impl GameSnapshot {
         dirty |= self.rebuild_family(client, Family::Chat);
         dirty |= self.rebuild_family(client, Family::Scene);
         dirty |= self.rebuild_family(client, Family::Loc);
+        self.publish_loc_observation(client);
         self.loc_bits_prelude = None;
         dirty |= self.rebuild_family(client, Family::GroundItem);
         dirty |= self.rebuild_family(client, Family::Iface);
@@ -1044,6 +1095,39 @@ impl GameSnapshot {
         self.gens.invalidations = client.gens.invalidations;
         self.native_menu_scope_published = true;
         dirty
+    }
+
+    fn publish_loc_observation(&mut self, client: &Client) {
+        self.loc_observation.replay_complete = if client.ingame && client.scene_state == 2 {
+            client.zone_replay_complete_zones()
+        } else {
+            [0; REPLAY_ZONE_WORDS]
+        };
+        let slots = &mut self.loc_observation.unsettled_slots;
+        slots.clear();
+        if !client.ingame {
+            return;
+        }
+        client.loc_changes.for_each(|change| {
+            if change.start_time == -1 && change.end_time == -1 {
+                return;
+            }
+            let layer = match change.layer {
+                client::dash3d::LocLayer::WALL => LocLayer::Wall,
+                client::dash3d::LocLayer::WALL_DECOR => LocLayer::WallDecoration,
+                client::dash3d::LocLayer::GROUND => LocLayer::Ground,
+                client::dash3d::LocLayer::GROUND_DECOR => LocLayer::GroundDecoration,
+                _ => return,
+            };
+            slots.push((
+                WorldTile {
+                    x: client.map_build_base_x + change.x,
+                    z: client.map_build_base_z + change.z,
+                    level: change.level,
+                },
+                layer,
+            ));
+        });
     }
 
     /// NPC views from the last npc rebuild, in `npc_ids` order (not sorted
@@ -1162,6 +1246,58 @@ impl GameSnapshot {
     /// player-family rebuild.
     pub fn tile(&self) -> Option<(i32, i32, i32)> {
         self.tile
+    }
+
+    /// Whether this scene-level tile's zone has completed its revision-289
+    /// reset/replay interval in the latest drain.
+    pub fn zone_replay_complete(&self, tile: WorldTile) -> bool {
+        if !self.ingame || self.scene_state != 2 {
+            return false;
+        }
+        let Some((word, mask)) = scene_zone_bit(&self.scene, tile) else {
+            return false;
+        };
+        self.loc_observation.replay_complete[word] & mask != 0
+    }
+
+    /// Whether the scene-level tile falls in the server's current active set:
+    /// within three zones of the player and six zones of the build center.
+    pub fn tile_in_active_zones(&self, tile: WorldTile) -> bool {
+        if !self.ingame || self.scene_state != 2 || scene_zone_bit(&self.scene, tile).is_none() {
+            return false;
+        }
+        let Some((player_x, player_z, player_level)) = self.tile else {
+            return false;
+        };
+        if player_level != tile.level
+            || scene_zone_bit(
+                &self.scene,
+                WorldTile {
+                    x: player_x,
+                    z: player_z,
+                    level: player_level,
+                },
+            )
+            .is_none()
+        {
+            return false;
+        }
+        let in_active_axis = |tile: i32, player: i32, base: i32| {
+            let tile_zone = i64::from(tile).div_euclid(8);
+            let player_zone = i64::from(player).div_euclid(8);
+            let center_zone = i64::from(base).div_euclid(8) + 6;
+            (tile_zone - player_zone).abs() <= 3 && (tile_zone - center_zone).abs() <= 6
+        };
+        in_active_axis(tile.x, player_x, self.scene.base_x)
+            && in_active_axis(tile.z, player_z, self.scene.base_z)
+    }
+
+    /// Whether no queued client change remains for this exact world slot.
+    pub fn loc_slot_settled(&self, tile: WorldTile, layer: LocLayer) -> bool {
+        !self
+            .loc_observation
+            .unsettled_slots
+            .contains(&(tile, layer))
     }
 
     /// The local player's slot (`Client.self_slot`) from the last
@@ -1528,5 +1664,14 @@ impl GameSnapshot {
     /// The selected side tab from the last modals rebuild.
     pub fn active_side_tab(&self) -> i32 {
         self.active_side_tab
+    }
+}
+#[cfg(test)]
+mod loc_observation_layout_tests {
+    use super::LocObservation;
+
+    #[test]
+    fn loc_observation_uses_one_bitset_and_one_reused_vec() {
+        assert_eq!(std::mem::size_of::<LocObservation>(), 48);
     }
 }

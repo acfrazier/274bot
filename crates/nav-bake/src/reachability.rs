@@ -1155,6 +1155,7 @@ mod closure_tests {
 
     fn door(at: i32, to: i32) -> TransportEdge {
         TransportEdge {
+            extra: None,
             takeoff: None,
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),

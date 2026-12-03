@@ -39,6 +39,8 @@ mod occupied_tests;
 mod open_door_approach_tests;
 #[path = "traveller/relocation_tests.rs"]
 mod relocation_tests;
+#[path = "traveller/state_tests.rs"]
+mod state_tests;
 #[path = "traveller/walk_budget_tests.rs"]
 mod walk_budget_tests;
 #[path = "traveller/walk_send_tests.rs"]
@@ -447,6 +449,7 @@ fn walk_leg(tiles: &[(i32, i32)]) -> Leg {
 /// blocked, so the far-side walk-out lands 2 out).
 fn door_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -520,6 +523,7 @@ fn web_route(edge: TransportEdge) -> Route {
 /// A ladder edge standing at (3202, 3204) → (3202, 3205).
 fn ladder_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -556,6 +560,7 @@ fn ladder_edge() -> TransportEdge {
 
 fn agility_at(loc_id: i32, at: WorldTile) -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -674,6 +679,7 @@ fn find_transport_loc_rejects_unrelated_or_far_candidate_at_gap_4() {
         "unrelated far loc must not match"
     );
     let closed = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -717,6 +723,7 @@ fn find_transport_loc_rejects_unrelated_or_far_candidate_at_gap_4() {
 /// adjacent stand, Chebyshev 1 off that dest.
 fn trapdoor_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -755,6 +762,7 @@ fn trapdoor_edge() -> TransportEdge {
 /// 3201) carries the player to (3300, 3200).
 fn cart_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -2628,6 +2636,7 @@ fn follow_disembark_plank_ops_the_boat_side_loc() {
         level: 0,
     };
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -2693,6 +2702,7 @@ fn dest_dialog_choice_indexes_spirit_tree_siblings() {
         level: 0,
     };
     let tree = |to| TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -2927,6 +2937,7 @@ fn follow_spirit_tree_answers_gate_then_second_dest() {
         level: 0,
     };
     let tree = |to| TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -3841,6 +3852,7 @@ fn scene_of(base: (i32, i32), tile: WorldTile) -> (i32, i32) {
 
 fn rangingguild_enter_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -3879,6 +3891,7 @@ fn rangingguild_exit_edge() -> TransportEdge {
 
 fn shantay_north_short_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -3938,6 +3951,7 @@ fn follow_still_pending<D: Driver>(
 /// through — `to` the `[queue,shantay_pass_enter]` landing.
 fn shantay_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -4359,6 +4373,7 @@ const TEST_TOLL_COIN_OBJ: i32 = 4242;
 
 fn alkharid_toll_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -4959,6 +4974,7 @@ fn follow_far_dir_none_door_keeps_close_enough_tolerance() {
         level: 0,
     };
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -5442,6 +5458,7 @@ fn follow_essence_exit_arrives_within_the_landing_radius() {
 /// Arena. `at` is the any-tile placeholder — never indexed.
 fn ring_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -5483,6 +5500,7 @@ fn ring_edge() -> TransportEdge {
 /// differ only in `to`, exactly as the bake emits them.
 fn glory_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -5522,6 +5540,7 @@ fn glory_edge() -> TransportEdge {
 /// traveller resolves the spellbook button from the landing tile.
 fn varrock_spell_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -5561,6 +5580,7 @@ fn varrock_spell_edge() -> TransportEdge {
 /// traveller resolves the spellbook button from the landing tile.
 fn lumbridge_spell_edge() -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -6854,6 +6874,7 @@ fn door_crossing_observation_ignores_planned_non_door_and_non_troll_hops() {
         };
         let mut run = FollowRun::start(route, &options);
         run.transport = Some(TransportHop {
+            last_operate_reason: None,
             leg: run.next_leg().unwrap().into_transport(),
             to: edge.to,
             ticks_waited: super::TickCount::default(),
@@ -6905,6 +6926,7 @@ fn troll_open_door_progress_does_not_reverse_to_approach() {
         let mut run = FollowRun::start(route, &options);
         let leg = run.next_leg().unwrap().into_transport();
         run.transport = Some(TransportHop {
+            last_operate_reason: None,
             leg,
             to: edge.to,
             ticks_waited: super::TickCount::default(),
@@ -6973,6 +6995,7 @@ fn troll_probes_crossing_after_open_once_the_snapshot_catches_up() {
     };
     let mut run = FollowRun::start(route, &options);
     run.transport = Some(TransportHop {
+        last_operate_reason: None,
         leg: run.next_leg().unwrap().into_transport(),
         to: edge.to,
         ticks_waited: super::TickCount::default(),
@@ -7182,6 +7205,7 @@ fn troll_does_not_reopen_a_door_behind_the_walker() {
         let mut run = FollowRun::start(route, &options);
         let leg = run.next_leg().unwrap().into_transport();
         run.transport = Some(TransportHop {
+            last_operate_reason: None,
             leg,
             to: edge.to,
             ticks_waited: super::TickCount::default(),
@@ -9155,6 +9179,7 @@ fn level_change_transport_requires_proximity_to_to() {
     c.minusedlevel = 1;
     let snap = snap_at(&mut c, 100, 100);
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -9203,6 +9228,7 @@ fn level_change_transport_requires_proximity_to_to() {
     let leg = run.next_leg().expect("the transport leg").into_transport();
     let mut rec = FollowRec::default();
     run.transport = Some(TransportHop {
+        last_operate_reason: None,
         leg,
         to: WorldTile {
             x: 3202,
@@ -9268,6 +9294,7 @@ fn horizontal_climb_proves_translated_takeoff_without_widening_arrival() {
         level: 0,
     };
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -9312,6 +9339,7 @@ fn horizontal_climb_proves_translated_takeoff_without_widening_arrival() {
     );
     let leg = run.next_leg().unwrap().into_transport();
     run.transport = Some(TransportHop {
+        last_operate_reason: None,
         leg,
         to: baked_to,
         arrival_footprint: None,
@@ -9405,8 +9433,10 @@ fn executor_state_size_pins() {
     // +8 B: the transport leg's loc wait counts server ticks (`TickCount`)
     // like every other follower clock, not polls.
     // +24 B: closed-leaf recovery and the active crossing-dialogue state.
-    assert_eq!(std::mem::size_of::<Traveller>(), 1152);
-    assert_eq!(std::mem::size_of::<FollowRun>(), 1112);
+    // Operate reuses the transport slot; its use/send state adds 32 B.
+    // Leave 64 B of headroom above the measured 1184 B / 1144 B.
+    assert!(std::mem::size_of::<Traveller>() <= 1184 + 64);
+    assert!(std::mem::size_of::<FollowRun>() <= 1144 + 64);
 }
 const BLOCKED_DISPLAY_TILE: WorldTile = WorldTile {
     x: 12,

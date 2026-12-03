@@ -79,7 +79,7 @@ fn follow_refuses_newly_held_exclusion_before_transport_send() {
     let route = exclusion_route(true, false);
     let edge = match &route.legs[0] {
         Leg::Transport { edge } => edge.as_ref(),
-        Leg::Walk { .. } => unreachable!(),
+        Leg::Walk { .. } | Leg::Operate { .. } => unreachable!(),
     };
     let entrance = edge.at;
     let mut snap = snap_at(&mut c, 2, 1);
@@ -132,7 +132,7 @@ fn follow_refuses_newly_worn_exclusion_before_transport_send() {
     let route = exclusion_route(false, true);
     let edge = match &route.legs[0] {
         Leg::Transport { edge } => edge.as_ref(),
-        Leg::Walk { .. } => unreachable!(),
+        Leg::Walk { .. } | Leg::Operate { .. } => unreachable!(),
     };
     let entrance = edge.at;
     let mut snap = snap_at(&mut c, 2, 1);
@@ -183,7 +183,7 @@ fn follow_refuses_unknown_inventory_instead_of_assuming_empty() {
     let route = exclusion_route(true, false);
     let edge = match &route.legs[0] {
         Leg::Transport { edge } => edge.as_ref(),
-        Leg::Walk { .. } => unreachable!(),
+        Leg::Walk { .. } | Leg::Operate { .. } => unreachable!(),
     };
     let entrance = edge.at;
     let snap = snap_at(&mut c, 2, 1);
@@ -213,7 +213,7 @@ fn follow_refuses_unknown_equipment_instead_of_assuming_empty() {
     let route = exclusion_route(false, true);
     let edge = match &route.legs[0] {
         Leg::Transport { edge } => edge.as_ref(),
-        Leg::Walk { .. } => unreachable!(),
+        Leg::Walk { .. } | Leg::Operate { .. } => unreachable!(),
     };
     let entrance = edge.at;
     let snap = snap_at(&mut c, 2, 1);
@@ -244,7 +244,7 @@ fn follow_allows_observed_empty_exclusions_to_send_transport() {
     let route = exclusion_route(true, true);
     let edge = match &route.legs[0] {
         Leg::Transport { edge } => edge.as_ref(),
-        Leg::Walk { .. } => unreachable!(),
+        Leg::Walk { .. } | Leg::Operate { .. } => unreachable!(),
     };
     let snap = snap_at(&mut c, 2, 3);
     assert_eq!(

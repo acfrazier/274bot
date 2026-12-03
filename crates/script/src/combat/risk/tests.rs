@@ -107,6 +107,50 @@ fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
     )
 }
 
+#[test]
+fn operate_holds_at_the_stand_then_exposes_every_walk_tile() {
+    use nav_planner::transport::{OperateAction, StateVar, StateVarId};
+
+    let (world, mut route) = fixture(&[], false, 104);
+    let stand = tile(101);
+    route.legs = vec![
+        Leg::Walk {
+            tiles: vec![tile(100), stand],
+        },
+        Leg::Operate {
+            action: Box::new(OperateAction {
+                loc_id: 44,
+                option: 1,
+                at: tile(99),
+                layer: api::snapshot::LocLayer::Ground,
+                stand,
+                ticks: 3,
+                var: StateVarId(0),
+                spec: Arc::new(StateVar {
+                    values: Box::new([]),
+                }),
+                from: 0,
+                to: 1,
+                life: 90,
+            }),
+        },
+        Leg::Walk {
+            tiles: (101..=104).map(tile).collect(),
+        },
+    ];
+    let path = geometry::RoutePath::new(producer::route_view(&world, &route).unwrap()).unwrap();
+    assert_eq!(path.len(), 5);
+    let visited: Vec<_> = (0..5)
+        .map(|index| path.point(index).unwrap().tile)
+        .collect();
+    assert_eq!(visited, (100..=104).map(tile).collect::<Vec<_>>());
+    let point = path.point(1).unwrap();
+    assert_eq!(point.hold_ticks, 3);
+    assert_eq!(path.point(2).unwrap().tick, point.tick + point.duration);
+    assert_eq!(path.exposure_ticks(1, 1).unwrap(), 5);
+    assert_eq!(path.distance(1, 4).unwrap(), 6);
+}
+
 fn input(poison: PoisonState) -> RiskInput {
     let mut input = RiskInput::default();
     input.tick = 1_000;

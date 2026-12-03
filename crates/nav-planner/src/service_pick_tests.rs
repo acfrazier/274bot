@@ -160,6 +160,7 @@ fn air_pick_ranks_borrowed_candidates_without_allocating() {
 
 fn transport_to(from: WorldTile, to: WorldTile) -> crate::transport::TransportGraphBuilder {
     let edge = TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

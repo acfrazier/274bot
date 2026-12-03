@@ -87,6 +87,7 @@ fn load_pack_path_round_trips_a_world() {
     };
     let mut graph = TransportGraph::default();
     graph.edges.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -171,6 +172,7 @@ fn world_round_trips_the_teleport_layer_off_the_default_find() {
     };
     let mut graph = TransportGraph::default();
     graph.teleports.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

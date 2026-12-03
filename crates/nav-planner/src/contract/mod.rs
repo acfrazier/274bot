@@ -38,7 +38,7 @@ pub use envelope::{
 pub use reachability::{
     BoundComponentKey, LocPlacementKey, LocStandView, ReachabilityError, ReachabilityView,
 };
-pub use route::{LegView, RoutePlanLease, RouteView};
+pub use route::{LegView, OperateView, RoutePlanLease, RouteView};
 pub use transport::TransportView;
 pub use zones::{
     BoundZoneExempt, BoundZoneKey, MultiwayView, WildernessView, ZoneKindView, ZoneTableView,
@@ -355,6 +355,7 @@ mod search_graph_envelope_tests {
     fn envelope_counts_graph_edges_and_teleports() {
         let mut graph = crate::transport::TransportGraphBuilder::default();
         graph.edges.push(crate::transport::TransportEdge {
+            extra: None,
             takeoff: None,
             worn_all_req: Vec::new(),
             forbidden_held: Vec::new(),

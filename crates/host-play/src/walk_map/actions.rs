@@ -525,7 +525,8 @@ impl fmt::Display for WalkOutcome<'_> {
             .iter()
             .map(|leg| match leg {
                 nav_planner::router::Leg::Walk { tiles } => tiles.len().saturating_sub(1),
-                nav_planner::router::Leg::Transport { .. } => 0,
+                nav_planner::router::Leg::Transport { .. }
+                | nav_planner::router::Leg::Operate { .. } => 0,
             })
             .sum();
         write!(
@@ -535,14 +536,20 @@ impl fmt::Display for WalkOutcome<'_> {
         )?;
         let mut separator = "";
         for leg in &route.legs {
-            if let nav_planner::router::Leg::Transport { edge } = leg {
-                write!(
+            match leg {
+                Leg::Walk { .. } => continue,
+                Leg::Transport { edge } => write!(
                     f,
                     "{separator}{:?}:{}@({},{},{})",
                     edge.kind, edge.loc_id, edge.at.x, edge.at.z, edge.at.level
-                )?;
-                separator = ",";
+                )?,
+                Leg::Operate { action } => write!(
+                    f,
+                    "{separator}Operate:{}@({},{},{})",
+                    action.loc_id, action.at.x, action.at.z, action.at.level
+                )?,
             }
+            separator = ",";
         }
         write!(
             f,
@@ -755,15 +762,10 @@ struct TerminalTransport<'a> {
 }
 impl fmt::Display for TerminalTransport<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self
-            .leg
-            .and_then(|index| self.route.legs.get(index))
-            .and_then(|leg| match leg {
-                Leg::Transport { edge } => Some(edge),
-                Leg::Walk { .. } => None,
-            }) {
-            Some(edge) => write!(f, "{:?}:{}", edge.kind, edge.loc_id),
-            None => f.write_str("-"),
+        match self.leg.and_then(|index| self.route.legs.get(index)) {
+            Some(Leg::Transport { edge }) => write!(f, "{:?}:{}", edge.kind, edge.loc_id),
+            Some(Leg::Operate { action }) => write!(f, "Operate:{}", action.loc_id),
+            Some(Leg::Walk { .. }) | None => f.write_str("-"),
         }
     }
 }
@@ -1884,4 +1886,87 @@ pub(super) fn teleport_command(t: Tile) -> Result<String, ActionError> {
         return Err(ActionError::InvalidCoordinates);
     }
     Ok(api::interact::tele_args(t.level, t.x, t.z))
+}
+
+#[cfg(test)]
+mod operate_receipt_tests {
+    use super::*;
+    use api::snapshot::LocLayer;
+    use nav_planner::transport::{
+        OperateAction, Probe, SlotContent, StateValue, StateVar, StateVarId,
+    };
+    use script::combat::risk::{PoisonTest, RouteAssessment, Verdict};
+
+    #[test]
+    fn manual_walk_receipt_names_the_operated_loc_without_counting_a_step() {
+        let stand = WorldTile {
+            x: 3200,
+            z: 3200,
+            level: 0,
+        };
+        let lever = WorldTile { z: 3199, ..stand };
+        let gate = WorldTile { x: 3201, ..stand };
+        let dest = WorldTile { x: 3202, ..stand };
+        let spec = Arc::new(StateVar {
+            values: [SlotContent::Loc(42), SlotContent::Empty]
+                .map(|content| StateValue {
+                    probes: Box::new([Probe {
+                        tile: gate,
+                        layer: LocLayer::Wall,
+                        content,
+                    }]),
+                })
+                .into(),
+        });
+        let route = Route {
+            legs: vec![
+                Leg::Operate {
+                    action: Box::new(OperateAction {
+                        loc_id: 99,
+                        option: 1,
+                        at: lever,
+                        layer: LocLayer::Ground,
+                        stand,
+                        ticks: 3,
+                        var: StateVarId(0),
+                        spec,
+                        from: 0,
+                        to: 1,
+                        life: 20,
+                    }),
+                },
+                Leg::Walk {
+                    tiles: vec![stand, gate, dest],
+                },
+            ],
+            dest,
+            ticks: 4.0,
+        };
+        let assessment = Arc::new(RouteAssessment {
+            verdict: Verdict::Survivable,
+            plan: Default::default(),
+            crossings: Box::default(),
+            more: 0,
+            supplies: Box::default(),
+            hp_after: 10,
+            volley: 0,
+            bound: 0.0,
+            poison: Default::default(),
+            poison_test: PoisonTest::NotNeeded,
+            input: RiskInput::default(),
+            generation: 1,
+            reason: Arc::from("no danger"),
+        });
+        let path = crate::walk_plan::RoutePath::legacy(Arc::new(route.clone()));
+        assert_eq!(path.first_tile(), Some(stand));
+        let outcome = Ok(WalkActionOutcome::Walking(WalkRoute {
+            route,
+            assessment,
+            generation: 1,
+        }));
+        assert_eq!(
+            WalkOutcome(&outcome).to_string(),
+            "success legs=2 walk_steps=2 transports=[Operate:99@(3200,3199,0)] risk=Survivable reason=no danger",
+        );
+    }
 }

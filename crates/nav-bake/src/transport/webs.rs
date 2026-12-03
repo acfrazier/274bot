@@ -49,6 +49,7 @@ pub(super) fn web_edges(
                 continue;
             };
             graph.edges.push(TransportEdge {
+                extra: None,
                 takeoff: None,
                 worn_all_req: Vec::new(),
                 forbidden_held: Vec::new(),
@@ -75,6 +76,7 @@ pub(super) fn web_edges(
             });
             if !slash_blades.is_empty() {
                 graph.edges.push(TransportEdge {
+                    extra: None,
                     takeoff: None,
                     worn_all_req: Vec::new(),
                     forbidden_held: Vec::new(),

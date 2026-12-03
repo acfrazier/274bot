@@ -40,14 +40,16 @@ impl<'a> RoutePath<'a> {
         }
         let mut len = 0usize;
         let mut ticks = 0i32;
-        for (leg, row) in view.legs().enumerate() {
+        for row in projected_legs(view) {
             let (n, t) = match row {
-                LegView::Walk(tiles) => (tiles.len(), walk_ticks(tiles.len())?),
-                LegView::Transport(hop) => {
-                    if hop.ticks() < 0 {
+                PathLeg::Walk(tiles) => (tiles.len(), walk_ticks(tiles.len())?),
+                PathLeg::Hold {
+                    ticks, attached, ..
+                } => {
+                    if ticks < 0 {
                         return Err(UnknownWhy::Overflow);
                     }
-                    (usize::from(!attached(view, leg)), hop.ticks())
+                    (usize::from(!attached), ticks)
                 }
             };
             len = len.checked_add(n).ok_or(UnknownWhy::Overflow)?;
@@ -74,21 +76,29 @@ impl<'a> RoutePath<'a> {
     pub fn point(self, index: u16) -> Option<RoutePoint> {
         let mut offset = 0usize;
         let mut tick = 0i32;
-        for (leg, row) in self.view.legs().enumerate() {
+        let mut legs = projected_legs(self.view).enumerate().peekable();
+        while let Some((leg, row)) = legs.next() {
             match row {
-                LegView::Walk(tiles) => {
+                PathLeg::Walk(tiles) => {
                     let local = usize::from(index).checked_sub(offset)?;
                     if local < tiles.len() {
                         let start = walk_ticks(local).ok()?;
                         let walk_duration = walk_ticks(local + 1).ok()? - start;
-                        let mut hold_ticks = 0;
-                        if local + 1 == tiles.len() {
-                            if let Ok(LegView::Transport(hop)) = self.view.leg(leg + 1) {
-                                if hop.effective_takeoff() == tiles[local] {
-                                    hold_ticks = hop.ticks();
-                                }
+                        let hold_ticks = if local + 1 == tiles.len() {
+                            match legs.peek() {
+                                Some((
+                                    _,
+                                    PathLeg::Hold {
+                                        ticks,
+                                        attached: true,
+                                        ..
+                                    },
+                                )) => *ticks,
+                                _ => 0,
                             }
-                        }
+                        } else {
+                            0
+                        };
                         return Some(RoutePoint {
                             tile: tiles[local],
                             leg: leg as u8,
@@ -100,20 +110,25 @@ impl<'a> RoutePath<'a> {
                     offset += tiles.len();
                     tick += walk_ticks(tiles.len()).ok()?;
                 }
-                LegView::Transport(hop) => {
-                    if !attached(self.view, leg) {
+                PathLeg::Hold {
+                    stand,
+                    ticks,
+                    attached,
+                    ..
+                } => {
+                    if !attached {
                         if offset == usize::from(index) {
                             return Some(RoutePoint {
-                                tile: hop.effective_takeoff(),
+                                tile: stand,
                                 leg: leg as u8,
                                 tick,
-                                duration: hop.ticks(),
-                                hold_ticks: hop.ticks(),
+                                duration: ticks,
+                                hold_ticks: ticks,
                             });
                         }
                         offset += 1;
                     }
-                    tick += hop.ticks();
+                    tick += ticks;
                 }
             }
         }
@@ -124,21 +139,17 @@ impl<'a> RoutePath<'a> {
         let (lo, hi) = (from.min(to), from.max(to));
         let mut cost = i32::from(hi - lo);
         let mut offset = 0usize;
-        for (leg, row) in self.view.legs().enumerate() {
+        for row in projected_legs(self.view) {
             match row {
-                LegView::Walk(tiles) => offset += tiles.len(),
-                LegView::Transport(hop) => {
-                    let takeoff = if attached(self.view, leg) {
-                        offset - 1
-                    } else {
-                        offset
-                    };
-                    if takeoff >= usize::from(lo) && takeoff < usize::from(hi) {
-                        cost = cost.checked_add(hop.ticks()).ok_or(UnknownWhy::Overflow)?;
+                PathLeg::Walk(tiles) => offset += tiles.len(),
+                PathLeg::Hold {
+                    ticks, attached, ..
+                } => {
+                    let takeoff = offset - usize::from(attached);
+                    if (usize::from(lo)..usize::from(hi)).contains(&takeoff) {
+                        cost = cost.checked_add(ticks).ok_or(UnknownWhy::Overflow)?;
                     }
-                    if !attached(self.view, leg) {
-                        offset += 1;
-                    }
+                    offset += usize::from(!attached);
                 }
             }
         }
@@ -146,23 +157,17 @@ impl<'a> RoutePath<'a> {
     }
     fn forward_on_foot(self, from: u16, to: u16) -> bool {
         let mut offset = 0usize;
-        for (leg, row) in self.view.legs().enumerate() {
+        for row in projected_legs(self.view) {
             match row {
-                LegView::Walk(tiles) => offset += tiles.len(),
-                LegView::Transport(hop) => {
-                    let takeoff = if attached(self.view, leg) {
-                        offset - 1
-                    } else {
-                        offset
-                    };
-                    if hop.kind() == TransportKind::Teleport
-                        && (usize::from(from)..usize::from(to)).contains(&takeoff)
-                    {
+                PathLeg::Walk(tiles) => offset += tiles.len(),
+                PathLeg::Hold {
+                    teleport, attached, ..
+                } => {
+                    let takeoff = offset - usize::from(attached);
+                    if teleport && (usize::from(from)..usize::from(to)).contains(&takeoff) {
                         return false;
                     }
-                    if !attached(self.view, leg) {
-                        offset += 1;
-                    }
+                    offset += usize::from(!attached);
                 }
             }
         }
@@ -177,27 +182,23 @@ impl<'a> RoutePath<'a> {
         let mut offset = 0usize;
         let mut walks = 0usize;
         let mut holds = 0i32;
-        for (leg, row) in self.view.legs().enumerate() {
+        for row in projected_legs(self.view) {
             match row {
-                LegView::Walk(tiles) => {
+                PathLeg::Walk(tiles) => {
                     let end = offset + tiles.len();
                     let lo = offset.max(usize::from(from));
                     let hi = end.min(usize::from(to) + 1);
                     walks += hi.saturating_sub(lo);
                     offset = end;
                 }
-                LegView::Transport(hop) => {
-                    let takeoff = if attached(self.view, leg) {
-                        offset - 1
-                    } else {
-                        offset
-                    };
+                PathLeg::Hold {
+                    ticks, attached, ..
+                } => {
+                    let takeoff = offset - usize::from(attached);
                     if (usize::from(from)..=usize::from(to)).contains(&takeoff) {
-                        holds = holds.checked_add(hop.ticks()).ok_or(UnknownWhy::Overflow)?;
+                        holds = holds.checked_add(ticks).ok_or(UnknownWhy::Overflow)?;
                     }
-                    if !attached(self.view, leg) {
-                        offset += 1;
-                    }
+                    offset += usize::from(!attached);
                 }
             }
         }
@@ -220,18 +221,41 @@ impl<'a> RoutePath<'a> {
         p.tick.checked_add(p.duration).ok_or(UnknownWhy::Overflow)
     }
 }
-/// A transport leg is attached when the preceding walk ends on its
-/// effective takeoff: the hop then charges its hold on that walk tile
-/// instead of occupying a route index of its own.
-pub(super) fn attached(view: RouteView<'_>, leg: usize) -> bool {
-    let Ok(LegView::Transport(hop)) = view.leg(leg) else {
-        return false;
-    };
-    leg.checked_sub(1)
-        .and_then(|previous| view.leg(previous).ok())
-        .is_some_and(|row| {
-            matches!(row, LegView::Walk(tiles) if tiles.last() == Some(&hop.effective_takeoff()))
-        })
+pub(super) enum PathLeg<'a> {
+    Walk(&'a [WorldTile]),
+    Hold {
+        stand: WorldTile,
+        ticks: i32,
+        attached: bool,
+        teleport: bool,
+    },
+}
+
+/// A hold attaches to the last point of the preceding walk when it ends on
+/// the stand. The baked walk after Operate starts on that same stand, so it
+/// contributes only its arrivals to the physical route indexes.
+pub(super) fn projected_legs(view: RouteView<'_>) -> impl Iterator<Item = PathLeg<'_>> {
+    let mut previous = None;
+    view.legs().map(move |row| {
+        let attached = |stand| {
+            matches!(previous, Some(LegView::Walk(tiles)) if tiles.last() == Some(&stand))
+        };
+        let result = match row {
+            LegView::Walk(tiles) => {
+                let skip = matches!(previous, Some(LegView::Operate(action)) if tiles.first() == Some(&action.stand()));
+                PathLeg::Walk(&tiles[usize::from(skip)..])
+            }
+            LegView::Transport(hop) => PathLeg::Hold {
+                stand: hop.effective_takeoff(), ticks: hop.ticks(),
+                attached: attached(hop.effective_takeoff()), teleport: hop.kind() == TransportKind::Teleport,
+            },
+            LegView::Operate(action) => PathLeg::Hold {
+                stand: action.stand(), ticks: action.ticks(), attached: attached(action.stand()), teleport: false,
+            },
+        };
+        previous = Some(row);
+        result
+    })
 }
 /// The conservative walking bound of `tiles` steps in ticks: `(3 * tiles + 1) / 2`.
 pub(crate) fn walk_ticks(tiles: usize) -> Result<i32, UnknownWhy> {

@@ -51,7 +51,7 @@ fn seers_street_walks_to_rock_crabs_on_foot() {
         .iter()
         .flat_map(|l| match l {
             Leg::Walk { tiles } => tiles.clone(),
-            Leg::Transport { .. } => vec![],
+            Leg::Transport { .. } | Leg::Operate { .. } => Vec::new(),
         })
         .collect();
     // No fake hop: every walked tile stays on plane 0 and the walk

@@ -826,6 +826,14 @@ fn route_value(sample: &RouteSample, world: &nav_planner::world::NavWorld) -> Op
                 "option": edge.option(),
                 "ticks": edge.ticks(),
             }),
+            nav_planner::contract::LegView::Operate(op) => json!({
+                "kind": "operate",
+                "at": op.anchor(),
+                "stand": op.stand(),
+                "loc_id": op.loc_id(),
+                "option": op.option(),
+                "ticks": op.ticks(),
+            }),
         })
         .collect::<Vec<_>>();
     Some(json!({

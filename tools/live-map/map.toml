@@ -1235,6 +1235,41 @@ cells = [
   "host.nav-arrival-tower-top-open|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_ARRIVAL_PACK=${NAV_PACK_289:?} NAV_ARRIVAL_SCENARIO=tower-top NAV_ARRIVAL_PRIME_TOWER_DOOR=1 ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact nav_arrival_live_tests::live_native_walk_arrival_retains_arrived_receipt --nocapture --test-threads=1",
 ]
 
+# The state-route fixture exercises the planner and traveller before packs
+# publish state rows. The snapshot cases replay packets across host drains.
+[[cover]]
+globs = [
+  "crates/nav-planner/src/contract/route.rs",
+  "crates/nav-planner/src/router/compact_result.rs",
+  "crates/nav-planner/src/router/state_routes_tests.rs",
+  "crates/nav-planner/src/transport/state.rs",
+  "crates/nav-planner/src/transport/state_tests.rs",
+]
+cells = [
+  "nav.state-route-headless|${ISOHOME:?} cargo test --locked -p nav-planner --features api/test-support --lib state_routes",
+  "nav.probe-observation-headless|${ISOHOME:?} cargo test --locked -p nav-planner --features api/test-support --lib transport::state",
+]
+
+[[cover]]
+globs = [
+  "crates/nav-executor/src/traveller/state_tests.rs",
+  "crates/nav-executor/src/traveller/route_parity_tests.rs",
+  "crates/nav-planner/src/test_support/state_route.rs",
+]
+cells = [
+  "nav.state-route-execution-headless|${ISOHOME:?} cargo test --locked -p nav-executor --lib state_tests",
+]
+
+[[cover]]
+globs = [
+  "crates/host/tests/snapshot_replay_publication.rs",
+  "vendor/fr-client-rust/crates/client/tests/revision_289_replay_observation.rs",
+]
+cells = [
+  "host.loc-observation-headless|${ISOHOME:?} cargo test --locked -p host --features test-support --test snapshot_replay_publication",
+  "client.zone-replay-headless|${ISOHOME:?} cargo test --locked --manifest-path vendor/fr-client-rust/Cargo.toml -p client --test revision_289_replay_observation",
+]
+
 [[cover]]
 globs = ["crates/nav-planner/src/transport.rs", "crates/nav-planner/src/transport/**", "crates/nav-executor/src/traveller.rs", "crates/nav-executor/src/traveller/transport_hop.rs"]
 cells = [

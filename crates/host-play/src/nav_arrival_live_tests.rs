@@ -2019,6 +2019,14 @@ fn route_json(sample: Option<&RouteSample>, world: Option<&nav_planner::world::N
                 "option": edge.option(),
                 "ticks": edge.ticks(),
             }),
+            nav_planner::contract::LegView::Operate(action) => json!({
+                "kind": "operate",
+                "at": action.anchor(),
+                "stand": action.stand(),
+                "loc_id": action.loc_id(),
+                "option": action.option(),
+                "ticks": action.ticks(),
+            }),
         })
         .collect::<Vec<_>>();
     json!({

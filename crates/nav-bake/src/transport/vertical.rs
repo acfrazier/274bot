@@ -605,6 +605,7 @@ fn resolve_ladder_stair_rules(
                         continue;
                     }
                     graph.edges.push(TransportEdge {
+                        extra: None,
                         takeoff: None,
                         worn_all_req: Vec::new(),
                         forbidden_held: Vec::new(),
@@ -786,6 +787,7 @@ pub(super) fn trapdoor_edges(
                 }
                 seen.insert(at);
                 graph.edges.push(TransportEdge {
+                    extra: None,
                     takeoff: None,
                     worn_all_req: Vec::new(),
                     forbidden_held: Vec::new(),
@@ -836,6 +838,7 @@ pub(super) fn trapdoor_edges(
                 continue;
             }
             graph.edges.push(TransportEdge {
+                extra: None,
                 takeoff: None,
                 worn_all_req: Vec::new(),
                 forbidden_held: Vec::new(),

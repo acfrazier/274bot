@@ -910,6 +910,7 @@ queue(shantay_pass_enter, 0, 0);
 
 fn members_check_edge(kind: TransportKind, loc_id: i32, option: i32) -> TransportEdge {
     TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -4525,7 +4526,8 @@ fn yanille_bank_reaches_dungeon_warriors_with_knife_and_agility() {
                 nav_planner::router::Leg::Transport { edge } => {
                     Some((edge.kind, edge.loc_id, edge.at, edge.to, edge.option))
                 }
-                nav_planner::router::Leg::Walk { .. } => None,
+                nav_planner::router::Leg::Walk { .. }
+                | nav_planner::router::Leg::Operate { .. } => None,
             })
             .collect();
         assert!(
@@ -9156,6 +9158,7 @@ fn producers_require_transmission_or_a_unique_completed_journal_proof() {
         "[grandtree]\ntext=The Grand Tree\n[blackarmgang]\ntext=Shield of Arrav\n",
     );
     let edge = |loc_id, id, min| TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),
@@ -9777,6 +9780,9 @@ fn teleport_takeoffs(
                     }
                 }
                 cur = edge.to;
+            }
+            nav_planner::router::Leg::Operate { action } => {
+                assert_eq!(cur, action.stand);
             }
         }
     }

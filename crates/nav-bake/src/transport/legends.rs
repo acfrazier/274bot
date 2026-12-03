@@ -219,6 +219,7 @@ fn gate_edges(
                 continue;
             };
             graph.edges.push(TransportEdge {
+                extra: None,
                 kind: TransportKind::Door,
                 at,
                 to,
@@ -506,6 +507,7 @@ fn push_jungle_edge(
         Vec::new()
     };
     graph.edges.push(TransportEdge {
+        extra: None,
         kind: TransportKind::AgilityShortcut,
         at: crossing.at,
         to: crossing.to,

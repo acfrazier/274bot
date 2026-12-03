@@ -574,6 +574,12 @@ fn leg_lines(route: nav_planner::contract::RouteView<'_>) -> Vec<String> {
                 edge.consumed(),
                 edge.has_quest_gate()
             ),
+            nav_planner::contract::LegView::Operate(action) => format!(
+                "operate loc={} at={:?} stand={:?}",
+                action.loc_id(),
+                action.anchor(),
+                action.stand(),
+            ),
         })
         .collect()
 }

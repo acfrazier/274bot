@@ -592,7 +592,7 @@ fn assert_route_shape(
         .iter()
         .filter_map(|leg| match leg {
             Leg::Transport { edge } => Some(edge.to),
-            Leg::Walk { .. } => None,
+            Leg::Walk { .. } | Leg::Operate { .. } => None,
         })
         .collect();
     let expected: Vec<_> = (1..=transitions)
@@ -790,6 +790,7 @@ fn synthetic_transport_graph_has_the_reference_pinned_shape() {
 
 fn test_edge(kind: TransportKind, at: WorldTile, to: WorldTile, loc_id: i32) -> TransportEdge {
     TransportEdge {
+        extra: None,
         kind,
         at,
         to,
@@ -1095,7 +1096,7 @@ fn index_rule_2_uses_the_last_row_of_a_45_row_body() {
         .iter()
         .filter_map(|leg| match leg {
             Leg::Transport { edge } => Some(edge.as_ref()),
-            Leg::Walk { .. } => None,
+            Leg::Walk { .. } | Leg::Operate { .. } => None,
         })
         .collect();
     assert_eq!(transport_edges.len(), 40);
@@ -1145,7 +1146,7 @@ fn index_rule_2_uses_the_free_row_after_a_members_row_on_a_free_world() {
         .iter()
         .find_map(|leg| match leg {
             Leg::Transport { edge } => Some(edge.as_ref()),
-            Leg::Walk { .. } => None,
+            Leg::Walk { .. } | Leg::Operate { .. } => None,
         })
         .expect("route uses the transport row");
     assert!(

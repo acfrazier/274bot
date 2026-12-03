@@ -1876,32 +1876,52 @@ impl<'a> Iterator for InspectHopIter<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         if let (Some(route), Some(owner)) = (self.route.as_mut(), self.owner) {
             while let Some(leg) = route.next_leg() {
-                let nav_planner::producer::RoutePlanLeg::Transport(step) = leg else {
-                    continue;
+                use nav_planner::producer::RoutePlanLeg;
+                let (kind, loc_id, option, from, to, ticks) = match leg {
+                    RoutePlanLeg::Walk(_) => continue,
+                    RoutePlanLeg::Operate(step) => {
+                        let action = step.action();
+                        (
+                            None,
+                            action.loc_id,
+                            i32::from(action.option),
+                            action.at,
+                            action.at,
+                            action.ticks,
+                        )
+                    }
+                    RoutePlanLeg::Transport(step) => (
+                        Some(step.kind()),
+                        step.loc_id(),
+                        step.option(),
+                        step.anchor(),
+                        step.actual_to(),
+                        step.ticks(),
+                    ),
                 };
-                let kind = step.kind();
-                let (loc_name, action) = hop_texts(
-                    kind,
-                    step.loc_id(),
-                    step.option(),
-                    owner.cache.as_deref(),
-                    owner.obj_names.as_deref(),
-                );
-                let from = step.anchor();
-                let to = step.actual_to();
+                let (loc_name, action) = match kind {
+                    Some(kind) => hop_texts(
+                        kind,
+                        loc_id,
+                        option,
+                        owner.cache.as_deref(),
+                        owner.obj_names.as_deref(),
+                    ),
+                    None => loc_texts(loc_id, option, owner.cache.as_deref()),
+                };
                 return Some(InspectHopView {
-                    kind: kind_name(kind),
-                    loc_id: step.loc_id(),
+                    kind: kind.map_or("operate", kind_name),
+                    loc_id,
                     loc_name,
                     action,
-                    option: step.option(),
+                    option,
                     from_x: from.x,
                     from_z: from.z,
                     from_level: from.level,
                     to_x: to.x,
                     to_z: to.z,
                     to_level: to.level,
-                    ticks: step.ticks(),
+                    ticks,
                 });
             }
             self.route = None;
@@ -3006,10 +3026,7 @@ fn hop_texts<'a>(
         | TransportKind::Stairs
         | TransportKind::AgilityShortcut
         | TransportKind::SpiritTree
-        | TransportKind::EssenceExit => cache
-            .and_then(|cache| cache.locs.get(loc_id as usize))
-            .map(|loc| (loc.name.as_str(), op_at_ref(&loc.op, option)))
-            .unwrap_or(("", "")),
+        | TransportKind::EssenceExit => loc_texts(loc_id, option, cache),
         TransportKind::Teleport if loc_id > 0 => (
             obj_names.and_then(|names| names.name(loc_id)).unwrap_or(""),
             cache
@@ -3019,6 +3036,13 @@ fn hop_texts<'a>(
         ),
         TransportKind::Teleport => ("", ""),
     }
+}
+
+fn loc_texts(loc_id: i32, option: i32, cache: Option<&Cache>) -> (&str, &str) {
+    cache
+        .and_then(|cache| cache.locs.get(loc_id as usize))
+        .map(|loc| (loc.name.as_str(), op_at_ref(&loc.op, option)))
+        .unwrap_or(("", ""))
 }
 
 fn op_at_ref(ops: &[Option<String>], option: i32) -> &str {

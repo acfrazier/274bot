@@ -345,6 +345,7 @@ fn crossing_edge(
     dir: Option<nav_planner::transport::DoorDir>,
 ) -> nav_planner::transport::TransportEdge {
     nav_planner::transport::TransportEdge {
+        extra: None,
         kind,
         at,
         to,

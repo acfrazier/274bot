@@ -349,6 +349,7 @@ fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
         .take_while(|leg| match *leg {
             LegView::Walk(tiles) => tiles.last().is_some_and(|last| *last == here),
             LegView::Transport(hop) => hop.landing() == here,
+            LegView::Operate(_) => false,
         })
         .count()
 }
@@ -385,6 +386,7 @@ fn visit_remaining_path_tiles(
                 queue_path_tile(&mut pending, hop.anchor(), true, &mut count, &mut visit)?;
                 queue_path_tile(&mut pending, hop.landing(), true, &mut count, &mut visit)?;
             }
+            LegView::Operate(_) => {}
         }
     }
     flush_path_tile(&mut pending, &mut count, &mut visit)?;
@@ -447,9 +449,9 @@ fn visit_hull_targets(
     mut visit: impl FnMut(NavDebugHull) -> Result<(), RenderLimit>,
 ) -> Result<(), RenderLimit> {
     let mut tile_index = 0usize;
-    let mut seen_loc_hop = false;
+    let mut seen_loc = false;
     for (index, leg) in route.legs().enumerate().skip(first_leg) {
-        match leg {
+        let (loc, advance) = match leg {
             LegView::Walk(tiles) => {
                 let mut length = tiles.len();
                 if index == first_leg {
@@ -459,28 +461,28 @@ fn visit_hull_targets(
                         }
                     }
                 }
-                tile_index = tile_index.saturating_add(length);
+                (None, length)
             }
-            LegView::Transport(hop) => {
-                let kind = hop.kind();
-                if is_loc_backed_hop(kind) {
-                    let next = !seen_loc_hop;
-                    seen_loc_hop = true;
-                    if next || tile_index <= HULL_WINDOW {
-                        if let Some((scene_x, scene_z)) =
-                            scene_coordinates(hop.anchor(), base_x, base_z)
-                        {
-                            visit(NavDebugHull {
-                                loc_id: hop.loc_id(),
-                                scene_x,
-                                scene_z,
-                            })?;
-                        }
-                    }
+            LegView::Transport(hop) => (
+                is_loc_backed_hop(hop.kind()).then_some((hop.anchor(), hop.loc_id())),
+                2,
+            ),
+            LegView::Operate(action) => (Some((action.anchor(), action.loc_id())), 0),
+        };
+        if let Some((at, loc_id)) = loc {
+            let next = !seen_loc;
+            seen_loc = true;
+            if next || tile_index <= HULL_WINDOW {
+                if let Some((scene_x, scene_z)) = scene_coordinates(at, base_x, base_z) {
+                    visit(NavDebugHull {
+                        loc_id,
+                        scene_x,
+                        scene_z,
+                    })?;
                 }
-                tile_index = tile_index.saturating_add(2);
             }
         }
+        tile_index = tile_index.saturating_add(advance);
     }
     Ok(())
 }
@@ -521,13 +523,16 @@ fn visit_hop_labels(
 ) -> Result<(), RenderLimit> {
     let mut last_caption_at = None;
     for leg in route.legs().skip(first_leg) {
-        let LegView::Transport(hop) = leg else {
-            continue;
+        let (at, text) = match leg {
+            LegView::Walk(_) => continue,
+            LegView::Transport(hop) => {
+                let Some(text) = hop_caption_text(hop.loc_id(), hop.kind()) else {
+                    continue;
+                };
+                (hop.anchor(), text)
+            }
+            LegView::Operate(action) => (action.anchor(), "Operate"),
         };
-        let Some(text) = hop_caption_text(hop.loc_id(), hop.kind()) else {
-            continue;
-        };
-        let at = hop.anchor();
         if last_caption_at == Some(at) {
             continue;
         }

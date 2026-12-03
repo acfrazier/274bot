@@ -70,6 +70,7 @@ fn lease_from(collision: WorldCollision) -> NavLease {
 
 fn door_edge(at: WorldTile, to: WorldTile) -> TransportEdge {
     TransportEdge {
+        extra: None,
         kind: TransportKind::Door,
         at,
         to,
@@ -493,6 +494,12 @@ fn borrowed_route_view_reports_the_production_route() {
             Leg::Walk { tiles } => assert_eq!(facade.walk_tiles().unwrap(), tiles.as_slice()),
             Leg::Transport { edge } => {
                 assert_eq!(facade.transport().unwrap().anchor(), edge.at);
+            }
+            Leg::Operate { action } => {
+                let super::LegView::Operate(view) = facade else {
+                    panic!("operate rendered as movement")
+                };
+                assert_eq!((view.anchor(), view.stand()), (action.at, action.stand));
             }
         }
     }
@@ -1406,6 +1413,13 @@ fn check_route_view_against_router(
                 }
                 let after = view.leg(index + 1).unwrap().walk_tiles().unwrap();
                 assert_eq!(after.first().copied(), Some(hop.landing()));
+            }
+            Leg::Operate { action } => {
+                let super::LegView::Operate(view) = facade else {
+                    panic!("operate rendered as movement")
+                };
+                assert_eq!((view.loc_id(), view.stand()), (action.loc_id, action.stand));
+                ticks += f64::from(view.ticks());
             }
         }
     }

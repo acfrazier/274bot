@@ -97,6 +97,7 @@ pub(super) fn push_glider_flight(
     members_req: bool,
 ) {
     graph.edges.push(TransportEdge {
+        extra: None,
         takeoff: None,
         worn_all_req: Vec::new(),
         forbidden_held: Vec::new(),

@@ -16,6 +16,7 @@ use crate::collision::WorldCollision;
 use crate::quest_gates::QuestGates;
 use crate::zones::ZoneTable;
 
+use super::{Condition, EdgeExtra, OperateAction, StateTables, StateVar};
 use super::{
     DoorDir, EdgeFacts, EdgeFactsRef, NameList, TransportEdge, TransportKind, WildernessRules,
 };
@@ -325,6 +326,30 @@ pub struct ReqTable {
     pub(crate) sets: Box<[ReqSet]>,
 }
 
+struct RowState {
+    conditions: Box<[Condition]>,
+    walk_through: bool,
+    sequence: Option<u16>,
+}
+
+impl std::fmt::Debug for RowState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EdgeExtra")
+            .field("conditions", &self.conditions)
+            .field("walk_through", &self.walk_through)
+            .field("sequence", &self.sequence)
+            .finish()
+    }
+}
+
+/// Sparse state attributes, separate from both compact row arrays.
+#[derive(Debug)]
+pub(crate) struct GraphState {
+    rows: Box<[(u32, RowState)]>,
+    tables: StateTables,
+    result_extra: usize,
+}
+
 /// The decoded transport graph. Every row keeps its packed index.
 #[derive(Debug, Default)]
 pub struct TransportGraph {
@@ -336,9 +361,39 @@ pub struct TransportGraph {
     pub wilderness: WildernessRules,
     pub zones: Option<ZoneTable>,
     pub multiway: Box<[u32]>,
+    pub(crate) state: Option<Box<GraphState>>,
 }
 
 impl TransportGraph {
+    pub(crate) fn state_vars(&self) -> &[std::sync::Arc<StateVar>] {
+        self.state.as_ref().map_or(&[], |state| &state.tables.vars)
+    }
+
+    /// One longest expansion per distinct sequence row is the extra allowance.
+    /// Construction checks its capacity against the actual uses in the route.
+    pub(crate) fn route_transition_budget(&self, settles: usize) -> Option<usize> {
+        settles.checked_add(self.state.as_ref().map_or(0, |state| state.result_extra))
+    }
+
+    pub(crate) fn sequence_parts<'a>(
+        &'a self,
+        edge: EdgeRef<'a>,
+    ) -> Option<(&'a OperateAction, &'a [WorldTile], EdgeRef<'a>)> {
+        let sequence = usize::from(edge.sequence()?);
+        let tables = &self
+            .state
+            .as_deref()
+            .expect("sequence row belongs to a state graph")
+            .tables;
+        let sequence = tables.sequences[sequence];
+        let action = &tables.actions[usize::from(sequence.action)];
+        let path = &tables.paths[usize::from(sequence.path)];
+        let crossing = self
+            .edge(sequence.crossing as usize)
+            .expect("validated crossing row");
+        Some((action, path, crossing))
+    }
+
     pub fn indexed_row_count(&self) -> usize {
         self.at.indexed_row_count()
     }
@@ -360,11 +415,20 @@ impl TransportGraph {
     /// Borrow one ordinary row.
     pub fn edge(&self, index: usize) -> Option<EdgeRef<'_>> {
         let row = *self.rows.get(index)?;
+        let index = u32::try_from(index).ok()?;
+        let state = self.state.as_deref().and_then(|state| {
+            let i = state
+                .rows
+                .binary_search_by_key(&index, |(row, _)| *row)
+                .ok()?;
+            Some(&state.rows[i].1)
+        });
         Some(EdgeRef {
             body: self.bodies.get(row.body as usize)?,
             reqs: &self.reqs,
             set: self.reqs.sets.get(row.set as usize)?,
-            row: u32::try_from(index).ok()?,
+            row: index,
+            state,
         })
     }
 
@@ -376,6 +440,7 @@ impl TransportGraph {
             reqs: &self.reqs,
             set: self.reqs.sets.get(row.set as usize)?,
             row: u32::try_from(index).ok()?,
+            state: None,
         })
     }
 
@@ -439,9 +504,14 @@ pub struct EdgeRef<'a> {
     reqs: &'a ReqTable,
     set: &'a ReqSet,
     row: u32,
+    state: Option<&'a RowState>,
 }
 
 impl<'a> EdgeRef<'a> {
+    pub(crate) fn extra_debug(self) -> Option<&'a dyn std::fmt::Debug> {
+        self.state.map(|extra| extra as &dyn std::fmt::Debug)
+    }
+
     /// Row index in its graph array (ordinary or teleport).
     pub const fn row(self) -> u32 {
         self.row
@@ -484,11 +554,27 @@ impl<'a> EdgeRef<'a> {
                         .expect("compact graph stores canonical non-empty gates")
                 })
             },
+            extra: self.state.map(|extra| {
+                Box::new(EdgeExtra {
+                    conditions: extra.conditions.to_vec(),
+                    walk_through: extra.walk_through,
+                    sequence: extra.sequence,
+                })
+            }),
         }
     }
 }
 
 impl<'a> EdgeFacts<'a> for EdgeRef<'a> {
+    fn conditions(self) -> &'a [Condition] {
+        self.state.map_or(&[], |extra| &extra.conditions)
+    }
+    fn walk_through(self) -> bool {
+        self.state.is_some_and(|extra| extra.walk_through)
+    }
+    fn sequence(self) -> Option<u16> {
+        self.state.and_then(|extra| extra.sequence)
+    }
     fn kind(self) -> TransportKind {
         self.body.kind
     }
@@ -776,6 +862,51 @@ pub struct TransportGraphBuilder {
 }
 
 impl TransportGraphBuilder {
+    /// Assemble in-memory test packs. The on-disk state producer is separate.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn build_with_state(mut self, tables: StateTables) -> Option<TransportGraph> {
+        let mut rows = Vec::new();
+        let mut sequences = 0usize;
+        let mut max_expansion = 0usize;
+        for index in 0..self.edges.len() {
+            let Some(extra) = self.edges[index].extra.take() else {
+                continue;
+            };
+            if let Some(sequence) = extra.sequence {
+                let sequence = tables.sequences.get(usize::from(sequence))?;
+                let action = tables.actions.get(usize::from(sequence.action))?;
+                let path = tables.paths.get(usize::from(sequence.path))?;
+                let crossing = self.edges.get(sequence.crossing as usize)?;
+                if !(2..=64).contains(&path.len())
+                    || path.first() != Some(&action.stand)
+                    || self.edges[index].takeoff != Some(action.stand)
+                    || crossing.takeoff != path.last().copied()
+                    || crossing.to != self.edges[index].to
+                {
+                    return None;
+                }
+                sequences += 1;
+                max_expansion = max_expansion.max(path.len());
+            }
+            rows.push((
+                u32::try_from(index).ok()?,
+                RowState {
+                    conditions: extra.conditions.into_boxed_slice(),
+                    walk_through: extra.walk_through,
+                    sequence: extra.sequence,
+                },
+            ));
+        }
+        let result_extra = sequences.checked_mul(max_expansion)?;
+        let mut graph = self.build();
+        graph.state = Some(Box::new(GraphState {
+            rows: rows.into_boxed_slice(),
+            tables,
+            result_extra,
+        }));
+        Some(graph)
+    }
+
     /// Compact rows and interned bodies/sets, without a takeoff index.
     pub fn build(self) -> TransportGraph {
         let at_entries = self
@@ -792,6 +923,10 @@ impl TransportGraphBuilder {
         let mut rows = Vec::with_capacity(self.edges.len());
         let mut teleport_rows = Vec::with_capacity(self.teleports.len());
         for (index, edge) in self.edges.iter().enumerate() {
+            assert!(
+                edge.extra.is_none(),
+                "state attributes require state tables"
+            );
             let approach = self.approaches.get(index).copied().flatten();
             let body = EdgeBody::from_edge(edge, approach);
             let body_index = *body_indexes.entry(body).or_insert_with(|| {
@@ -806,6 +941,10 @@ impl TransportGraphBuilder {
             });
         }
         for edge in &self.teleports {
+            assert!(
+                edge.extra.is_none(),
+                "teleports cannot carry state attributes"
+            );
             let body = EdgeBody::from_edge(edge, None);
             let body_index = *body_indexes.entry(body).or_insert_with(|| {
                 let index = bodies.len() as u32;
@@ -827,6 +966,7 @@ impl TransportGraphBuilder {
             wilderness: self.wilderness,
             zones: self.zones,
             multiway: self.multiway,
+            state: None,
         }
     }
 
@@ -932,6 +1072,9 @@ impl TransportGraph {
         let Some(edge) = self.edge(index) else {
             return false;
         };
+        if let Some((action, ..)) = self.sequence_parts(edge) {
+            return from == action.stand && collision.standable(from);
+        }
         if edge.takeoff().is_some_and(|takeoff| from != takeoff)
             || !collision.standable(from)
             || from.level != edge.at().level
