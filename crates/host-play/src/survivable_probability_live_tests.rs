@@ -105,13 +105,10 @@ impl Rig {
                     condition_tables(&self.world),
                 );
             }
-            bot.condition.observe_frame(&self.snapshot, &drain, false);
+            bot.condition.observe_frame(&self.snapshot, &drain);
         }
         self.was_ingame = ingame;
         api::hostlog::set_tick(self.snapshot.tick());
-        let checkpoint = self.navs.lock().unwrap()[&self.name]
-            .condition
-            .dispatch_checkpoint(&self.client);
         #[cfg(all(test, feature = "test-support", feature = "live-probe"))]
         let mut tick_walk_attempts = Vec::new();
         if follow && drain.packet_delta != 0 {
@@ -137,15 +134,6 @@ impl Rig {
                     .extend(tick_walk_attempts.iter().cloned());
             }
         }
-        if let Some(checkpoint) = checkpoint {
-            self.navs
-                .lock()
-                .unwrap()
-                .get_mut(&self.name)
-                .unwrap()
-                .condition
-                .observe_dispatch(&self.client, checkpoint);
-        }
         if self.snapshot.tick() != self.last_recorded {
             self.last_recorded = self.snapshot.tick();
             let navs = self.navs.lock().unwrap();
@@ -154,7 +142,6 @@ impl Rig {
             let hold = bot.poison_hold.as_ref().map(|hold| {
                 json!({
                     "until_index": hold.until_index,
-                    "stand_sent": hold.stand_sent,
                     "wait": hold.wait.map(|wait| json!({
                         "started": wait.started, "deadline": wait.deadline,
                         "remaining_at_start": wait.deadline.wrapping_sub(wait.started),
@@ -245,19 +232,7 @@ impl Rig {
     }
 
     fn send(&mut self, action: impl FnOnce(&GameSnapshot, &mut Client)) {
-        let checkpoint = self.navs.lock().unwrap()[&self.name]
-            .condition
-            .dispatch_checkpoint(&self.client);
         action(&self.snapshot, &mut self.client);
-        if let Some(checkpoint) = checkpoint {
-            self.navs
-                .lock()
-                .unwrap()
-                .get_mut(&self.name)
-                .unwrap()
-                .condition
-                .observe_dispatch(&self.client, checkpoint);
-        }
     }
 
     fn cheat(&mut self, command: &str) {

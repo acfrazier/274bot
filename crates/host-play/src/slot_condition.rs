@@ -7,15 +7,12 @@ use std::sync::Arc;
 
 use api::condition::{
     BotCondition, ConditionError, Exposure, PoisonEvent, PoisonMemory, PoisonState, PoisonWindow,
-    SessionMark, WindowReset,
+    SessionMark, WindowReset, UNKNOWN_SETTLE_EDGES,
 };
 use api::host_log;
 use api::hostlog::{Category, Level};
-use api::interact::{Driver, PacketCheckpoint};
 use api::quest_progress::EvidenceStamp;
 use api::snapshot::{GameSnapshot, SnapshotView};
-use client::client::Client;
-use client::io::{map_client_prot, ClientProt};
 use host::DrainResult;
 use script::combat::frame::Frame;
 use script::combat::tables::CombatTables;
@@ -24,63 +21,10 @@ use script::combat::threats::ThreatSet;
 const POISON_LINE: &str = "You have been poisoned!";
 const DRINK_LINE: &str = "You drink some of your antipoison potion.";
 const FRUIT_LINE: &str = "You eat the fruit.";
-pub(crate) const CLEAN_TICKS: u8 = 31;
-const _: () = assert!(CLEAN_TICKS == 31);
 
-// Content operations, uses and interface actions can run or resume a script.
-// MoveClickHandler.ts:11-56 only rejects a delay or changes the path.
-const INTERACTIONS: &[ClientProt] = &[
-    ClientProt::OPOBJ1,
-    ClientProt::OPOBJ2,
-    ClientProt::OPOBJ3,
-    ClientProt::OPOBJ4,
-    ClientProt::OPOBJ5,
-    ClientProt::OPOBJT,
-    ClientProt::OPOBJU,
-    ClientProt::OPNPC1,
-    ClientProt::OPNPC2,
-    ClientProt::OPNPC3,
-    ClientProt::OPNPC4,
-    ClientProt::OPNPC5,
-    ClientProt::OPNPCT,
-    ClientProt::OPNPCU,
-    ClientProt::OPLOC1,
-    ClientProt::OPLOC2,
-    ClientProt::OPLOC3,
-    ClientProt::OPLOC4,
-    ClientProt::OPLOC5,
-    ClientProt::OPLOCT,
-    ClientProt::OPLOCU,
-    ClientProt::OPPLAYER1,
-    ClientProt::OPPLAYER2,
-    ClientProt::OPPLAYER3,
-    ClientProt::OPPLAYER4,
-    ClientProt::OPPLAYER5,
-    ClientProt::OPPLAYERT,
-    ClientProt::OPPLAYERU,
-    ClientProt::OPHELD1,
-    ClientProt::OPHELD2,
-    ClientProt::OPHELD3,
-    ClientProt::OPHELD4,
-    ClientProt::OPHELD5,
-    ClientProt::OPHELDT,
-    ClientProt::OPHELDU,
-    ClientProt::INV_BUTTON1,
-    ClientProt::INV_BUTTON2,
-    ClientProt::INV_BUTTON3,
-    ClientProt::INV_BUTTON4,
-    ClientProt::INV_BUTTON5,
-    ClientProt::INV_BUTTOND,
-    ClientProt::IF_BUTTON,
-    ClientProt::RESUME_PAUSEBUTTON,
-    ClientProt::RESUME_P_COUNTDIALOG,
-    ClientProt::CLOSE_MODAL,
-    ClientProt::TUT_CLICKSIDE,
-];
-
+/// Coherent clean `PLAYER_INFO` edges counted since the state became `Unknown`.
 struct SettleWindow {
     clean: u8,
-    accepted: bool,
     last_reset: WindowReset,
 }
 
@@ -88,7 +32,6 @@ impl Default for SettleWindow {
     fn default() -> Self {
         Self {
             clean: 0,
-            accepted: false,
             last_reset: WindowReset::NotReset,
         }
     }
@@ -97,17 +40,11 @@ impl Default for SettleWindow {
 impl SettleWindow {
     fn reset(&mut self, cause: WindowReset) {
         self.clean = 0;
-        // A missed observation cannot undo an already dispatched click.
-        if cause != WindowReset::FrameGap {
-            self.accepted = false;
-        }
         self.last_reset = cause;
     }
 
     fn remaining(&self) -> u8 {
-        CLEAN_TICKS
-            .saturating_sub(self.clean)
-            .max(u8::from(!self.accepted))
+        UNKNOWN_SETTLE_EDGES.saturating_sub(self.clean)
     }
 }
 
@@ -236,49 +173,8 @@ impl SlotCondition {
         self.q_unknown
     }
 
-    /// Restart only the post-login window, never an established poison fact.
-    fn accepted_click(&mut self) {
-        if matches!(self.memory.state, PoisonState::Unknown { .. }) {
-            self.reset_window(WindowReset::Interaction);
-            self.window.accepted = true;
-        }
-    }
-
     fn reset_window(&mut self, cause: WindowReset) {
         self.window.reset(cause);
-    }
-
-    pub(crate) fn dispatch_checkpoint(&self, client: &Client) -> Option<PacketCheckpoint> {
-        (client.ingame && matches!(self.memory.state, PoisonState::Unknown { .. }))
-            .then(|| PacketCheckpoint::capture(client))
-    }
-
-    /// Observe actual packets queued by the slot's host dispatch, not requests
-    /// that preconditions may refuse or resolve to movement alone.
-    pub(crate) fn observe_dispatch(&mut self, client: &Client, checkpoint: PacketCheckpoint) {
-        let revision = client.revision();
-        let mut interaction = false;
-        let mut movement = false;
-        let complete = client.trace_packets(checkpoint, &mut |opcode| {
-            interaction |= INTERACTIONS
-                .iter()
-                .any(|&packet| map_client_prot(revision, packet).id == i32::from(opcode));
-            movement |= [
-                ClientProt::MOVE_GAMECLICK,
-                ClientProt::MOVE_MINIMAPCLICK,
-                ClientProt::MOVE_OPCLICK,
-            ]
-            .iter()
-            .any(|&packet| map_client_prot(revision, packet).id == i32::from(opcode));
-        });
-        if !complete {
-            // An incomplete trace cannot prove that the run stayed clean.
-            self.reset_window(WindowReset::IncompleteTrace);
-        } else if interaction {
-            self.accepted_click();
-        } else if movement {
-            self.window.accepted = true;
-        }
     }
 
     fn transition(&mut self, event: PoisonEvent) {
@@ -407,12 +303,7 @@ impl SlotCondition {
         }
     }
 
-    pub(crate) fn observe_frame(
-        &mut self,
-        snapshot: &GameSnapshot,
-        drain: &DrainResult,
-        guardian_hold: bool,
-    ) {
+    pub(crate) fn observe_frame(&mut self, snapshot: &GameSnapshot, drain: &DrainResult) {
         if !snapshot.ingame() {
             self.session_ended();
             return;
@@ -421,7 +312,8 @@ impl SlotCondition {
         // (Player.ts:821-831,951-959). Keep poison from expiring while blocked.
         let modal_open = snapshot.modals().main != -1 || snapshot.modals().chat != -1;
         if modal_open {
-            self.reset_window(WindowReset::Modal);
+            // The modal never restarts or pauses the unknown-settle count: the
+            // state resolves to none anyway (S2C-r3 section 3, accepted limit).
             // Preserve same-drain ordinary hits before TimerPaused advances last_mark.
             // The normal scan below still owns hit_seen and latch ordering.
             if drain.packet_delta != 0 && self.tables.is_some() && snapshot.local_player().is_some()
@@ -445,8 +337,6 @@ impl SlotCondition {
             self.transition(PoisonEvent::TimerPaused {
                 tick: snapshot.tick() as u16,
             });
-        } else if guardian_hold {
-            self.reset_window(WindowReset::GuardianHold);
         }
         if self.tables.is_none() {
             // Without selected content, zero food/cures would falsely mean
@@ -625,11 +515,11 @@ impl SlotCondition {
             }
         }
         if matches!(self.memory.state, PoisonState::Unknown { .. }) && drain.packet_delta != 0 {
-            let reset = if modal_open {
-                Some(WindowReset::Modal)
-            } else if guardian_hold {
-                Some(WindowReset::GuardianHold)
-            } else if k != 1 {
+            // One clean edge is a single coherent PLAYER_INFO after a complete
+            // frame with no poison signal. Input, modals and guardian holds
+            // neither count nor reset; a gap or backlog frame restarts the
+            // count, so it never proves an edge clean.
+            let reset = if k != 1 {
                 Some(WindowReset::FrameGap)
             } else if !prev_complete || poison_signal {
                 Some(WindowReset::IncompleteFact)
@@ -640,11 +530,8 @@ impl SlotCondition {
                 self.reset_window(cause);
             } else {
                 self.window.clean = self.window.clean.saturating_add(1);
-                if self.window.clean >= CLEAN_TICKS
-                    && self.window.accepted
-                    && !self.memory.session_invalid
-                {
-                    self.memory.state = PoisonState::Clear;
+                if self.window.clean >= UNKNOWN_SETTLE_EDGES {
+                    self.transition(PoisonEvent::UnknownSettled);
                 }
             }
         } else if !matches!(self.memory.state, PoisonState::Unknown { .. }) {
@@ -669,7 +556,6 @@ impl SlotCondition {
         self.fact.poison_window = match self.memory.state {
             PoisonState::Unknown { .. } => Some(PoisonWindow {
                 remaining: self.window.remaining(),
-                accepted: self.window.accepted,
                 last_reset: self.window.last_reset,
             }),
             _ => None,
@@ -744,5 +630,351 @@ impl SlotCondition {
             Exposure::Attributable { max_pulse } if max_pulse > 0 => max_pulse,
             Exposure::None | Exposure::Attributable { .. } | Exposure::Unknown => self.q_unknown,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use api::condition::{PoisonState, UNKNOWN_SETTLE_EDGES};
+    use api::interact::{Driver, PacketCheckpoint};
+    use api::selected::ClientRevision;
+    use api::snapshot::{
+        ActorView, ChatLineView, HitmarkView, HitmarksView, LocalPlayerView, PlayerView, StatView,
+        WorldTile,
+    };
+    use client::client::{Client, ClientConfig, ClientNpc, ClientPlayer, MiniMenuAction};
+    use client::io::{map_client_prot, ClientProt};
+    use std::sync::LazyLock;
+
+    use super::*;
+
+    static TABLES: LazyLock<Arc<CombatTables>> = LazyLock::new(|| {
+        let data = api::game_data::for_revision(ClientRevision::R289).expect("revision 289 data");
+        CombatTables::build(data).expect("combat tables")
+    });
+
+    const LOGIN_TICK: u32 = 1_000;
+
+    const NPC_SLOT: usize = 7;
+
+    /// One slot's condition owner fed whole observed frames. A frame's drain
+    /// comes from the host's own `Pump` over a real client's `PLAYER_INFO`
+    /// generation, and attacks are real outgoing packets of that client.
+    struct Rig {
+        condition: SlotCondition,
+        snapshot: GameSnapshot,
+        client: Client,
+        pump: host::Pump,
+        tick: u32,
+        cycle: i32,
+    }
+
+    impl Rig {
+        /// A session that logged in at `LOGIN_TICK`. As live, its first complete
+        /// frame is one tick later and owes all 31 edges: edge 0 of the count.
+        fn login(chat_sequence: i32) -> Self {
+            let mut condition = SlotCondition::default();
+            condition.session_started(LOGIN_TICK, chat_sequence, Some((TABLES.clone(), 6)));
+            let mut snapshot = GameSnapshot::new();
+            snapshot.seed_ingame(2);
+            snapshot.seed_local_player(local_player());
+            snapshot.seed_stats(vec![StatView {
+                index: 3,
+                name: "Hitpoints".into(),
+                effective: 40,
+                base: 40,
+                xp: 0,
+                used: true,
+            }]);
+            snapshot.seed_inventory(Vec::new(), 28);
+            snapshot.seed_inventory_packet_generations(Some(1), None);
+            let mut client = Client::new(ClientConfig {
+                host: "127.0.0.1".into(),
+                port: 0,
+                cache_dir: String::new(),
+                members: true,
+                lowmem: true,
+            });
+            client.ingame = true;
+            client.local_player = Some(ClientPlayer::at(1, 1));
+            client.npc[NPC_SLOT] = Some(Box::new(ClientNpc::default()));
+            let pump = host::Pump::from_gens(client.gens);
+            let mut rig = Self {
+                condition,
+                snapshot,
+                client,
+                pump,
+                tick: LOGIN_TICK,
+                cycle: 0,
+            };
+            rig.observe(1, None, false);
+            rig
+        }
+
+        /// One drain of `packets` PLAYER_INFO packets, as the host pumps it.
+        fn observe(&mut self, packets: u32, mark: Option<(i32, i32)>, modal: bool) {
+            self.client.gens.player_info += u64::from(packets);
+            self.client.gens.npc_info += u64::from(packets);
+            let drain = self.pump.drain_client(&self.client);
+            assert_eq!(drain.packet_delta, u64::from(packets));
+            assert!(drain.npc_rows_coherent);
+            self.tick += packets;
+            self.snapshot.seed_tick(self.tick);
+            self.snapshot
+                .seed_main_modal(if modal { 3824 } else { -1 }, Vec::new());
+            let mut marks = [HitmarkView {
+                value: 0,
+                kind: 0,
+                cycle: 0,
+            }; 4];
+            if let Some((kind, value)) = mark {
+                self.cycle += 1;
+                marks[0] = HitmarkView {
+                    value,
+                    kind,
+                    cycle: self.cycle,
+                };
+            }
+            self.snapshot.seed_hitmarks(HitmarksView {
+                marks,
+                loop_cycle: 0,
+            });
+            self.condition.observe_frame(&self.snapshot, &drain);
+        }
+
+        /// Queue a real attack on the NPC through the client's own menu path
+        /// and return the outgoing opcodes it wrote.
+        fn attack(&mut self) -> Vec<u8> {
+            let checkpoint = PacketCheckpoint::capture(&self.client);
+            self.client
+                .set_menu(0, MiniMenuAction::OP_NPC1, NPC_SLOT as i32, 0, 0);
+            assert!(self.client.do_action(0));
+            let mut opcodes = Vec::new();
+            assert!(self
+                .client
+                .trace_packets(checkpoint, &mut |opcode| opcodes.push(opcode)));
+            let opnpc1 = map_client_prot(self.client.revision(), ClientProt::OPNPC1).id;
+            assert!(
+                opcodes.iter().any(|&opcode| i32::from(opcode) == opnpc1),
+                "the attack must be a real OPNPC1 packet: {opcodes:?}"
+            );
+            opcodes
+        }
+
+        /// One ordinary edge, one tick after the last.
+        fn edge(&mut self) -> PoisonState {
+            self.observe(1, None, false);
+            self.poison()
+        }
+
+        fn poison(&self) -> PoisonState {
+            self.condition
+                .current()
+                .expect("complete live frame")
+                .poison
+        }
+    }
+
+    fn local_player() -> LocalPlayerView {
+        LocalPlayerView {
+            player: PlayerView {
+                index: 0,
+                actor: ActorView {
+                    name: None,
+                    actions: Vec::new(),
+                    tile: WorldTile {
+                        x: 3222,
+                        z: 3218,
+                        level: 0,
+                    },
+                    distance: 0,
+                    animation: -1,
+                    animation_frame: -1,
+                    pose_animation: -1,
+                    orientation: 0,
+                    target_orientation: 0,
+                    overhead_text: None,
+                    spot_animation: -1,
+                    spot_animation_stamp: -1,
+                    health: 40,
+                    total_health: 40,
+                    face_entity: -1,
+                    target: None,
+                    moving: false,
+                    running: false,
+                    in_combat: false,
+                },
+                network: WorldTile {
+                    x: 3222,
+                    z: 3218,
+                    level: 0,
+                },
+                combat_level: 3,
+                skill_level: 3,
+                headicons: 0,
+                weapon: None,
+            },
+            energy: 100,
+            weight: 0,
+            animation_update: None,
+        }
+    }
+
+    fn unknown(state: PoisonState) -> bool {
+        matches!(state, PoisonState::Unknown { .. })
+    }
+
+    #[test]
+    fn unknown_clears_on_the_31st_clean_edge_with_no_input() {
+        let mut rig = Rig::login(0);
+        assert!(unknown(rig.poison()));
+        for edge in 1..UNKNOWN_SETTLE_EDGES {
+            assert!(unknown(rig.edge()), "edge {edge} is still unknown");
+        }
+        let published = rig.condition.published();
+        assert_eq!(published.poison_window.map(|w| w.remaining), Some(1));
+        assert_eq!(rig.edge(), PoisonState::Clear, "edge 31");
+        assert_eq!(rig.condition.published().poison_window, None);
+    }
+
+    #[test]
+    fn a_modal_and_attacks_neither_restart_nor_pause_the_count() {
+        let mut rig = Rig::login(0);
+        for edge in 1..=UNKNOWN_SETTLE_EDGES {
+            // An attack is dispatched on every third edge, one of them with a
+            // bank-style modal open (edges 10-20), and ordinary hits land on
+            // the same edges: none of it is a poison signal.
+            let attacking = edge % 3 == 0;
+            if attacking {
+                rig.attack();
+            }
+            let hit = attacking.then_some((1, 2));
+            rig.observe(1, hit, (10..=20).contains(&edge));
+            let state = rig.poison();
+            if edge < UNKNOWN_SETTLE_EDGES {
+                assert!(unknown(state), "edge {edge} is still unknown: {state:?}");
+            } else {
+                assert_eq!(state, PoisonState::Clear, "edge 31");
+            }
+        }
+    }
+
+    #[test]
+    fn a_gap_is_not_a_clean_edge_and_restarts_the_count() {
+        let mut rig = Rig::login(0);
+        let baseline = rig.tick;
+        for _ in 1..=13 {
+            rig.edge();
+        }
+        // One drain carries two PLAYER_INFO packets: the frame lands at
+        // baseline + 15, observed but proving nothing.
+        rig.observe(2, None, false);
+        assert_eq!(rig.tick, baseline + 15);
+        assert_eq!(
+            rig.condition.published().poison_window,
+            Some(PoisonWindow {
+                remaining: UNKNOWN_SETTLE_EDGES,
+                last_reset: WindowReset::FrameGap,
+            })
+        );
+        while rig.tick < baseline + 45 {
+            assert!(
+                unknown(rig.edge()),
+                "baseline + {} is still unknown",
+                rig.tick - baseline
+            );
+        }
+        assert_eq!(rig.edge(), PoisonState::Clear);
+        assert_eq!(rig.tick, baseline + 46);
+    }
+
+    #[test]
+    fn repeated_gaps_keep_restarting_until_a_full_clean_run() {
+        let mut rig = Rig::login(0);
+        for gap_after in [10, 25, 29] {
+            for _ in 0..gap_after {
+                assert!(unknown(rig.edge()));
+            }
+            // Each gap frame starts a new window instead of counting.
+            rig.observe(3, None, false);
+            assert!(unknown(rig.poison()));
+        }
+        // 31 clean edges after the last gap, not 31 edges in total.
+        for _ in 1..UNKNOWN_SETTLE_EDGES {
+            assert!(unknown(rig.edge()));
+        }
+        assert_eq!(rig.edge(), PoisonState::Clear);
+    }
+
+    #[test]
+    fn a_poison_mark_leaves_unknown_and_a_late_mark_after_clear_updates() {
+        let mut marked = Rig::login(0);
+        for _ in 1..20 {
+            marked.edge();
+        }
+        marked.observe(1, Some((2, 4)), false);
+        assert!(matches!(
+            marked.poison(),
+            PoisonState::Poisoned { per_tick: 4, .. }
+        ));
+        assert_eq!(marked.condition.published().poison_window, None);
+
+        let mut late = Rig::login(0);
+        for _ in 1..=UNKNOWN_SETTLE_EDGES {
+            late.edge();
+        }
+        assert_eq!(late.poison(), PoisonState::Clear);
+        // A fire deferred past edge 31 by a delay or modal still lands.
+        late.observe(1, Some((2, 5)), false);
+        assert!(matches!(
+            late.poison(),
+            PoisonState::Poisoned { per_tick: 5, .. }
+        ));
+    }
+
+    #[test]
+    fn an_unsupported_mark_keeps_unknown_open_for_the_session() {
+        // An unsupported mark invalidates the session: Unknown never settles.
+        let mut rig = Rig::login(0);
+        rig.observe(1, Some((5, 3)), false);
+        for _ in 0..(UNKNOWN_SETTLE_EDGES * 2) {
+            assert!(unknown(rig.edge()));
+        }
+    }
+
+    #[test]
+    fn a_reconnect_starts_a_new_window() {
+        let mut rig = Rig::login(0);
+        for _ in 1..20 {
+            rig.edge();
+        }
+        rig.condition.session_ended();
+        rig.condition
+            .session_started(LOGIN_TICK + 500, 0, Some((TABLES.clone(), 6)));
+        rig.tick = LOGIN_TICK + 500;
+        rig.observe(1, None, false);
+        assert_eq!(
+            rig.poison(),
+            PoisonState::Unknown {
+                since: (LOGIN_TICK + 500) as u16
+            }
+        );
+        for edge in 1..UNKNOWN_SETTLE_EDGES {
+            assert!(unknown(rig.edge()), "edge {edge} after the reconnect");
+        }
+        assert_eq!(rig.edge(), PoisonState::Clear);
+    }
+
+    #[test]
+    fn a_poison_chat_line_ends_unknown() {
+        let mut rig = Rig::login(0);
+        rig.snapshot.seed_chat_lines(vec![ChatLineView {
+            type_: 0,
+            username: None,
+            text: POISON_LINE.into(),
+            sequence: 1,
+        }]);
+        rig.edge();
+        assert!(matches!(rig.poison(), PoisonState::Onset { .. }));
     }
 }

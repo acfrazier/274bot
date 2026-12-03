@@ -1249,7 +1249,6 @@ struct DispatchWiresInput {
     exclusive: bool,
     nav_facts: bool,
     tick_edge: bool,
-    condition_dispatch: Option<api::interact::PacketCheckpoint>,
 }
 
 /// Borrowed snapshot reference matching test-support mutability rules.
@@ -2161,21 +2160,12 @@ impl<'a> SlotFrameRunner<'a> {
                 .lock()
                 .expect("slot_navs mutex poisoned");
             if let Some(bot) = navs.get_mut(name) {
-                bot.condition
-                    .observe_frame(&self.nav_snapshot, &drain, status.hold);
+                bot.condition.observe_frame(&self.nav_snapshot, &drain);
                 bot.condition.published()
             } else {
                 api::condition::BotCondition::default()
             }
         };
-        let condition_dispatch = self
-            .ctx
-            .args
-            .slot_navs
-            .lock()
-            .expect("slot_navs mutex poisoned")
-            .get(name)
-            .and_then(|bot| bot.condition.dispatch_checkpoint(c));
         api::hostlog::set_tick(self.nav_snapshot.tick());
         self.ctx.debug_replies.observe(name, &self.nav_snapshot);
         self.publish_catalog_and_paired(status, session_boundary);
@@ -2462,7 +2452,6 @@ impl<'a> SlotFrameRunner<'a> {
                 exclusive,
                 nav_facts,
                 tick_edge,
-                condition_dispatch,
             },
         );
         self.ctx.slot_requires_tick(running, frame_delivered)
@@ -2826,7 +2815,6 @@ impl<'a> SlotObserveCtx<'a> {
             exclusive,
             nav_facts,
             tick_edge,
-            condition_dispatch,
         } = input;
         let hold = pass.hold;
         let name = self.username;
@@ -2960,20 +2948,6 @@ impl<'a> SlotObserveCtx<'a> {
         }
         #[cfg(not(any(test, feature = "test-support")))]
         let _ = tick_edge;
-        // Inspect actual queued packets before mainloop's next flush. This
-        // spans scripts, wires and Traveller. Guardian dispatch is already
-        // covered by status.hold.
-        if let Some(checkpoint) = condition_dispatch {
-            if let Some(bot) = self
-                .args
-                .slot_navs
-                .lock()
-                .expect("slot_navs mutex poisoned")
-                .get_mut(name)
-            {
-                bot.condition.observe_dispatch(c, checkpoint);
-            }
-        }
     }
 
     fn slot_requires_tick(&self, running: bool, frame_delivered: bool) -> bool {
