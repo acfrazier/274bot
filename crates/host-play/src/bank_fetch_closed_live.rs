@@ -597,21 +597,25 @@ pub(crate) fn final_route_lines(
 #[cfg(feature = "luau")]
 fn hero_guild_window_edges(
     world: &NavWorld,
-) -> impl Iterator<Item = &nav_planner::transport::TransportEdge> {
-    world.graph.edges.iter().filter(|edge| {
-        edge.quest_gates.as_ref().is_some_and(|gates| {
-            gates.gates().iter().any(|gate| {
-                matches!(
-                    gate,
-                    api::selected::QuestGate::Window(window)
-                        if window.quest.0.as_ref() == "hero"
-                            && window.signal.0.as_ref() == "heroquest"
-                            && window.values.min == Some(15)
-                            && window.values.max == Some(15)
-                )
+) -> impl Iterator<Item = nav_planner::transport::TransportEdge> + '_ {
+    world
+        .graph
+        .edges()
+        .map(|edge| edge.to_owned())
+        .filter(|edge| {
+            edge.quest_gates.as_ref().is_some_and(|gates| {
+                gates.gates().iter().any(|gate| {
+                    matches!(
+                        gate,
+                        api::selected::QuestGate::Window(window)
+                            if window.quest.0.as_ref() == "hero"
+                                && window.signal.0.as_ref() == "heroquest"
+                                && window.values.min == Some(15)
+                                && window.values.max == Some(15)
+                    )
+                })
             })
         })
-    })
 }
 
 #[cfg(feature = "luau")]

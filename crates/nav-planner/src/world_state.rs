@@ -21,7 +21,7 @@ use api::selected::{QuestGate, StageWindow, Truth};
 use api::snapshot::GameSnapshot;
 
 use crate::quest_gates::{test_gate_list, QuestEvidence};
-use crate::transport::{EdgeFacts, TransportEdge};
+use crate::transport::EdgeFacts;
 
 /// The quest journal's "completed" green as the **client stores it**: the
 /// server sends `if_setcolour` as 15-bit 5-5-5 (`^green_rgb = 0xFF00` →
@@ -431,7 +431,9 @@ impl WorldState {
         if !e.consumed_req().is_empty() && !self.inventory_ready {
             return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
         }
-        if (!e.worn_req().is_empty() || !e.worn_all_req().is_empty() || !e.forbidden_worn().is_empty())
+        if (!e.worn_req().is_empty()
+            || !e.worn_all_req().is_empty()
+            || !e.forbidden_worn().is_empty())
             && !self.equipment_ready
         {
             return EdgeAdmission::Unknown(MissingRequirement::EquipmentObservation);
@@ -538,7 +540,7 @@ impl WorldState {
     /// Every item in the conjunctive equipment gate must be currently worn.
     #[inline(always)]
     pub(crate) fn worn_all_req_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        e.worn_all_req().is_empty() || self.worn_all_items_allow(&e.worn_all_req())
+        e.worn_all_req().is_empty() || self.worn_all_items_allow(e.worn_all_req())
     }
 
     // Keep the equipment lookup loop out of the common ungated edge predicate.

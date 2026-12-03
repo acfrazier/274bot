@@ -16,6 +16,8 @@ const PRODUCTION_ALLOW: &[&str] = &[
     "transport::TransportKind",
     "transport::DoorDir",
     "transport::EdgeFacts",
+    "transport::EdgeFactsRef",
+    "transport::EdgeRef",
     "transport::GraphView",
     "executor_adapter::plan_leg_count",
     "executor_adapter::plan_retained_leg",

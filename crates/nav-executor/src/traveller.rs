@@ -939,10 +939,11 @@ impl FollowLeg {
             Self::Legacy(Leg::Walk { .. }) => None,
             Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
                 nav_planner::router::CompactRouteLeg::Walk(_) => None,
-                nav_planner::router::CompactRouteLeg::Transport(step) => Some(
-                    step.source()
-                        .map_or(step.anchor(), |edge| edge.takeoff.unwrap_or(edge.at)),
-                ),
+                nav_planner::router::CompactRouteLeg::Transport(step) => {
+                    Some(step.source().map_or(step.anchor(), |edge| {
+                        edge.takeoff().unwrap_or_else(|| edge.at())
+                    }))
+                }
             },
         }
     }
@@ -1639,19 +1640,25 @@ impl FollowRun {
         let to = edge.to;
         let action = if is_slashable_web(edge) {
             match current_web_action(snapshot, edge, options.edges, options.quest_evidence) {
-                Ok(action) => action,
+                Ok(action) => std::borrow::Cow::Owned(action),
                 Err(reason) => {
                     fire_leg(options, &leg, LegPhase::Failed);
                     return Some(web_action_failure(here, self.leg_index, edge, reason));
                 }
             }
         } else {
-            edge
+            std::borrow::Cow::Borrowed(&**edge)
         };
         let arrival_footprint = target.footprint();
         let target_name = target.name();
         let mut ix = Interactions::new(snapshot, d);
-        match interact_transport(snapshot, &mut ix, target, action, &mut options.on_event) {
+        match interact_transport(
+            snapshot,
+            &mut ix,
+            target,
+            action.as_ref(),
+            &mut options.on_event,
+        ) {
             SendResult::Sent { .. } => {
                 // Already-open trapdoor: this interact is Climb-down. Mark
                 // tries so poll_transport does not send it a second time.

@@ -50,7 +50,9 @@ use client::client::ClientConfig;
 use client::config::Cache;
 use client::io::{Packet, ServerProt};
 use nav_planner::tile::Tile;
-use nav_planner::transport::{TransportEdge, TransportGraph, TransportKind};
+use nav_planner::transport::{
+    TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+};
 
 // --- Task 5: per-uid compiled scripts ---
 
@@ -405,7 +407,7 @@ fn knife_nav_world_with_target(knife_id: i32, solid_target: bool) -> NavWorld {
             blocked,
             flags: None,
         },
-        graph,
+        graph.build(),
         vec![nav_planner::pack::BankStand {
             name: "Bank booth".into(),
             tile: WorldTile {

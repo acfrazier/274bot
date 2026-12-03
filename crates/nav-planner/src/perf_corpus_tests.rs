@@ -8,6 +8,7 @@
 //! skips visibly in hosted CI under ADR 0019 and fails locally
 //! (`api::test_support::local_asset_path`).
 
+use crate::transport::EdgeFacts;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -311,10 +312,9 @@ fn pack_proven_unreachable_target_is_refused_with_no_path() {
     let is_landing = |t: WorldTile| {
         world
             .graph
-            .edges
-            .iter()
-            .chain(&world.graph.teleports)
-            .any(|edge| edge.to == t)
+            .edges()
+            .chain(world.graph.teleports())
+            .any(|edge| edge.to() == t)
     };
     let target = (0..100)
         .flat_map(|dx| (0..100).map(move |dz| tile(from.x + dx, from.z + dz, 0)))

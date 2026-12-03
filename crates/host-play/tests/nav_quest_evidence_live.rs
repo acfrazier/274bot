@@ -69,24 +69,28 @@ fn quest_seed_commands(selected: &SelectedGameData) -> Result<(Vec<String>, Vec<
 }
 
 fn hero_entrance_gate(world: &NavWorld) -> Result<String, String> {
-    let edge = world.graph.edges.iter().find(|edge| {
-        matches!(edge.kind, TransportKind::Door)
-            && [edge.at, edge.to].into_iter().any(|tile| {
-                tile.level == 0
-                    && (2898..=2906).contains(&tile.x)
-                    && (3508..=3512).contains(&tile.z)
-            })
-            && edge.quest_gates.as_ref().is_some_and(|gates| {
-                gates.gates().iter().any(|gate| match gate {
-                    QuestGate::Window(window) => {
-                        window.quest.0.as_ref() == "hero"
-                            && window.signal.0.as_ref() == "heroquest"
-                            && window.values.min == Some(15)
-                    }
-                    _ => false,
+    let edge = world
+        .graph
+        .edges()
+        .map(|edge| edge.to_owned())
+        .find(|edge| {
+            matches!(edge.kind, TransportKind::Door)
+                && [edge.at, edge.to].into_iter().any(|tile| {
+                    tile.level == 0
+                        && (2898..=2906).contains(&tile.x)
+                        && (3508..=3512).contains(&tile.z)
                 })
-            })
-    });
+                && edge.quest_gates.as_ref().is_some_and(|gates| {
+                    gates.gates().iter().any(|gate| match gate {
+                        QuestGate::Window(window) => {
+                            window.quest.0.as_ref() == "hero"
+                                && window.signal.0.as_ref() == "heroquest"
+                                && window.values.min == Some(15)
+                        }
+                        _ => false,
+                    })
+                })
+        });
     edge.map(|edge| format!("{edge:?}")).ok_or_else(|| {
         "WORLD_NAV_PACK has no Heroes Guild entrance door with the Hero's Quest stage window".into()
     })

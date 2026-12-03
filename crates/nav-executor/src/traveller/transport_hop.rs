@@ -890,13 +890,14 @@ pub(super) fn current_web_action<'a>(
     edge: &TransportEdge,
     edges: Option<GraphView<'a>>,
     quest_evidence: Option<&nav_planner::quest_gates::QuestEvidence>,
-) -> Result<&'a TransportEdge, WebCutFailure> {
+) -> Result<TransportEdge, WebCutFailure> {
     let edges = edges.ok_or(WebCutFailure::PackedTransportEdgesUnavailable)?;
     let mut state = nav_planner::world_state::WorldState::from_snapshot(snapshot);
     state.quest_evidence = quest_evidence.cloned();
-    nav_planner::executor_adapter::select_web_action(edges.iter().map(|edge| edge.owned()), edge, |candidate| {
+    nav_planner::executor_adapter::select_web_action(edges.iter(), edge, |candidate| {
         state.allows(candidate)
     })
+    .map(|edge| edge.to_owned())
     .ok_or(WebCutFailure::NoQualifyingSlashTool)
 }
 
@@ -1464,7 +1465,7 @@ impl FollowRun {
                 }
             };
         hop.open_sent_tick = Some(snapshot.tick());
-        let poll = self.resend_transport(d, snapshot, hop, options, target, action);
+        let poll = self.resend_transport(d, snapshot, hop, options, target, &action);
         if matches!(poll, Poll::Watching) {
             // A web cut is a fresh interaction: its clock restarts.
             hop.ticks_waited = TickCount::sent_at(snapshot.tick());
@@ -1513,14 +1514,14 @@ impl FollowRun {
         };
         let action = if is_slashable_web(&edge) {
             match current_web_action(snapshot, &edge, options.edges, options.quest_evidence) {
-                Ok(action) => action,
+                Ok(action) => std::borrow::Cow::Owned(action),
                 Err(reason) => {
                     fire_leg(options, &hop.leg, LegPhase::Failed);
                     return Poll::Terminal(web_action_failure(here, self.leg_index, &edge, reason));
                 }
             }
         } else {
-            &edge
+            std::borrow::Cow::Borrowed(edge.as_ref())
         };
         let chat_seq_at_send = (npc_backed(&edge)
             || is_slashable_web(&edge)
@@ -1530,7 +1531,13 @@ impl FollowRun {
         let arrival_footprint = target.footprint();
         let target_name = target.name();
         let mut ix = Interactions::new(snapshot, d);
-        match interact_transport(snapshot, &mut ix, target, action, &mut options.on_event) {
+        match interact_transport(
+            snapshot,
+            &mut ix,
+            target,
+            action.as_ref(),
+            &mut options.on_event,
+        ) {
             SendResult::Sent { .. } => {
                 self.restart_loc_wait();
                 hop.ticks_waited = TickCount::sent_at(snapshot.tick());

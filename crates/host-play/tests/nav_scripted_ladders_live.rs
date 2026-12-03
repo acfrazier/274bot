@@ -333,8 +333,8 @@ fn live_viking_seer_ladder_uses_player_relative_landing() {
     let world = template.world().expect("explicit world pack");
     let ladder_edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 4163)
         .expect("Viking seer ladder edge in packed world");
     assert_eq!(ladder_edge.player_delta, Some(delta));
@@ -546,8 +546,8 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
     let world = template.world().expect("explicit world pack");
     let plank_edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 2084)
         .expect("Karamja ship gangplank edge in packed world");
     assert_eq!(plank_edge.player_delta, Some(delta));

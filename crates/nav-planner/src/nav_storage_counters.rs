@@ -2,26 +2,34 @@ use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek};
 
 use allocation_counter::{measure, AllocationInfo};
+use api::query::loc_approach::LocApproach;
+use api::selected::{FactKey, QuestGate};
 use api::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::contract::SearchGraphEnvelope;
 use crate::pack::{self, SectionId};
+use crate::quest_gates::QuestGates;
 use crate::reachability::ReachabilityAtlas;
 use crate::router::{find_many_with, inventory_can_grow, FindOptions, Leg, Relax};
-use crate::transport::TransportGraph;
+use crate::transport::{
+    EdgeBody, EdgeFacts, EdgeRef, EdgeRow, ReqSet, RowRun, TransportEdge, TransportGraph,
+    TransportGraphBuilder, TransportKind,
+};
 use crate::world::NavWorld;
 use crate::world_state::WorldState;
 
-// V20 whole-fixture baseline: 9,443,356 B retained, 335,880 B transient,
-// 41,729 allocations. Apply the documented heap and count headroom.
-const SYNTHETIC_WORLD_LIMIT: i64 = 9_508_896;
-const SYNTHETIC_WORLD_TRANSIENT_LIMIT: u64 = 352_680;
-const SYNTHETIC_WORLD_ALLOCATION_LIMIT: u64 = 43_816;
-// V20 retained 9,147,148 B; add 64 KiB and align to eight bytes.
-const SYNTHETIC_GRAPH_LIMIT: i64 = 9_212_688;
-// V21 measured 344,408 B temporary graph storage; add 5% and align.
-const SYNTHETIC_GRAPH_TRANSIENT_LIMIT: u64 = 361_632;
+// V21 compact graph: measured 849,748 B retained, 794,980 B transient, 561
+// allocations. Apply 5% headroom and round up to eight bytes.
+const SYNTHETIC_WORLD_LIMIT: i64 = 892_240;
+const SYNTHETIC_WORLD_TRANSIENT_LIMIT: u64 = 834_736;
+const SYNTHETIC_WORLD_ALLOCATION_LIMIT: u64 = 590;
+// V21 compact graph: measured 553,540 B; +5% -> 581,224 B.
+const SYNTHETIC_GRAPH_LIMIT: i64 = 581_224;
+const _: () = assert!(SYNTHETIC_GRAPH_LIMIT <= 1_048_576);
+const _: () = assert!(SYNTHETIC_GRAPH_LIMIT.rem_euclid(8) == 0);
+// V21 measured 794,980 B of temporary graph storage; +5% -> 834,736 B.
+const SYNTHETIC_GRAPH_TRANSIENT_LIMIT: u64 = 834_736;
 
 const GRID_SIDE: usize = 256;
 const REFERENCE_BODY_COUNT: usize = 3_742;
@@ -611,10 +619,10 @@ fn decode_reference_shape_stays_inside_the_initial_storage_ceiling() {
         GRID_SIDE * GRID_SIDE * 4 / 64
     );
     assert_eq!(
-        world.graph.edges.len(),
+        world.graph.edge_count(),
         REFERENCE_ROW_COUNT - REFERENCE_TELEPORT_ROWS
     );
-    assert_eq!(world.graph.teleports.len(), REFERENCE_TELEPORT_ROWS);
+    assert_eq!(world.graph.teleport_count(), REFERENCE_TELEPORT_ROWS);
     assert!(
         retained <= SYNTHETIC_WORLD_LIMIT,
         "synthetic world retains {retained} bytes (limit {SYNTHETIC_WORLD_LIMIT})"
@@ -706,10 +714,10 @@ fn transport_graph_decode_matches_the_reference_row_shape() {
     let fixture = reference_fixture();
     let (allocation, graph) = measure_fixture_graph(&fixture);
     assert_eq!(
-        graph.edges.len(),
+        graph.edge_count(),
         REFERENCE_ROW_COUNT - REFERENCE_TELEPORT_ROWS
     );
-    assert_eq!(graph.teleports.len(), REFERENCE_TELEPORT_ROWS);
+    assert_eq!(graph.teleport_count(), REFERENCE_TELEPORT_ROWS);
     let retained = allocation.bytes_current;
     let peak = allocation.bytes_max;
     eprintln!(
@@ -720,17 +728,22 @@ fn transport_graph_decode_matches_the_reference_row_shape() {
         retained <= SYNTHETIC_GRAPH_LIMIT,
         "synthetic transport graph retains {retained} bytes (limit {SYNTHETIC_GRAPH_LIMIT})"
     );
+    assert!(
+        retained <= 1_048_576,
+        "synthetic transport graph exceeds the 1 MiB budget: {retained}"
+    );
+
     assert!(peak - u64::try_from(retained).expect("graph retains memory") <= SYNTHETIC_GRAPH_TRANSIENT_LIMIT,
         "transport decode peak {peak} exceeds retained {retained} plus transient limit {SYNTHETIC_GRAPH_TRANSIENT_LIMIT}");
 }
 
 #[test]
 fn measured_extra_rows_exhaust_the_synthetic_graph_headroom() {
-    let extra_rows = 512;
+    let extra_rows = 6_000;
     let fixture = reference_fixture_with_extra_rows(extra_rows);
     let (allocation, graph) = measure_fixture_graph(&fixture);
     assert_eq!(
-        graph.edges.len() + graph.teleports.len(),
+        graph.edge_count() + graph.teleport_count(),
         REFERENCE_ROW_COUNT + extra_rows
     );
     let retained = allocation.bytes_current;
@@ -755,21 +768,673 @@ fn measured_extra_rows_exhaust_the_synthetic_graph_headroom() {
 fn synthetic_transport_graph_has_the_reference_pinned_shape() {
     let fixture = reference_fixture();
     let graph = decoded_reference_world(&fixture).graph;
-    let indexed_rows: usize = graph.at.values().map(Vec::len).sum();
+    let indexed_rows: usize = graph.at.indexed_row_count();
     let pinned_rows = graph
-        .edges
-        .iter()
-        .filter(|edge| edge.takeoff.is_some())
+        .edges()
+        .filter(|edge| edge.takeoff().is_some())
         .count();
-    let pinned_tiles: HashSet<_> = graph.edges.iter().filter_map(|edge| edge.takeoff).collect();
+    let pinned_tiles: HashSet<_> = graph.edges().filter_map(|edge| edge.takeoff()).collect();
     assert_eq!(
-        graph.edges.len() + graph.teleports.len(),
+        graph.edge_count() + graph.teleport_count(),
         REFERENCE_ROW_COUNT
     );
-    assert_eq!(indexed_rows, graph.edges.len());
-    assert_eq!(graph.teleports.len(), REFERENCE_TELEPORT_ROWS);
+    assert_eq!(indexed_rows, graph.edge_count());
+    assert_eq!(graph.teleport_count(), REFERENCE_TELEPORT_ROWS);
     assert_eq!(pinned_rows, REFERENCE_PINNED_ROWS);
     assert_eq!(pinned_tiles.len(), PINNED_TILES);
-    assert_eq!(&graph.teleports[0].consumed_req[..], &[(42, 1)]);
-    assert_eq!(&graph.teleports[0].item_returns[..], &[(42, 1)]);
+    assert_eq!(graph.teleports().next().unwrap().consumed_req(), &[(42, 1)]);
+    assert_eq!(graph.teleports().next().unwrap().item_returns(), &[(42, 1)]);
+}
+
+fn test_edge(kind: TransportKind, at: WorldTile, to: WorldTile, loc_id: i32) -> TransportEdge {
+    TransportEdge {
+        kind,
+        at,
+        to,
+        takeoff: None,
+        player_delta: None,
+        loc_id,
+        option: 1,
+        ticks: 1,
+        dir: None,
+        open_loc_id: None,
+        skill_req: Vec::new(),
+        item_req: Vec::new(),
+        consumed_req: Vec::new(),
+        item_returns: Vec::new(),
+        quest_req: Vec::new(),
+        varp_req: Vec::new(),
+        worn_req: Vec::new(),
+        worn_all_req: Vec::new(),
+        forbidden_held: Vec::new(),
+        forbidden_worn: Vec::new(),
+        members_req: false,
+        wildy_cap: None,
+        quest_gates: None,
+    }
+}
+
+fn flat_requirements(set_count: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_u16(&mut out, 0); // kinds
+    put_u32(&mut out, 0); // strings
+    put_u32(&mut out, 0); // terms
+    put_u32(&mut out, set_count);
+    for _ in 0..set_count {
+        put_u32(&mut out, 0); // first term
+        put_u16(&mut out, 0); // term count
+    }
+    out
+}
+
+fn growth_edges(rows_per_body: usize) -> Vec<u8> {
+    const BODIES: usize = 407;
+    let mut out = Vec::new();
+    put_u16(&mut out, 0); // attributes
+    put_u32(&mut out, BODIES as u32);
+    for body in 0..BODIES {
+        let tile = station(body);
+        out.push(1); // ladder
+        for value in [tile.x, tile.z, tile.level, tile.x, tile.z, tile.level] {
+            put_i32(&mut out, value);
+        }
+        put_i32(&mut out, 0); // loc id
+        put_i32(&mut out, 0); // option
+        put_i32(&mut out, 1); // ticks
+        out.push(0); // body attributes
+    }
+    put_u32(&mut out, (BODIES * rows_per_body) as u32);
+    for body in 0..BODIES {
+        for local in 0..rows_per_body {
+            put_u32(&mut out, body as u32);
+            put_u32(&mut out, (local % 45) as u32);
+        }
+    }
+    put_u32(&mut out, 0); // teleport rows
+    out
+}
+
+fn growth_pack(rows_per_body: usize) -> (Vec<u8>, WorldCollision) {
+    let open: Vec<_> = (0..407).map(station).collect();
+    let collision = isolated_collision(GRID_SIDE, GRID_SIDE, &open);
+    let bytes = pack_bytes(
+        &collision,
+        &flat_requirements(45),
+        &growth_edges(rows_per_body),
+    );
+    (bytes, collision)
+}
+
+#[test]
+fn compact_layout_matches_the_size_contract() {
+    assert_eq!(std::mem::size_of::<EdgeRow>(), 8);
+    assert_eq!(std::mem::size_of::<RowRun>(), 8);
+    assert!(std::mem::size_of::<EdgeBody>() <= 72);
+    assert!(std::mem::size_of::<ReqSet>() <= 64);
+}
+
+#[test]
+fn one_more_row_costs_exactly_eight_bytes() {
+    let (small, small_collision) = growth_pack(45);
+    let (large, large_collision) = growth_pack(90);
+    let (small_alloc, small_graph) = measure_transport_graph(
+        &mut Cursor::new(small.as_slice()),
+        small.len() as u64,
+        &small_collision,
+    );
+    let (large_alloc, large_graph) = measure_transport_graph(
+        &mut Cursor::new(large.as_slice()),
+        large.len() as u64,
+        &large_collision,
+    );
+    assert_eq!(small_graph.edge_count(), 407 * 45);
+    assert_eq!(large_graph.edge_count(), 407 * 90);
+    assert_eq!(
+        large_alloc.bytes_current - small_alloc.bytes_current,
+        (407 * 45 * 8) as i64,
+        "row growth must be exactly one EdgeRow per added row"
+    );
+}
+
+#[test]
+fn index_rule_1_matches_the_plain_rebuild_index_order() {
+    let open: Vec<_> = (0..20)
+        .flat_map(|z| (0..20).map(move |x| WorldTile { x, z, level: 0 }))
+        .collect();
+    let collision = isolated_collision(32, 32, &open);
+    let mut edges = vec![
+        test_edge(
+            TransportKind::Door,
+            WorldTile {
+                x: 5,
+                z: 5,
+                level: 0,
+            },
+            WorldTile {
+                x: 6,
+                z: 5,
+                level: 0,
+            },
+            1,
+        ),
+        test_edge(
+            TransportKind::Ladder,
+            WorldTile {
+                x: 7,
+                z: 5,
+                level: 0,
+            },
+            WorldTile {
+                x: 8,
+                z: 5,
+                level: 0,
+            },
+            2,
+        ),
+        test_edge(
+            TransportKind::Door,
+            WorldTile {
+                x: 9,
+                z: 5,
+                level: 0,
+            },
+            WorldTile {
+                x: 10,
+                z: 5,
+                level: 0,
+            },
+            3,
+        ),
+        test_edge(
+            TransportKind::Stairs,
+            WorldTile {
+                x: 5,
+                z: 5,
+                level: 0,
+            },
+            WorldTile {
+                x: 5,
+                z: 6,
+                level: 0,
+            },
+            4,
+        ),
+    ];
+    edges[0].takeoff = Some(WorldTile {
+        x: 4,
+        z: 5,
+        level: 0,
+    });
+    edges[3].takeoff = Some(WorldTile {
+        x: 5,
+        z: 5,
+        level: 0,
+    });
+    let mut builder = TransportGraphBuilder {
+        edges,
+        approaches: vec![
+            None,
+            Some(LocApproach {
+                width: 2,
+                length: 1,
+                blocked_sides: 0,
+            }),
+            None,
+            None,
+        ],
+        ..Default::default()
+    };
+    builder.rebuild_index(&collision);
+    let compact = builder.clone().build_indexed(&collision);
+    for z in 0..20 {
+        for x in 0..20 {
+            let tile = WorldTile { x, z, level: 0 };
+            let expected: Vec<u32> = builder
+                .at
+                .get(&tile)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|index| index as u32)
+                .collect();
+            let actual: Vec<u32> = compact.rows_at(tile).collect();
+            assert_eq!(actual, expected, "rows_at({tile:?})");
+        }
+    }
+}
+
+#[test]
+fn index_rule_2_uses_the_last_row_of_a_45_row_body() {
+    let fixture = reference_fixture();
+    let world = decoded_reference_world(&fixture);
+    let targets = [fixture.alternatives_goal];
+    let routes = find_many_with(
+        &world.collision,
+        &world.graph,
+        fixture.alternatives_start,
+        &targets,
+        FindOptions::default(),
+        &WorldState::empty(),
+    );
+    let route = routes.route(0).expect("the 45th row is usable");
+    let transport_edges: Vec<_> = route
+        .legs
+        .iter()
+        .filter_map(|leg| match leg {
+            Leg::Transport { edge } => Some(edge.as_ref()),
+            Leg::Walk { .. } => None,
+        })
+        .collect();
+    assert_eq!(transport_edges.len(), 40);
+    for edge in transport_edges {
+        assert!(
+            edge.item_req.is_empty(),
+            "only row 45 has the empty requirement set"
+        );
+        assert!(edge.worn_req.is_empty());
+    }
+}
+
+#[test]
+fn index_rule_2_uses_the_free_row_after_a_members_row_on_a_free_world() {
+    let anchor = WorldTile {
+        x: 1,
+        z: 1,
+        level: 0,
+    };
+    let destination = WorldTile {
+        x: 10,
+        z: 10,
+        level: 0,
+    };
+    let collision = isolated_collision(16, 16, &[anchor, destination]);
+    let mut members = test_edge(TransportKind::Ladder, anchor, destination, 1);
+    members.members_req = true;
+    let free = test_edge(TransportKind::Ladder, anchor, destination, 1);
+    let builder = TransportGraphBuilder {
+        edges: vec![members, free],
+        ..Default::default()
+    };
+    let graph = builder.build_indexed(&collision);
+    assert_eq!(graph.edge_count(), 2);
+    let targets = [destination];
+    let routes = find_many_with(
+        &collision,
+        &graph,
+        anchor,
+        &targets,
+        FindOptions::default(),
+        &WorldState::empty(),
+    );
+    let route = routes.route(0).expect("the free row is usable");
+    let edge = route
+        .legs
+        .iter()
+        .find_map(|leg| match leg {
+            Leg::Transport { edge } => Some(edge.as_ref()),
+            Leg::Walk { .. } => None,
+        })
+        .expect("route uses the transport row");
+    assert!(
+        !edge.members_req,
+        "the members row must not stand for the body"
+    );
+}
+
+#[test]
+fn index_rule_2_relaxes_usable_rows_on_both_sides_of_a_denied_row() {
+    let anchor = WorldTile {
+        x: 1,
+        z: 1,
+        level: 0,
+    };
+    let first = WorldTile {
+        x: 10,
+        z: 10,
+        level: 0,
+    };
+    let denied = WorldTile {
+        x: 12,
+        z: 12,
+        level: 0,
+    };
+    let last = WorldTile {
+        x: 14,
+        z: 14,
+        level: 0,
+    };
+    let collision = isolated_collision(20, 20, &[anchor, first, denied, last]);
+    let mut denied_edge = test_edge(TransportKind::Ladder, anchor, denied, 2);
+    denied_edge.members_req = true;
+    let builder = TransportGraphBuilder {
+        edges: vec![
+            test_edge(TransportKind::Ladder, anchor, first, 1),
+            denied_edge,
+            test_edge(TransportKind::Ladder, anchor, last, 3),
+        ],
+        ..Default::default()
+    };
+    let graph = builder.build_indexed(&collision);
+    let targets = [first, denied, last];
+    let routes = find_many_with(
+        &collision,
+        &graph,
+        anchor,
+        &targets,
+        FindOptions::default(),
+        &WorldState::empty(),
+    );
+    assert!(routes.results()[0].is_ok(), "the first usable row");
+    assert!(routes.results()[1].is_err(), "the denied middle row");
+    assert!(
+        routes.results()[2].is_ok(),
+        "the usable row after the denied row must still be relaxed"
+    );
+}
+
+#[test]
+fn index_rule_3_alternating_bodies_share_one_run_and_every_row_is_relaxed() {
+    let anchor = WorldTile {
+        x: 1,
+        z: 1,
+        level: 0,
+    };
+    let a = WorldTile {
+        x: 10,
+        z: 10,
+        level: 0,
+    };
+    let b = WorldTile {
+        x: 14,
+        z: 14,
+        level: 0,
+    };
+    let collision = isolated_collision(20, 20, &[anchor, a, b]);
+    let mut b_members = test_edge(TransportKind::Ladder, anchor, b, 2);
+    b_members.members_req = true;
+    let mut a_members = test_edge(TransportKind::Ladder, anchor, a, 1);
+    a_members.members_req = true;
+    let builder = TransportGraphBuilder {
+        edges: vec![
+            test_edge(TransportKind::Ladder, anchor, a, 1),
+            b_members,
+            a_members,
+            test_edge(TransportKind::Ladder, anchor, b, 2),
+        ],
+        ..Default::default()
+    };
+    let graph = builder.build_indexed(&collision);
+    assert_eq!(
+        graph.at.runs_at(anchor),
+        &[RowRun { first: 0, len: 4 }],
+        "alternating rows of two bodies are one storage run"
+    );
+    let targets = [a, b];
+    let routes = find_many_with(
+        &collision,
+        &graph,
+        anchor,
+        &targets,
+        FindOptions::default(),
+        &WorldState::empty(),
+    );
+    assert!(routes.results()[0].is_ok(), "body A's free row");
+    assert!(
+        routes.results()[1].is_ok(),
+        "body B's free row after two denied rows"
+    );
+}
+
+fn assert_edge_facts_equivalent(edge: EdgeRef<'_>, states: &[WorldState], row: usize) {
+    let owned = edge.to_owned();
+    assert_eq!(edge.kind(), owned.kind(), "kind row {row}");
+    assert_eq!(edge.at(), owned.at(), "at row {row}");
+    assert_eq!(edge.to(), owned.to(), "to row {row}");
+    assert_eq!(edge.takeoff(), owned.takeoff(), "takeoff row {row}");
+    assert_eq!(
+        edge.player_delta(),
+        owned.player_delta(),
+        "player_delta row {row}"
+    );
+    assert_eq!(edge.loc_id(), owned.loc_id(), "loc_id row {row}");
+    assert_eq!(edge.option(), owned.option(), "option row {row}");
+    assert_eq!(edge.ticks(), owned.ticks(), "ticks row {row}");
+    assert_eq!(edge.dir(), owned.dir(), "dir row {row}");
+    assert_eq!(
+        edge.open_loc_id(),
+        owned.open_loc_id(),
+        "open_loc_id row {row}"
+    );
+    assert_eq!(edge.skill_req(), owned.skill_req(), "skill row {row}");
+    assert_eq!(edge.item_req(), owned.item_req(), "item row {row}");
+    assert_eq!(
+        edge.consumed_req(),
+        owned.consumed_req(),
+        "consumed row {row}"
+    );
+    assert_eq!(
+        edge.item_returns(),
+        owned.item_returns(),
+        "returns row {row}"
+    );
+    assert!(
+        edge.quest_req().iter().eq(owned.quest_req().iter()),
+        "quest row {row}"
+    );
+    assert_eq!(edge.varp_req(), owned.varp_req(), "varp row {row}");
+    assert_eq!(edge.worn_req(), owned.worn_req(), "worn row {row}");
+    assert_eq!(
+        edge.worn_all_req(),
+        owned.worn_all_req(),
+        "worn_all row {row}"
+    );
+    assert_eq!(
+        edge.forbidden_held(),
+        owned.forbidden_held(),
+        "forbidden_held row {row}"
+    );
+    assert_eq!(
+        edge.forbidden_worn(),
+        owned.forbidden_worn(),
+        "forbidden_worn row {row}"
+    );
+    assert_eq!(edge.members_req(), owned.members_req(), "members row {row}");
+    assert_eq!(edge.wildy_cap(), owned.wildy_cap(), "wildy row {row}");
+    assert_eq!(
+        edge.quest_gates(),
+        owned.quest_gates(),
+        "quest gates row {row}"
+    );
+    assert_eq!(edge.approach(), owned.approach(), "approach row {row}");
+    for state in states {
+        let context = format!("row {row} state {state:?}");
+        assert_eq!(state.allows(edge), state.allows(&owned), "allows {context}");
+        assert_eq!(
+            state.admission(edge),
+            state.admission(&owned),
+            "admission {context}"
+        );
+        assert_eq!(
+            state.quest_gates(edge),
+            state.quest_gates(&owned),
+            "quest_gates {context}"
+        );
+        assert_eq!(
+            state.quest_gates_actionable(edge),
+            state.quest_gates_actionable(&owned),
+            "quest_gates_actionable {context}"
+        );
+        assert_eq!(
+            state.snapshot_allows(edge),
+            state.snapshot_allows(&owned),
+            "snapshot_allows {context}"
+        );
+        assert_eq!(
+            state.snapshot_allows_ignoring_exclusions(edge),
+            state.snapshot_allows_ignoring_exclusions(&owned),
+            "snapshot_allows_ignoring_exclusions {context}"
+        );
+        assert_eq!(
+            state.worn_req_allows(edge),
+            state.worn_req_allows(&owned),
+            "worn_req_allows {context}"
+        );
+        assert_eq!(
+            state.worn_all_req_allows(edge),
+            state.worn_all_req_allows(&owned),
+            "worn_all_req_allows {context}"
+        );
+        assert_eq!(
+            state.exclusion_failure(edge),
+            state.exclusion_failure(&owned),
+            "exclusion_failure {context}"
+        );
+        assert_eq!(
+            state.exclusions_allow(edge),
+            state.exclusions_allow(&owned),
+            "exclusions_allow {context}"
+        );
+        assert_eq!(
+            state.allows_without_carry_worn(edge),
+            state.allows_without_carry_worn(&owned),
+            "allows_without_carry_worn {context}"
+        );
+        assert_eq!(
+            state.fixed_reqs_allow(edge),
+            state.fixed_reqs_allow(&owned),
+            "fixed_reqs_allow {context}"
+        );
+        assert_eq!(
+            state.fixed_reqs_allow_ignoring_exclusions(edge),
+            state.fixed_reqs_allow_ignoring_exclusions(&owned),
+            "fixed_reqs_allow_ignoring_exclusions {context}"
+        );
+    }
+}
+
+#[test]
+fn edge_facts_match_owned_edges_across_world_state_predicates() {
+    let anchor = WorldTile {
+        x: 1,
+        z: 1,
+        level: 0,
+    };
+    let mut rich_edge = test_edge(
+        TransportKind::Door,
+        anchor,
+        WorldTile {
+            x: 2,
+            z: 1,
+            level: 0,
+        },
+        100,
+    );
+    rich_edge.takeoff = Some(anchor);
+    rich_edge.skill_req = vec![(6, 25), (3, 10)];
+    rich_edge.item_req = vec![(995, 10), (946, 1)];
+    rich_edge.consumed_req = vec![(995, 10)];
+    rich_edge.item_returns = vec![(947, 1)];
+    rich_edge.quest_req = vec!["Quest A".into(), "Quest B".into()];
+    rich_edge.varp_req = vec![(4, 1)];
+    rich_edge.worn_req = vec![1277, 1321];
+    rich_edge.worn_all_req = vec![1101];
+    rich_edge.forbidden_held = vec![1842];
+    rich_edge.forbidden_worn = vec![1101, 1139];
+    rich_edge.members_req = true;
+    rich_edge.wildy_cap = Some(20);
+    rich_edge.quest_gates =
+        Some(QuestGates::new([QuestGate::Complete(FactKey::new("quest"))]).expect("valid gate"));
+    let mut second = test_edge(
+        TransportKind::Ladder,
+        WorldTile {
+            x: 3,
+            z: 3,
+            level: 0,
+        },
+        WorldTile {
+            x: 4,
+            z: 3,
+            level: 0,
+        },
+        200,
+    );
+    second.takeoff = Some(WorldTile {
+        x: 3,
+        z: 3,
+        level: 0,
+    });
+    second.item_req = vec![(995, 1)];
+    second.consumed_req = vec![(995, 1)];
+    second.item_returns = vec![(996, 1)];
+    second.worn_req = vec![1277];
+    second.quest_req = vec!["Quest A".into()];
+    let builder = TransportGraphBuilder {
+        edges: vec![rich_edge, second],
+        teleports: vec![test_edge(
+            TransportKind::Teleport,
+            WorldTile {
+                x: 0,
+                z: 0,
+                level: 0,
+            },
+            WorldTile {
+                x: 5,
+                z: 5,
+                level: 0,
+            },
+            0,
+        )],
+        ..Default::default()
+    };
+    let open: Vec<_> = (0..8)
+        .flat_map(|z| (0..8).map(move |x| WorldTile { x, z, level: 0 }))
+        .collect();
+    let collision = isolated_collision(16, 16, &open);
+    let graph = builder.build_indexed(&collision);
+
+    let mut rich_state = WorldState::empty();
+    rich_state.inventory_ready = true;
+    rich_state.equipment_ready = true;
+    rich_state.inv.insert(995, 100);
+    rich_state.inv.insert(946, 1);
+    rich_state.worn.insert(1277);
+    rich_state.worn.insert(1101);
+    rich_state.stats.insert(6, 99);
+    rich_state.varps.insert(4, 2);
+    rich_state.quests.insert("Quest A".into());
+    rich_state.map_members = true;
+    let states = [
+        WorldState::empty(),
+        WorldState::empty().with_map_members(true),
+        rich_state,
+    ];
+
+    for (row, edge) in graph.edges().enumerate() {
+        assert_edge_facts_equivalent(edge, &states, row);
+    }
+    for (row, edge) in graph.teleports().enumerate() {
+        assert_edge_facts_equivalent(edge, &states, row);
+    }
+}
+
+#[test]
+fn search_graph_envelope_matches_owned_edge_storage() {
+    let fixture = reference_fixture();
+    let world = decoded_reference_world(&fixture);
+    let builder = TransportGraphBuilder {
+        edges: world.graph.edges().map(|edge| edge.to_owned()).collect(),
+        teleports: world
+            .graph
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect(),
+        ..TransportGraphBuilder::default()
+    };
+    let expected =
+        SearchGraphEnvelope::from_edges(builder.edges.iter().chain(builder.teleports.iter()));
+    assert_eq!(
+        SearchGraphEnvelope::from_graph(&world.graph),
+        expected,
+        "the compact graph must keep the envelope of the owned rows"
+    );
 }

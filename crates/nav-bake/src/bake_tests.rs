@@ -349,7 +349,7 @@ fn derive_synthetic_hunter_zones_with(
     derive_zone_table(
         &content.root,
         collision,
-        &nav_planner::transport::TransportGraph::default(),
+        &nav_planner::transport::TransportGraphBuilder::default(),
         &npc_types,
         door_ids,
         opened_door_ids,

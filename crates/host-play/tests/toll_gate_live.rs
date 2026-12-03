@@ -394,8 +394,8 @@ fn toll_gate_live_refuses_without_coins() {
     // not past it (`to.x > at.x` is the old far-side packing).
     let edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| {
             edge.kind == TransportKind::Door
                 && (edge.loc_id == TOLL_LEFT || edge.loc_id == TOLL_RIGHT)
@@ -403,7 +403,6 @@ fn toll_gate_live_refuses_without_coins() {
                 // NAV-FARES bakes the 10-coin fare as consumed, not held.
                 && edge.consumed_req.iter().any(|(id, n)| *id == COINS && *n >= 10)
         })
-        .cloned()
         .expect("paid eastbound Al Kharid toll Door edge");
     let stand = WorldTile {
         x: edge.at.x - 1,

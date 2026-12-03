@@ -74,10 +74,9 @@ fn nav_elkoy() {
         .unwrap_or_else(|e| fail(&format!("nav_elkoy: nav pack must load: {e:?}")));
     let elk: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.kind == TransportKind::Npc && (e.to == ENTRANCE || e.to == MAZE))
-        .cloned()
         .collect();
     if elk.len() != 2 {
         fail(&format!(
@@ -159,11 +158,11 @@ fn nav_elkoy() {
     println!(
         "PASS: nav_elkoy pack carries {} Elkoy escort edges ({} edges, {} npc hops)",
         elk.len(),
-        world.graph.edges.len(),
+        world.graph.edge_count(),
         world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|e| e.kind == TransportKind::Npc)
             .count()
     );

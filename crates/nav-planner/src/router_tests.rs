@@ -33,7 +33,8 @@ use crate::test_support::{
 };
 use crate::tile::Tile;
 use crate::transport::{
-    TransportEdge, TransportGraph, TransportKind, WildernessRules, WildernessZone,
+    EdgeFacts, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    WildernessRules, WildernessZone,
 };
 use crate::world_state::WorldState;
 use crate::zones::{Zone, ZoneClass, ZoneExempt, ZoneFilterOwned, ZoneKey, ZoneKind, ZoneTable};
@@ -74,7 +75,7 @@ fn synchronous_driver_skips_suspension_and_restores_cooperative_mode() {
 fn cooperative_mapping_failure_returns_typed_allocation_error() {
     let world = Arc::new(crate::world::NavWorld::from_parts(
         bake(4096, 1, &[]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).unwrap();
@@ -1328,7 +1329,7 @@ fn exact_stage_window_door_routes_only_on_proven_evidence() {
     assert!(crossed
         .legs
         .iter()
-        .any(|leg| matches!(leg, Leg::Transport { edge } if edge.quest_gates.is_some())));
+        .any(|leg| matches!(leg, Leg::Transport { edge } if !edge.quest_gates().is_empty())));
     assert!(needs(&proven).is_none());
 
     let stale = evidenced(QuestEvidence::new(
@@ -1364,7 +1365,7 @@ fn cooperative_quest_gate_diagnosis_matches_blocked_and_satisfied_stage_fixture(
     let gate = gate_window("tbwt", "tbwt_main", Some(3), Some(3));
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        stage_door_graph(vec![gate]),
+        stage_door_graph(vec![gate]).build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("existing stage-door fixture lease");
@@ -1439,7 +1440,7 @@ fn actionable_quest_diagnosis_preserves_strict_route_and_crossing_identity() {
     let establishable: Arc<[StageWindow]> = Arc::from([established]);
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        stage_door_graph(vec![gate.clone()]),
+        stage_door_graph(vec![gate.clone()]).build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("stage-door fixture lease");
@@ -1451,7 +1452,7 @@ fn actionable_quest_diagnosis_preserves_strict_route_and_crossing_identity() {
     let expected_leg = proven_route
         .legs
         .iter()
-        .position(|leg| matches!(leg, Leg::Transport { edge } if edge.quest_gates.is_some()))
+        .position(|leg| matches!(leg, Leg::Transport { edge } if !edge.quest_gates().is_empty()))
         .expect("the proof route crosses the stage door");
 
     for (label, truth, state) in [
@@ -1486,7 +1487,7 @@ fn actionable_quest_diagnosis_preserves_strict_route_and_crossing_identity() {
         assert_eq!(actionable[0].gate, gate, "{label}");
         assert_eq!(actionable[0].truth, truth, "{label}");
         assert_eq!(actionable[0].leg as usize, expected_leg, "{label}");
-        let edge = &world.graph.edges[0];
+        let edge = &world.graph.edge(0).expect("edge").to_owned();
         assert_eq!(actionable[0].crossing.loc_id, edge.loc_id, "{label}");
         assert_eq!(
             actionable[0].crossing.option,
@@ -1588,7 +1589,7 @@ fn unknown_only_edge_admission_skips_a_cheaper_proven_false_gate() {
     graph.edges.push(unknown_edge);
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("parallel stage-door fixture lease");
@@ -1658,7 +1659,7 @@ fn no_path_diagnosis_excludes_true_sibling_gates() {
     let windows: Arc<[StageWindow]> = Arc::from([true_window, actionable_window]);
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        stage_door_graph(vec![true_gate.clone(), actionable_gate.clone()]),
+        stage_door_graph(vec![true_gate.clone(), actionable_gate.clone()]).build(),
         Vec::new(),
     ));
     let (from, to) = (tile(0, 0, 0), tile(4, 4, 0));
@@ -1705,7 +1706,11 @@ fn no_path_diagnosis_excludes_true_sibling_gates() {
     assert_ne!(actionable[0].gate, true_gate);
     assert_eq!(
         actionable[0].crossing,
-        world.graph.edges[0]
+        world
+            .graph
+            .edge(0)
+            .expect("edge")
+            .to_owned()
             .crossing_id()
             .expect("directed crossing identity")
     );
@@ -1726,7 +1731,7 @@ fn accepted_route_establishable_gates_retain_true_evidence() {
     let windows: Arc<[StageWindow]> = Arc::from([established]);
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        stage_door_graph(vec![gate.clone(), implied_gate.clone()]),
+        stage_door_graph(vec![gate.clone(), implied_gate.clone()]).build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("stage-door fixture lease");
@@ -1753,11 +1758,11 @@ fn accepted_route_establishable_gates_retain_true_evidence() {
     assert!(retained
         .iter()
         .any(|observed| observed.gate == implied_gate && observed.truth == Truth::True));
-    let edge = &world.graph.edges[0];
+    let edge = &world.graph.edge(0).expect("edge").to_owned();
     let leg = route
         .legs
         .iter()
-        .position(|leg| matches!(leg, Leg::Transport { edge } if edge.quest_gates.is_some()))
+        .position(|leg| matches!(leg, Leg::Transport { edge } if !edge.quest_gates().is_empty()))
         .unwrap();
     let crossing = edge.crossing_id().expect("directed crossing identity");
     for observed in retained.iter() {
@@ -2222,7 +2227,7 @@ fn first_goal_diagnosis_names_the_chosen_goals_missing_facts() {
                     fallback: &[WorldTile]| {
         find_first_missing_item_reqs_with_avoid(
             wc,
-            graph,
+            &graph.clone().build(),
             from,
             (targets, fallback),
             opts,
@@ -2309,7 +2314,7 @@ fn first_target_area_routes_past_the_unproven_budget_after_reverse_abandons() {
     let targets = [tile(0, len as i32 - 2, 0), tile(0, len as i32 - 1, 0)];
     let world = Arc::new(crate::world::NavWorld::from_parts(
         wc,
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("connected corridor lease");
@@ -3414,18 +3419,16 @@ fn lumbridge_castle_stairs_route_to_first_floor_wheel_on_real_289_pack() {
     let dest = tile(3209, 3213, 1);
     let edge = world
         .graph
-        .edges
-        .iter()
-        .find(|edge| edge.loc_id == 1738 && edge.at == tile(3204, 3207, 0))
+        .edges()
+        .find(|edge| edge.loc_id() == 1738 && edge.at() == tile(3204, 3207, 0))
         .expect("real Lumbridge south staircase");
     eprintln!("Lumbridge stairs: {edge:?}; allowed={}", state.allows(edge));
     assert!(state.allows(edge), "ordinary castle stairs have no gates");
-    assert!(world.collision.standable(edge.to));
+    assert!(world.collision.standable(edge.to()));
     let index = world
         .graph
-        .edges
-        .iter()
-        .position(|candidate| candidate == edge)
+        .edges()
+        .position(|candidate| candidate.row() == edge.row())
         .unwrap();
     assert!(!world
         .graph
@@ -3641,7 +3644,7 @@ fn entrana_goal_is_refused_by_the_reverse_proof_in_bounded_work_on_real_289_pack
 
 fn validate_real_route(
     collision: &WorldCollision,
-    graph: &TransportGraph,
+    graph: &crate::transport::TransportGraph,
     route: &crate::router::Route,
     state: &WorldState,
     opts: FindOptions,
@@ -3677,7 +3680,12 @@ fn validate_real_route(
                 assert!(state.allows(&**edge));
                 let bound_edge_index = match edge.kind {
                     TransportKind::Teleport => {
-                        assert!(opts.allow_teleports && graph.teleports.contains(edge));
+                        assert!(
+                            opts.allow_teleports
+                                && graph
+                                    .teleports()
+                                    .any(|candidate| &candidate.to_owned() == edge.as_ref())
+                        );
                         None
                     }
                     TransportKind::EssenceExit => {
@@ -3702,14 +3710,12 @@ fn validate_real_route(
                                 .landing_from(anchored.at)
                                 .expect("relative transport landing from its anchor");
                             graph
-                                .edges
-                                .iter()
-                                .position(|candidate| candidate == anchored.as_ref())
+                                .edges()
+                                .position(|candidate| &candidate.to_owned() == anchored.as_ref())
                         } else {
                             graph
-                                .edges
-                                .iter()
-                                .position(|candidate| candidate == edge.as_ref())
+                                .edges()
+                                .position(|candidate| &candidate.to_owned() == edge.as_ref())
                         };
                         Some(index.expect("transport must belong to the bound graph"))
                     }
@@ -3997,7 +4003,7 @@ fn find_missing_item_reqs_prefers_a_variant_the_state_already_satisfies() {
 fn missing_item_search_request_reports_the_variant_the_player_nearly_holds() {
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        variant_graph(),
+        variant_graph().build(),
         Vec::new(),
     ));
     let lease = crate::contract::NavLease::wrap(world).unwrap();
@@ -4066,7 +4072,7 @@ fn tool_graph(worn_first: bool, carried: bool) -> TransportGraph {
 fn tool_missing(graph: &TransportGraph, state: &WorldState) -> Option<Vec<MissingReq>> {
     find_missing_item_reqs(
         &walled_5x5(),
-        graph,
+        &graph.clone().build(),
         tile(0, 0, 0),
         tile(4, 4, 0),
         FindOptions::default(),
@@ -4126,7 +4132,7 @@ fn missing_item_search_request_marks_the_worn_requirement_carried_too() {
     for (carried, expected) in [(true, true), (false, false)] {
         let world = Arc::new(crate::world::NavWorld::from_parts(
             walled_5x5(),
-            tool_graph(false, carried),
+            tool_graph(false, carried).build(),
             Vec::new(),
         ));
         let lease = crate::contract::NavLease::wrap(world).unwrap();
@@ -4179,8 +4185,13 @@ fn variant_scan_cursor(graph: TransportGraph) -> (super::SearchCursor, VariantCe
         future: Some(Box::pin(async move {
             let edge = graph.edges[0].clone();
             let state = WorldState::empty();
-            let variant =
-                super::diagnostic_variant(&graph, &state, super::Relax::CarryWorn, &edge).await;
+            let variant = super::diagnostic_variant(
+                &graph,
+                &state,
+                super::Relax::CarryWorn,
+                crate::transport::EdgeFactsRef::Owned(&edge),
+            )
+            .await;
             *cell.lock().unwrap() = Some(variant);
             Err(super::SearchCursorError::AlreadyCompleted)
         })),
@@ -4279,7 +4290,7 @@ fn diagnostic_variant_scan_is_cancelled_between_edges() {
 fn missing_item_search_request_ignores_unrelated_edges() {
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        with_unrelated_edges(tool_graph(true, true), 3000),
+        with_unrelated_edges(tool_graph(true, true), 3000).build(),
         Vec::new(),
     ));
     let lease = crate::contract::NavLease::wrap(world).unwrap();
@@ -4573,7 +4584,7 @@ fn quest_stage_gated_teleport_routes_only_on_proven_evidence() {
     assert!(route
         .legs
         .iter()
-        .any(|leg| matches!(leg, Leg::Transport { edge } if edge.quest_gates.is_some())));
+        .any(|leg| matches!(leg, Leg::Transport { edge } if !edge.quest_gates().is_empty())));
 }
 
 #[test]
@@ -6253,7 +6264,7 @@ fn refusal_attribution_reports_the_selected_witness_and_multi_goal_frontiers() {
 
     let world = Arc::new(crate::world::NavWorld::from_parts(
         collision,
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("synthetic diagnosis lease");
@@ -6347,7 +6358,7 @@ fn first_goal_zone_wall(gap: bool) -> (Arc<crate::world::NavWorld>, WorldTile, [
     );
     let world = Arc::new(crate::world::NavWorld::from_parts(
         collision,
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     (
@@ -6461,7 +6472,7 @@ fn zone_shortcut_with_far_safe_detour() -> (Arc<crate::world::NavWorld>, WorldTi
     install_zones(&collision, &mut graph, vec![rect_zone(99, 101, 2, 2)]);
     let world = Arc::new(crate::world::NavWorld::from_parts(
         collision,
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     (world, tile(97, 2, 0), tile(103, 2, 0))
@@ -6536,7 +6547,7 @@ fn first_goal_witness_does_not_spend_the_allowance_on_an_unreachable_first_goal(
         install_zones(&collision, &mut graph, vec![rect_zone(99, 101, 2, 2)]);
         let world = Arc::new(crate::world::NavWorld::from_parts(
             collision,
-            graph,
+            graph.clone().build(),
             Vec::new(),
         ));
         (world, tile(97, 2, 0), tile(103, 2, 0))
@@ -7483,7 +7494,7 @@ fn zoned_first_keeps_preferred_priority_and_does_not_use_fallback_zones_for_tran
 
     let world = Arc::new(crate::world::NavWorld::from_parts(
         collision,
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("zoned fixture lease");
@@ -7540,7 +7551,7 @@ fn ordered_first_compares_destination_zones_with_safe_arrivals_and_keeps_ties() 
     };
     let world = Arc::new(crate::world::NavWorld::from_parts(
         collision,
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("ordered zone fixture lease");
@@ -7612,7 +7623,7 @@ fn ordered_first_preserves_input_order_for_goals_in_a_shared_zone() {
     };
     let world = Arc::new(crate::world::NavWorld::from_parts(
         collision,
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).expect("shared-zone fixture lease");
@@ -7914,7 +7925,7 @@ fn missing_item_result_retention_uses_route_edges_not_the_search_budget() {
     graph.edges[0].worn_req = vec![7, 8];
     let world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        graph,
+        graph.clone().build(),
         Vec::new(),
     ));
     let lease = crate::contract::NavLease::wrap(world).unwrap();
@@ -8085,7 +8096,7 @@ fn real_289_preflight_charges_exact_target_capacity_before_materialization() {
         crate::router::SearchCursor::preflight(shape, &lease, &state).expect("same-pack shape");
     let another_world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let another_lease = crate::contract::NavLease::wrap(another_world).unwrap();
@@ -8184,7 +8195,7 @@ fn retained_compact_view_is_allocation_free_and_pack_checked() {
             blocked: vec![0; 8],
             flags: None,
         },
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let lease = crate::producer::lease(&world).unwrap();
@@ -8215,7 +8226,7 @@ fn retained_compact_view_is_allocation_free_and_pack_checked() {
     assert_eq!(allocations.bytes_total, 0);
     let foreign_world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let foreign = crate::contract::NavLease::wrap(foreign_world).unwrap();
@@ -8254,14 +8265,13 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
     let world = Arc::new(world);
     eprintln!(
         "transport graph layout ordinary={} teleports={} gated={} edge_bytes={}",
-        world.graph.edges.len(),
-        world.graph.teleports.len(),
+        world.graph.edge_count(),
+        world.graph.teleport_count(),
         world
             .graph
-            .edges
-            .iter()
-            .chain(&world.graph.teleports)
-            .filter(|edge| edge.quest_gates.is_some())
+            .edges()
+            .chain(world.graph.teleports())
+            .filter(|edge| !edge.quest_gates().is_empty())
             .count(),
         std::mem::size_of::<crate::transport::TransportEdge>(),
     );
@@ -8351,7 +8361,7 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
     );
     let other_world = Arc::new(crate::world::NavWorld::from_parts(
         walled_5x5(),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
         Vec::new(),
     ));
     let other_lease =
@@ -8563,40 +8573,41 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
 
     let (edge_index, worn_edge, is_teleport) = world
         .graph
-        .edges
-        .iter()
+        .edges()
         .enumerate()
-        .find(|(_, edge)| edge.worn_req.len() > 1)
+        .find(|(_, edge)| edge.worn_req().len() > 1)
         .map(|(index, edge)| (index, edge, false))
         .or_else(|| {
             world
                 .graph
-                .teleports
-                .iter()
+                .teleports()
                 .enumerate()
-                .find(|(_, edge)| edge.worn_req.len() > 1)
+                .find(|(_, edge)| edge.worn_req().len() > 1)
                 .map(|(index, edge)| (index, edge, true))
         })
         .expect("the real 289 pack includes a multi-alternative worn transport");
     assert!(
-        worn_edge.worn_req.windows(2).all(|pair| pair[0] < pair[1]),
+        worn_edge
+            .worn_req()
+            .windows(2)
+            .all(|pair| pair[0] < pair[1]),
         "the real web loader must retain its canonical sorted unique alternatives"
     );
     let edge_index = u32::try_from(edge_index).expect("real worn edge index fits");
     assert_eq!(edge_index & crate::router::DIAGNOSTIC_TELEPORT_BIT, 0);
     let old_worn_route = crate::router::Route {
         legs: vec![crate::router::Leg::Transport {
-            edge: Box::new(worn_edge.clone()),
+            edge: Box::new(worn_edge.to_owned()),
         }],
-        dest: worn_edge.to,
-        ticks: f64::from(worn_edge.ticks),
+        dest: worn_edge.to(),
+        ticks: f64::from(worn_edge.ticks()),
     };
     let no_items_or_worn = WorldState::empty();
     let old_worn = crate::router::missing_item_reqs(&old_worn_route, &no_items_or_worn);
     let new_worn_route = crate::router::CompactRoute {
-        origin: worn_edge.at,
-        dest: worn_edge.to,
-        ticks: f64::from(worn_edge.ticks),
+        origin: worn_edge.at(),
+        dest: worn_edge.to(),
+        ticks: f64::from(worn_edge.ticks()),
         walk_tiles: Vec::new().into_boxed_slice(),
         tags: vec![if is_teleport { 2 } else { 1 }].into_boxed_slice(),
         transition_count: 1,
@@ -8650,10 +8661,10 @@ fn real_289_cooperative_request_shapes_match_legacy_serialization() {
         panic!("borrowed real worn requirement has the wrong shape")
     };
     assert!(
-        std::ptr::eq(ids.as_ptr(), worn_edge.worn_req.as_ptr()),
+        std::ptr::eq(ids.as_ptr(), worn_edge.worn_req().as_ptr()),
         "worn IDs must borrow their immutable source-edge group"
     );
-    assert_eq!(ids, worn_edge.worn_req.as_slice());
+    assert_eq!(ids, worn_edge.worn_req());
 
     let mut fetchable_state = item_state.clone();
     fetchable_state.inv.insert(946, 1);

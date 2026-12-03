@@ -214,7 +214,7 @@ fn queue_player_mode(trigger: &str) -> bool {
 fn derive_zone_table(
     content_root: &Path,
     collision: &WorldCollision,
-    graph: &nav_planner::transport::TransportGraph,
+    graph: &nav_planner::transport::TransportGraphBuilder,
     npc_types: &[client::config::NpcType],
     door_ids: &HashSet<i32>,
     opened_door_ids: &HashSet<i32>,
@@ -1661,7 +1661,8 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
     ));
     let bytes = encode_with_atlas(&collision, &graph, &banks, &atlas)
         .map_err(|source| crate::GenerationError::PackEncodeFailed { source })?;
-    let reach_bits = bake_reach(&collision, &graph);
+    let compact = graph.clone().build_indexed(&collision);
+    let reach_bits = bake_reach(&collision, &compact);
     let reach_bytes = encode_reach_sidecar(
         collision.origin,
         collision.width,

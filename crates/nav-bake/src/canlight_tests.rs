@@ -151,13 +151,13 @@ fn active_loc_changes_baked_mask_independent_of_collision_pack() {
         bake_canlight(&moved_collision, moved_flags, &fix.0, &defs(&locs), &[zone]).unwrap();
     let open_pack = crate::pack::encode(
         &open_collision,
-        &nav_planner::transport::TransportGraph::default(),
+        &nav_planner::transport::TransportGraphBuilder::default(),
         &[],
     )
     .unwrap();
     let moved_pack = crate::pack::encode(
         &moved_collision,
-        &nav_planner::transport::TransportGraph::default(),
+        &nav_planner::transport::TransportGraphBuilder::default(),
         &[],
     )
     .unwrap();

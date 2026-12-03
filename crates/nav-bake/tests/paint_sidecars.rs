@@ -4,7 +4,9 @@ use nav_bake::pack::encode_reach_sidecar;
 use nav_planner::collision::WorldCollision;
 use nav_planner::pack::decode_reach_sidecar;
 use nav_planner::paint::bake_reach;
-use nav_planner::transport::{TransportEdge, TransportGraph, TransportKind};
+use nav_planner::transport::{
+    TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+};
 
 fn tile(x: i32, z: i32, level: i32) -> WorldTile {
     WorldTile { x, z, level }
@@ -69,12 +71,16 @@ fn disconnected_world() -> WorldCollision {
     bake(7, 7, &extras)
 }
 
-fn graph(edges: Vec<TransportEdge>, teleports: Vec<TransportEdge>) -> TransportGraph {
+fn graph(
+    edges: Vec<TransportEdge>,
+    teleports: Vec<TransportEdge>,
+) -> nav_planner::transport::TransportGraph {
     TransportGraph {
         edges,
         teleports,
         ..Default::default()
     }
+    .build()
 }
 #[test]
 fn reach_sidecar_bits_equal_bake_reach_on_disconnected_and_courtyard_worlds() {
@@ -92,7 +98,7 @@ fn reach_sidecar_bits_equal_bake_reach_on_disconnected_and_courtyard_worlds() {
     );
     let courtyard = (
         bake(5, 5, &[(2, 2, CollisionFlag::WALK_BLOCK_FLAGS as u32)]),
-        TransportGraph::default(),
+        TransportGraph::default().build(),
     );
     for (name, (c, g)) in [("disconnected", disconnected), ("courtyard", courtyard)] {
         let expected = bake_reach(&c, &g);

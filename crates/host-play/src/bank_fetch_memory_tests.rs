@@ -6,6 +6,7 @@
 use super::*;
 use api::bank_memory::{BankMemory, Origin};
 use nav_planner::bank_fetch::{nearest_bank_access, BankStep};
+use nav_planner::transport::TransportGraphBuilder;
 use parking_lot::RwLock;
 
 const COINS: i32 = 995;
@@ -36,10 +37,32 @@ fn fetch_on() -> FindOptions {
 
 /// The knife world's door gated on a `consumed_req` of `count` × `id`
 /// instead of the worn knife (the Al Kharid toll's shape).
+fn rebuild_first_edge(world: &mut NavWorld, edit: impl FnOnce(&mut TransportEdge)) {
+    let mut edges = world
+        .graph
+        .edges()
+        .map(|edge| edge.to_owned())
+        .collect::<Vec<_>>();
+    let teleports = world
+        .graph
+        .teleports()
+        .map(|edge| edge.to_owned())
+        .collect();
+    edit(&mut edges[0]);
+    let builder = TransportGraphBuilder {
+        edges,
+        teleports,
+        ..Default::default()
+    };
+    world.graph = builder.build_indexed(&world.collision);
+}
+
 fn toll_world(id: i32, count: i32) -> NavWorld {
     let mut world = knife_nav_world(KNIFE);
-    world.graph.edges[0].worn_req.clear();
-    world.graph.edges[0].consumed_req = vec![(id, count)];
+    rebuild_first_edge(&mut world, |edge| {
+        edge.worn_req.clear();
+        edge.consumed_req = vec![(id, count)];
+    });
     world
 }
 
@@ -687,8 +710,10 @@ fn the_post_session_route_resumes_from_the_bank() {
 /// walk searches every standable tile around it at once.
 fn solid_toll_world() -> NavWorld {
     let mut world = knife_nav_world_with_target(KNIFE, true);
-    world.graph.edges[0].worn_req.clear();
-    world.graph.edges[0].consumed_req = vec![(COINS, 10)];
+    rebuild_first_edge(&mut world, |edge| {
+        edge.worn_req.clear();
+        edge.consumed_req = vec![(COINS, 10)];
+    });
     world
 }
 

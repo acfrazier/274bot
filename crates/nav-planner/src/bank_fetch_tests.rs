@@ -15,7 +15,7 @@ use crate::router::{
     find_first_with, find_first_with_avoid_budgets, find_missing_item_reqs, find_with,
     find_with_avoid, FindOptions, MissingReq, RouteError, SearchEnv,
 };
-use crate::transport::{TransportEdge, TransportGraph, TransportKind};
+use crate::transport::{TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind};
 use crate::world_state::WorldState;
 
 /// The knife obj id (a slash-weapon web hop carries it in the packed
@@ -125,7 +125,7 @@ fn plan_bank_fetch(
         stands,
         from,
         &open_grid(),
-        &TransportGraph::default(),
+        &TransportGraph::default().build(),
         FindOptions::default(),
         &[],
     )
@@ -147,7 +147,7 @@ fn access_walk(stands: &[BankStand], from: WorldTile) -> BankStep {
 #[test]
 fn worn_req_with_knife_in_inventory_wears_in_place() {
     let wc = walled_5x5();
-    let g = knife_graph();
+    let g = knife_graph().build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let state = WorldState {
@@ -188,7 +188,7 @@ fn worn_req_with_knife_in_inventory_wears_in_place() {
 #[test]
 fn bank_trip_withdraws_wears_then_finds() {
     let wc = walled_5x5();
-    let g = knife_graph();
+    let g = knife_graph().build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let state = WorldState {
@@ -237,7 +237,7 @@ fn bank_trip_withdraws_wears_then_finds() {
 #[test]
 fn bank_trip_withdraws_an_item_req_stack_without_wearing() {
     let wc = walled_5x5();
-    let g = toll_graph();
+    let g = toll_graph().build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let state = WorldState {
@@ -272,6 +272,7 @@ fn bank_trip_withdraws_the_full_consumable_budget() {
     let mut g = toll_graph();
     g.edges[0].item_req.clear();
     g.edges[0].consumed_req = vec![(995, 60)];
+    let g = g.build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let mut inventory = HashMap::from([(995, 30)]);
@@ -349,6 +350,7 @@ fn one_trip_withdraws_multiple_missing_reqs() {
     let wc = walled_5x5();
     let mut g = toll_graph();
     g.edges[0].worn_req = vec![KNIFE];
+    let g = g.build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let state = WorldState::default();
@@ -391,6 +393,7 @@ fn bank_trip_fetches_any_one_worn_alternative() {
     let wc = walled_5x5();
     let mut g = knife_graph();
     g.edges[0].worn_req = vec![1277, 1321]; // bronze sword, bronze scimitar
+    let g = g.build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let state = WorldState {
@@ -431,6 +434,7 @@ fn bank_trip_keeps_a_carried_wearable() {
     let wc = walled_5x5();
     let mut g = toll_graph();
     g.edges[0].worn_req = vec![KNIFE];
+    let g = g.build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let state = WorldState {
@@ -722,6 +726,7 @@ fn worn_all_req_is_not_fetchable_from_inventory_or_bank() {
     graph.edges[0].worn_req.clear();
     graph.edges[0].worn_all_req = vec![KNIFE];
     let edge = graph.edges[0].clone();
+    let graph = graph.build();
     let from = tile(0, 0, 0);
     let to = tile(4, 4, 0);
     let stands = [stand(4, 0)];
@@ -1131,7 +1136,7 @@ fn rows(origin: Origin, rows: &[(i32, i32)]) -> BankRows {
 fn toll_missing() -> Vec<MissingReq> {
     let missing = find_missing_item_reqs(
         &walled_5x5(),
-        &toll_graph(),
+        &toll_graph().build(),
         tile(0, 0, 0),
         tile(4, 4, 0),
         FindOptions::default(),
@@ -1306,7 +1311,7 @@ fn bank_fetch_chooses_the_path_cheapest_not_air_nearest_reachable_access() {
     let collision = bake(10, 10, &faces);
     let stands = [stand(2, 0), stand(0, 5)];
     let from = tile(0, 0, 0);
-    let graph = TransportGraph::default();
+    let graph = TransportGraph::default().build();
     let state = WorldState::empty();
     let options = FindOptions::default();
     let nearest = nearest_bank_access(&collision, &stands, from).unwrap();
@@ -1346,7 +1351,7 @@ fn bank_fetch_uses_first_access_when_goal_set_budget_exhausts() {
     let stands = [stand(5, 0)];
     let from = tile(0, 0, 0);
     let state = WorldState::empty();
-    let graph = TransportGraph::default();
+    let graph = TransportGraph::default().build();
     let options = FindOptions::default();
     let targets = bank_access_tiles(&collision, &stands[0]).collect::<Vec<_>>();
     let first = nearest_bank_access(&collision, &stands, from).expect("access tile");
@@ -1409,7 +1414,7 @@ fn equal_path_cost_keeps_the_existing_air_distance_access_order() {
         &stands,
         from,
         &collision,
-        &TransportGraph::default(),
+        &TransportGraph::default().build(),
         FindOptions::default(),
         &[],
     )
@@ -1440,7 +1445,7 @@ fn unreachable_bank_retains_the_first_strict_query_failure() {
         &stands,
         from,
         &collision,
-        &TransportGraph::default(),
+        &TransportGraph::default().build(),
         FindOptions::default(),
         &[],
     )
@@ -1467,7 +1472,7 @@ fn unsupported_bank_supply_is_not_a_route_query_failure() {
         &[stand(4, 2)],
         tile(0, 2, 0),
         &open_grid(),
-        &TransportGraph::default(),
+        &TransportGraph::default().build(),
         FindOptions::default(),
         &[],
     )

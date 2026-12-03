@@ -10,6 +10,8 @@
 #[path = "router_timing/timing.rs"]
 mod timing;
 
+use nav_planner::transport::EdgeFacts;
+
 use api::snapshot::WorldTile;
 use nav_planner::router::{
     find_blocking_zones, find_first_with, find_many_with, find_with, FindOptions, Leg, Route,
@@ -259,10 +261,9 @@ fn corpus<'a>(
             !world.collision.standable(candidate)
                 && !world
                     .graph
-                    .edges
-                    .iter()
-                    .chain(&world.graph.teleports)
-                    .any(|edge| edge.to == candidate)
+                    .edges()
+                    .chain(world.graph.teleports())
+                    .any(|edge| edge.to() == candidate)
         })
         .ok_or("no pack-proven unreachable goal near the corpus origin")?;
     let single = |name, from, to, options, state, kind| Case {

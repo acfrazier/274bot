@@ -59,10 +59,9 @@ fn nav_zanaris() {
         .unwrap_or_else(|e| fail(&format!("nav_zanaris: nav pack must load: {e:?}")));
     let shed: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.kind == TransportKind::Door && !e.worn_req.is_empty())
-        .cloned()
         .collect();
     if shed.is_empty() {
         fail(
@@ -124,11 +123,11 @@ fn nav_zanaris() {
         });
     println!(
         "PASS: nav_zanaris pack carries the shed door ({} edges, {} doors)",
-        world.graph.edges.len(),
+        world.graph.edge_count(),
         world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|e| e.kind == TransportKind::Door)
             .count()
     );

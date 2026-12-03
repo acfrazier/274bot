@@ -4,7 +4,7 @@ use client::config::LocType;
 use nav_bake::collision::bake_from_maps;
 use nav_planner::movement::step_ok;
 use nav_planner::router::{find, Leg};
-use nav_planner::transport::TransportGraph;
+use nav_planner::transport::TransportGraphBuilder as TransportGraph;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -70,7 +70,7 @@ fn wall_tile_blocks_through_wall_steps_and_the_router_avoids_it() {
     let mut door_ids = HashSet::new();
     door_ids.insert(1530);
     let wc = bake_from_maps(&fix.0, &locs, &door_ids).unwrap();
-    let g = TransportGraph::default();
+    let g = TransportGraph::default().build();
 
     // South face of wall 980: cannot enter that tile from the south.
     // Entering it from the west is a walk along the wall, not through it.

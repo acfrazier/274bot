@@ -1081,11 +1081,11 @@ pub(super) trait Budget {
     type Key: SearchKey;
     const METERED: bool;
     fn start(&self, tile: WorldTile) -> Self::Key;
-    fn allowed(&self, state: &WorldState, edge: &TransportEdge, relax: Relax) -> bool;
-    async fn cross(
+    fn allowed<'a>(&self, state: &WorldState, edge: impl EdgeFacts<'a>, relax: Relax) -> bool;
+    async fn cross<'a>(
         &mut self,
         key: Self::Key,
-        edge: &TransportEdge,
+        edge: EdgeFactsRef<'a>,
         state: &WorldState,
         relax: Relax,
     ) -> Result<Option<Self::Key>, ()>;
@@ -1099,13 +1099,13 @@ impl Budget for Unmetered {
         tile
     }
     const METERED: bool = false;
-    fn allowed(&self, state: &WorldState, edge: &TransportEdge, relax: Relax) -> bool {
+    fn allowed<'a>(&self, state: &WorldState, edge: impl EdgeFacts<'a>, relax: Relax) -> bool {
         edge_allowed(state, edge, relax)
     }
-    async fn cross(
+    async fn cross<'a>(
         &mut self,
         key: WorldTile,
-        _: &TransportEdge,
+        _: EdgeFactsRef<'a>,
         _: &WorldState,
         _: Relax,
     ) -> Result<Option<WorldTile>, ()> {
@@ -1122,14 +1122,18 @@ pub(super) struct ResourceBudget {
     intern: HashMap<[i32; RESOURCE_LIMIT], u32>,
 }
 
-async fn can_carry(edge: &TransportEdge, state: &WorldState, returned: &HashSet<i32>) -> bool {
-    for &(id, count) in &edge.item_req {
+async fn can_carry<'a>(
+    edge: EdgeFactsRef<'a>,
+    state: &WorldState,
+    returned: &HashSet<i32>,
+) -> bool {
+    for &(id, count) in edge.item_req() {
         work_unit().await;
         if state.inv.get(&id).copied().unwrap_or(0) < count && !returned.contains(&id) {
             return false;
         }
     }
-    for &(id, packed_count) in &edge.consumed_req {
+    for &(id, packed_count) in edge.consumed_req() {
         work_unit().await;
         let carried = state.inv.get(&id).copied().unwrap_or(0);
         if carried < edge.consumption_count(id, packed_count, carried) && !returned.contains(&id) {
@@ -1151,13 +1155,12 @@ impl ResourceBudget {
         let edges = || {
             graph
                 .edges()
-                .map(|edge| edge.owned())
-                .chain(graph.teleports().map(|edge| edge.owned()).filter(move |_| teleports))
+                .chain(graph.teleports().filter(move |_| teleports))
         };
         let mut has_paid_hop = false;
         for edge in edges() {
             work_unit().await;
-            if !edge.consumed_req.is_empty() && edge_allowed(state, edge, relax) {
+            if !edge.consumed_req().is_empty() && edge_allowed(state, edge, relax) {
                 has_paid_hop = true;
                 break;
             }
@@ -1172,11 +1175,13 @@ impl ResourceBudget {
         for edge in edges() {
             work_unit().await;
             carry_rows = carry_rows
-                .checked_add(edge.item_req.len())
-                .and_then(|rows| rows.checked_add(edge.consumed_req.len()))
-                .and_then(|rows| rows.checked_add(edge.item_returns.len()))
+                .checked_add(edge.item_req().len())
+                .and_then(|rows| rows.checked_add(edge.consumed_req().len()))
+                .and_then(|rows| rows.checked_add(edge.item_returns().len()))
                 .ok_or(())?;
-            return_rows = return_rows.checked_add(edge.item_returns.len()).ok_or(())?;
+            return_rows = return_rows
+                .checked_add(edge.item_returns().len())
+                .ok_or(())?;
         }
         let mut possible_returns = HashSet::new();
         possible_returns.try_reserve(return_rows).map_err(|_| ())?;
@@ -1185,11 +1190,11 @@ impl ResourceBudget {
             for edge in edges() {
                 work_unit().await;
                 if !fixed_allowed(state, edge, relax)
-                    || !can_carry(edge, state, &possible_returns).await
+                    || !can_carry(EdgeFactsRef::Compact(edge), state, &possible_returns).await
                 {
                     continue;
                 }
-                for &(id, _) in &edge.item_returns {
+                for &(id, _) in edge.item_returns() {
                     work_unit().await;
                     if possible_returns.insert(id) {
                         changed = true;
@@ -1210,29 +1215,29 @@ impl ResourceBudget {
         for (index, edge) in edges().enumerate() {
             work_unit().await;
             if !fixed_allowed(state, edge, relax)
-                || !can_carry(edge, state, &possible_returns).await
+                || !can_carry(EdgeFactsRef::Compact(edge), state, &possible_returns).await
             {
                 continue;
             }
-            let multiplicity = if edge.player_delta.is_some() && index < graph.edge_count() {
+            let multiplicity = if edge.player_delta().is_some() && index < graph.edge_count() {
                 let (min, max) = graph.takeoff_bounds(index);
                 (i64::from(max.x) - i64::from(min.x) + 1)
                     * (i64::from(max.z) - i64::from(min.z) + 1)
             } else {
                 1
             };
-            for &(id, packed_count) in &edge.consumed_req {
+            for &(id, packed_count) in edge.consumed_req() {
                 work_unit().await;
                 let count = edge.consumption_count(id, packed_count, i32::MAX);
                 let total = totals.entry(id).or_default();
                 *total = total.saturating_add(i64::from(count).saturating_mul(multiplicity));
                 ids.push(id);
             }
-            for &(id, _) in &edge.item_returns {
+            for &(id, _) in edge.item_returns() {
                 work_unit().await;
                 ids.push(id);
             }
-            for &(id, count) in &edge.item_req {
+            for &(id, count) in edge.item_req() {
                 work_unit().await;
                 let peak = held.entry(id).or_default();
                 *peak = (*peak).max(count);
@@ -1300,7 +1305,11 @@ impl ResourceBudget {
     }
 }
 
-pub(super) fn fixed_allowed(state: &WorldState, edge: &TransportEdge, relax: Relax) -> bool {
+pub(super) fn fixed_allowed<'a>(
+    state: &WorldState,
+    edge: impl EdgeFacts<'a>,
+    relax: Relax,
+) -> bool {
     let fixed_requirements = match relax {
         Relax::Strict | Relax::UnknownQuest | Relax::ActionableQuest(_) => {
             state.fixed_reqs_allow(edge)
@@ -1329,27 +1338,27 @@ impl Budget for ResourceBudget {
         ResourceKey { tile, balance: 0 }
     }
     const METERED: bool = true;
-    fn allowed(&self, state: &WorldState, edge: &TransportEdge, relax: Relax) -> bool {
+    fn allowed<'a>(&self, state: &WorldState, edge: impl EdgeFacts<'a>, relax: Relax) -> bool {
         fixed_allowed(state, edge, relax)
     }
-    async fn cross(
+    async fn cross<'a>(
         &mut self,
         key: ResourceKey,
-        edge: &TransportEdge,
+        edge: EdgeFactsRef<'a>,
         state: &WorldState,
         _: Relax,
     ) -> Result<Option<ResourceKey>, ()> {
         let mut balance = self.balances[key.balance as usize];
-        for &(id, count) in &edge.item_req {
+        for &(id, count) in edge.item_req() {
             work_unit().await;
             if self.count(&balance, state, id) < count {
                 return Ok(None);
             }
         }
-        if edge.consumed_req.is_empty() && edge.item_returns.is_empty() {
+        if edge.consumed_req().is_empty() && edge.item_returns().is_empty() {
             return Ok(Some(key));
         }
-        for &(id, packed_count) in &edge.consumed_req {
+        for &(id, packed_count) in edge.consumed_req() {
             work_unit().await;
             let Ok(index) = self.ids.binary_search(&id) else {
                 return Ok(None);
@@ -1360,7 +1369,7 @@ impl Budget for ResourceBudget {
             }
             balance[index] -= count;
         }
-        for &(id, count) in &edge.item_returns {
+        for &(id, count) in edge.item_returns() {
             work_unit().await;
             let index = self.ids.binary_search(&id).map_err(|_| ())?;
             balance[index] = balance[index].saturating_add(count);

@@ -18,6 +18,7 @@ use nav_planner::router::{
     AvoidRect, CursorStep, FindOptions, SearchCompletion, SearchCursor, SearchOutcome,
     SearchRequest, SearchRequestShape,
 };
+use nav_planner::transport::{EdgeFacts, TransportGraphBuilder};
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::{EntranceRequirement, WorldState};
 
@@ -37,9 +38,29 @@ const POSITIVE_ITEM: i32 = 8003;
 const MAX_SETTLES: usize = 128;
 const MAX_SLICES: usize = 4096;
 
+fn edit_graph(world: &mut NavWorld, edit: impl FnOnce(&mut TransportGraphBuilder)) {
+    let mut graph = TransportGraphBuilder {
+        edges: world.graph.edges().map(|edge| edge.to_owned()).collect(),
+        teleports: world
+            .graph
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect(),
+        approaches: world.graph.edges().map(|edge| edge.approach()).collect(),
+        wilderness: world.graph.wilderness.clone(),
+        zones: world.graph.zones.clone(),
+        multiway: world.graph.multiway.clone(),
+        at: Default::default(),
+    };
+    edit(&mut graph);
+    world.graph = graph.build_indexed(&world.collision);
+}
+
 fn fixture(configure: impl FnOnce(&mut NavWorld)) -> NavLease {
     let mut world = NavWorld::from_grid(&StepGrid::fixture_door_corridor());
-    world.graph.edges[0].forbidden_held = vec![FORBIDDEN_HELD];
+    edit_graph(&mut world, |graph| {
+        graph.edges[0].forbidden_held = vec![FORBIDDEN_HELD];
+    });
     configure(&mut world);
     let world = Arc::new(world);
     producer::lease(&world).expect("lease the entrance fixture")
@@ -108,7 +129,9 @@ fn diagnosis_reports_exact_held_worn_and_unobserved_entrances() {
     );
 
     let worn_lease = fixture(|world| {
-        world.graph.edges[0].forbidden_worn = vec![FORBIDDEN_WORN];
+        edit_graph(world, |graph| {
+            graph.edges[0].forbidden_worn = vec![FORBIDDEN_WORN];
+        });
     });
     let mut worn_state = observed_state();
     worn_state.worn.insert(FORBIDDEN_WORN);
@@ -131,7 +154,9 @@ fn diagnosis_reports_exact_held_worn_and_unobserved_entrances() {
     );
 
     let equipment_unobserved_lease = fixture(|world| {
-        world.graph.edges[0].forbidden_worn = vec![FORBIDDEN_WORN];
+        edit_graph(world, |graph| {
+            graph.edges[0].forbidden_worn = vec![FORBIDDEN_WORN];
+        });
     });
     let equipment_unobserved = WorldState {
         inventory_ready: true,
@@ -187,23 +212,27 @@ enum PositiveGate {
 fn install_positive_gate(world: &mut NavWorld, gate: PositiveGate) {
     if matches!(gate, PositiveGate::UnknownQuest | PositiveGate::FalseQuest) {
         let gates = [QuestGate::Complete(FactKey::new("quest:entrance-test"))];
-        world.graph.edges[0].quest_gates = Some(QuestGates::new(gates).expect("valid stage gate"));
+        edit_graph(world, |graph| {
+            graph.edges[0].quest_gates = Some(QuestGates::new(gates).expect("valid stage gate"));
+        });
         return;
     }
 
-    let edge = &mut world.graph.edges[0];
-    match gate {
-        PositiveGate::Item => edge.item_req = vec![(POSITIVE_ITEM, 1)],
-        PositiveGate::Consumed => edge.consumed_req = vec![(POSITIVE_ITEM, 1)],
-        PositiveGate::WornAny => edge.worn_req = vec![POSITIVE_ITEM],
-        PositiveGate::Skill => edge.skill_req = vec![(1, 99)],
-        PositiveGate::Members => edge.members_req = true,
-        PositiveGate::CompletedQuest => edge.quest_req = vec![String::from("Test Quest")],
-        PositiveGate::Varp => edge.varp_req = vec![(99, 1)],
-        PositiveGate::UnknownQuest | PositiveGate::FalseQuest => {
-            unreachable!("quest gates were installed before borrowing the edge")
+    edit_graph(world, |graph| {
+        let edge = &mut graph.edges[0];
+        match gate {
+            PositiveGate::Item => edge.item_req = vec![(POSITIVE_ITEM, 1)],
+            PositiveGate::Consumed => edge.consumed_req = vec![(POSITIVE_ITEM, 1)],
+            PositiveGate::WornAny => edge.worn_req = vec![POSITIVE_ITEM],
+            PositiveGate::Skill => edge.skill_req = vec![(1, 99)],
+            PositiveGate::Members => edge.members_req = true,
+            PositiveGate::CompletedQuest => edge.quest_req = vec![String::from("Test Quest")],
+            PositiveGate::Varp => edge.varp_req = vec![(99, 1)],
+            PositiveGate::UnknownQuest | PositiveGate::FalseQuest => {
+                unreachable!("quest gates were installed before borrowing the edge")
+            }
         }
-    }
+    });
 }
 
 struct FixedEvidence(Truth);
@@ -280,9 +309,11 @@ fn proven_quest_gate_stays_open_and_reports_the_route_exclusion() {
 #[test]
 fn missing_worn_diagnosis_never_authorizes_an_ordinary_or_item_route() {
     let lease = fixture(|world| {
-        let edge = &mut world.graph.edges[0];
-        edge.forbidden_held.clear();
-        edge.worn_all_req = vec![1844, 1845, 1846];
+        edit_graph(world, |graph| {
+            let edge = &mut graph.edges[0];
+            edge.forbidden_held.clear();
+            edge.worn_all_req = vec![1844, 1845, 1846];
+        });
     });
     for missing_is_carried in [false, true] {
         let mut state = observed_state();

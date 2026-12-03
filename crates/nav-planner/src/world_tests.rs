@@ -7,7 +7,7 @@ use crate::grid::StepGrid;
 use crate::pack::PackError;
 use crate::router::{find, Leg};
 use crate::tile::Tile;
-use crate::transport::TransportKind;
+use crate::transport::{EdgeFacts, TransportKind};
 
 fn tile(x: i32, z: i32, level: i32) -> WorldTile {
     WorldTile { x, z, level }
@@ -91,7 +91,20 @@ fn open_grid_derives_an_all_walkable_world() {
     for (i, wd) in w.collision.walk.iter().enumerate() {
         assert_eq!(*wd, 0, "word {i} stays open");
     }
-    assert!(w.graph.edges.is_empty());
+    assert!(w.graph.edge_count() == 0);
+}
+
+fn editable_graph(
+    graph: &crate::transport::TransportGraph,
+) -> crate::transport::TransportGraphBuilder {
+    crate::transport::TransportGraphBuilder {
+        edges: graph.edges().map(|edge| edge.to_owned()).collect(),
+        teleports: graph.teleports().map(|edge| edge.to_owned()).collect(),
+        wilderness: graph.wilderness.clone(),
+        zones: graph.zones.clone(),
+        multiway: graph.multiway.clone(),
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -102,8 +115,10 @@ fn transport_name_bound_is_cached_with_selected_names() {
     let mut world = NavWorld::from_grid(&StepGrid::fixture_door_corridor());
     assert_eq!(world.transport_item_name_bytes_bound(), 0);
     let ids = [31, 563, 995];
-    world.graph.edges[0].item_req = vec![(ids[0], 1), (ids[1], 1)];
-    world.graph.edges[0].consumed_req = vec![(ids[2], 1)];
+    let mut graph = editable_graph(&world.graph);
+    graph.edges[0].item_req = vec![(ids[0], 1), (ids[1], 1)];
+    graph.edges[0].consumed_req = vec![(ids[2], 1)];
+    world.graph = graph.build();
     let data = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
     let expected = ids
         .into_iter()
@@ -156,16 +171,15 @@ fn door_edges_become_transport_edges() {
     let w = NavWorld::from_grid(&StepGrid::fixture_door_corridor());
     let fwd = w
         .graph
-        .edges
-        .iter()
-        .find(|e| e.kind == TransportKind::Door && e.at == tile(1, 0, 0))
+        .edges()
+        .find(|e| e.kind() == TransportKind::Door && e.at() == tile(1, 0, 0))
         .expect("door edge from the corridor's west side");
-    assert_eq!(fwd.to, tile(3, 0, 0));
-    assert_eq!(fwd.loc_id, 1530);
-    assert_eq!(fwd.ticks, 1);
-    assert_eq!(w.graph.at.get(&tile(1, 0, 0)).map(Vec::len), Some(1));
+    assert_eq!(fwd.to(), tile(3, 0, 0));
+    assert_eq!(fwd.loc_id(), 1530);
+    assert_eq!(fwd.ticks(), 1);
+    assert_eq!(w.graph.rows_at(tile(1, 0, 0)).count(), 1);
     // The fixture corridor is a single directed edge.
-    assert_eq!(w.graph.at.get(&tile(3, 0, 0)), None);
+    assert_eq!(w.graph.rows_at(tile(3, 0, 0)).count(), 0);
 }
 
 #[test]

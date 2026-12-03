@@ -1,6 +1,6 @@
 use api::snapshot::WorldTile;
 use nav_planner::router::{find_first_with, find_with, FindOptions, Leg, RouteError};
-use nav_planner::transport::TransportKind;
+use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
@@ -48,16 +48,16 @@ fn mainland_web_path_reaches_mage_arena_bank_cellar() {
         })
         .collect();
     assert!(
-        hops.iter().any(|edge| edge.loc_id == 733),
+        hops.iter().any(|edge| edge.loc_id() == 733),
         "route must cross a Mage Arena web: {route:?}"
     );
     assert!(
         hops.iter()
-            .any(|edge| edge.kind == TransportKind::Ladder && edge.loc_id == 2871),
+            .any(|edge| edge.kind() == TransportKind::Ladder && edge.loc_id() == 2871),
         "route must climb the content-derived cellar ladder: {route:?}"
     );
     assert_eq!(route.dest, bank);
-    println!("edges={} route={route:?}", world.graph.edges.len());
+    println!("edges={} route={route:?}", world.graph.edge_count());
 }
 
 #[test]

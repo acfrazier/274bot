@@ -23,15 +23,15 @@ fn tile(x: i32, z: i32, level: i32) -> WorldTile {
 
 fn pack_counts(path: &Path, world: &NavWorld) -> Value {
     let mut kinds = BTreeMap::new();
-    for edge in &world.graph.edges {
+    for edge in world.graph.edges().map(|edge| edge.to_owned()) {
         *kinds.entry(format!("{:?}", edge.kind)).or_insert(0_usize) += 1;
     }
     json!({
         "bytes": std::fs::metadata(path).expect("stat qualification navigation pack").len(),
         "width": world.collision.width,
         "height": world.collision.height,
-        "edges": world.graph.edges.len(),
-        "teleports": world.graph.teleports.len(),
+        "edges": world.graph.edge_count(),
+        "teleports": world.graph.teleport_count(),
         "edge_kinds": kinds,
         "banks": world.banks().len(),
         "zones": world.graph.zones.as_ref().map(|table| table.zones().len()),
@@ -72,8 +72,8 @@ fn real_revision_377_routes_and_transports() {
     }
     let stairs = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| edge.loc_id == 1738 && edge.at == tile(3204, 3207, 0))
         .expect("377 Lumbridge staircase from stairs.rs2");
     assert_eq!(stairs.to, tile(3205, 3209, 1));
@@ -93,8 +93,8 @@ fn real_revision_377_routes_and_transports() {
         .any(|leg| matches!(leg, Leg::Transport { edge } if edge.loc_id == 1738)));
     let doors = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|edge| {
             edge.kind == TransportKind::Door
                 && edge.at.level == 0
@@ -124,8 +124,8 @@ fn real_revision_377_routes_and_transports() {
     }
     let ship = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| {
             edge.kind == TransportKind::Boat && edge.loc_id == 378 && edge.at == tile(3026, 3217, 0)
         })
@@ -174,7 +174,7 @@ fn real_revision_377_wheat_gates_connect_lumbridge() {
     let world = NavWorld::load_pack(&required_path("NAV_377_PACK")).unwrap();
     for (id, at) in [(73, tile(3007, 3516, 0)), (74, tile(3007, 3515, 0))] {
         assert!(
-            !world.graph.edges.iter().any(|edge| {
+            !world.graph.edges().map(|edge| edge.to_owned()).any(|edge| {
                 edge.kind == TransportKind::Door && edge.loc_id == id && edge.at == at
             }),
             "Black Knights' Fortress refuses door {id} at {at:?}"
@@ -186,8 +186,8 @@ fn real_revision_377_wheat_gates_connect_lumbridge() {
     ] {
         let crossings: Vec<_> = world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|edge| edge.kind == TransportKind::Door && edge.loc_id == id && edge.at == at)
             .collect();
         assert_eq!(crossings.len(), 2, "wheat-field gate {id} at {at:?}");
@@ -265,7 +265,8 @@ fn real_revision_377_wizards_tower_routes() {
             Err(error) => json!({"from":from,"to":to,"reachable":false,"error":format!("{error:?}")}),
         });
     }
-    let edges: Vec<_> = world.graph.edges.iter()
+    let edges: Vec<_> = world.graph.edges()
+        .map(|edge| edge.to_owned())
         .filter(|edge| [12536, 12537, 12538].contains(&edge.loc_id))
         .map(|edge| json!({"loc_id":edge.loc_id,"option":edge.option,"at":edge.at,"to":edge.to,"ticks":edge.ticks}))
         .collect();

@@ -209,8 +209,8 @@ fn follow_boat(
     .unwrap_or_else(|error| {
         let nearby: Vec<_> = world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|edge| {
                 edge.kind == TransportKind::Boat
                     && (edge.at.x - from.x).abs() < 16

@@ -2,8 +2,10 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 
 use nav_planner::pack::{PackError, PackTable, SectionId};
-use nav_planner::transport::TransportGraph;
+use nav_planner::transport::TransportGraphBuilder as TransportGraph;
 use nav_planner::world::NavWorld;
+
+use super::super::assert_same_decoded_graph;
 
 #[derive(Clone)]
 pub(super) struct OwnedSection {
@@ -229,10 +231,7 @@ fn required_sections_are_checked_before_any_section_body() {
     assert_eq!(actual.collision.walk, expected.collision.walk);
     assert_eq!(actual.collision.blocked, expected.collision.blocked);
     assert_eq!(actual.collision.flags, expected.collision.flags);
-    assert_eq!(actual.graph.edges, expected.graph.edges);
-    assert_eq!(actual.graph.teleports, expected.graph.teleports);
-    assert_eq!(actual.graph.at, expected.graph.at);
-    assert_eq!(actual.graph.approaches, expected.graph.approaches);
+    assert_same_decoded_graph(&actual.graph, &expected.graph);
     assert_eq!(actual.graph.wilderness, expected.graph.wilderness);
     assert_eq!(actual.graph.zones, expected.graph.zones);
     assert_eq!(actual.graph.multiway, expected.graph.multiway);

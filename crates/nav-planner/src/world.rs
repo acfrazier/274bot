@@ -23,7 +23,9 @@ use crate::contract::{NavIdentity, SearchGraphEnvelope};
 use crate::grid::StepGrid;
 use crate::pack::{decode_any_reader, decode_full, decode_grid, BankStand, PackError};
 use crate::reachability::ReachabilityAtlas;
-use crate::transport::{EdgeFacts, TransportEdge, TransportGraph, TransportKind, WildernessRules};
+use crate::transport::{
+    EdgeFacts, TransportEdge, TransportGraph, TransportGraphBuilder, TransportKind, WildernessRules,
+};
 
 /// A fully-blocked stamp: every directional `PL_WALK_*` mask, so the
 /// router's directional step test rejects the tile from any direction
@@ -364,9 +366,8 @@ impl NavWorld {
             blocked,
             flags: None,
         };
-        let mut graph = TransportGraph::default();
+        let mut graph = TransportGraphBuilder::default();
         for d in &grid.doors {
-            let i = graph.edges.len();
             graph.edges.push(TransportEdge {
                 takeoff: None,
                 worn_all_req: Vec::new(),
@@ -400,8 +401,8 @@ impl NavWorld {
                 wildy_cap: None,
                 quest_gates: None,
             });
-            graph.at.entry(graph.edges[i].at).or_default().push(i);
         }
+        let graph = graph.build_indexed(&collision);
         Self::from_parts(collision, graph, Vec::new())
     }
 }

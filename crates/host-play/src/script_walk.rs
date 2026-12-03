@@ -2011,8 +2011,10 @@ fn follow_bot_route<D: Driver>(
                 door_crossings: bot
                     .tracks_door_crossing()
                     .then_some(&mut bot.crossing_tracker),
-                teleports: borrowed_world.map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
-                edges: borrowed_world.map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
+                teleports: borrowed_world
+                    .map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
+                edges: borrowed_world
+                    .map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
                 quest_evidence: bot.route_quest_evidence.as_ref(),
                 route_index_limit,
                 crossing_dialogues: crate::walk_arm::crossing_dialogues(driver.revision()),

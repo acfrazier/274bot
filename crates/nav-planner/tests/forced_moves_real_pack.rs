@@ -9,7 +9,7 @@ use api::selected::ClientRevision;
 use api::snapshot::{stat_name, stat_used, GameSnapshot, StatView};
 use api::WorldTile;
 use nav_planner::router::{find_first_with, FindOptions};
-use nav_planner::transport::TransportKind;
+use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;
 
@@ -68,14 +68,13 @@ fn queen_stands(world: &NavWorld) -> Vec<WorldTile> {
         .collect()
 }
 
-fn rockslide_edges(world: &NavWorld) -> Vec<&nav_planner::transport::TransportEdge> {
+fn rockslide_edges<'a>(world: &'a NavWorld) -> Vec<nav_planner::transport::EdgeRef<'a>> {
     world
         .graph
-        .edges
-        .iter()
+        .edges()
         // This loc type is also placed elsewhere in the real map. The
         // original Hero repro names this particular mountain rockslide.
-        .filter(|edge| edge.loc_id == 2634 && edge.option == 2 && edge.at == tile(2838, 3517))
+        .filter(|edge| edge.loc_id() == 2634 && edge.option() == 2 && edge.at() == tile(2838, 3517))
         .collect()
 }
 
@@ -98,50 +97,52 @@ fn hero_ice_queen_routes_and_rockslide_require_real_mine_gates() {
         "real loc 2634 op2 Mine must have proved crossings"
     );
     for edge in &edges {
-        assert_eq!(edge.kind, TransportKind::AgilityShortcut);
+        assert_eq!(edge.kind(), TransportKind::AgilityShortcut);
         assert_eq!(
-            edge.at,
+            edge.at(),
             tile(2838, 3517),
             "retain the actual loc interaction anchor"
         );
         assert_eq!(
-            edge.player_delta, None,
+            edge.player_delta(),
+            None,
             "forced movement is represented by the exact landing"
         );
         let start = edge
-            .takeoff
+            .takeoff()
             .expect("forced movement requires an exact operation stand");
-        let east = start.x > edge.at.x;
-        assert_eq!(edge.to.x - start.x, if east { -3 } else { 3 });
-        assert_eq!(edge.to.z - start.z, if east { 1 } else { -1 });
+        let east = start.x > edge.at().x;
+        assert_eq!(edge.to().x - start.x, if east { -3 } else { 3 });
+        assert_eq!(edge.to().z - start.z, if east { 1 } else { -1 });
         assert_eq!(
-            edge.ticks, 8,
+            edge.ticks(),
+            8,
             "both force-walk steps and both p_delay(1) waits"
         );
         assert!(
-            edge.skill_req.contains(&(14, 50)),
+            edge.skill_req().contains(&(14, 50)),
             "Mine requires Mining 50"
         );
         assert!(
-            edge.worn_req.is_empty(),
+            edge.worn_req().is_empty(),
             "a strict worn tool is never auto-equipped"
         );
         assert!(
-            matches!(edge.item_req.as_slice(), [(_, 1)]) && edge.worn_all_req.is_empty()
-                || edge.item_req.is_empty() && edge.worn_all_req.len() == 1,
+            matches!(edge.item_req(), [(_, 1)]) && edge.worn_all_req().is_empty()
+                || edge.item_req().is_empty() && edge.worn_all_req().len() == 1,
             "Mine requires one carried OR one strictly worn usable tool: {edge:?}"
         );
     }
     assert!(
-        edges
-            .iter()
-            .any(|edge| { edge.takeoff == Some(tile(2840, 3517)) && edge.to == tile(2837, 3518) }),
+        edges.iter().any(|edge| {
+            edge.takeoff() == Some(tile(2840, 3517)) && edge.to() == tile(2837, 3518)
+        }),
         "east-side Mine movement must land at the source-derived (-3,+1) endpoint"
     );
     assert!(
-        edges
-            .iter()
-            .any(|edge| { edge.takeoff == Some(tile(2837, 3518)) && edge.to == tile(2840, 3517) }),
+        edges.iter().any(|edge| {
+            edge.takeoff() == Some(tile(2837, 3518)) && edge.to() == tile(2840, 3517)
+        }),
         "west-side Mine movement must land at the source-derived (+3,-1) endpoint"
     );
 
@@ -150,35 +151,35 @@ fn hero_ice_queen_routes_and_rockslide_require_real_mine_gates() {
     worn.inv.clear();
     worn.worn.insert(pickaxe);
     assert!(
-        edges.iter().any(|edge| carried.allows(edge)),
+        edges.iter().any(|edge| carried.allows(*edge)),
         "a carried Bronze pickaxe is usable"
     );
     assert!(
-        edges.iter().any(|edge| worn.allows(edge)),
+        edges.iter().any(|edge| worn.allows(*edge)),
         "a strictly worn Bronze pickaxe is usable"
     );
     for edge in &edges {
         let mut mining_49 = carried.clone();
         mining_49.stats.insert(14, 49);
         assert!(
-            !mining_49.allows(edge),
+            !mining_49.allows(*edge),
             "Mining 49 cannot authorize {edge:?}"
         );
         let mut no_pickaxe = planned_state(40, unrelated);
         no_pickaxe.inv.clear();
         assert!(
-            !no_pickaxe.allows(edge),
+            !no_pickaxe.allows(*edge),
             "Mining 50 without a held or worn pickaxe: {edge:?}"
         );
         let unrelated_item = planned_state(40, unrelated);
         assert!(
-            !unrelated_item.allows(edge),
+            !unrelated_item.allows(*edge),
             "an unrelated item cannot authorize {edge:?}"
         );
         let mut unknown_mining = carried.clone();
         unknown_mining.stats.remove(&14);
         assert!(
-            !unknown_mining.allows(edge),
+            !unknown_mining.allows(*edge),
             "unknown Mining cannot authorize {edge:?}"
         );
     }

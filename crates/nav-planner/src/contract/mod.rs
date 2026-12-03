@@ -163,9 +163,13 @@ impl Default for SearchGraphEnvelope {
 }
 
 impl SearchGraphEnvelope {
-    pub(crate) fn from_graph(graph: &crate::transport::TransportGraph) -> Self {
+    pub(crate) fn from_edges<'a, I, E>(edges: I) -> Self
+    where
+        I: IntoIterator<Item = E>,
+        E: EdgeFacts<'a>,
+    {
         let mut envelope = Self::default();
-        for edge in graph.edges().chain(graph.teleports()) {
+        for edge in edges {
             if envelope
                 .include_edge(
                     edge.item_req().len(),
@@ -181,6 +185,10 @@ impl SearchGraphEnvelope {
             }
         }
         envelope
+    }
+
+    pub(crate) fn from_graph(graph: &crate::transport::TransportGraph) -> Self {
+        Self::from_edges(graph.edges().chain(graph.teleports()))
     }
 
     pub(crate) const fn is_representable(self) -> bool {
@@ -345,7 +353,7 @@ mod search_graph_envelope_tests {
 
     #[test]
     fn envelope_counts_graph_edges_and_teleports() {
-        let mut graph = crate::transport::TransportGraph::default();
+        let mut graph = crate::transport::TransportGraphBuilder::default();
         graph.edges.push(crate::transport::TransportEdge {
             takeoff: None,
             worn_all_req: Vec::new(),
@@ -383,6 +391,7 @@ mod search_graph_envelope_tests {
         teleport.kind = crate::transport::TransportKind::Teleport;
         teleport.worn_req = vec![11, 12, 13];
         graph.teleports.push(teleport);
+        let graph = graph.build();
         let envelope = SearchGraphEnvelope::from_graph(&graph);
         assert_eq!(envelope.worn_rows, 5);
         assert_eq!(envelope.max_worn_ids_per_edge, 3);

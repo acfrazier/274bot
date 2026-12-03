@@ -12,7 +12,7 @@
 
 use api::snapshot::WorldTile;
 use nav_planner::router::{find_first_with, FindOptions, Leg, Route, RouteError};
-use nav_planner::transport::TransportKind;
+use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
@@ -74,19 +74,18 @@ fn the_portcullis_lever_is_one_edge_with_no_requirement() {
     let world = world();
     let edges: Vec<_> = world
         .graph
-        .edges
-        .iter()
-        .filter(|edge| edge.loc_id == PORTCULLIS_LEVER)
+        .edges()
+        .filter(|edge| edge.loc_id() == PORTCULLIS_LEVER)
         .collect();
     assert_eq!(edges.len(), 1, "{edges:?}");
     let edge = edges[0];
-    assert_eq!(edge.kind, TransportKind::AgilityShortcut);
-    assert_eq!((edge.at, edge.option), (tile(2466, 9672), 1));
-    assert_eq!(edge.takeoff, Some(tile(2466, 9673)));
-    assert_eq!(edge.to, tile(2464, 9677), "net step (-2, +4)");
-    assert_eq!(edge.ticks, 8);
-    assert!(edge.skill_req.is_empty() && edge.item_req.is_empty());
-    assert!(edge.varp_req.is_empty() && edge.quest_gates.is_none());
+    assert_eq!(edge.kind(), TransportKind::AgilityShortcut);
+    assert_eq!((edge.at(), edge.option()), (tile(2466, 9672), 1));
+    assert_eq!(edge.takeoff(), Some(tile(2466, 9673)));
+    assert_eq!(edge.to(), tile(2464, 9677), "net step (-2, +4)");
+    assert_eq!(edge.ticks(), 8);
+    assert!(edge.skill_req().is_empty() && edge.item_req().is_empty());
+    assert!(edge.varp_req().is_empty() && edge.quest_gates().is_empty());
 }
 
 #[test]

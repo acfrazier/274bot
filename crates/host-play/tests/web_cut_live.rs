@@ -878,10 +878,10 @@ fn live_fresh_accounts_cross_both_mage_arena_webs_with_content_actions() {
             "attempt_scene": attempt_scene,
             "observed_loc_changes": observed_loc_changes,
             "observed_failure_messages": failures,
-            "packed_web_actions": world.graph.edges.iter()
-                .filter(|edge| nav_planner::executor_adapter::is_slashable_web(edge))
+            "packed_web_actions": world.graph.edges().map(|edge| edge.to_owned())
+                .filter(nav_planner::executor_adapter::is_slashable_web)
                 .count(),
-            "packed_quest_gated_web_actions": world.graph.edges.iter()
+            "packed_quest_gated_web_actions": world.graph.edges().map(|edge| edge.to_owned())
                 .filter(|edge| nav_planner::executor_adapter::is_slashable_web(edge)
                     && edge.quest_gates.is_some())
                 .count(),

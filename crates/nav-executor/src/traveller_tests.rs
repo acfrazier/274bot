@@ -7538,8 +7538,8 @@ fn follow_lumbridge_stairs_approaches_operable_side_on_real_289_pack() {
     };
     let edge = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .find(|edge| {
             edge.loc_id == 1738
                 && edge.at
@@ -7549,8 +7549,7 @@ fn follow_lumbridge_stairs_approaches_operable_side_on_real_289_pack() {
                         level: 0,
                     }
         })
-        .expect("real Lumbridge south staircase")
-        .clone();
+        .expect("real Lumbridge south staircase");
     let mut c = scene_client();
     plant_loc_sized(
         &mut c,

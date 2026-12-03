@@ -422,16 +422,15 @@ pub(super) fn spirit_tree_choice(
     dest_dialog_choice(leg, None, packed)
 }
 
-pub(super) fn spirit_tree_dest_count(
-    edge: &TransportEdge,
-    packed: Option<GraphView<'_>>,
-) -> usize {
+pub(super) fn spirit_tree_dest_count(edge: &TransportEdge, packed: Option<GraphView<'_>>) -> usize {
     let Some(list) = packed else {
         return 0;
     };
     let mut dests: Vec<WorldTile> = Vec::new();
     for e in list.iter() {
-        if e.kind() == TransportKind::SpiritTree && e.loc_id() == edge.loc_id && !dests.contains(&e.to())
+        if e.kind() == TransportKind::SpiritTree
+            && e.loc_id() == edge.loc_id
+            && !dests.contains(&e.to())
         {
             dests.push(e.to());
         }

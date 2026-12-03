@@ -276,7 +276,12 @@ fn hop_dialog_choice_preserves_jewellery_destination_index() {
     let chat_options = options(&["Edgeville.", "Karamja."]);
 
     assert_eq!(
-        hop_dialog_choice(&leg, Some(GraphView::owned(&teleports)), None, &chat_options),
+        hop_dialog_choice(
+            &leg,
+            Some(GraphView::owned(&teleports)),
+            None,
+            &chat_options
+        ),
         Some(2)
     );
 }

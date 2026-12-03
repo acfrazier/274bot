@@ -3,7 +3,7 @@ use api::prereq_knowledge::Observation;
 use api::quest_progress::{EvidenceProvider, EvidenceStamp};
 use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use nav_planner::quest_gates::QuestEvidence;
-use nav_planner::transport::TransportGraph;
+use nav_planner::transport::TransportGraphBuilder as TransportGraph;
 use std::sync::Arc;
 
 // quest_grandtree/scripts/quest_grandtree.rs2:112-151, with only comments removed.

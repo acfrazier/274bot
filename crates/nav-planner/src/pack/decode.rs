@@ -144,12 +144,12 @@ fn validate_and_index(
     for index in 0..graph.edge_count() {
         let edge = graph.edge(index).expect("edge index in range");
         if let Some(takeoff) = edge.takeoff() {
-            validate_takeoff_admission(collision, edge.owned(), takeoff, graph.approach(index))?;
+            validate_takeoff_admission(collision, edge, takeoff, graph.approach(index))?;
         }
     }
     for edge in graph.teleports() {
         if let Some(takeoff) = edge.takeoff() {
-            validate_takeoff_admission(collision, edge.owned(), takeoff, None)?;
+            validate_takeoff_admission(collision, edge, takeoff, None)?;
         }
     }
     graph.rebuild_index(collision);

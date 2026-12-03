@@ -882,7 +882,7 @@ impl NavShadow {
                 };
                 edge.ticks = ticks;
             }
-            let mut admitted_graph = nav_planner::transport::TransportGraph::default();
+            let mut admitted_graph = nav_planner::transport::TransportGraphBuilder::default();
             let mut admission_audit = super::VarpGateAudit::default();
             if !observable.admit_edge(&mut admitted_graph, edge, &mut admission_audit) {
                 row.rejection = Some("observable-gate consumer refused the edge".to_owned());

@@ -83,8 +83,8 @@ fn nav_tele() {
     // Castle Wars); this twin needs the arena edge.
     let Some(e) = world
         .graph
-        .teleports
-        .iter()
+        .teleports()
+        .map(|edge| edge.to_owned())
         .find(|e| e.kind == TransportKind::Teleport && e.loc_id == RING && e.to == DUEL_ARENA)
     else {
         fail(&format!(
@@ -190,8 +190,8 @@ fn nav_tele() {
     }
     println!(
         "PASS: nav_tele pack carries the dueling-ring rub edge ({} edges, {} teleports)",
-        world.graph.edges.len(),
-        world.graph.teleports.len()
+        world.graph.edge_count(),
+        world.graph.teleport_count()
     );
 }
 

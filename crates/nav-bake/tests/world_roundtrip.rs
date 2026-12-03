@@ -4,7 +4,9 @@ use nav_bake::pack::{encode, encode_grid};
 use nav_planner::collision::WorldCollision;
 use nav_planner::grid::StepGrid;
 use nav_planner::router::{find, find_allow_teleports, Leg};
-use nav_planner::transport::{TransportEdge, TransportGraph, TransportKind};
+use nav_planner::transport::{
+    TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+};
 use nav_planner::world::NavWorld;
 
 const BLOCKED: u32 = CollisionFlag::SQ_BLOCKED as u32 | CollisionFlag::WALK_BLOCK_FLAGS as u32;
@@ -27,7 +29,7 @@ fn load_pack_path_round_trips_a_fixture_grid() {
     std::fs::write(&path, encode_grid(&StepGrid::fixture_door_corridor())).unwrap();
     let w = NavWorld::load_pack(&path).expect("pack loads");
     assert_eq!(w.collision.width, 5);
-    assert_eq!(w.graph.edges.len(), 1);
+    assert_eq!(w.graph.edge_count(), 1);
     assert!(w.collision.walkable(tile(1, 0, 0)));
     assert!(!w.collision.walkable(tile(2, 0, 0)));
     // The decoded grid routes exactly like the authored one.
@@ -61,7 +63,7 @@ fn from_bytes_decodes_v8_and_legacy_grid_without_a_path() {
     let grid_bytes = encode_grid(&StepGrid::fixture_door_corridor());
     let grid = NavWorld::from_bytes(&grid_bytes).expect("legacy grid bytes decode");
     assert_eq!(grid.collision.width, 5);
-    assert_eq!(grid.graph.edges.len(), 1);
+    assert_eq!(grid.graph.edge_count(), 1);
     assert!(grid.collision.walkable(tile(1, 0, 0)));
     assert!(!grid.collision.walkable(tile(2, 0, 0)));
 }
@@ -126,8 +128,19 @@ fn load_pack_path_round_trips_a_world() {
     assert_eq!(w.collision.origin, tile(0, 0, 0));
     assert_eq!(w.collision.walk, collision.walk);
     assert!(w.collision.flags.is_none());
-    assert_eq!(w.graph.edges, graph.edges);
-    assert_eq!(w.graph.at, graph.at);
+    assert_eq!(
+        w.graph
+            .edges()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        graph.edges
+    );
+    assert!(graph.at.iter().all(|(tile, rows)| w
+        .graph
+        .rows_at(*tile)
+        .map(|row| row as usize)
+        .collect::<Vec<_>>()
+        == *rows));
     let r = find(&w.collision, &w.graph, tile(0, 0, 0), tile(4, 0, 0)).unwrap();
     // The 1-tick door taken from the origin (within the interact
     // radius of at=(1,0)) + 1 walk tile (0.5).
@@ -195,9 +208,15 @@ fn world_round_trips_the_teleport_layer_off_the_default_find() {
     let path = dir.join("fixture-teles.navpack");
     std::fs::write(&path, encode(&collision, &graph, &[]).unwrap()).unwrap();
     let w = NavWorld::load_pack(&path).expect("pack loads");
-    assert_eq!(w.graph.teleports, graph.teleports);
-    assert!(w.graph.edges.is_empty());
-    assert!(w.graph.at.is_empty());
+    assert_eq!(
+        w.graph
+            .teleports()
+            .map(|edge| edge.to_owned())
+            .collect::<Vec<_>>(),
+        graph.teleports
+    );
+    assert!(w.graph.edge_count() == 0);
+    assert!(w.graph.indexed_row_count() == 0);
     // Default find ignores the teleport layer entirely…
     assert!(find(&w.collision, &w.graph, tile(0, 0, 0), tile(4, 4, 0)).is_err());
     // …and find_allow_teleports unions it in from anywhere (the state

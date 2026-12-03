@@ -796,11 +796,11 @@ fn resource_targets(
     Ok(targets)
 }
 
-fn matching_edges(world: &NavWorld, case: EntranceCase) -> Vec<(usize, &TransportEdge)> {
+fn matching_edges(world: &NavWorld, case: EntranceCase) -> Vec<(usize, TransportEdge)> {
     world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .enumerate()
         .filter(|(_, edge)| case.matches_edge(edge))
         .collect()

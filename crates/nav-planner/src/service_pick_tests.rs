@@ -12,7 +12,7 @@ use crate::service_pick::{
 use crate::service_pick::{
     resolve_ground_stands, RowStandsBuilder, StandCoverage, GROUND_ROW_STANDS, SITE_ROW_STANDS,
 };
-use crate::transport::{TransportEdge, TransportGraph, TransportKind};
+use crate::transport::{TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind};
 use crate::world_state::WorldState;
 
 fn tile(x: i32, z: i32) -> WorldTile {
@@ -158,7 +158,7 @@ fn air_pick_ranks_borrowed_candidates_without_allocating() {
     assert_eq!(pick.access_tile, tile(2, 2));
 }
 
-fn transport_to(from: WorldTile, to: WorldTile) -> TransportGraph {
+fn transport_to(from: WorldTile, to: WorldTile) -> crate::transport::TransportGraphBuilder {
     let edge = TransportEdge {
         takeoff: None,
         worn_all_req: Vec::new(),
@@ -196,7 +196,7 @@ fn routed_pick_chooses_cheaper_route_than_air_nearest_candidate() {
     let from = tile(1, 1);
     let near = tile(10, 2);
     let cheap = tile(30, 30);
-    let graph = transport_to(from, cheap);
+    let graph = transport_to(from, cheap).build();
     let targets = [near, cheap];
     let result = nearest_service_routed(
         SearchEnv {
@@ -235,7 +235,7 @@ fn routed_pick_skips_isolated_keeper_access_in_the_complete_target_set() {
     let result = nearest_service_routed(
         SearchEnv {
             collision: &wc,
-            graph: &TransportGraph::default(),
+            graph: &TransportGraph::default().build(),
             state: &WorldState::empty(),
             avoid: &[],
         },
@@ -263,7 +263,7 @@ fn routed_pick_searches_all_72_targets_and_air_pick_remains_air_nearest() {
     }
     let last_by_air = tile(35, 35);
     targets.push(last_by_air);
-    let graph = transport_to(from, last_by_air);
+    let graph = transport_to(from, last_by_air).build();
     let search = nearest_service_routed(
         SearchEnv {
             collision: &wc,
@@ -308,6 +308,7 @@ fn routed_search_does_not_choose_a_quest_gated_last_target() {
     graph.edges[0]
         .quest_req
         .push(String::from("Unfinished quest"));
+    let graph = graph.build();
     let targets = [near, gated_last];
     let search = nearest_service_routed(
         SearchEnv {
@@ -374,7 +375,7 @@ fn bank_only_binding_does_not_initialize_shop_keeper_catalog() {
         let data = api::game_data::for_revision(revision).expect("selected content");
         let world = crate::world::NavWorld::from_parts(
             collision(8, 8, &[]),
-            TransportGraph::default(),
+            TransportGraph::default().build(),
             Vec::new(),
         );
         world
@@ -399,7 +400,7 @@ fn keeper_placement_cache_is_bound_once_per_world_and_shared_without_per_bot_row
         let data = api::game_data::for_revision(revision).expect("selected content");
         let world = crate::world::NavWorld::from_parts(
             collision(8, 8, &[]),
-            TransportGraph::default(),
+            TransportGraph::default().build(),
             Vec::new(),
         );
         assert!(world.shop_keeper_facts().is_none());

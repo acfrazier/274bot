@@ -3377,3 +3377,15 @@ globs = ["crates/script/paths/377/*.json"]
 cells = [
   "script.paths-377-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --features api/test-support --test path_schema -- --nocapture",
 ]
+
+[[cover]]
+globs = ["crates/nav-planner/src/paint.rs"]
+cells = [
+  "nav.planner-paint-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib paint_tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --lib paint_tests:: --",
+]
+
+[[cover]]
+globs = ["crates/nav-planner/src/executor_adapter.rs"]
+cells = [
+  "nav.executor-adapter-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib executor_adapter::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --lib executor_adapter::tests:: --",
+]

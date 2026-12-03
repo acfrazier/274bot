@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::router::{find_with, FindOptions, Leg};
-use crate::transport::{TransportEdge, TransportKind};
+use crate::transport::{EdgeFacts, TransportEdge, TransportKind};
 use api::snapshot::{GameSnapshot, WorldTile};
 #[expect(
     clippy::disallowed_types,
@@ -97,19 +97,21 @@ fn completed_prince_ali_rescue_waives_only_the_real_alkharid_toll() {
     };
     let toll = world
         .graph
-        .edges
-        .iter()
-        .find(|e| e.loc_id == 2882 && e.at == at && e.to != at && e.consumed_req == vec![(995, 10)])
+        .edges()
+        .find(|e| {
+            e.loc_id() == 2882 && e.at() == at && e.to() != at && e.consumed_req() == [(995, 10)]
+        })
         .expect("real pack contains the paid Al Kharid toll crossing");
     let free = world
         .graph
-        .edges
-        .iter()
-        .find(|e| e.loc_id == 2882 && e.at == at && e.to == toll.to && e.consumed_req.is_empty())
+        .edges()
+        .find(|e| {
+            e.loc_id() == 2882 && e.at() == at && e.to() == toll.to() && e.consumed_req().is_empty()
+        })
         .expect("real pack contains the quest-waived crossing alongside the paid one");
-    assert_eq!(free.quest_req, ["Prince Ali Rescue"]);
+    assert!(free.quest_req().iter().eq(["Prince Ali Rescue"]));
     assert!(
-        free.varp_req.is_empty(),
+        free.varp_req().is_empty(),
         "princequest is not transmitted live"
     );
     let unpaid = WorldState::empty();
@@ -151,7 +153,7 @@ fn completed_prince_ali_rescue_waives_only_the_real_alkharid_toll() {
     c.set_iface_mut(
         701,
         IfTypeMut {
-            text: free.quest_req[0].clone(),
+            text: free.quest_req().iter().next().unwrap().to_owned(),
             colour: QUEST_COMPLETE_COLOUR,
             ..Default::default()
         },
@@ -178,10 +180,11 @@ fn completed_prince_ali_rescue_waives_only_the_real_alkharid_toll() {
     assert!(!paid.allows(free));
     let south_gate = world
         .graph
-        .edges
-        .iter()
+        .edges()
         .find(|edge| {
-            edge.loc_id == 2883 && edge.consumed_req.is_empty() && edge.quest_req == free.quest_req
+            edge.loc_id() == 2883
+                && edge.consumed_req().is_empty()
+                && edge.quest_req().iter().eq(free.quest_req().iter())
         })
         .expect("other Al Kharid toll gate also has a quest-waived crossing");
     assert!(!unpaid.allows(south_gate));
@@ -205,21 +208,17 @@ fn completed_prince_ali_rescue_waives_only_the_real_alkharid_toll() {
         blocked,
         flags: None,
     };
-    let graph = crate::transport::TransportGraph {
-        edges: vec![free.clone(), toll.clone()],
-        at: HashMap::from([(at, vec![0, 1])]),
-        approaches: vec![None; 2],
-        teleports: vec![],
-        wilderness: crate::transport::WildernessRules::default(),
-        zones: None,
-        multiway: Box::from([]),
-    };
+    let graph = crate::transport::TransportGraphBuilder {
+        edges: vec![free.to_owned(), toll.to_owned()],
+        ..Default::default()
+    }
+    .build_indexed(&collision);
     let from = WorldTile {
-        x: 2 * at.x - toll.to.x,
-        z: 2 * at.z - toll.to.z,
+        x: 2 * at.x - toll.to().x,
+        z: 2 * at.z - toll.to().z,
         level: at.level,
     };
-    let to = toll.to;
+    let to = toll.to();
     let route = find_with(
         &collision,
         &graph,
@@ -232,7 +231,7 @@ fn completed_prince_ali_rescue_waives_only_the_real_alkharid_toll() {
     assert!(route
         .legs
         .iter()
-        .any(|leg| matches!(leg, Leg::Transport { edge } if edge.consumed_req.is_empty() && edge.quest_req == free.quest_req)));
+        .any(|leg| matches!(leg, Leg::Transport { edge } if edge.consumed_req().is_empty() && edge.quest_req().iter().eq(free.quest_req().iter()))));
     assert!(
         find_with(
             &collision,
@@ -293,7 +292,7 @@ fn completed_prince_ali_rescue_waives_only_the_real_alkharid_toll() {
         Some(vec![]),
         "bank-fetch diagnosis must not request waived toll coins"
     );
-    let mut other = toll.clone();
+    let mut other = toll.to_owned();
     other.loc_id = 4031;
     assert!(
         !completed.allows(&other),

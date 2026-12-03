@@ -23,7 +23,7 @@ use nav_planner::router::{
     find_actionable_quest_gates, find_first_with, find_missing_item_reqs,
     find_unresolved_quest_gates, find_with, FindOptions, Leg, MissingReq, RouteError,
 };
-use nav_planner::transport::TransportEdge;
+use nav_planner::transport::{EdgeFacts, TransportEdge};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
@@ -96,12 +96,12 @@ fn completed_state() -> WorldState {
     .with_quest_evidence(QuestEvidence::new(Arc::new(provider), stamp()))
 }
 
-fn ingress(id: i32, gate: impl Fn(&TransportEdge) -> bool) -> &'static TransportEdge {
+fn ingress(id: i32, gate: impl Fn(&TransportEdge) -> bool) -> TransportEdge {
     let candidates: Vec<_> = world()
         .graph
-        .edges
-        .iter()
-        .filter(|edge| edge.loc_id == id)
+        .edges()
+        .filter(|edge| edge.loc_id() == id)
+        .map(|edge| edge.to_owned())
         .collect();
     for edge in &candidates {
         println!("entrance loc {id}: {edge:?}");
@@ -121,7 +121,7 @@ fn resource_targets(region: [i32; 4]) -> Vec<WorldTile> {
 
 fn route_to_resources(edge: &TransportEdge, region: [i32; 4], state: &WorldState) -> WorldTile {
     let world = world();
-    let from = edge.takeoff.unwrap_or(edge.at);
+    let from = edge.takeoff().unwrap_or(edge.at());
     let targets = resource_targets(region);
     let result = find_first_with(
         &world.collision,
@@ -134,19 +134,20 @@ fn route_to_resources(edge: &TransportEdge, region: [i32; 4], state: &WorldState
     let route = result.route().unwrap_or_else(|error| {
         panic!(
             "loc {} cannot reach its resource region from {from:?}: {error:?}",
-            edge.loc_id
+            edge.loc_id()
         )
     });
     assert!(
-        route
-            .legs
-            .iter()
-            .any(|leg| matches!(leg, Leg::Transport { edge: used } if used.loc_id == edge.loc_id)),
+        route.legs.iter().any(
+            |leg| matches!(leg, Leg::Transport { edge: used } if used.loc_id == edge.loc_id())
+        ),
         "resource route must use the qualified entrance"
     );
     println!(
         "resource route loc {}: {from:?} -> {:?}, {} ticks",
-        edge.loc_id, route.dest, route.ticks
+        edge.loc_id(),
+        route.dest,
+        route.ticks
     );
     route.dest
 }
@@ -155,11 +156,11 @@ fn route_to_resources(edge: &TransportEdge, region: [i32; 4], state: &WorldState
 #[test]
 #[ignore = "requires freshly baked real 289 NAV_PACK and its sidecars"]
 fn grand_tree_completion_opens_both_mine_resource_regions() {
-    let edge = ingress(2446, |edge| edge.quest_gates.is_some());
+    let edge = ingress(2446, |edge| !edge.quest_gates().is_empty());
     let state = completed_state();
-    let gates = edge.quest_gates.as_ref().expect("typed completion gate");
+    let gates = edge.quest_gates();
+    assert!(!gates.is_empty(), "typed completion gate");
     assert!(gates
-        .gates()
         .iter()
         .all(|gate| matches!(gate, QuestGate::Complete(_))));
     assert!(
@@ -170,18 +171,18 @@ fn grand_tree_completion_opens_both_mine_resource_regions() {
         edge.varp_req.is_empty(),
         "server-only quest varp is not route evidence"
     );
-    assert_eq!(state.quest_gates(edge), Truth::True);
-    route_to_resources(edge, [2472, 9905, 2494, 9917], &state);
-    route_to_resources(edge, [2435, 9898, 2453, 9915], &state);
+    assert_eq!(state.quest_gates(&edge), Truth::True);
+    route_to_resources(&edge, [2472, 9905, 2494, 9917], &state);
+    route_to_resources(&edge, [2435, 9898, 2453, 9915], &state);
     let mut missing = state;
     missing.quest_evidence = None;
-    let from = edge.takeoff.unwrap_or(edge.at);
+    let from = edge.takeoff().unwrap_or(edge.at());
     assert_eq!(
         find_with(
             &world().collision,
             &world().graph,
             from,
-            edge.to,
+            edge.to(),
             FindOptions::default(),
             &missing
         ),
@@ -191,13 +192,13 @@ fn grand_tree_completion_opens_both_mine_resource_regions() {
         &world().collision,
         &world().graph,
         from,
-        &[edge.to],
+        &[edge.to()],
         FindOptions::default(),
         &missing,
         &[],
     )
     .expect("typed completion requirement");
-    assert_eq!(&*unresolved, gates.gates());
+    assert_eq!(&*unresolved, gates);
 }
 
 /// quest_desertrescue.rs2:68-132: metal key held, Ana absent; the guard may search.
@@ -205,7 +206,8 @@ fn grand_tree_completion_opens_both_mine_resource_regions() {
 #[ignore = "requires freshly baked real 289 NAV_PACK and its sidecars"]
 fn surface_camp_gate_needs_the_metal_key() {
     let edge = ingress(2673, |edge| {
-        edge.item_req.contains(&(1839, 1)) && edge.takeoff.is_some_and(|from| from.x < edge.to.x)
+        edge.item_req.contains(&(1839, 1))
+            && edge.takeoff().is_some_and(|from| from.x < edge.to().x)
     });
     let mut state = completed_state();
     state.inv.insert(1839, 1);
@@ -213,15 +215,15 @@ fn surface_camp_gate_needs_the_metal_key() {
         edge.forbidden_held.contains(&1842),
         "Ana cannot be carried through the gate"
     );
-    route_to_resources(edge, [3284, 3015, 3304, 3025], &state);
+    route_to_resources(&edge, [3284, 3015, 3304, 3025], &state);
     state.inv.clear();
-    let from = edge.takeoff.unwrap_or(edge.at);
+    let from = edge.takeoff().unwrap_or(edge.at());
     assert_eq!(
         find_with(
             &world().collision,
             &world().graph,
             from,
-            edge.to,
+            edge.to(),
             FindOptions::default(),
             &state
         ),
@@ -231,7 +233,7 @@ fn surface_camp_gate_needs_the_metal_key() {
         &world().collision,
         &world().graph,
         from,
-        edge.to,
+        edge.to(),
         FindOptions::default(),
         &state,
     )
@@ -243,16 +245,16 @@ fn surface_camp_gate_needs_the_metal_key() {
 #[test]
 #[ignore = "requires freshly baked real 289 NAV_PACK and its sidecars"]
 fn underground_camp_requires_all_kit_pieces_worn_and_reaches_lower_mine() {
-    let edge = ingress(2675, |edge| edge.worn_all_req == [1844, 1845, 1846]);
+    let edge = ingress(2675, |edge| edge.worn_all_req() == [1844, 1845, 1846]);
     let mut state = completed_state();
     state.worn.extend([1844, 1845, 1846]);
     assert_eq!(
-        edge.to,
+        edge.to(),
         tile(3278, 9427),
         "the inner door step is part of the proven landing"
     );
-    route_to_resources(edge, [3284, 9412, 3306, 9453], &state);
-    let from = edge.takeoff.unwrap_or(edge.at);
+    route_to_resources(&edge, [3284, 9412, 3306, 9453], &state);
+    let from = edge.takeoff().unwrap_or(edge.at());
     // A kit and even the northern key do not bridge the intervening minecart:
     // quest_desertrescue.rs2:808-834 requires a dialogue and a chance check.
     // The separate site stays hidden until prerequisite steps represent this
@@ -277,7 +279,7 @@ fn underground_camp_requires_all_kit_pieces_worn_and_reaches_lower_mine() {
                 &world().collision,
                 &world().graph,
                 from,
-                edge.to,
+                edge.to(),
                 FindOptions::default(),
                 &partial
             ),
@@ -294,15 +296,15 @@ fn dusty_key_door_opens_the_lava_eel_resource_route() {
     let edge = ingress(2623, |edge| edge.item_req.contains(&(1590, 1)));
     let mut state = completed_state();
     state.inv.insert(1590, 1);
-    route_to_resources(edge, [2889, 9766, 2891, 9766], &state);
+    route_to_resources(&edge, [2889, 9766, 2891, 9766], &state);
     state.inv.clear();
-    let from = edge.takeoff.unwrap_or(edge.at);
+    let from = edge.takeoff().unwrap_or(edge.at());
     assert_eq!(
         find_with(
             &world().collision,
             &world().graph,
             from,
-            edge.to,
+            edge.to(),
             FindOptions::default(),
             &state
         ),
@@ -312,7 +314,7 @@ fn dusty_key_door_opens_the_lava_eel_resource_route() {
         &world().collision,
         &world().graph,
         from,
-        edge.to,
+        edge.to(),
         FindOptions::default(),
         &state,
     )
@@ -429,21 +431,20 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     let mut crossing_ids = HashMap::new();
     for (index, edge) in world()
         .graph
-        .edges
-        .iter()
-        .chain(&world().graph.teleports)
+        .edges()
+        .chain(world().graph.teleports())
         .enumerate()
     {
         let crossing = edge
             .crossing_id()
             .expect("representable real-pack crossing");
         let physical = (
-            edge.kind,
-            edge.loc_id,
-            edge.option,
-            edge.at,
+            edge.kind(),
+            edge.loc_id(),
+            edge.option(),
+            edge.at(),
             crossing.takeoff,
-            edge.to,
+            edge.to(),
         );
         if let Some(previous) = crossing_ids.insert(crossing, physical) {
             assert_eq!(
@@ -455,18 +456,17 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     println!("real-pack unique crossing ids: {}", crossing_ids.len());
     println!(
         "real-pack census: ordinary_edges={} teleports={} quest_gated_edges={}",
-        world().graph.edges.len(),
-        world().graph.teleports.len(),
+        world().graph.edge_count(),
+        world().graph.teleport_count(),
         world()
             .graph
-            .edges
-            .iter()
-            .filter(|edge| edge.quest_gates.is_some())
+            .edges()
+            .filter(|edge| !edge.quest_gates().is_empty())
             .count(),
     );
 
     let a1 = ingress(3443, |edge| {
-        edge.option == 1 && edge.at == tile(3440, 9886) && edge.to == tile(3423, 3485)
+        edge.option() == 1 && edge.at() == tile(3440, 9886) && edge.to() == tile(3423, 3485)
     });
     assert!(
         a1.quest_gates
@@ -476,10 +476,9 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     );
     let a1_directions: Vec<_> = world()
         .graph
-        .edges
-        .iter()
+        .edges()
         .enumerate()
-        .filter(|(_, edge)| edge.loc_id == a1.loc_id && edge.at == a1.at && edge.to == a1.to)
+        .filter(|(_, edge)| edge.loc_id() == a1.loc_id && edge.at() == a1.at && edge.to() == a1.to)
         .collect();
     assert_eq!(
         a1_directions.len(),
@@ -506,9 +505,8 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     assert_eq!(a1_takeoffs, [tile(3440, 9885), tile(3440, 9887)]);
     let a2: Vec<_> = world()
         .graph
-        .edges
-        .iter()
-        .filter(|edge| matches!(edge.loc_id, 3506 | 3507))
+        .edges()
+        .filter(|edge| matches!(edge.loc_id(), 3506 | 3507))
         .collect();
     assert_eq!(a2.len(), 4, "both leaves carry both directed crossings");
     for (loc_id, anchor, takeoff, to) in [
@@ -519,20 +517,20 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     ] {
         assert!(
             a2.iter().any(|edge| {
-                edge.loc_id == loc_id
-                    && edge.option == 1
-                    && edge.at == anchor
-                    && edge.to == to
+                edge.loc_id() == loc_id
+                    && edge.option() == 1
+                    && edge.at() == anchor
+                    && edge.to() == to
                     && edge.crossing_id().unwrap().takeoff == takeoff
             }),
             "missing A2 directed crossing {loc_id} anchor {anchor:?}: {takeoff:?} -> {to:?}"
         );
     }
     assert!(
-        a2.iter().all(|edge| edge
-            .quest_gates
-            .as_ref()
-            .is_some_and(|gates| { gates.gates().iter().any(is_a2_gate) })),
+        a2.iter().all(|edge| {
+            let gates = edge.quest_gates();
+            !gates.is_empty() && gates.iter().any(is_a2_gate)
+        }),
         "every real A2 crossing carries the [1,110] stage gate"
     );
 
@@ -546,12 +544,7 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
         .chain(a2.iter().copied())
     {
         let crossing = edge.crossing_id().expect("representable directed crossing");
-        for gate in edge
-            .quest_gates
-            .as_ref()
-            .expect("typed crossing gates")
-            .gates()
-        {
+        for gate in edge.quest_gates() {
             assert!(
                 catalog.for_gate(gate, &crossing).is_some(),
                 "baked gate and complete CrossingId must select the real row: {crossing:?}, {gate:?}"
@@ -570,9 +563,8 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     assert!(
         world
             .graph
-            .edges
-            .iter()
-            .any(|edge| edge.at == east && edge.to == underground),
+            .edges()
+            .any(|edge| edge.at() == east && edge.to() == underground),
         "the east trapdoor must enter the mausoleum"
     );
     for (start, target, loc_id) in [

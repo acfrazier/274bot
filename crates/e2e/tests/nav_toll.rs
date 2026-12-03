@@ -127,10 +127,9 @@ fn nav_toll() {
     // 10-coin toll.
     let tolls: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.kind == TransportKind::Door && (e.loc_id == 2882 || e.loc_id == 2883))
-        .cloned()
         .collect();
     if tolls.len() < 4 {
         fail(&format!(
@@ -167,10 +166,9 @@ fn nav_toll() {
     // (the only one that consumes a pass) and the free desert exit.
     let henge: Vec<_> = world
         .graph
-        .edges
-        .iter()
+        .edges()
+        .map(|edge| edge.to_owned())
         .filter(|e| e.loc_id == 4031)
-        .cloned()
         .collect();
     if henge.len() != 2 {
         fail(&format!(
@@ -262,11 +260,11 @@ fn nav_toll() {
          Shantay henge edges (the pass-gated desert hop and the free desert exit) ({} edges, {} \
          doors)",
         tolls.len(),
-        world.graph.edges.len(),
+        world.graph.edge_count(),
         world
             .graph
-            .edges
-            .iter()
+            .edges()
+            .map(|edge| edge.to_owned())
             .filter(|e| e.kind == TransportKind::Door)
             .count()
     );

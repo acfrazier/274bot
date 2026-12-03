@@ -375,9 +375,8 @@ impl RouteSubmission {
         let edge_capacity = request
             .world
             .graph
-            .edges
-            .len()
-            .checked_add(request.world.graph.teleports.len())
+            .edge_count()
+            .checked_add(request.world.graph.teleport_count())
             .ok_or(RouteJobError::Budget)?;
         let route_pack = lease.identity().pack();
         let preflight =
