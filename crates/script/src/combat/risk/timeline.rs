@@ -1,17 +1,34 @@
 use super::consts::{LAG, MAX_EVENTS, POISON_PERIOD, SINGLE_WAY_LULL};
 use super::odds::{hit_chance, Event, EventBuf, EventKind, HitChance};
+use super::poison::Charge;
 use super::{RiskInput, RiskTables, RoutePath, RoutePlan, UnknownWhy, ZoneInterval};
 use crate::combat::tables::CombatTables;
 use api::condition::PoisonState;
 use nav_planner::contract::MultiwayView;
 use std::cell::RefCell;
 
-/// Poison events to charge in addition to poison inflicted by exposed NPCs.
+/// Account pulse floor for one admission pass. Content refreshes are separate inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PoisonCharge {
     None,
     Known { per_tick: u8, first: u16 },
     Unknown { q: u8 },
+}
+
+impl PoisonCharge {
+    pub(super) const fn account_pulse(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Known { per_tick, .. } | Self::Unknown { q: per_tick } => per_tick,
+        }
+    }
+
+    pub(super) const fn first_account_mark(self) -> u16 {
+        match self {
+            Self::Known { first, .. } => first,
+            Self::None | Self::Unknown { .. } => 0,
+        }
+    }
 }
 
 /// Event counts and the final inclusive route tick represented by the schedule.
@@ -140,32 +157,6 @@ fn attack_duration(live: &super::LiveRow, risks: &RiskTables) -> Result<i32, Unk
         .ok_or(UnknownWhy::Overflow)
 }
 
-fn extend_poison(
-    out: &mut EventBuf,
-    summary: &mut TimelineSummary,
-    amount: u8,
-    first: i32,
-    last: i32,
-) -> Result<(), UnknownWhy> {
-    if amount == 0 || first > last {
-        return Ok(());
-    }
-    let period = POISON_PERIOD;
-    let mut tick = first;
-    while tick <= last {
-        add_event(
-            out,
-            summary,
-            tick,
-            EventKind::Poison,
-            amount,
-            HitChance::ceil_from(0.0),
-        )?;
-        tick = tick.checked_add(period).ok_or(UnknownWhy::Overflow)?;
-    }
-    Ok(())
-}
-
 fn kind_attack(
     row: &ZoneInterval,
     input: &RiskInput,
@@ -225,7 +216,7 @@ pub(crate) fn build_timeline(
     input: &RiskInput,
     tables: &CombatTables,
     risks: &RiskTables,
-    poison: PoisonCharge,
+    poison: &Charge,
     out: &mut EventBuf,
 ) -> Result<TimelineSummary, UnknownWhy> {
     build(
@@ -268,7 +259,7 @@ pub(crate) fn build_timeline(
 /// The caller takes the smaller of this bound and the all-summed bound.
 pub(crate) fn build_single_way_timeline(
     schedule: TimelineInputs<'_>,
-    poison: PoisonCharge,
+    poison: &Charge,
     out: &mut EventBuf,
 ) -> Result<TimelineSummary, UnknownWhy> {
     if schedule.input.own_damage_clear() {
@@ -495,7 +486,7 @@ fn flush(
 
 fn build(
     schedule: TimelineInputs<'_>,
-    poison: PoisonCharge,
+    poison: &Charge,
     out: &mut EventBuf,
 ) -> Result<TimelineSummary, UnknownWhy> {
     out.clear();
@@ -611,58 +602,15 @@ fn build(
 
     let last_tick = u16::try_from(last_tick).map_err(|_| UnknownWhy::Overflow)?;
     events.summary.ticks = last_tick;
-    if schedule.input.map_members() {
-        for live in schedule.input.live_iter() {
-            let kind = schedule
-                .risks
-                .npc(live.ident)
-                .ok_or(UnknownWhy::AlreadyEngaged)?;
-            extend_poison(
-                events.out,
-                &mut events.summary,
-                kind.poison,
-                0,
-                i32::from(last_tick),
-            )?;
-        }
-    }
-    for row in &schedule.plan.intervals {
-        if row.hazard() || !schedule.input.map_members() {
-            continue;
-        }
-        let kind = schedule
-            .risks
-            .npc(row.ident())
-            .ok_or(UnknownWhy::MissingFacts)?;
-        if kind.poison == 0 {
-            continue;
-        }
-        let first = schedule
-            .path
-            .point(row.attack_first())
-            .ok_or(UnknownWhy::Overflow)?
-            .tick;
-        extend_poison(
+    for mark in poison.marks_through(last_tick) {
+        add_event(
             events.out,
             &mut events.summary,
-            kind.poison,
-            first,
-            i32::from(last_tick),
+            i32::from(mark.tick),
+            EventKind::Poison,
+            mark.amount,
+            HitChance::ceil_from(0.0),
         )?;
-    }
-
-    match poison {
-        PoisonCharge::None => {}
-        PoisonCharge::Known { per_tick, first } => extend_poison(
-            events.out,
-            &mut events.summary,
-            per_tick,
-            i32::from(first),
-            i32::from(last_tick),
-        )?,
-        PoisonCharge::Unknown { q } => {
-            extend_poison(events.out, &mut events.summary, q, 0, i32::from(last_tick))?
-        }
     }
 
     Ok(events.summary)

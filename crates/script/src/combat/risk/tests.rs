@@ -1,0 +1,636 @@
+use super::poison::{self, Application, Charge, Exposure, Mark};
+use super::*;
+use crate::combat::tables::CombatTables;
+use crate::combat::{ActorKind, ActorRef};
+use crate::native::WalkAllow;
+use api::selected::ClientRevision;
+use nav_planner::collision::WorldCollision;
+use nav_planner::contract::MultiwayView;
+use nav_planner::producer;
+use nav_planner::router::{Leg, Route};
+use nav_planner::transport::TransportGraph;
+use nav_planner::world::NavWorld;
+use nav_planner::zones::{Zone, ZoneClass, ZoneKind, ZoneTable};
+use std::sync::LazyLock;
+use std::time::Instant;
+
+const SCORPION: i32 = 108;
+const SPIDER: i32 = 134;
+const TRIBESMAN: i32 = 191;
+
+fn facts() -> Option<&'static (Arc<CombatTables>, RiskTables)> {
+    static FACTS: LazyLock<(Arc<CombatTables>, RiskTables)> = LazyLock::new(|| {
+        let combat =
+            CombatTables::build(api::game_data::for_revision(ClientRevision::R289).unwrap())
+                .unwrap();
+        let risks = RiskTables::build(&combat);
+        (combat, risks)
+    });
+    api::test_support::game_data_available().then(|| &*FACTS)
+}
+
+fn tile(x: i32) -> WorldTile {
+    WorldTile { x, z: 8, level: 0 }
+}
+
+fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
+    let mut graph = TransportGraph::default();
+    let zones = sites
+        .iter()
+        .enumerate()
+        .map(|(index, &(x, _))| Zone::npc(tile(x), 0, ZoneClass::Always, u16::MAX, index as u16))
+        .collect();
+    let kinds = sites
+        .iter()
+        .map(|&(_, id)| {
+            ZoneKind::new(
+                format!("npc-{id}"),
+                format!("NPC {id}"),
+                id,
+                0,
+                false,
+                false,
+            )
+        })
+        .collect();
+    let origin = WorldTile {
+        x: 0,
+        z: 0,
+        level: 0,
+    };
+    graph.zones = Some(
+        ZoneTable::from_parts(
+            zones,
+            kinds,
+            vec![],
+            vec![],
+            vec![],
+            origin,
+            512,
+            16,
+            &graph.wilderness,
+        )
+        .unwrap(),
+    );
+    let world = NavWorld::from_parts(
+        WorldCollision {
+            origin,
+            width: 512,
+            height: 16,
+            walk: vec![0; 512 * 16 * 4],
+            blocked: vec![0; 512 * 16 * 4 / 64],
+            flags: None,
+        },
+        graph,
+        vec![],
+    );
+    let tiles = if linger {
+        (100..113)
+            .map(tile)
+            .chain((0..54).map(|step| tile(113 + step % 2)))
+            .chain((115..=end).map(tile))
+            .collect()
+    } else {
+        (100..=end).map(tile).collect()
+    };
+    (
+        world,
+        Route {
+            legs: vec![Leg::Walk { tiles }],
+            dest: tile(end),
+            ticks: f64::from(end - 100) / 2.0,
+        },
+    )
+}
+
+fn input(poison: PoisonState) -> RiskInput {
+    let mut input = RiskInput::default();
+    input.tick = 1_000;
+    input.pos = tile(100);
+    input.hp = 99;
+    input.hp_max = 99;
+    input.defence = 99;
+    input.prayer = 99;
+    input.prayer_base = 99;
+    input.combat = Some(80);
+    input.poison = poison;
+    input.set_missing_facts(false);
+    input.set_unattributed(false);
+    input.set_input_locked(false);
+    input.set_overflow(false);
+    input.set_map_members(true);
+    input
+}
+
+fn estimate<'a>(
+    world: &'a NavWorld,
+    combat: &'a CombatTables,
+    risks: &'a RiskTables,
+) -> Estimate<'a> {
+    Estimate {
+        zones: producer::zones_view(world).unwrap(),
+        wilderness: producer::wilderness_view(world).unwrap(),
+        multiway: MultiwayView::none(),
+        risks,
+        combat,
+        allow: WalkAllow::default(),
+        generation: 1,
+        permitted: true,
+    }
+}
+
+fn collected<'a>(
+    path: RoutePath<'a>,
+    plan: &RoutePlan,
+    input: &RiskInput,
+    combat: &CombatTables,
+) -> Exposure<'a> {
+    drive_synchronously(Exposure::collect(path, plan, input, combat, &mut || {
+        std::future::ready(())
+    }))
+    .unwrap()
+}
+
+fn marks(exposure: &Exposure, account: u8) -> Charge {
+    drive_synchronously(exposure.charge(account, 1, &mut || std::future::ready(()))).unwrap()
+}
+
+fn phase_replay(hits: &[Application], ends: &[u16], account: u8) -> Charge {
+    drive_synchronously(poison::compose(hits, ends, account, false, &mut || {
+        std::future::ready(())
+    }))
+    .unwrap()
+}
+
+fn mark_pairs(marks: &[Mark]) -> Vec<(u16, u8)> {
+    marks.iter().map(|mark| (mark.tick, mark.amount)).collect()
+}
+
+// Advance independently one tick at a time: the normal queue passes before
+// the timer. The timer can be cleared, rearmed by a hit, or deferred by a hold.
+fn content_marks(
+    hits: &[(u16, u16)],
+    last: u16,
+    first_fire: Option<u16>,
+    rephase: Option<(u16, u16)>,
+    hold: std::ops::Range<u16>,
+) -> Vec<(u16, u8)> {
+    let mut value = 0u16;
+    let mut timer = first_fire;
+    let mut queued = 0;
+    let mut application = 0;
+    let mut marks = Vec::new();
+    let mut hits = hits.iter().peekable();
+    for tick in 0..=last {
+        if let Some((boundary, fire)) = rephase.filter(|(boundary, _)| *boundary == tick) {
+            timer = Some(boundary + fire);
+        }
+        while hits.peek().is_some_and(|(at, _)| *at == tick) {
+            application = application.max(hits.next().unwrap().1);
+        }
+        if hold.contains(&tick) {
+            continue;
+        }
+        if queued != 0 {
+            marks.push((tick, queued));
+            queued = 0;
+        }
+        if application != 0 {
+            value = value.max(application);
+            application = 0;
+            if timer.is_none() {
+                timer = Some(tick + 30);
+            }
+        }
+        if timer.is_some_and(|due| tick >= due) {
+            if value == 0 {
+                timer = None;
+            } else {
+                queued = value.div_ceil(5) as u8;
+                value -= 1;
+                timer = Some(tick + 30);
+            }
+        }
+    }
+    marks
+}
+
+fn total(marks: &[(u16, u8)]) -> u32 {
+    marks.iter().map(|&(_, amount)| u32::from(amount)).sum()
+}
+
+#[test]
+fn crossing_poison_charged_from_content() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER), (220, 125)], true, 261);
+    let view = producer::route_view(&world, &route).unwrap();
+    let path = RoutePath::new(view).unwrap();
+    let context = estimate(&world, combat, risks);
+    let mut input = input(PoisonState::Clear);
+    let assessed = assess(view, &context, input);
+    assert_eq!(
+        assessed
+            .crossings
+            .iter()
+            .map(|c| c.poison)
+            .collect::<Vec<_>>(),
+        [6, 0]
+    );
+    let exposure = collected(path, &assessed.plan, &input, combat);
+    let charged = mark_pairs(&marks(&exposure, 0).marks);
+    assert_eq!(charged.first(), Some(&(21, 6)));
+    assert_eq!(charged.last(), Some(&(321, 5)));
+    let hits: Vec<_> = (20..119).step_by(4).map(|tick| (tick, 27)).collect();
+    let last = path.ticks() as u16;
+    assert_eq!(last, 321);
+    // Once the first hit lands the timer cannot run out during this crossing.
+    // For each choice of first hit, landing every later hit dominates every
+    // subset with that same first hit (refresh and decay are monotone).
+    for start in 0..hits.len() {
+        for fire in (0..30).map(Some).chain([None]) {
+            let ordinary = content_marks(&hits[start..], last, fire, None, 0..0);
+            assert!(
+                total(&charged) >= total(&ordinary),
+                "hit={start}, fire={fire:?}"
+            );
+            for &(mark, _) in &ordinary {
+                let delayed = content_marks(&hits[start..], last, fire, None, mark..mark + 1);
+                assert!(
+                    total(&charged) >= total(&delayed),
+                    "hit={start}, fire={fire:?}, sip={mark}"
+                );
+            }
+        }
+    }
+    let no_refresh = phase_replay(&[Application::hit(0, 6, SPIDER)], &[180], 0);
+    assert_eq!(
+        mark_pairs(&no_refresh.marks),
+        [(1, 6), (31, 6), (61, 6), (91, 6), (121, 6), (151, 5)]
+    );
+    assert_eq!(
+        content_marks(&[(0, 27)], 180, Some(0), None, 0..0),
+        [(1, 6), (31, 6), (61, 5), (91, 5), (121, 5), (151, 5)]
+    );
+
+    input.set_map_members(false);
+    let free = assess(view, &context, input);
+    assert_eq!(
+        free.crossings.iter().map(|c| c.poison).collect::<Vec<_>>(),
+        [0, 0]
+    );
+    assert!(marks(&collected(path, &free.plan, &input, combat), 0)
+        .marks
+        .is_empty());
+    assert!(assessed.bound > free.bound);
+}
+
+#[test]
+fn crossing_poison_refresh_after_decay() {
+    let first = Application::hit(0, 6, SPIDER);
+    let refreshed = phase_replay(&[first, Application::hit(200, 6, SPIDER)], &[205], 0);
+    let unrefreshed = phase_replay(&[first], &[205], 0);
+    assert_eq!(
+        refreshed.marks.last().map(|mark| (mark.tick, mark.amount)),
+        Some((201, 6))
+    );
+    assert_eq!(unrefreshed.marks.last().map(|mark| mark.amount), Some(5));
+}
+
+#[test]
+fn crossing_poison_later_stronger_kind() {
+    let charged = phase_replay(
+        &[
+            Application::hit(0, 3, SCORPION),
+            Application::hit(40, 11, TRIBESMAN),
+        ],
+        &[45],
+        0,
+    );
+    assert_eq!(mark_pairs(&charged.marks), [(11, 3), (41, 11)]);
+}
+
+#[test]
+fn crossing_poison_protect_credit_does_not_delete_the_application() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER)], false, 134);
+    let view = producer::route_view(&world, &route).unwrap();
+    let path = RoutePath::new(view).unwrap();
+    let mut context = estimate(&world, combat, risks);
+    let input = input(PoisonState::Clear);
+    context.allow.prayer = true;
+    let assessed = assess(view, &context, input);
+    assert!(assessed.crossings[0].protect_credited);
+    assert_eq!(assessed.crossings[0].poison, 6);
+    let mut damage = Vec::new();
+    let result = replay(
+        path,
+        &assessed.plan,
+        &input,
+        combat,
+        context.allow,
+        None,
+        |tick, _, _, landed, _| {
+            if landed != 0 {
+                damage.push((tick, landed));
+            }
+        },
+    )
+    .unwrap();
+    assert!(result.passed);
+    assert_eq!(damage.iter().find(|(tick, _)| *tick == 21), Some(&(21, 6)));
+    assert!(!damage.iter().any(|(tick, _)| *tick == 24));
+
+    let floor = estimated_floor(path, &assessed.plan, 16, &input, combat, context.allow)
+        .unwrap()
+        .unwrap();
+    let mut free = input;
+    free.set_map_members(false);
+    let free_floor = estimated_floor(path, &assessed.plan, 16, &free, combat, context.allow)
+        .unwrap()
+        .unwrap();
+    assert_eq!(floor - free_floor, 6);
+}
+
+#[test]
+fn crossing_poison_immunity_expires_inside_the_crossing() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER)], true, 261);
+    let view = producer::route_view(&world, &route).unwrap();
+    let path = RoutePath::new(view).unwrap();
+    let context = estimate(&world, combat, risks);
+    let input = input(PoisonState::Immune { until_lower: 1_040 });
+    let assessed = assess(view, &context, input);
+    assert_eq!(assessed.crossings[0].poison, 6);
+    assert_eq!(assessed.poison.first_hit, Some(44));
+    assert!(assessed.poison.first_mark.is_some_and(|mark| mark > 44));
+    let mut input = input;
+    input.poison = PoisonState::Immune { until_lower: 1_120 };
+    let immune = assess(view, &context, input);
+    assert_eq!(immune.crossings[0].poison, 0);
+    assert!(
+        marks(&collected(path, &immune.plan, &immune.input, combat), 0)
+            .marks
+            .is_empty()
+    );
+}
+
+#[test]
+fn crossing_poison_under_poisoned_account_is_max_not_sum() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER)], false, 350);
+    let view = producer::route_view(&world, &route).unwrap();
+    let path = RoutePath::new(view).unwrap();
+    let context = estimate(&world, combat, risks);
+    let mut input = input(PoisonState::Poisoned {
+        per_tick: 11,
+        last_mark: 996,
+        hit_since_mark: false,
+    });
+    let strong = assess(view, &context, input);
+    assert_eq!(strong.crossings[0].poison, 6);
+    let exposure = collected(path, &strong.plan, &input, combat);
+    let strong_marks = marks(
+        &exposure,
+        replay::poison_pulse_now(input.poison, risks.poison_unknown_v),
+    );
+    assert_eq!(
+        strong_marks.marks.len(),
+        (path.ticks() as usize).div_ceil(30)
+    );
+    assert!(strong_marks.marks.iter().all(|mark| mark.amount == 11));
+    input.poison = PoisonState::Poisoned {
+        per_tick: 2,
+        last_mark: 996,
+        hit_since_mark: false,
+    };
+    let weak_marks = marks(
+        &exposure,
+        replay::poison_pulse_now(input.poison, risks.poison_unknown_v),
+    );
+    assert_eq!(
+        weak_marks.marks.iter().map(|mark| mark.amount).max(),
+        Some(6)
+    );
+    assert!(weak_marks.marks.iter().any(|mark| mark.amount == 5));
+    assert!(weak_marks.marks.iter().any(|mark| mark.amount == 2));
+}
+
+#[test]
+fn crossing_poison_onset_keeps_q_unknown() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER)], false, 160);
+    let view = producer::route_view(&world, &route).unwrap();
+    let path = RoutePath::new(view).unwrap();
+    let input = input(PoisonState::Onset {
+        since: 999,
+        q: Some(3),
+        hit_since_line: false,
+    });
+    let assessed = assess(view, &estimate(&world, combat, risks), input);
+    // The worst content table pulse is eleven even though this onset latched three.
+    assert_eq!(assessed.crossings[0].poison, 6);
+    let charged = marks(
+        &collected(path, &assessed.plan, &input, combat),
+        replay::poison_pulse_now(input.poison, risks.poison_unknown_v),
+    );
+    assert!(!charged.marks.is_empty());
+    assert!(charged.marks.iter().all(|mark| mark.amount == 11));
+}
+
+#[test]
+fn crossing_poison_residual_reported() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[(113, SPIDER)], false, 128);
+    let view = producer::route_view(&world, &route).unwrap();
+    let assessed = assess(
+        view,
+        &estimate(&world, combat, risks),
+        input(PoisonState::Clear),
+    );
+    assert!(assessed
+        .supplies
+        .contains(&SupplyNeed::Info(InfoNeed::Antipoison)));
+    // A phase can keep the whole severity 30 at arrival, even though the
+    // phase used for admission charges damage before arrival.
+    assert!(
+        assessed.reason.contains("up to 105 damage after arrival"),
+        "{}",
+        assessed.reason
+    );
+    assert_eq!(assessed.poison.first_mark, Some(21));
+}
+
+#[test]
+fn whole_walk_poison_retains_locally_inferior_tribesman_phase() {
+    let hits = [
+        Application::hit(0, 11, TRIBESMAN),
+        Application::hit(160, 11, TRIBESMAN),
+    ];
+    let true_hits = [(0, 55), (160, 55)];
+    let local = phase_replay(&hits, &[170], 0);
+    assert_eq!(total(&mark_pairs(&local.marks)), 66);
+    let greedy = content_marks(&true_hits, 1850, Some(10), Some((170, 10)), 0..0);
+    assert_eq!(total(&greedy), 66 + 319);
+    let carried = content_marks(&true_hits, 1850, Some(0), Some((170, 10)), 0..0);
+    assert_eq!(total(&carried), 65 + 330);
+    let oracle = (0..30)
+        .flat_map(|first| (0..30).map(move |second| (first, second)))
+        .map(|(first, second)| {
+            total(&content_marks(
+                &true_hits,
+                1850,
+                Some(first),
+                Some((170, second)),
+                0..0,
+            ))
+        })
+        .max()
+        .unwrap();
+    let whole = phase_replay(&hits, &[170, 1850], 0);
+    assert_eq!(total(&mark_pairs(&whole.marks)), oracle);
+    assert_eq!(oracle, 395);
+}
+
+#[test]
+fn transport_preserves_queued_mark_and_covers_timer_deferral() {
+    let hits = [
+        Application::hit(29, 6, SPIDER),
+        Application::hit(30, 11, TRIBESMAN),
+    ];
+    let chosen = phase_replay(&hits, &[30, 61], 0);
+    assert_eq!(mark_pairs(&chosen.marks), [(30, 6), (31, 11), (61, 11)]);
+
+    let hits: Vec<_> = (20..=116)
+        .step_by(4)
+        .map(|tick| Application::hit(tick, 6, SPIDER))
+        .collect();
+    let true_hits: Vec<_> = (20..=116).step_by(4).map(|tick| (tick, 27)).collect();
+    for fire in (0..30).map(Some).chain([None]) {
+        let unblocked = content_marks(&true_hits, 321, fire, None, 0..0);
+        for (mark, _) in unblocked {
+            for delay in 1..=30 {
+                let end_hold = mark + delay;
+                let charged = phase_replay(&hits, &[end_hold, 352], 0);
+                let actual = content_marks(&true_hits, 352, fire, None, mark..end_hold);
+                assert!(
+                    total(&mark_pairs(&charged.marks)) >= total(&actual),
+                    "fire={fire:?}, hold={mark}..{end_hold}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_live_poison_kind_attacker_is_charged_not_refused() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[], false, 134);
+    let view = producer::route_view(&world, &route).unwrap();
+    let context = estimate(&world, combat, risks);
+    let mut input = input(PoisonState::Unknown { since: 999 });
+    input.hp = 14;
+    input.live_len = 1;
+    input.live[0] = LiveRow {
+        actor: ActorRef {
+            kind: ActorKind::Npc,
+            index: 1,
+        },
+        ident: SPIDER,
+        max_hit: risks.npc(SPIDER).unwrap().max_hit,
+        rate: 4,
+        due_tick: u16::MAX,
+    };
+    let assessed = assess(view, &context, input);
+    assert!(!matches!(assessed.verdict, Verdict::Unknown(_)));
+    assert!(assessed.crossings.is_empty());
+    assert_eq!(
+        (
+            assessed.poison.pulse,
+            assessed.poison.first_hit,
+            assessed.poison.first_mark
+        ),
+        (6, Some(0), Some(1))
+    );
+    assert_eq!(assessed.poison_test, PoisonTest::NotNeeded);
+    input.set_map_members(false);
+    assert!(assessed.bound > assess(view, &context, input).bound);
+}
+
+#[test]
+fn poison_census_is_eleven_rows() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let rows = &combat.selected().npc_names().unwrap().rows;
+    let census: Vec<_> = rows
+        .iter()
+        .filter(|npc| npc.poison_severity.is_some_and(|v| v > 0))
+        .map(|npc| {
+            let risk = risks.npc(npc.id).unwrap();
+            (npc.id, risk.poison, risk.unknown_for())
+        })
+        .collect();
+    use UnknownKind::Bespoke;
+    assert_eq!(
+        census,
+        [
+            (108, 3, None),
+            (134, 6, None),
+            (191, 11, None),
+            (408, 2, None),
+            (1154, 4, Some(Bespoke)),
+            (1155, 6, Some(Bespoke)),
+            (1157, 6, Some(Bespoke)),
+            (1473, 2, Some(Bespoke)),
+            (1477, 1, Some(Bespoke)),
+            (1478, 1, Some(Bespoke)),
+            (1479, 2, Some(Bespoke))
+        ]
+    );
+}
+
+#[test]
+#[ignore = "whole-route poison replay timing"]
+fn poison_replay_timing() {
+    let hits: Vec<_> = (20..119)
+        .step_by(4)
+        .map(|tick| Application::hit(tick, 6, SPIDER))
+        .collect();
+    let tribesmen = [
+        Application::hit(0, 11, TRIBESMAN),
+        Application::hit(160, 11, TRIBESMAN),
+    ];
+    for (name, hits, ends) in [
+        ("spider", hits.as_slice(), &[321][..]),
+        ("tribesmen", &tribesmen[..], &[170, 1850][..]),
+    ] {
+        let mut samples = [0; 256];
+        for sample in &mut samples {
+            let start = Instant::now();
+            let charged = phase_replay(std::hint::black_box(hits), ends, 0);
+            std::hint::black_box(&charged);
+            *sample = start.elapsed().as_nanos();
+        }
+        samples.sort_unstable();
+        println!(
+            "poison_replay {name}: n={} p50_ns={} p95_ns={}",
+            samples.len(),
+            samples[128],
+            samples[243]
+        );
+    }
+}

@@ -1,4 +1,5 @@
-use super::consts::{LAG, PACE_AHEAD, POISON_PERIOD, TOPUP_WINDOW};
+use super::consts::{LAG, PACE_AHEAD, TOPUP_WINDOW};
+use super::poison::Exposure;
 use super::*;
 use crate::combat::frame::Frame;
 use crate::combat::policy;
@@ -216,7 +217,7 @@ where
     Ok(Some(damage))
 }
 
-fn poison_pulse_now(poison: PoisonState, q_unknown: u8) -> u8 {
+pub(super) fn poison_pulse_now(poison: PoisonState, q_unknown: u8) -> u8 {
     match poison {
         PoisonState::Onset { .. } => q_unknown,
         PoisonState::Poisoned {
@@ -241,11 +242,23 @@ fn poison_charged(poison: PoisonState) -> bool {
     }
 }
 
-fn poison_damage(poison: PoisonState, ticks: i32, q_unknown: u8) -> Result<i32, UnknownWhy> {
-    mul(
-        i32::from(poison_pulse_now(poison, q_unknown)),
-        ceil(ticks, POISON_PERIOD)?,
-    )
+fn tile_poison(
+    path: RoutePath<'_>,
+    plan: &RoutePlan,
+    crossing: &CrossingGeom,
+    i: u16,
+    input: &RiskInput,
+) -> Result<u8, UnknownWhy> {
+    let tick = path.point(i).ok_or(UnknownWhy::Overflow)?.tick;
+    if !input.map_members() || tick <= poison::immune_through(input) {
+        return Ok(0);
+    }
+    Ok(rows(plan, crossing)
+        .iter()
+        .filter(|row| row.attack_first() <= i && i <= row.b)
+        .map(|row| row.poison())
+        .max()
+        .unwrap_or(0))
 }
 /// Floor with no live rows. None means no executable on-foot way out.
 pub fn estimated_floor(
@@ -286,6 +299,7 @@ where
     };
     let mut cost = 0;
     let mut poison = 0;
+    let account = poison_pulse_now(input.poison, tables.unknown_poison_pulse());
     for ahead in 0..=PACE_AHEAD {
         let Some(j) = i
             .checked_add(ahead)
@@ -305,10 +319,10 @@ where
             return Ok(None);
         };
         cost = cost.max(value);
-        poison = poison.max(poison_damage(
-            input.poison,
+        poison = poison.max(poison::escape_damage(
             add(d, LAG)?,
-            tables.unknown_poison_pulse(),
+            account,
+            tile_poison(path, plan, next, j, input)?,
         )?);
     }
     Ok(Some(add(
@@ -411,6 +425,10 @@ where
         .ok_or(UnknownWhy::Overflow)?;
     let mut highest = 0;
     let mut m = 2;
+    let mut content_pulse = match crossing_at(plan, i, checkpoint).await {
+        Some(c) => tile_poison(path, plan, c, i, input)?,
+        None => 0,
+    };
     for ahead in 1..=look {
         let Some(j) = i
             .checked_add(ahead)
@@ -419,6 +437,7 @@ where
             break;
         };
         if let Some(c) = crossing_at(plan, j, checkpoint).await {
+            content_pulse = content_pulse.max(tile_poison(path, plan, c, j, input)?);
             m = m.max(margin(plan, c, checkpoint).await);
             let credited = protect(c, plan, path, input, tables, allow, checkpoint).await;
             highest = highest.max(
@@ -440,10 +459,10 @@ where
     let v = volley(plan, next, credited, checkpoint)
         .await?
         .max(volley(plan, i, credited, checkpoint).await?);
-    let reserve = poison_damage(
-        input.poison,
+    let reserve = poison::escape_damage(
         add(i32::from(look), LAG)?,
-        tables.unknown_poison_pulse(),
+        poison_pulse_now(input.poison, tables.unknown_poison_pulse()),
+        content_pulse,
     )?;
     Ok(add(add(add(highest, m)?, v)?, reserve)?.max(add(mul(v, 2)?, 1)?))
 }
@@ -452,7 +471,7 @@ fn ordinary(food: &FoodFact) -> bool {
         && food.message_delay.is_none_or(|delay| delay <= 0)
         && food.heal > 0
 }
-fn exposure(path: RoutePath<'_>, row: &ZoneInterval) -> Result<(i32, i32), UnknownWhy> {
+pub(super) fn exposure(path: RoutePath<'_>, row: &ZoneInterval) -> Result<(i32, i32), UnknownWhy> {
     let start = path
         .point(row.attack_first())
         .ok_or(UnknownWhy::Overflow)?
@@ -460,7 +479,7 @@ fn exposure(path: RoutePath<'_>, row: &ZoneInterval) -> Result<(i32, i32), Unkno
     let end = path.interval_end_tick(row)?;
     Ok((start, end))
 }
-fn origin_duration(live: &LiveRow, tables: &CombatTables) -> Result<i32, UnknownWhy> {
+pub(super) fn origin_duration(live: &LiveRow, tables: &CombatTables) -> Result<i32, UnknownWhy> {
     let npc =
         super::facts::effective_npc_row(live.ident, tables).ok_or(UnknownWhy::AlreadyEngaged)?;
     let kind = KindRisk::from_npc(npc, tables);
@@ -634,15 +653,6 @@ where
         }
         super::checkpoint(checkpoint).await;
     }
-    if tick % POISON_PERIOD == 0 {
-        damage = add(
-            damage,
-            i32::from(poison_pulse_now(
-                input.poison,
-                tables.unknown_poison_pulse(),
-            )),
-        )?;
-    }
     Ok(damage)
 }
 
@@ -743,6 +753,12 @@ where
             bites: 0,
         });
     }
+    let account = poison_pulse_now(input.poison, tables.unknown_poison_pulse());
+    let charge = Exposure::collect(path, plan, input, tables, checkpoint)
+        .await?
+        .charge(account, 0, checkpoint)
+        .await?;
+    let mut marks = charge.marks_through(u16::MAX).peekable();
     let mut inventory: [ItemView; 7] = std::array::from_fn(|i| ItemView {
         def: ItemDefView {
             id: if i < 6 {
@@ -818,6 +834,9 @@ where
     let mut bites = 0u16;
     let mut i = 0u16;
     let mut duration = path.ticks();
+    if let Some(mark) = charge.marks.last() {
+        duration = duration.max(add(i32::from(mark.tick), 1)?);
+    }
     for row in &plan.intervals {
         duration = duration.max(path.interval_end_tick(row)?);
         super::checkpoint(checkpoint).await;
@@ -860,7 +879,10 @@ where
                 bites,
             });
         }
-        let landed = hits(path, plan, tick, input, tables, allow, checkpoint).await?;
+        let mut landed = hits(path, plan, tick, input, tables, allow, checkpoint).await?;
+        if let Some(mark) = marks.next_if(|mark| i32::from(mark.tick) == tick) {
+            landed = add(landed, i32::from(mark.amount))?;
+        }
         hp -= landed;
         let active_crossing = crossing_at(plan, i, checkpoint).await;
         if active_crossing.is_some() && (hp <= 0 || floor.is_none_or(|floor| hp <= floor))
@@ -958,10 +980,7 @@ where
                     policy::EatInputs {
                         danger: Some(danger),
                         burst: Some(burst),
-                        poison_fire: i32::from(poison_pulse_now(
-                            input.poison,
-                            tables.unknown_poison_pulse(),
-                        )),
+                        poison_fire: charge.bite_reserve(tick, account),
                         hp,
                         hp_max: cap,
                         tick: tick as u16,
@@ -1031,12 +1050,12 @@ pub fn assess(
     let mut checkpoint = || std::future::ready(());
     super::drive_synchronously(assess_cooperative(route, context, input, &mut checkpoint))
 }
-pub(super) fn timeline_bound(
+fn timeline_bound(
     path: RoutePath<'_>,
     plan: &RoutePlan,
     input: &RiskInput,
     context: &Estimate<'_>,
-    poison: super::timeline::PoisonCharge,
+    charge: &poison::Charge,
 ) -> Result<(super::timeline::TimelineSummary, super::odds::DeathBound), UnknownWhy> {
     super::timeline::with_event_buffer(|events| {
         // Single-way combat (content `npc_combat.rs2:372-389`) lets one
@@ -1056,16 +1075,16 @@ pub(super) fn timeline_bound(
                 context.risks,
                 context.multiway,
             ),
-            poison,
+            charge,
             events,
         );
         let single = match single {
             Ok(summary) if summary.single_way_rows == 0 => {
                 // Nothing collapsed: this schedule is the all-summed one.
-                let bound = scheduled_bound(events.events(), path, plan, input, context)?;
+                let bound = scheduled_bound(events.events(), path, plan, input, context, charge)?;
                 return Ok((summary, bound));
             }
-            Ok(summary) => scheduled_bound(events.events(), path, plan, input, context)
+            Ok(summary) => scheduled_bound(events.events(), path, plan, input, context, charge)
                 .map(|bound| (summary, bound))
                 .ok(),
             Err(_) => None,
@@ -1076,11 +1095,11 @@ pub(super) fn timeline_bound(
             input,
             context.combat,
             context.risks,
-            poison,
+            charge,
             events,
         )
         .and_then(|summary| {
-            scheduled_bound(events.events(), path, plan, input, context)
+            scheduled_bound(events.events(), path, plan, input, context, charge)
                 .map(|bound| (summary, bound))
         });
         match (single, summed) {
@@ -1101,6 +1120,7 @@ fn scheduled_bound(
     plan: &RoutePlan,
     input: &RiskInput,
     context: &Estimate<'_>,
+    charge: &poison::Charge,
 ) -> Result<super::odds::DeathBound, UnknownWhy> {
     if !context.allow.food || input.food_len != 1 || input.more_food() {
         return super::odds::death_bound(events, input.hp);
@@ -1109,6 +1129,8 @@ fn scheduled_bound(
     let Some(food) = context.combat.food(id).filter(|food| ordinary(food)) else {
         return super::odds::death_bound(events, input.hp);
     };
+    // The hypothetical Unknown charge does not give the guard an observed mark.
+    let observed_account = poison_pulse_now(input.poison, context.risks.poison_unknown_v);
     super::guarded_bound(
         events,
         input.hp,
@@ -1149,10 +1171,7 @@ fn scheduled_bound(
             super::GuardTick {
                 danger: Some(danger),
                 burst: Some(burst),
-                poison_fire: i32::from(poison_pulse_now(
-                    input.poison,
-                    context.risks.poison_unknown_v,
-                )),
+                poison_fire: charge.bite_reserve(tick, observed_account),
                 input_locked: point.is_some_and(|point| point.input_held(tick)),
             }
         },
@@ -1164,26 +1183,49 @@ fn score(bound: super::odds::DeathBound) -> f64 {
     bound.bound + f64::from(bound.visits) * f64::EPSILON
 }
 
+struct ChargedBound {
+    bound: super::odds::DeathBound,
+    first_mark: Option<u16>,
+    residual: Option<(u16, i32)>,
+}
+
 async fn timeline_bound_cooperative<F, U>(
     path: RoutePath<'_>,
     plan: &RoutePlan,
     input: &RiskInput,
     context: &Estimate<'_>,
     poison: super::timeline::PoisonCharge,
+    exposure: &Exposure<'_>,
     checkpoint: &mut F,
-) -> Result<(super::timeline::TimelineSummary, super::odds::DeathBound), UnknownWhy>
+) -> Result<ChargedBound, UnknownWhy>
 where
     F: FnMut() -> U,
     U: Future<Output = ()>,
 {
+    let charge = exposure
+        .charge(
+            poison.account_pulse(),
+            poison.first_account_mark(),
+            checkpoint,
+        )
+        .await?;
     // The thread-owned event buffer and convolution form one atomic unit.
     // Checkpoint on each side of its borrow so another assessment cannot
     // replace its events during the solve.
     super::checkpoint(checkpoint).await;
-    let result = timeline_bound(path, plan, input, context, poison);
+    let result = timeline_bound(path, plan, input, context, &charge);
     // The event buffer borrow ended with `timeline_bound`.
     super::checkpoint(checkpoint).await;
-    result
+    let (summary, bound) = result?;
+    let first_mark = charge
+        .marks_through(summary.ticks)
+        .next()
+        .map(|mark| mark.tick);
+    Ok(ChargedBound {
+        bound,
+        first_mark,
+        residual: charge.residual,
+    })
 }
 
 fn display_u8(value: u64) -> u8 {
@@ -1218,6 +1260,7 @@ where
                 hp_after: input.hp,
                 volley: u8::MAX,
                 bound: 1.0,
+                poison: PoisonReceipt::default(),
                 poison_test: PoisonTest::NotNeeded,
                 input,
                 generation: context.generation,
@@ -1301,57 +1344,78 @@ where
     let mut verdict = unknown.map_or(Verdict::Survivable, Verdict::Unknown);
     let mut bound = 1.0;
     let mut poison_test = PoisonTest::NotNeeded;
+    let mut poison_receipt = PoisonReceipt::default();
+    let mut crossing_pulses = [0; MAX_DISPLAY_ROWS];
+    let mut content_residual = None;
     if unknown.is_none() {
+        let exposure = Exposure::collect(path, &plan, &input, context.combat, checkpoint).await?;
+        poison_receipt = exposure.receipt;
+        crossing_pulses = exposure.crossing_pulses;
+        let selected;
         if let Some(q) = unknown_poison_q {
-            let (_, clear) = timeline_bound_cooperative(
+            let clear = timeline_bound_cooperative(
                 path,
                 &plan,
                 &input,
                 context,
                 super::timeline::PoisonCharge::None,
+                &exposure,
                 checkpoint,
             )
             .await?;
-            let (_, charged) = timeline_bound_cooperative(
+            let charged = timeline_bound_cooperative(
                 path,
                 &plan,
                 &input,
                 context,
                 super::timeline::PoisonCharge::Unknown { q },
+                &exposure,
                 checkpoint,
             )
             .await?;
-            bound = clear.bound;
-            if charged.admits(super::consts::DEATH_BOUND) {
-                bound = charged.bound;
+            let clear_bound = clear.bound;
+            let charged_bound = charged.bound;
+            if charged_bound.admits(super::consts::DEATH_BOUND) {
+                selected = charged;
                 poison_test = PoisonTest::PassesCharged {
-                    charged: charged.bound,
+                    charged: charged_bound.bound,
                 };
-            } else if clear.admits(super::consts::DEATH_BOUND) {
+            } else if clear_bound.admits(super::consts::DEATH_BOUND) {
+                selected = clear;
                 if let Some(crossing) = plan.crossings.first() {
                     if crossing.retreat != CrossingGeom::NONE {
                         poison_test = PoisonTest::WaitForClear {
-                            charged: charged.bound,
+                            charged: charged_bound.bound,
                             until_index: crossing.retreat,
                         };
                     } else {
                         poison_test = PoisonTest::NoSafeTile {
-                            charged: charged.bound,
+                            charged: charged_bound.bound,
                         };
                     }
                 }
             } else {
+                selected = clear;
                 verdict = Verdict::Unsurvivable;
             }
         } else {
-            let (_, result) =
-                timeline_bound_cooperative(path, &plan, &input, context, known_poison, checkpoint)
-                    .await?;
-            bound = result.bound;
-            if !result.admits(super::consts::DEATH_BOUND) {
+            selected = timeline_bound_cooperative(
+                path,
+                &plan,
+                &input,
+                context,
+                known_poison,
+                &exposure,
+                checkpoint,
+            )
+            .await?;
+            if !selected.bound.admits(super::consts::DEATH_BOUND) {
                 verdict = Verdict::Unsurvivable;
             }
         }
+        bound = selected.bound.bound;
+        poison_receipt.first_mark = selected.first_mark;
+        content_residual = selected.residual;
     }
 
     let mut no_way_out = None;
@@ -1473,6 +1537,7 @@ where
                 volley: display_u8(volley_max),
                 max_hit,
                 rate: if intervals.is_empty() { 0 } else { rate },
+                poison: crossing_pulses[index],
                 style: first.style,
                 floor_deep: display_u8(floor_deep),
                 bites: 0,
@@ -1553,9 +1618,22 @@ where
             )),
             PoisonState::Unknown { .. } | PoisonState::Clear | PoisonState::Immune { .. } => None,
         };
-        if let Some((pulse, onset)) = poison_need.filter(|(pulse, _)| *pulse != 0) {
+        if let Some((value, ident)) = content_residual {
+            let name = super::facts::effective_npc_row(ident, context.combat)
+                .map_or("an NPC", |npc| {
+                    npc.display.as_deref().unwrap_or(&npc.config)
+                });
+            let residual = poison::residual_damage(value);
+            let _ = write!(
+                reason,
+                "poisoned by {name} on the way: up to {residual} damage after arrival; "
+            );
+        }
+        if content_residual.is_some() || poison_need.is_some_and(|(pulse, _)| pulse != 0) {
             needs[need_count] = Some(SupplyNeed::Info(InfoNeed::Antipoison));
             need_count += 1;
+        }
+        if let Some((pulse, onset)) = poison_need.filter(|(pulse, _)| *pulse != 0) {
             if onset {
                 let _ = write!(
                     reason,
@@ -1671,6 +1749,7 @@ where
         hp_after: input.hp,
         volley: display_u8(max_volley),
         bound,
+        poison: poison_receipt,
         poison_test,
         input,
         generation: context.generation,

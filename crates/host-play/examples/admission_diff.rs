@@ -420,12 +420,13 @@ fn print_crossings(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let print = producer::zones_view(world)?.ok_or("pack has no zone table")?;
     let table = world.graph.zones.as_ref().ok_or("pack has no zone table")?;
-    for crossing in &rated.assessment.plan.crossings {
+    for (index, crossing) in rated.assessment.plan.crossings.iter().enumerate() {
         let (from, to) = crossing.intervals;
-        println!(
-            "    crossing {}..={} pulse=0 (Clear; part-1 account charge)",
-            crossing.first, crossing.last
-        );
+        print!("    crossing {}..={}", crossing.first, crossing.last);
+        if let Some(receipt) = rated.assessment.crossings.get(index) {
+            print!(" pulse={}", receipt.poison);
+        }
+        println!();
         for row in &rated.assessment.plan.intervals[usize::from(from)..usize::from(to)] {
             let zone = print.zone(row.zone)?;
             let kind = zone.kind();

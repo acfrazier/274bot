@@ -8,6 +8,8 @@ use nav_planner::contract::{
 };
 use std::future::Future;
 
+pub(super) const MAX_ROUTE_LEGS: usize = u8::MAX as usize + 1;
+
 #[derive(Debug, Clone, Copy)]
 pub struct RoutePoint {
     pub tile: WorldTile,
@@ -33,7 +35,7 @@ pub struct RoutePath<'a> {
 }
 impl<'a> RoutePath<'a> {
     pub fn new(view: RouteView<'a>) -> Result<Self, UnknownWhy> {
-        if view.leg_count() > 256 {
+        if view.leg_count() > MAX_ROUTE_LEGS {
             return Err(UnknownWhy::Overflow);
         }
         let mut len = 0usize;
@@ -328,6 +330,7 @@ where
         max_hit: risk.max_hit,
         rate: risk.rate,
         style: risk.style,
+        poison: risk.poison,
         unknown: risk.unknown_for(),
         ap: risk.ap(),
         hazard: kind.npc_id().is_none_or(|id| id < 0),

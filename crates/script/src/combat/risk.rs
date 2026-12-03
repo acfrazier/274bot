@@ -11,8 +11,11 @@ mod facts;
 mod geometry;
 mod input;
 pub mod odds;
+mod poison;
 mod replay;
 pub mod supplies;
+#[cfg(test)]
+mod tests;
 mod timeline;
 use api::condition::PoisonState;
 use api::WorldTile;
@@ -95,7 +98,9 @@ pub fn assessment_heap_bounds() -> Option<RiskHeapBounds> {
         .checked_add(reason)?
         .checked_add(assessment)?;
     Some(RiskHeapBounds {
-        peak_bytes: retained_bytes.checked_add(supplies::SCRATCH_HEAP_BYTES)?,
+        peak_bytes: retained_bytes
+            .checked_add(supplies::SCRATCH_HEAP_BYTES)?
+            .checked_add(poison::SCRATCH_HEAP_BYTES)?,
         retained_bytes,
     })
 }
@@ -202,6 +207,7 @@ pub struct ZoneInterval {
     pub max_hit: u8,
     pub rate: u8,
     pub style: Style,
+    poison: u8,
     flags: u8,
 }
 /// Every field [`ZoneInterval::new`] validates and packs.
@@ -219,6 +225,7 @@ pub struct ZoneIntervalSpec {
     pub max_hit: u8,
     pub rate: u8,
     pub style: Style,
+    pub poison: u8,
     pub unknown: Option<UnknownKind>,
     pub ap: bool,
     pub hazard: bool,
@@ -238,6 +245,7 @@ impl ZoneInterval {
             max_hit,
             rate,
             style,
+            poison,
             unknown,
             ap,
             hazard,
@@ -258,6 +266,7 @@ impl ZoneInterval {
             reach,
             max_hit,
             rate,
+            poison,
             style,
             flags: (u8::from(ap) << 1) | (u8::from(hazard) << 2),
         })
@@ -277,6 +286,10 @@ impl ZoneInterval {
     /// The unsupported class behind [`Self::unknown`].
     pub fn unknown_kind(self) -> Option<UnknownKind> {
         self.unknown
+    }
+    /// The content pulse bound for this kind, before world and immunity checks.
+    pub const fn poison(self) -> u8 {
+        self.poison
     }
     pub fn ap(self) -> bool {
         self.flags & 2 != 0
@@ -337,6 +350,8 @@ pub struct Crossing {
     pub volley: u8,
     pub max_hit: u8,
     pub rate: u8,
+    /// Largest content pulse applied during this crossing. Excludes the account's own poison.
+    pub poison: u8,
     pub style: Style,
     pub floor_deep: u8,
     pub bites: u8,
@@ -362,6 +377,15 @@ pub enum SupplyNeed {
     },
     Info(InfoNeed),
 }
+/// Content poison exposure and the first charged mark, on the assessment clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoisonReceipt {
+    /// Largest applied content pulse. Does not include the account pulse.
+    pub pulse: u8,
+    pub first_hit: Option<u16>,
+    pub first_mark: Option<u16>,
+}
+
 #[derive(Debug)]
 pub struct RouteAssessment {
     pub verdict: Verdict,
@@ -373,6 +397,7 @@ pub struct RouteAssessment {
     pub volley: u8,
     /// Conservative probability of death with the carried food guard.
     pub bound: f64,
+    pub poison: PoisonReceipt,
     /// How unknown poison affected the admission bound, if it was relevant.
     pub poison_test: PoisonTest,
     pub input: RiskInput,
