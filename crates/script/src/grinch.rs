@@ -887,7 +887,9 @@ impl Grinch {
                                 self.return_recovery = None;
                             }
                         },
-                        Poll::Ready(Err(ActionError::Held)) => {
+                        Poll::Ready(Err(
+                            ActionError::Held | ActionError::Stale | ActionError::Cancelled,
+                        )) => {
                             recovery.suspend_follow();
                             self.invalidate();
                         }
@@ -1039,6 +1041,9 @@ impl Script for Grinch {
                 let started_child = previous != std::mem::discriminant(&self.phase)
                     && matches!(self.phase, Phase::Take { .. } | Phase::Bank(_))
                     || starting_return && matches!(self.phase, Phase::Return(Some(_)));
+                if starting_return && matches!(self.phase, Phase::Return(None)) {
+                    break;
+                }
                 if !started_child && !matches!(self.phase, Phase::Scan | Phase::Return(None)) {
                     break;
                 }

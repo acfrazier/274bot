@@ -793,8 +793,8 @@ impl BuyMachine {
     /// unreachable before the first Trade, the free recovery walk after the
     /// first refusal, and one wander replan after the second refusal, only
     /// when the keeper moved. The third refusal spends the last Trade, so
-    /// no walk follows it. Each episode is at most
-    /// [`crate::native::QUEST_WALK_MAX_ATTEMPTS`] walk requests.
+    /// no walk follows it. Each walk episode has at most two requests:
+    /// the initial approach and one fresh plan to that keeper.
     fn adapt(&mut self, decision: Decision, refused: bool, cx: &ActionContext<'_>) -> Decision {
         let trades_left = self.open.trades_left() > 0;
         let decision = match decision {

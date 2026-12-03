@@ -452,6 +452,51 @@ fn dropped_escape_ends_or_replans_only_on_a_ready_new_session() {
 }
 
 #[test]
+fn reconnect_during_ordinary_recovery_retains_ranked_alternatives_and_last_receipt() {
+    let mut recovery = following(1);
+    assert!(recovery
+        .observe(receipt(1, WalkEnd::Blocked), frame(10), false)
+        .is_none());
+    recovery.submitted(WalkAttempt::Fresh, frame(11), Some(2));
+    let mut failed = receipt(2, WalkEnd::Failed);
+    failed.evidence = frame(12).evidence;
+    assert!(recovery.observe(failed, frame(12), false).is_none());
+    let mut reconnected = frame(1);
+    reconnected.evidence.run.session += 1;
+    reconnected.eligible = false;
+    assert!(recovery.next(reconnected).is_pending());
+    reconnected.eligible = true;
+    assert_issue(recovery.next(reconnected), WalkAttempt::Alternative(0));
+    recovery.submitted(WalkAttempt::Alternative(0), reconnected, Some(3));
+
+    recovery.suspend_follow();
+    let mut ready = reconnected;
+    ready.evidence.tick += 1;
+    assert_issue(recovery.next(ready), WalkAttempt::Reissue);
+    assert_eq!(recovery.last_receipt().unwrap().request_id, 2);
+    recovery.submitted(WalkAttempt::Reissue, ready, Some(4));
+    assert_eq!(recovery.last_receipt().unwrap().request_id, 2);
+}
+
+#[test]
+fn a_new_episode_restores_the_configured_alternative_after_exhaustion() {
+    let mut recovery = following(1);
+    assert!(recovery
+        .observe(receipt(1, WalkEnd::NoPath), frame(10), false)
+        .is_none());
+    assert_issue(recovery.next(frame(11)), WalkAttempt::Alternative(0));
+    recovery.alternatives_exhausted();
+    assert!(matches!(recovery.next(frame(11)), Poll::Ready(Err(_))));
+    recovery.reset();
+    assert_issue(recovery.next(frame(9)), WalkAttempt::Initial);
+    recovery.submitted(WalkAttempt::Initial, frame(9), Some(2));
+    assert!(recovery
+        .observe(receipt(2, WalkEnd::NoPath), frame(10), false)
+        .is_none());
+    assert_issue(recovery.next(frame(11)), WalkAttempt::Alternative(0));
+}
+
+#[test]
 fn recovery_state_size() {
     let bytes = std::mem::size_of::<WalkRecovery>();
     const CEILING: usize = 160;

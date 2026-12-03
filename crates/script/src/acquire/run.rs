@@ -224,12 +224,6 @@ impl AcquireRun {
         self
     }
 
-    /// Quester bank access uses the same core with no alternate bank.
-    pub(crate) fn with_quester_walk_retries(mut self) -> Self {
-        self.walk_retry = Some(Box::default());
-        self
-    }
-
     /// Optional supplies must not strand the owner away from its current stage.
     pub(crate) fn require_bank_return(&mut self, target: Option<WorldTile>) {
         self.bank_return_to =

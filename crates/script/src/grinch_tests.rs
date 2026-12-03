@@ -75,6 +75,15 @@ fn prepare_revision(
     banks: Arc<NamedBankFacts>,
     revision: u64,
 ) -> Result<Arc<PreparedConfig>, crate::native::StartError> {
+    prepare_card(CARD, bag, banks, revision)
+}
+
+fn prepare_card(
+    card: crate::native::CompiledCard,
+    bag: SettingsBag,
+    banks: Arc<NamedBankFacts>,
+    revision: u64,
+) -> Result<Arc<PreparedConfig>, crate::native::StartError> {
     let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
     FamilyPreparation::run(move |families| {
         let mut cx = crate::native::PrepareContext {
@@ -84,7 +93,7 @@ fn prepare_revision(
             banks,
             families,
         };
-        (CARD.prepare)(&mut cx, revision, Arc::new(bag))
+        (card.prepare)(&mut cx, revision, Arc::new(bag))
     })
     .unwrap()
     .join()
@@ -122,6 +131,7 @@ struct Driver {
     ledger: Option<Box<ledger::Ledger>>,
     pending_note_progress: Option<RunKey>,
     output: CaptureOutput,
+    allow_walk_danger: bool,
 }
 
 struct TickResult {
@@ -139,6 +149,7 @@ impl Driver {
             ledger: None,
             pending_note_progress: None,
             output: CaptureOutput::default(),
+            allow_walk_danger: false,
         }
     }
 
@@ -154,6 +165,20 @@ impl Driver {
         bank_memory: Option<&api::bank_memory::BankMemory>,
         tick: u64,
     ) -> TickResult {
+        let (flow, noted) = self.drive(snapshot, reach, bank_memory, tick, |native| {
+            script.tick(native)
+        });
+        TickResult { flow, noted }
+    }
+
+    fn drive<T>(
+        &mut self,
+        snapshot: &GameSnapshot,
+        reach: Option<&api::query::ReachQueryView>,
+        bank_memory: Option<&api::bank_memory::BankMemory>,
+        tick: u64,
+        poll: impl FnOnce(&mut NativeTick<'_>) -> T,
+    ) -> (T, bool) {
         let run = self.run;
         let evidence = EvidenceStamp {
             run,
@@ -197,7 +222,9 @@ impl Driver {
                 wilderness: None,
             };
             let mut native = NativeTick {
-                walk_danger: None,
+                walk_danger: self
+                    .allow_walk_danger
+                    .then_some(&crate::native::AllowWalkDanger),
                 pvp_globals: None,
                 actions: &mut actions,
                 cx,
@@ -232,10 +259,10 @@ impl Driver {
                     },
                 },
             };
-            script.tick(&mut native)
+            poll(&mut native)
         };
         let noted = self.pending_note_progress.take() == Some(run);
-        TickResult { flow, noted }
+        (flow, noted)
     }
 }
 
@@ -1676,6 +1703,318 @@ fn repeated_end_blocked_return_stall_keeps_the_last_failure_after_one_replan() {
     assert_eq!(failure.code.as_ref(), "action-failed");
     assert!(failure.message.contains(&detail), "{}", failure.message);
     assert_eq!(latest_walk(&driver).unwrap().0, recovery_walk);
+}
+
+#[test]
+fn grinch_return_suspensions_leave_the_retry_available_and_do_not_replace_a_stall() {
+    use crate::native::Interrupt;
+
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut driver, mut script, snapshot, reach, initial) = deposit_only_return_fixture();
+    let mut request = initial;
+    for (tick, pause, resume) in [
+        (8, Interrupt::Pause, Interrupt::Resume),
+        (9, Interrupt::Hold(true), Interrupt::Hold(false)),
+        (10, Interrupt::SessionEnded, Interrupt::SessionReady),
+    ] {
+        script.interrupt(pause);
+        if matches!(resume, Interrupt::SessionReady) {
+            driver.run.session += 1;
+        }
+        script.interrupt(resume);
+        require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, tick));
+        let (next, target, radius) = latest_walk(&driver).expect("return reissued");
+        assert!(next > request);
+        assert_eq!((target, radius), (ANCHOR, 0));
+        request = next;
+    }
+    respond_stalled_walk(
+        &mut driver,
+        11,
+        BANK_TILE,
+        ANCHOR,
+        WalkStallReason::Expired,
+        1,
+    );
+    require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 11));
+    assert_eq!(latest_walk(&driver).unwrap().0, request);
+    require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 12));
+    let (fresh, target, radius) = latest_walk(&driver).expect("fresh plan still available");
+    assert!(fresh > request);
+    assert_eq!((target, radius), (ANCHOR, 0));
+
+    script.interrupt(Interrupt::Pause);
+    script.interrupt(Interrupt::Resume);
+    require_continue(driver.tick(&mut *script, &snapshot, Some(&reach), None, 13));
+    let (resumed, target, radius) = latest_walk(&driver).expect("re-issue of the spent plan");
+    assert!(resumed > fresh);
+    assert_eq!((target, radius), (ANCHOR, 0));
+    respond_stalled_walk(
+        &mut driver,
+        14,
+        BANK_TILE,
+        ANCHOR,
+        WalkStallReason::EndBlocked,
+        2,
+    );
+    let failure = driver
+        .tick(&mut *script, &snapshot, Some(&reach), None, 14)
+        .flow
+        .expect_err("a second real failure ends the return");
+    assert!(
+        failure.message.contains("EndBlocked"),
+        "{}",
+        failure.message
+    );
+    assert_eq!(latest_walk(&driver).unwrap().0, resumed);
+}
+
+#[test]
+fn bank_route_ended_opens_only_inside_the_access_radius() {
+    use crate::bank::request::{BankSeatArgs, BankSeatDestination, BankSeatOperation};
+    use crate::bank::seat_open::{Opening, OpeningArgs};
+    use std::task::Poll;
+
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let bank = tile(3224, 3216);
+    for (inside, settled_at) in [(true, tile(3221, 3216)), (false, tile(3219, 3216))] {
+        let mut driver = Driver::new(RUN);
+        let mut snapshot = ready_snapshot(ANCHOR, Vec::new(), Vec::new(), 28);
+        snapshot.seed_locs(Vec::new());
+        let mut request = BankSeatArgs::new(BankSeatOperation::Open);
+        request.destination = Some(BankSeatDestination::new(bank, None, None));
+        let (opening, _) = driver.drive(&snapshot, None, None, 1, |tick| {
+            let opening = tick
+                .actions
+                .begin::<Opening>(
+                    OpeningArgs {
+                        request,
+                        facts: Arc::new(NamedBankFacts::empty()),
+                        preferences: Default::default(),
+                        hooks: Default::default(),
+                        selection_refused: false,
+                    },
+                    &mut tick.cx,
+                )
+                .unwrap();
+            let result = tick.actions.poll(&opening, &mut tick.cx);
+            assert!(result.is_pending(), "{result:?}");
+            opening
+        });
+        let (first, target, radius) = latest_walk(&driver).expect("destination walk");
+        assert_eq!((target, radius), (bank, 4));
+        respond_walk(&mut driver, 2, WalkEnd::RouteEnded);
+        set_position(&mut snapshot, settled_at);
+        snapshot.seed_locs(vec![bank_booth(tile(settled_at.x, settled_at.z + 1))]);
+        let reach = reach_view(settled_at, &[]);
+        let poll = |tick: &mut NativeTick<'_>| tick.actions.poll(&opening, &mut tick.cx);
+        let (result, _) = driver.drive(&snapshot, Some(&reach), None, 2, poll);
+        assert!(matches!(result, Poll::Pending), "{result:?}");
+        let opened = driver.ledger.as_ref().unwrap().outbox.iter().any(|action| {
+            action.request_id.get() > first && matches!(&action.effect, HostEffect::Interaction(_))
+        });
+        assert_eq!(opened, inside, "bank interaction on the settlement frame");
+        assert_eq!(latest_walk(&driver).unwrap().0, first);
+        if !inside {
+            let (result, _) = driver.drive(&snapshot, Some(&reach), None, 3, poll);
+            assert!(matches!(result, Poll::Pending), "{result:?}");
+            let (retry, target, radius) = latest_walk(&driver).expect("fresh access walk");
+            assert!(retry > first);
+            assert_eq!((target, radius), (bank, 4));
+        }
+    }
+}
+
+fn gatherer_approach_fixture() -> (Driver, Box<dyn Script>, GameSnapshot, LocView, LocView, i32) {
+    use api::gather_methods::{known_rows, TargetClass};
+    use api::selected::EntityId;
+
+    let selected = api::game_data::for_revision(ClientRevision::R289).unwrap();
+    let data = Arc::clone(&selected);
+    let catalog =
+        FamilyPreparation::run(move |worker| api::gather_methods::prepare(&data, worker).unwrap())
+            .unwrap()
+            .join()
+            .unwrap();
+    let method = catalog.method("woodcutting.oak").unwrap();
+    let site = selected
+        .gather_sites()
+        .iter()
+        .find(|site| site.id == "woodcutting.falador")
+        .unwrap();
+    let spots: Vec<_> = catalog.spots(method, &site.region).unwrap().collect();
+    let [a, b] = spots.as_slice() else {
+        panic!("expected the two authored oaks at the fixture site")
+    };
+    let radius = u16::try_from(
+        a.origin
+            .x
+            .abs_diff(b.origin.x)
+            .max(a.origin.z.abs_diff(b.origin.z)),
+    )
+    .unwrap();
+    let area = crate::gatherer::WorkArea::at_start(a.origin, radius);
+    assert_eq!(catalog.spots(method, &area.region()).unwrap().count(), 2);
+    let loc = |id, at| LocView {
+        id,
+        name: Some("Oak".into()),
+        actions: vec![Some("Chop down".into())],
+        block_walk: true,
+        ..bank_booth(at)
+    };
+    let entity = |spot: EntityId| match spot {
+        EntityId::Loc(id) => id,
+        _ => panic!("oak must be a loc"),
+    };
+    let a = loc(entity(a.entity), a.origin);
+    let b = loc(entity(b.entity), b.origin);
+    let depleted_id = known_rows(&method.targets)
+        .iter()
+        .find_map(|target| match (target.class, target.entity) {
+            (TargetClass::Depleted, EntityId::Loc(id)) => Some(id),
+            _ => None,
+        })
+        .expect("authored oak replacement");
+    let mut bag = SettingsBag::new();
+    bag.insert("skill".into(), serde_json::json!("Woodcutting"));
+    bag.insert("woodcuttingResources".into(), serde_json::json!(["oak"]));
+    bag.insert("location".into(), serde_json::json!("Custom"));
+    bag.insert("customTile".into(), serde_json::json!(a.tile));
+    bag.insert("radius".into(), serde_json::json!(radius));
+    bag.insert("disposition".into(), serde_json::json!("Power"));
+    bag.insert("buyTools".into(), serde_json::json!(false));
+    let card = crate::gatherer::CARD;
+    let config = prepare_card(card, bag, Arc::new(NamedBankFacts::empty()), 1).unwrap();
+    let mut driver = Driver::new(RUN);
+    driver.allow_walk_danger = true;
+    let script = (card.create)(RUN, config, &mut driver.retained).unwrap();
+    let tool = selected.item_by_alias("bronze_axe").unwrap().id;
+    let here = tile(a.tile.x - 32, a.tile.z);
+    let mut snapshot = ready_snapshot(here, Vec::new(), vec![held(tool, 0, 1)], 28);
+    snapshot.seed_world(WorldStateView {
+        map_base_x: a.tile.x - 48,
+        map_base_z: a.tile.z - 48,
+        ..WorldStateView::default()
+    });
+    snapshot.seed_stats(vec![api::snapshot::StatView {
+        index: 8,
+        name: "Woodcutting".into(),
+        effective: 20,
+        base: 20,
+        xp: 0,
+        used: true,
+    }]);
+    snapshot.seed_locs(vec![a.clone(), b.clone()]);
+    snapshot.seed_npcs(Vec::new());
+    (driver, script, snapshot, a, b, depleted_id)
+}
+
+#[test]
+fn gatherer_pause_hold_and_reconnect_leave_a_fresh_approach_available() {
+    use crate::native::Interrupt;
+
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut driver, mut script, snapshot, _, _, _) = gatherer_approach_fixture();
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 1));
+    let (mut request, target, radius) = latest_walk(&driver).expect("initial resource walk");
+    for (tick, pause, resume) in [
+        (2, Interrupt::Pause, Interrupt::Resume),
+        (3, Interrupt::Hold(true), Interrupt::Hold(false)),
+        (4, Interrupt::SessionEnded, Interrupt::SessionReady),
+    ] {
+        script.interrupt(pause);
+        if matches!(resume, Interrupt::SessionReady) {
+            driver.run.session += 1;
+        }
+        script.interrupt(resume);
+        require_continue(driver.tick(&mut *script, &snapshot, None, None, tick));
+        let (next, same_target, same_radius) =
+            latest_walk(&driver).expect("resource walk reissued");
+        assert!(next > request);
+        assert_eq!((same_target, same_radius), (target, radius));
+        request = next;
+    }
+    respond_walk(&mut driver, 5, WalkEnd::Blocked);
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 5));
+    assert_eq!(latest_walk(&driver).unwrap().0, request);
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 6));
+    let (fresh, same_target, same_radius) =
+        latest_walk(&driver).expect("fresh walk still available");
+    assert!(fresh > request);
+    assert_eq!((same_target, same_radius), (target, radius));
+}
+
+#[test]
+fn gatherer_waits_for_depleted_alternative_then_reports_permanent_exhaustion() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut driver, mut script, mut snapshot, a, b, depleted_id) = gatherer_approach_fixture();
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 1));
+    let (first, first_tile, _) = latest_walk(&driver).expect("initial resource walk");
+    let (first_loc, second_loc) = if first_tile == a.tile { (a, b) } else { (b, a) };
+    let depleted = LocView {
+        id: depleted_id,
+        ..second_loc.clone()
+    };
+    snapshot.seed_locs(vec![first_loc.clone(), depleted]);
+
+    respond_walk(&mut driver, 2, WalkEnd::Blocked);
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 2));
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 3));
+    let (fresh, target, _) = latest_walk(&driver).expect("fresh resource walk");
+    assert!(fresh > first);
+    assert_eq!(target, first_tile);
+    respond_walk(&mut driver, 4, WalkEnd::Blocked);
+    for tick in 4..=6 {
+        require_continue(driver.tick(&mut *script, &snapshot, None, None, tick));
+        assert_eq!(latest_walk(&driver).unwrap().0, fresh);
+    }
+    snapshot.seed_locs(vec![first_loc, second_loc.clone()]);
+    require_continue(driver.tick(&mut *script, &snapshot, None, None, 7));
+    let (alternative, target, _) = latest_walk(&driver).expect("respawned alternative");
+    assert!(alternative > fresh);
+    assert_eq!(target, second_loc.tile);
+    respond_stalled_walk(
+        &mut driver,
+        8,
+        tile(target.x - 2, target.z),
+        target,
+        WalkStallReason::EndBlocked,
+        2,
+    );
+    for tick in 8..=11 {
+        let result = driver.tick(&mut *script, &snapshot, None, None, tick);
+        if let Ok(ScriptFlow::Blocked(failure)) = result.flow {
+            assert_eq!(failure.code.as_ref(), "walk-failed");
+            assert!(
+                failure.message.contains("EndBlocked"),
+                "{}",
+                failure.message
+            );
+            assert!(
+                failure.message.contains("method=woodcutting.oak"),
+                "{}",
+                failure.message
+            );
+            assert!(
+                failure.message.contains("area=custom"),
+                "{}",
+                failure.message
+            );
+            assert!(failure.message.contains("planning="), "{}", failure.message);
+            assert_eq!(latest_walk(&driver).unwrap().0, alternative);
+            return;
+        }
+        assert_eq!(latest_walk(&driver).unwrap().0, alternative);
+    }
+    panic!("the two permanently excluded oaks must end the episode");
 }
 
 #[test]

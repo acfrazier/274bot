@@ -910,7 +910,11 @@ impl Gatherer {
                 self.trip_walk(stand, radius, ArrivalKind::Area, goals, tick);
                 self.dirty = true;
             }
-            _ if self.scratch.walk.attempt.is_some() => self.no_walk_alternative(),
+            ResourceReturn::ExcludedUntil { until }
+                if until == u64::from(u32::MAX) && self.scratch.walk.attempt.is_some() =>
+            {
+                self.no_walk_alternative();
+            }
             ResourceReturn::ExcludedUntil { until } => {
                 self.wait_until = Some(until);
                 self.set_event(&self.block_context(
@@ -1116,7 +1120,10 @@ impl Gatherer {
         }
         self.reset_walk_retry();
         match message {
-            Some(message) => self.fail(code, message),
+            Some(message) => self.fail(
+                code,
+                self.block_context(tick.cx.snapshot().here().map(|here| here.value), &message),
+            ),
             None => self.fail("manual-movement", "cancelled by user input"),
         }
     }
@@ -2533,12 +2540,14 @@ impl Gatherer {
             },
         );
         self.zone_gated = selected.zone_gated;
-        if self.scratch.walk.attempt.is_some()
-            && selected.target.as_ref().is_none_or(|selected| {
+        let selecting_alternative = self.scratch.walk.attempt.is_some();
+        if selecting_alternative
+            && (selected.target.as_ref().is_some_and(|selected| {
                 self.target
                     .as_ref()
                     .is_some_and(|prior| prior.tile == selected.plan.tile)
-            })
+            }) || matches!(selected.outcome, Selection::Exhausted { wait_until, .. }
+                if wait_until == u64::from(u32::MAX)))
         {
             self.no_walk_alternative();
             return;
@@ -2615,6 +2624,8 @@ impl Gatherer {
                         self.scratch.fishing.progress();
                         self.wait_until = None;
                         self.set_event("looking for another fishing spot");
+                    } else if selecting_alternative && tick.cx.evidence().tick < progress_deadline {
+                        self.set_event("waiting for a resource");
                     } else {
                         self.fail(
                             "resource-unavailable",
@@ -2628,6 +2639,16 @@ impl Gatherer {
                 Selection::Exhausted { wait_until, absent } => {
                     self.absent = absent;
                     let next_deadline = wait_until.min(progress_deadline);
+                    // An alternative can stay depleted past its expected respawn
+                    // observation. Keep this episode until the normal progress cap.
+                    if selecting_alternative
+                        && !fishing
+                        && tick.cx.evidence().tick < progress_deadline
+                    {
+                        self.wait_until = Some(next_deadline);
+                        self.set_event("waiting for a resource");
+                        return;
+                    }
                     let deadline = *self.wait_until.get_or_insert(next_deadline);
                     if tick.cx.evidence().tick >= deadline {
                         if fishing {

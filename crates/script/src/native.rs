@@ -2003,7 +2003,8 @@ mod walk_recovery {
         Initial,
         Fresh,
         Alternative(usize),
-        /// The request was never admitted. Keep the original goal and grants.
+        /// Re-admit the original goal and grants after suspension or a refusal
+        /// that prevented the walk from starting.
         Reissue,
     }
 
@@ -2086,7 +2087,7 @@ mod walk_recovery {
     struct Recovery {
         after: EvidenceStamp,
         retry: Retry,
-        receipt: Option<WalkReceipt>,
+        receipt: WalkReceipt,
         risk: Option<RiskInput>,
     }
 
@@ -2097,7 +2098,8 @@ mod walk_recovery {
             from: Option<WorldTile>,
             request: Option<u64>,
         },
-        Recover(Box<Recovery>),
+        Suspended(EvidenceStamp),
+        Recover,
         Ended,
     }
 
@@ -2106,8 +2108,10 @@ mod walk_recovery {
     /// Waiting or seeing a duplicate receipt cannot change the allowance.
     pub struct WalkRecovery {
         phase: Phase,
+        recovery: Option<Box<Recovery>>,
         alternatives: usize,
         next_alternative: usize,
+        alternatives_exhausted: bool,
         fresh_spent: bool,
         reissued: bool,
     }
@@ -2122,8 +2126,10 @@ mod walk_recovery {
         pub const fn new(alternatives: usize) -> Self {
             Self {
                 phase: Phase::Initial,
+                recovery: None,
                 alternatives,
                 next_alternative: 0,
+                alternatives_exhausted: false,
                 fresh_spent: false,
                 reissued: false,
             }
@@ -2134,15 +2140,12 @@ mod walk_recovery {
         }
 
         pub fn recovering(&self) -> bool {
-            matches!(self.phase, Phase::Recover(_))
+            matches!(self.phase, Phase::Recover | Phase::Suspended(_))
         }
 
-        /// The latest terminal, while an owner is waiting or choosing an alternative.
+        /// The most recent real failure in this episode, even across re-issues.
         pub fn last_receipt(&self) -> Option<&WalkReceipt> {
-            match &self.phase {
-                Phase::Recover(recovery) => recovery.receipt.as_ref(),
-                _ => None,
-            }
+            self.recovery.as_ref().map(|recovery| &recovery.receipt)
         }
 
         /// Register a successful submission, not a decision to submit. For a raw
@@ -2160,7 +2163,10 @@ mod walk_recovery {
                 WalkAttempt::Alternative(index) => self.next_alternative = index + 1,
                 WalkAttempt::Reissue => {}
             }
-            self.reissued = attempt == WalkAttempt::Reissue;
+            // A suspension does not consume or refresh the escape re-issue.
+            if !matches!(self.phase, Phase::Suspended(_)) {
+                self.reissued = attempt == WalkAttempt::Reissue;
+            }
             self.phase = Phase::Following {
                 floor: frame.evidence,
                 from: frame.here,
@@ -2168,16 +2174,11 @@ mod walk_recovery {
             };
         }
 
-        /// The owner explicitly paused or held a live attempt. No stale receipt is
-        /// needed to take the fresh-plan branch after observed eligibility resumes.
+        /// An owner-initiated pause, hold or reconnection revokes the current
+        /// handle, not the plan allowance or its last actual failure.
         pub(crate) fn suspend_follow(&mut self) {
             if let Phase::Following { floor, .. } = self.phase {
-                self.phase = Phase::Recover(Box::new(Recovery {
-                    after: floor,
-                    retry: Retry::FreshOnly,
-                    receipt: None,
-                    risk: None,
-                }));
+                self.phase = Phase::Suspended(floor);
             }
         }
 
@@ -2215,7 +2216,7 @@ mod walk_recovery {
                 return None;
             }
             if receipt.end == WalkEnd::Arrived {
-                self.phase = Phase::Ended;
+                self.end();
                 return Some(Ok(receipt));
             }
             let retry = classify(
@@ -2227,7 +2228,7 @@ mod walk_recovery {
                 recover_untyped_refusal,
             );
             let Some(retry) = retry else {
-                self.phase = Phase::Ended;
+                self.end();
                 return Some(Err(WalkRecoveryFailure::Receipt(Box::new(receipt))));
             };
             if let Retry::Escape { generation, .. } = retry {
@@ -2237,16 +2238,16 @@ mod walk_recovery {
                     .or_else(|| matching_escape(receipt.escape.as_ref(), generation));
                 if let Some(escape) = observed {
                     if let Some(error) = escape_interruption(escape.state) {
-                        self.phase = Phase::Ended;
+                        self.end();
                         return Some(Err(error));
                     }
                 }
             }
             if self.fresh_spent
-                && self.next_alternative >= self.alternatives
+                && self.remaining_alternative().is_none()
                 && !matches!(retry, Retry::Escape { .. } | Retry::Reconnect)
             {
-                self.phase = Phase::Ended;
+                self.end();
                 return Some(Err(WalkRecoveryFailure::Receipt(Box::new(receipt))));
             }
             let risk = if !self.fresh_spent && matches!(retry, Retry::ChangedRisk(_)) {
@@ -2259,12 +2260,17 @@ mod walk_recovery {
             } else {
                 None
             };
-            self.phase = Phase::Recover(Box::new(Recovery {
+            let recovery = Recovery {
                 after: frame.evidence,
                 retry,
-                receipt: Some(receipt),
+                receipt,
                 risk,
-            }));
+            };
+            match self.recovery.as_mut() {
+                Some(previous) => **previous = recovery,
+                None => self.recovery = Some(Box::new(recovery)),
+            }
+            self.phase = Phase::Recover;
             None
         }
 
@@ -2276,15 +2282,16 @@ mod walk_recovery {
             let after = match &self.phase {
                 Phase::Initial if frame.eligible => return Poll::Ready(Ok(WalkAttempt::Initial)),
                 Phase::Initial | Phase::Ended => return Poll::Pending,
-                Phase::Following { floor, .. } => *floor,
-                Phase::Recover(recovery) => recovery.after,
+                Phase::Following { floor, .. } | Phase::Suspended(floor) => *floor,
+                Phase::Recover => self.pending_recovery().after,
             };
             if !same_run(after.run, frame.evidence.run) {
-                self.phase = Phase::Ended;
+                self.end();
                 return Poll::Ready(Err(WalkRecoveryFailure::Interrupted(ActionError::Stale)));
             }
             let new_session = after.run.session != frame.evidence.run.session;
-            if let Phase::Recover(recovery) = &mut self.phase {
+            if matches!(self.phase, Phase::Recover) {
+                let recovery = self.recovery.as_mut().expect("pending walk recovery");
                 if let Retry::Escape {
                     generation,
                     reissue,
@@ -2293,13 +2300,11 @@ mod walk_recovery {
                     let escape = frame
                         .escape
                         .filter(|escape| generation.is_none_or(|id| id == escape.generation))
-                        .or_else(|| {
-                            matching_escape(recovery.receipt.as_ref()?.escape.as_ref(), *generation)
-                        });
+                        .or_else(|| matching_escape(recovery.receipt.escape.as_ref(), *generation));
                     if let Some(escape) = escape {
                         *generation = Some(escape.generation);
                         if let Some(error) = escape_interruption(escape.state) {
-                            self.phase = Phase::Ended;
+                            self.end();
                             return Poll::Ready(Err(error));
                         }
                         recovery.retry = match (escape.state, escape.retired) {
@@ -2317,6 +2322,8 @@ mod walk_recovery {
                         };
                     } else if !new_session {
                         return Poll::Pending;
+                    } else {
+                        recovery.retry = Retry::Reconnect;
                     }
                 }
             }
@@ -2327,43 +2334,41 @@ mod walk_recovery {
                 return Poll::Pending;
             }
             let fresh = (!self.fresh_spent).then_some(WalkAttempt::Fresh);
-            let alternative = (self.next_alternative < self.alternatives)
-                .then_some(WalkAttempt::Alternative(self.next_alternative));
+            let alternative = self.remaining_alternative();
             let candidate = match &self.phase {
                 Phase::Following { .. } if new_session => {
                     if let Some(attempt) = fresh {
                         return Poll::Ready(Ok(attempt));
                     }
-                    self.phase = Phase::Ended;
+                    self.end();
                     return Poll::Ready(Err(WalkRecoveryFailure::Interrupted(
                         ActionError::Failed(Arc::from("walk dropped on reconnect")),
                     )));
                 }
-                Phase::Recover(recovery)
-                    if matches!(recovery.retry, Retry::Reconnect) && !new_session =>
-                {
-                    return Poll::Pending;
-                }
-                Phase::Recover(_) if new_session => fresh,
-                Phase::Recover(recovery) => match recovery.retry {
-                    Retry::FreshFirst => fresh.or(alternative),
-                    Retry::DifferentTile(from) => {
-                        alternative.or_else(|| fresh.filter(|_| moved(from, frame.here)))
+                Phase::Suspended(_) => Some(WalkAttempt::Reissue),
+                Phase::Recover => {
+                    let recovery = self.pending_recovery();
+                    match recovery.retry {
+                        Retry::FreshFirst => fresh.or(alternative),
+                        Retry::DifferentTile(from) => {
+                            alternative.or_else(|| fresh.filter(|_| moved(from, frame.here)))
+                        }
+                        Retry::ChangedRisk(from) => alternative.or_else(|| {
+                            fresh.filter(|_| {
+                                moved(from, frame.here)
+                                    || recovery.risk.is_some_and(|before| {
+                                        frame
+                                            .risk()
+                                            .is_some_and(|after| risk_changed(&before, &after))
+                                    })
+                            })
+                        }),
+                        Retry::FreshOnly => fresh,
+                        Retry::Reissue => Some(WalkAttempt::Reissue),
+                        Retry::Reconnect if new_session => fresh,
+                        Retry::Escape { .. } | Retry::Reconnect => return Poll::Pending,
                     }
-                    Retry::ChangedRisk(from) => alternative.or_else(|| {
-                        fresh.filter(|_| {
-                            moved(from, frame.here)
-                                || recovery.risk.is_some_and(|before| {
-                                    frame
-                                        .risk()
-                                        .is_some_and(|after| risk_changed(&before, &after))
-                                })
-                        })
-                    }),
-                    Retry::FreshOnly => fresh,
-                    Retry::Reissue => Some(WalkAttempt::Reissue),
-                    Retry::Escape { .. } | Retry::Reconnect => return Poll::Pending,
-                },
+                }
                 _ => return Poll::Pending,
             };
             candidate.map_or_else(|| self.finish(), |attempt| Poll::Ready(Ok(attempt)))
@@ -2372,17 +2377,32 @@ mod walk_recovery {
         /// The owner found no remaining distinct target. Keep the last failure;
         /// searching for an alternative does not itself spend a request.
         pub fn alternatives_exhausted(&mut self) {
-            self.alternatives = self.next_alternative;
+            self.alternatives_exhausted = true;
+        }
+
+        fn remaining_alternative(&self) -> Option<WalkAttempt> {
+            (!self.alternatives_exhausted && self.next_alternative < self.alternatives)
+                .then_some(WalkAttempt::Alternative(self.next_alternative))
+        }
+
+        fn pending_recovery(&self) -> &Recovery {
+            self.recovery.as_deref().expect("pending walk recovery")
+        }
+
+        fn end(&mut self) {
+            self.phase = Phase::Ended;
+            self.recovery = None;
         }
 
         pub fn finish(&mut self) -> Poll<Result<WalkAttempt, WalkRecoveryFailure>> {
-            match std::mem::replace(&mut self.phase, Phase::Ended) {
-                Phase::Recover(recovery) => Poll::Ready(Err(recovery.receipt.map_or(
-                    WalkRecoveryFailure::Interrupted(ActionError::Cancelled),
-                    |receipt| WalkRecoveryFailure::Receipt(Box::new(receipt)),
-                ))),
-                _ => Poll::Pending,
-            }
+            let Phase::Recover = std::mem::replace(&mut self.phase, Phase::Ended) else {
+                self.recovery = None;
+                return Poll::Pending;
+            };
+            let recovery = self.recovery.take().expect("pending walk recovery");
+            Poll::Ready(Err(WalkRecoveryFailure::Receipt(Box::new(
+                recovery.receipt,
+            ))))
         }
     }
 

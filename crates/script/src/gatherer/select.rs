@@ -634,11 +634,11 @@ pub fn classify_placement(
         npcs,
         hazard_npcs,
     } = scene;
-    if !tile_loaded(spot.origin, world) {
-        return PlacementClass::Unloaded;
-    }
     if is_avoided(spot.origin, avoided, now) {
         return PlacementClass::Avoided;
+    }
+    if !tile_loaded(spot.origin, world) {
+        return PlacementClass::Unloaded;
     }
     let Some(targets) = known_targets(method) else {
         return PlacementClass::Absent;
@@ -809,6 +809,15 @@ fn select_with_access(
     let mut zone_gated: u16 = 0;
     let mut wait_until = now;
     let mut non_absent = false;
+    let mut permanently_excluded = false;
+    let mut record_wait = |until| {
+        if until == u64::from(u32::MAX) {
+            permanently_excluded = true;
+        } else {
+            non_absent = true;
+            wait_until = wait_until.max(until);
+        }
+    };
     let mut blocked_stand = false;
     let mut best_live = None;
     let mut danger = DangerCheck::new(walk_danger);
@@ -1011,7 +1020,10 @@ fn select_with_access(
                 );
                 let mut stand = spot.origin;
                 if matches!(spot.entity, EntityId::Loc(_))
-                    && !matches!(class, PlacementClass::Live | PlacementClass::Absent)
+                    && !matches!(
+                        class,
+                        PlacementClass::Live | PlacementClass::Absent | PlacementClass::Avoided
+                    )
                     && !danger.allows_live(spot.origin, spot.entity, snapshot)
                 {
                     continue;
@@ -1078,7 +1090,6 @@ fn select_with_access(
                         );
                     }
                     PlacementClass::Depleted | PlacementClass::Hazard | PlacementClass::Avoided => {
-                        non_absent = true;
                         let respawn = u64::from(respawn_max(method, spot));
                         let until = match class {
                             PlacementClass::Hazard => {
@@ -1089,7 +1100,7 @@ fn select_with_access(
                             }
                             _ => now.saturating_add(respawn),
                         };
-                        wait_until = wait_until.max(until);
+                        record_wait(until);
                     }
                     PlacementClass::Absent => absent = absent.saturating_add(1),
                     PlacementClass::Live => {
@@ -1117,10 +1128,12 @@ fn select_with_access(
                     avoided,
                     now,
                 );
-                if class != PlacementClass::Live
-                    && class != PlacementClass::Absent
-                    // A live scene can prove arrival at a replaced or avoided
-                    // resource too. Waiting there needs no navigation data.
+                if !matches!(
+                    class,
+                    PlacementClass::Live | PlacementClass::Absent | PlacementClass::Avoided
+                )
+                    // A live scene can prove arrival at a replaced resource.
+                    // Waiting there needs no navigation data.
                     && !danger.allows_live(spot.origin, spot.entity, snapshot)
                 {
                     continue;
@@ -1144,7 +1157,6 @@ fn select_with_access(
                         );
                     }
                     PlacementClass::Depleted | PlacementClass::Hazard | PlacementClass::Avoided => {
-                        non_absent = true;
                         let until = match class {
                             PlacementClass::Hazard => {
                                 now.saturating_add(respawn.max(HAZARD_WAIT_TICKS))
@@ -1154,7 +1166,7 @@ fn select_with_access(
                             }
                             _ => now.saturating_add(respawn),
                         };
-                        wait_until = wait_until.max(until);
+                        record_wait(until);
                     }
                     PlacementClass::Absent => absent = absent.saturating_add(1),
                     // Allowed live locs returned in the first pass.
@@ -1226,6 +1238,11 @@ fn select_with_access(
             outcome: Selection::Absent { absent },
             zone_gated,
         };
+    }
+    // A shunned target must not hide another placement's finite respawn or
+    // temporary absence. Report permanent exhaustion only when nothing can return.
+    if !non_absent && permanently_excluded {
+        wait_until = u64::from(u32::MAX);
     }
     SelectionResult {
         target: None,

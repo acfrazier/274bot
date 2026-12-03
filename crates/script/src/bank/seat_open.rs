@@ -2041,7 +2041,12 @@ impl BankingOpen {
                                 return Poll::Pending;
                             }
                             let arrived = walk_arrived(cx, walk.target, walk.radius);
-                            let receipt = if let Some(receipt) = receipt {
+                            let receipt = if let Some(mut receipt) = receipt {
+                                // A radius route may settle as RouteEnded. The
+                                // same observed arrival rule still decides access.
+                                if arrived && receipt.end == WalkEnd::RouteEnded {
+                                    receipt.end = WalkEnd::Arrived;
+                                }
                                 receipt
                             } else if arrived || deadline.reached(cx) {
                                 cx.cancel_request(follow.request_id);
