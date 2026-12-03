@@ -366,7 +366,14 @@ pub fn measures_captured_native_bank_pick_cpu() {
             "wall_ns": wall_started.elapsed().as_nanos(),
             "result_kind": format!("{:?}", result.kind),
             "has_route": result.route.is_some(),
-            "selected": format!("{:?}", request.selected(&result)),
+            "selected": format!(
+                "{:?}",
+                request.selected(&PickResult::plain(
+                    result.index,
+                    result.access_tile,
+                    result.kind,
+                ))
+            ),
         });
         let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
             .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
