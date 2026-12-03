@@ -4,7 +4,7 @@ import path from 'node:path';
 import { integer, parsePack, requireGatherText, walkContentFiles } from './common.ts';
 import { parseRs2Blocks, stripComment, stripComments, walkContent, type Rs2Block } from './gathering-content.ts';
 import { parseBody, walkStatements, type Node, type Stmt } from './gathering-rs2.ts';
-import { parseProgressStatements, postCompletionProgressWriters, questCompletionPrerequisites } from './prereq-preservation.ts';
+import { createPostCompletionWriterFinder, parseProgressStatements, questCompletionPrerequisites, type PostCompletionWriterFinder } from './prereq-preservation.ts';
 import { proveJournalStageKey, type JournalStageKeyProof } from './prereq-journal-proof.ts';
 const QUEST_IDENTITY_SEEDS = [
     { id: 'cook', component: 'cook' },
@@ -582,10 +582,8 @@ export function questProgressWriters(content: string, sourceFiles: readonly stri
     return { byVariable, blocks };
 }
 
-function varpTransmission(content: string, varp: string, sourceFiles: readonly string[]): ProgressMetadata['transmission'] {
-    let sawSection = false;
-    let sawYes = false;
-    let sawNo = false;
+function varpTransmissionIndex(content: string, sourceFiles: readonly string[]) {
+    const states = new Map<string, { sawYes: boolean; sawNo: boolean; unknown: boolean }>();
     for (const file of sourceFiles) {
         if (!file.endsWith('.varp')) continue;
         let section: string | null = null;
@@ -594,19 +592,24 @@ function varpTransmission(content: string, varp: string, sourceFiles: readonly s
             if (!line || line.startsWith('//')) continue;
             if (line.startsWith('[') && line.endsWith(']')) {
                 section = line.slice(1, -1);
-                if (section === varp) sawSection = true;
+                if (!states.has(section)) states.set(section, { sawYes: false, sawNo: false, unknown: false });
                 continue;
             }
-            if (section !== varp || !line.startsWith('transmit=')) continue;
+            if (section === null || !line.startsWith('transmit=')) continue;
+            const state = states.get(section)!;
             const value = line.slice('transmit='.length).trim();
-            if (value === 'yes') sawYes = true;
-            else if (value === 'no') sawNo = true;
-            else return 'unknown';
+            if (value === 'yes') state.sawYes = true;
+            else if (value === 'no') state.sawNo = true;
+            else state.unknown = true;
         }
     }
-    if (!sawSection || (sawYes && sawNo)) return 'unknown';
-    if (sawYes) return 'posted_by_content';
-    return 'not_transmitted';
+    const transmissions = new Map<string, ProgressMetadata['transmission']>();
+    for (const [varp, state] of states) {
+        transmissions.set(varp, state.unknown || (state.sawYes && state.sawNo)
+            ? 'unknown'
+            : state.sawYes ? 'posted_by_content' : 'not_transmitted');
+    }
+    return transmissions;
 }
 
 
@@ -692,7 +695,7 @@ function stageDomain(
 export type ProgressWriterDomains = {
     (variable: string): ProgressRange | null;
     values(variable: string): ProgressRange[] | null;
-    completed(variable: string, complete: number): ProgressRange[] | null;
+    completed(variable: string, complete: number, findPossibleWriters?: PostCompletionWriterFinder): ProgressRange[] | null;
 };
 
 function counterIncrementBound(nodes: Node[], variable: string, line: number, constants: ReadonlyMap<string, number | null>): number | null {
@@ -824,10 +827,15 @@ function progressWriterDomainsFromCensus(
             return literal === undefined ? { min: 0, max: bounds.max } : { min: literal, max: literal };
         })]);
     };
-    const completed = (variable: string, complete: number): ProgressRange[] | null => {
+    const completed = (
+        variable: string,
+        complete: number,
+        existingFinder?: PostCompletionWriterFinder,
+    ): ProgressRange[] | null => {
         const bounds = domain(variable);
         if (bounds === null || !Number.isSafeInteger(complete) || complete <= 0) return null;
         const writers = census.byVariable.get(variable)!;
+        const findPossibleWriters = existingFinder ?? createPostCompletionWriterFinder(census.blocks, resolvedConstants);
         let ranges: ProgressRange[] = [];
         for (const writer of writers) {
             const literal = value(writer.right);
@@ -839,8 +847,8 @@ function progressWriterDomainsFromCensus(
         for (let pass = 0; pass <= writers.length; pass += 1) {
             const additions: ProgressRange[] = [];
             for (const range of ranges) {
-                for (const writer of postCompletionProgressWriters(
-                    census.blocks, variable, range, resolvedConstants, writers, undefined, undefined, true,
+                for (const writer of findPossibleWriters(
+                    variable, range, writers, undefined, undefined, true,
                 )) {
                     const literal = value(writer.right);
                     if (literal !== undefined) additions.push({ min: literal, max: literal });
@@ -883,18 +891,17 @@ function exactColourHelper(questsText: string) {
 }
 
 function progressMetadata(
-    content: string,
     quest: string,
     component: string,
     variable: string,
     complete: number,
     calls: { component: string; progress: string; complete: string }[],
     helperIsExact: boolean,
-    sourceFiles: readonly string[],
+    transmissions: ReadonlyMap<string, ProgressMetadata['transmission']>,
     constants: Map<string, number | null>,
     writersByVariable: Map<string, ProgressWriter[]>,
 ): ProgressMetadata {
-    const transmission = varpTransmission(content, variable, sourceFiles);
+    const transmission = transmissions.get(variable) ?? 'unknown';
     const domain = stageDomain(variable, complete, constants, writersByVariable);
     const rows = calls.filter((call) => call.component === component);
     const direct = rows.length === 1
@@ -922,15 +929,14 @@ function closePostCompletionRange(
     domainForVariable: (name: string) => ProgressRange | null,
     stageDomain: ProgressRange,
     afterFreshLogin: boolean,
+    findPossibleWriters: PostCompletionWriterFinder,
 ) {
     let range = initial;
     let hasPossibleWriters = false;
     for (;;) {
-        const possible = postCompletionProgressWriters(
-            blocks,
+        const possible = findPossibleWriters(
             variable,
             range,
-            constants,
             candidates,
             completionPrerequisite,
             domainForVariable,
@@ -1020,6 +1026,7 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
         return { rows, coverage: [] };
     }
     const sourceFiles = questIdentityAnalysisFiles(content);
+    const transmissions = varpTransmissionIndex(content, sourceFiles);
     const progressConstantMap = progressConstants(content, sourceFiles);
     const progressSources = questProgressWriters(content, sourceFiles);
     const progressWriterIndex = progressSources.byVariable;
@@ -1049,7 +1056,7 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
         if (complete === undefined) throw new Error(`quest.constant: missing ^${seed.id}_complete`);
         if (questPoints === undefined) throw new Error(`quest.constant: missing ^${seed.id}_questpoints`);
         const metadata = progressMetadata(
-            content, seed.id, seed.component, varp, complete, calls, helperIsExact, sourceFiles, progressConstantMap, progressWriterIndex,
+            seed.id, seed.component, varp, complete, calls, helperIsExact, transmissions, progressConstantMap, progressWriterIndex,
         );
         const display = displays.get(seed.component);
         if (!display) throw new Error(`questlist.if: missing text= for ${seed.component}`);
@@ -1124,7 +1131,7 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
             ? (constants.get('blackknight_questpoints') ?? 0)
             : (constants.get(`${entry.component}_questpoints`) ?? 0);
         const metadata = progressMetadata(
-            content, entry.component, entry.component, varp, complete, calls, helperIsExact, sourceFiles, progressConstantMap, progressWriterIndex,
+            entry.component, entry.component, varp, complete, calls, helperIsExact, transmissions, progressConstantMap, progressWriterIndex,
         );
         const journal = journals.get(entry.component);
         rows.push({
@@ -1182,38 +1189,58 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
         prerequisiteDomainCache.set(variable, domain);
         return domain;
     };
+    const completionDomains = new Map<(typeof rows)[number], ProgressRange[] | null>();
     for (const row of rows) {
         const initial = row.completion_range;
-        if (!initial || !row.stage_domain) continue;
-        const writers = progressWriterIndex.get(row.varp) ?? [];
-        const completionPrerequisite = questCompletionPrerequisites(
-            progressSources.blocks, row.component, postWriterConstants,
-        );
-        const ordinary = closePostCompletionRange(
-            progressSources.blocks,
-            row.varp,
-            initial,
-            postWriterConstants,
-            writers,
-            completionPrerequisite,
-            prerequisiteDomainForVariable,
-            row.stage_domain,
-            false,
-        );
-        row.completion_range = ordinary.range;
-        if (ordinary.hasPossibleWriters) row.colour_authoritative = false;
-        const afterLogin = closePostCompletionRange(
-            progressSources.blocks,
-            row.varp,
-            { min: row.complete, max: row.complete },
-            postWriterConstants,
-            writers,
-            completionPrerequisite,
-            prerequisiteDomainForVariable,
-            row.stage_domain,
-            true,
-        );
-        row.completion_range_after_login = afterLogin.range;
+        let findPossibleWriters: PostCompletionWriterFinder | undefined;
+        if (initial && row.stage_domain) {
+            const writers = progressWriterIndex.get(row.varp) ?? [];
+            const completionPrerequisite = questCompletionPrerequisites(
+                progressSources.blocks, row.component, postWriterConstants,
+            );
+            findPossibleWriters = createPostCompletionWriterFinder(
+                progressSources.blocks, postWriterConstants,
+            );
+            const ordinary = closePostCompletionRange(
+                progressSources.blocks,
+                row.varp,
+                initial,
+                postWriterConstants,
+                writers,
+                completionPrerequisite,
+                prerequisiteDomainForVariable,
+                row.stage_domain,
+                false,
+                findPossibleWriters,
+            );
+            row.completion_range = ordinary.range;
+            if (ordinary.hasPossibleWriters) row.colour_authoritative = false;
+            const afterLogin = closePostCompletionRange(
+                progressSources.blocks,
+                row.varp,
+                { min: row.complete, max: row.complete },
+                postWriterConstants,
+                writers,
+                completionPrerequisite,
+                prerequisiteDomainForVariable,
+                row.stage_domain,
+                true,
+                findPossibleWriters,
+            );
+            row.completion_range_after_login = afterLogin.range;
+        }
+        const directProgress = helperIsExact
+            && calls.filter((call) => call.component === row.component).length === 1
+            && calls.some((call) => call.component === row.component && call.progress === `%${row.varp}`);
+        if (directProgress) {
+            findPossibleWriters ??= createPostCompletionWriterFinder(
+                progressSources.blocks, postWriterConstants,
+            );
+            completionDomains.set(
+                row,
+                progressWriterDomains.completed(row.varp, row.complete, findPossibleWriters),
+            );
+        }
     }
     if (rows.some((row) => row.requirements.qualification !== 'partial' || row.requirements.unknown_as_satisfied)) {
         throw new Error('quest_identity: requirements must stay partial');
@@ -1237,10 +1264,7 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
     const facts = {
         rows: rows.map((row) => ({
             ...row,
-            completion_domain: helperIsExact
-                && calls.filter((call) => call.component === row.component).length === 1
-                && calls.some((call) => call.component === row.component && call.progress === `%${row.varp}`)
-                ? progressWriterDomains.completed(row.varp, row.complete) : null,
+            completion_domain: completionDomains.get(row) ?? null,
             journal_stage_keys: guideStageKeyProofs(
                 content, revision, row, postWriterConstants, progressWriterDomains.values(row.varp),
             ),

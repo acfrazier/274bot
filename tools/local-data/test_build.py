@@ -13,7 +13,7 @@ spec.loader.exec_module(build)
 class BuildWrapperTests(unittest.TestCase):
     def test_local_bootstrap_runs_real_stages_and_crossings_in_order(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve()
             engine_274 = root / "engine-274"
             engine_289 = root / "engine-289"
             content_274 = root / "content-274"
@@ -74,7 +74,7 @@ class BuildWrapperTests(unittest.TestCase):
                 root / "target/local-data/nav/289/274bot.navpack"
             ))
             self.assertEqual(commands[5][0], [
-                "bun", "tools/game-data/generate.ts", "--stage", "2",
+                "bun", "tools/game-data/generate.ts", "--stage", "2", "--revision", "289",
             ])
             self.assertEqual(
                 commands[5][2]["GAME_DATA_289_PREREQ_CROSSINGS"],
