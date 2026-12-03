@@ -1,0 +1,217 @@
+//! Command-line arguments of `tui-play`: run modes, flags and live scenario lookup.
+
+use super::*;
+
+/// What `tui-play` should do this run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunMode {
+    /// Interactive operator panel.
+    Interactive,
+    /// `--live script_<name>`: PASS/FAIL from the scenario runner.
+    Live(String),
+    /// `--live-file`: PASS/FAIL from the generic file runner.
+    #[cfg(feature = "scenario-luau")]
+    File,
+}
+
+/// Parsed `tui-play` flags.
+#[derive(Debug)]
+pub struct Args {
+    /// `--vault-pass-stdin`: passphrase from piped stdin (never an argument
+    /// or env var; hidden prompt on a terminal).
+    pub pass_stdin: bool,
+    pub users: Vec<String>,
+    pub live: Option<String>,
+    /// `--live-file`: an authored scenario file and its evidence options.
+    #[cfg(feature = "scenario-luau")]
+    pub file: Option<frontend_core::launch::FileOptions>,
+    pub world: Option<u16>,
+    pub profile: frontend_core::launch::ProfileArgs,
+    /// `--catalog-core`: qualify the `--live` run under the shared catalog
+    /// core witness (the panel `catalog_watch` mode).
+    pub catalog_core: bool,
+    /// `--pair-core`: qualify a paired `--live` run under the shared pair
+    /// witness (the panel `pair_watch` mode).
+    pub pair_core: bool,
+    /// `--map-bundle OUT`: release packaging only; bake the shipped WalkTo
+    /// map bundle (catalogue and terrain) for `--revision`, `--cache` and
+    /// `--unpack` under `OUT` and exit.
+    pub map_bundle: Option<PathBuf>,
+}
+
+const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|289] \
+         [--host HOST] [--port PORT] [--asset-host HOST] [--http-port PORT] \
+         [--engine DIR] [--cache DIR] [--unpack DIR] [--nav-pack PATH] [--nav-flags PATH] \
+         [--content DIR] [--catalog DIR] [--cache-manifest DIR] [--vault-pass-stdin] \
+         [--world N] [--live script_<name> [--catalog-core | --pair-core] | --live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--user USER]... \
+         (default user: first profile in saved order)\n\
+         release packaging: tui-play --map-bundle OUT --revision 274|289 --cache JAG_DIR \
+         --unpack SNAPSHOT_ROOT (bakes the shipped WalkTo map bundle into OUT/map/<revision>)";
+
+pub(super) fn exit_after_work_shutdown(code: i32) -> ! {
+    let code = match frontend_core::process::shutdown_background_work() {
+        Ok(()) => code,
+        Err(error) => {
+            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "background work shutdown: {error}");
+            1
+        }
+    };
+    // `exit` skips the guard of `main`: drain the stderr queue first.
+    api::hostlog::exit_process(code)
+}
+
+/// Usage on stderr for a bad invocation (exit 2, the CLI family's convention).
+pub(super) fn usage() -> ! {
+    eprintln!("{USAGE}");
+    exit_after_work_shutdown(2);
+}
+
+fn need_value(
+    it: &mut impl Iterator<Item = impl AsRef<str>>,
+    flag: &str,
+) -> Result<String, String> {
+    it.next()
+        .map(|s| s.as_ref().to_string())
+        .ok_or_else(|| format!("tui-play: {flag} needs a value"))
+}
+
+/// `BOT_LIVE_CORE=catalog|pair`, the environment form of `--catalog-core` /
+/// `--pair-core` for harnesses that only pass environment. Empty is unset.
+fn live_core_from_env(value: Option<&str>) -> Result<(bool, bool), String> {
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok((false, false)),
+        Some("catalog") => Ok((true, false)),
+        Some("pair") => Ok((false, true)),
+        Some(other) => Err(format!(
+            "tui-play: BOT_LIVE_CORE={other:?}: expected catalog or pair"
+        )),
+    }
+}
+
+/// `--live NAME` wins over `BOT_LIVE`, a core flag over `BOT_LIVE_CORE`;
+/// empty env is ignored. Shared server/profile flags are consumed first by
+/// host-play.
+pub fn parse_args() -> Args {
+    match parse_args_from(env::args().skip(1)) {
+        Ok(args) => args,
+        Err(msg) if msg == "usage" => {
+            println!("{USAGE}");
+            exit_after_work_shutdown(0);
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            usage();
+        }
+    }
+}
+
+/// Testable CLI parse.
+pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<Args, String> {
+    let (profile, rest) =
+        frontend_core::launch::parse_profile_args(args).map_err(|e| format!("tui-play: {e}"))?;
+    #[cfg(feature = "scenario-luau")]
+    let (file, rest) = frontend_core::launch::parse_file_options(rest)
+        .map_err(|error| format!("tui-play: {error}"))?;
+    #[cfg(not(feature = "scenario-luau"))]
+    let rest = {
+        if rest.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "--live-file"
+                    | "--case"
+                    | "--evidence"
+                    | "--expect"
+                    | "--seed-pack"
+                    | "--seed-pack-grant"
+            )
+        }) {
+            return Err("tui-play: --live-file requires scenario-luau support".into());
+        }
+        rest
+    };
+    let (catalog_core, pair_core) = live_core_from_env(env::var("BOT_LIVE_CORE").ok().as_deref())?;
+    let mut parsed = Args {
+        pass_stdin: false,
+        world: None,
+        users: Vec::new(),
+        live: env::var("BOT_LIVE").ok().filter(|s| !s.is_empty()),
+        #[cfg(feature = "scenario-luau")]
+        file,
+        profile,
+        catalog_core,
+        pair_core,
+        map_bundle: None,
+    };
+    let mut core_flags: Option<(bool, bool)> = None;
+    let mut it = rest.into_iter();
+    while let Some(arg) = it.next() {
+        if frontend_core::launch::is_removed_passphrase_flag(arg.as_ref()) {
+            return Err(frontend_core::launch::removed_passphrase_flag_error(
+                "tui-play",
+            ));
+        }
+        match arg.as_ref() {
+            "--vault-pass-stdin" => parsed.pass_stdin = true,
+            "--user" => parsed.users.push(need_value(&mut it, "--user")?),
+            "--world" => {
+                let value = need_value(&mut it, "--world")?;
+                parsed.world = Some(value.parse::<u16>().ok().filter(|n| *n != 0).ok_or_else(
+                    || "tui-play: --world needs a positive world number".to_string(),
+                )?);
+            }
+            "--live" => parsed.live = Some(need_value(&mut it, "--live")?),
+            "--map-bundle" => {
+                parsed.map_bundle = Some(PathBuf::from(need_value(&mut it, "--map-bundle")?))
+            }
+            "--catalog-core" => core_flags.get_or_insert((false, false)).0 = true,
+            "--pair-core" => core_flags.get_or_insert((false, false)).1 = true,
+            "--help" | "-h" => return Err("usage".into()),
+            other => return Err(format!("tui-play: unknown {other}")),
+        }
+    }
+    if let Some((catalog_core, pair_core)) = core_flags {
+        parsed.catalog_core = catalog_core;
+        parsed.pair_core = pair_core;
+    }
+    #[cfg(feature = "scenario-luau")]
+    if parsed.file.is_some()
+        && (parsed.live.is_some()
+            || parsed.catalog_core
+            || parsed.pair_core
+            || parsed.map_bundle.is_some()
+            || parsed.pass_stdin
+            || !parsed.users.is_empty())
+    {
+        return Err(
+            "tui-play: --live-file cannot combine with --live, --catalog-core, --pair-core, --map-bundle, --vault-pass-stdin or --user".into(),
+        );
+    }
+    if (parsed.catalog_core || parsed.pair_core) && parsed.live.is_none() {
+        return Err(
+            "tui-play: --catalog-core/--pair-core qualify a --live script_<name> run".into(),
+        );
+    }
+    if parsed.map_bundle.is_some()
+        && (!parsed.profile.has_revision()
+            || !parsed.profile.has_cache_dir()
+            || !parsed.profile.has_unpack_dir()
+            || parsed.live.is_some())
+    {
+        return Err(
+            "tui-play: --map-bundle needs --revision, --cache and --unpack (and no --live)".into(),
+        );
+    }
+    Ok(parsed)
+}
+
+/// The `--live` scenario, `Err` when the name is not a `script_<name>`; a
+/// runtime-selected factory's own startup error keeps its text instead of
+/// reading as an unknown name.
+pub fn live_scenario(name: &str) -> Result<frontend_core::live::Scenario, String> {
+    let script = name
+        .strip_prefix("script_")
+        .ok_or_else(|| format!("tui-play: --live {name}: only script_<name> is supported"))?;
+    frontend_core::live::Scenario::try_get(script)
+        .map_err(|error| format!("tui-play: --live {name}: {error}"))?
+        .ok_or_else(|| format!("tui-play: --live {name}: unknown scenario"))
+}
