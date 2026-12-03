@@ -1,0 +1,228 @@
+//! Seat walk ids, held-lifecycle folding and live-seat detail helpers.
+
+use super::*;
+
+/// Native ledger request tokens start at one and are scoped to the current
+/// run. Keep their seat release handles in the lower half of the host range;
+/// the slot's compiled owner minter starts in the upper half.
+pub(super) fn native_walk_id(raw: u64) -> Option<RequestId> {
+    (raw > 0 && raw < RequestId::HOST_FIRST)
+        .then(|| RequestId::from_raw(RequestId::HOST_FIRST + raw))
+        .flatten()
+}
+
+pub(super) fn seat_walk_id(
+    req: &crate::interact::InteractReq,
+    owner: Option<RequestId>,
+) -> Option<RequestId> {
+    match req {
+        crate::interact::InteractReq::Walk { request_id, .. }
+        | crate::interact::InteractReq::WalkNear { request_id, .. } => {
+            RequestId::from_raw(*request_id).or(owner)
+        }
+        // WalkTo is one immediate click, and WalkNearestBank has no
+        // correlated AbortWalk handle to reserve.
+        _ => None,
+    }
+}
+
+/// One guardian hold's capacity: lane rows plus one row per replacement key.
+/// Resume pages the fold into the seat, so `take` drops none of them.
+pub(super) const HELD_LIFECYCLE_ROWS: usize = api::script_contract::MAX_ENCODED_GAMEPLAY;
+
+/// Lifecycle rows of which the host applies only the latest value. The fold
+/// keeps one row for each key, the newest, and appends these rows after the
+/// ordered lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeldReplacement {
+    /// `script_interact.rs` writes the last `SetCameraYaw` of a drain.
+    CameraYaw,
+    /// `feed_watchdog` keeps the last anchor reply of a drain.
+    RecoveryAnchor,
+    /// The host keeps the highest acknowledged inspect sequence. The
+    /// isolate acknowledges only an advanced sequence, so the last is highest.
+    InspectAck,
+    /// The host ignores an isolate-sent `ChannelMessage`.
+    ChannelMessage,
+    /// The host ignores an isolate-sent `ChannelStatus`.
+    ChannelStatus,
+    /// Stamps both watchdog clocks with the host frame time.
+    NoteProgress,
+    /// Stamps the scheduler clock with the host frame time.
+    LoopSettled,
+}
+
+impl HeldReplacement {
+    pub(super) const KEYS: usize = 7;
+
+    pub(super) fn of(req: &crate::interact::InteractReq) -> Option<Self> {
+        use crate::interact::InteractReq;
+        Some(match req {
+            InteractReq::SetCameraYaw { .. } => Self::CameraYaw,
+            InteractReq::RecoveryAnchor { .. } | InteractReq::RecoveryAnchorNone => {
+                Self::RecoveryAnchor
+            }
+            InteractReq::InspectAck { .. } => Self::InspectAck,
+            InteractReq::ChannelMessage { .. } => Self::ChannelMessage,
+            InteractReq::ChannelStatus { .. } => Self::ChannelStatus,
+            InteractReq::NoteProgress => Self::NoteProgress,
+            InteractReq::LoopSettled => Self::LoopSettled,
+            _ => return None,
+        })
+    }
+}
+
+/// Status sent to a script whose BroadcastChannel post the hold refused.
+pub(super) const HELD_CHANNEL_POST_REFUSED: &str =
+    "BroadcastChannel post dropped while the session was held";
+
+pub(super) fn seat_interact_class(
+    req: &crate::interact::InteractReq,
+    owner: Option<RequestId>,
+) -> (
+    api::script_contract::EmissionClass,
+    Option<api::script_contract::Release>,
+) {
+    use api::script_contract::{EmissionClass, Release};
+    match req {
+        crate::interact::InteractReq::AbortWalk { request_id } => (
+            EmissionClass::Release,
+            RequestId::from_raw(*request_id)
+                .or(owner)
+                .map(Release::AbortWalk),
+        ),
+        crate::interact::InteractReq::GatherStop { .. } => {
+            (EmissionClass::Release, Some(Release::GatherStop))
+        }
+        crate::interact::InteractReq::CombatStop { .. } => {
+            (EmissionClass::Release, Some(Release::CombatStop))
+        }
+        _ if req.is_game() => (EmissionClass::Gameplay, None),
+        _ => (EmissionClass::Lifecycle, None),
+    }
+}
+
+/// Rows `GameplaySeat::take` moves before its other rows: the releases and the
+/// one run-policy control. A held tick keeps them (aborts are never dropped).
+pub(super) fn seat_reserved_row(req: &crate::interact::InteractReq) -> bool {
+    matches!(
+        req,
+        crate::interact::InteractReq::AbortWalk { .. }
+            | crate::interact::InteractReq::GatherStop { .. }
+            | crate::interact::InteractReq::CombatStop { .. }
+            | crate::interact::InteractReq::RunPolicyOverride { .. }
+    )
+}
+
+/// Keep a waiting batch's controls ahead of a newer batch's, in order.
+///
+/// The isolate repeats every unacknowledged control, so a newer row repeating a
+/// kept one is carried once: starts by id, decisions by request and sequence,
+/// cancels by target, mirror revokes by owner, machine phases against their
+/// id's last kept phase, and terminal events by id and kind. The watermark is
+/// the higher of the two. Accepted limit: order is kept inside each class, not
+/// between classes, so a start may be tried before an older terminal applies
+/// and the seat then refuses it `Busy`.
+pub(super) fn carry_waiting_controls(
+    waiting: &mut crate::native::seat_rows::QueuedSeatBatch,
+    newer: &mut crate::native::seat_rows::QueuedSeatBatch,
+) {
+    use crate::native::seat_rows::{
+        SeatMachineEvent as MachineEvent, SeatMachineEventKind as MachineEventKind,
+    };
+    fn ahead<T>(newer: &mut Vec<T>, waiting: &mut Vec<T>, repeats: impl Fn(&[T], &T) -> bool) {
+        let later = std::mem::replace(newer, std::mem::take(waiting));
+        for control in later {
+            if !repeats(newer, &control) {
+                newer.push(control);
+            }
+        }
+    }
+    fn event_repeats(kept: &[MachineEvent], event: &MachineEvent) -> bool {
+        match event.kind {
+            MachineEventKind::Phase(_) => kept
+                .iter()
+                .rev()
+                .find(|kept| kept.id == event.id && matches!(kept.kind, MachineEventKind::Phase(_)))
+                .is_some_and(|kept| kept.kind == event.kind),
+            kind => kept
+                .iter()
+                .any(|kept| kept.id == event.id && kept.kind == kind),
+        }
+    }
+    newer.batch.consumed_terminal_seq = newer
+        .batch
+        .consumed_terminal_seq
+        .max(waiting.batch.consumed_terminal_seq);
+    ahead(
+        &mut newer.batch.starts,
+        &mut waiting.batch.starts,
+        |kept, start| kept.iter().any(|kept| kept.id == start.id),
+    );
+    ahead(
+        &mut newer.batch.decisions,
+        &mut waiting.batch.decisions,
+        |kept, decision| {
+            kept.iter()
+                .any(|kept| kept.of == decision.of && kept.sequence == decision.sequence)
+        },
+    );
+    ahead(
+        &mut newer.batch.cancels,
+        &mut waiting.batch.cancels,
+        |kept, cancel| kept.iter().any(|kept| kept.of == cancel.of),
+    );
+    ahead(
+        &mut newer.batch.mirror_revokes,
+        &mut waiting.batch.mirror_revokes,
+        |kept, revoke| kept.iter().any(|kept| kept.owner == revoke.owner),
+    );
+    ahead(
+        &mut newer.machine_events,
+        &mut waiting.machine_events,
+        event_repeats,
+    );
+}
+
+pub(super) fn seat_live_details<'a>(
+    seat: &'a GameplaySeat<SeatEffect>,
+    api: Option<&api_seat::ApiSeat>,
+    compiled: Option<&CompiledRun>,
+    compiled_owner: Option<RequestId>,
+) -> [crate::native::seat_rows::SeatLiveDetails<'a>; api::script_contract::MAX_LIVE] {
+    use crate::native::seat_rows::{SeatLiveDetails, SeatPromptInput};
+    use crate::native::NativePhase;
+    let unused_id = seat.live().first().map_or_else(
+        || RequestId::isolate(1).expect("isolate namespace"),
+        |entry| entry.id,
+    );
+    let mut details = [SeatLiveDetails {
+        id: unused_id,
+        phase: NativePhase::Working,
+        prompt: None,
+    }; api::script_contract::MAX_LIVE];
+    for (detail, entry) in details.iter_mut().zip(seat.live()) {
+        detail.id = entry.id;
+        let prompt = seat.prompt_payload(entry.id);
+        detail.prompt = prompt.map(|prompt| SeatPromptInput {
+            sequence: prompt.seq,
+            point: prompt.point.member(),
+            args: &prompt.args,
+        });
+        detail.phase = if prompt.is_some() {
+            NativePhase::Waiting
+        } else {
+            seat.machine_phase(entry.id)
+                .or_else(|| api.and_then(|api| api.phase_for(entry.id)))
+                .or_else(|| {
+                    (compiled_owner == Some(entry.id)).then(|| {
+                        compiled
+                            .and_then(|run| run.output.status.as_ref().map(|status| status.phase))
+                            .unwrap_or(NativePhase::Working)
+                    })
+                })
+                .unwrap_or(NativePhase::Working)
+        };
+    }
+    details
+}
