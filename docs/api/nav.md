@@ -1192,32 +1192,10 @@ previously dispatched click. Without a dispatched click, clean observations
 alone cannot prove Clear.
 A hitmark kind above two invalidates the session until reconnect.
 
-For Unknown poison, admission first charges the selected content's worst pulse
-at tick zero and every 30 ticks throughout the route, including safe gaps.
-If that bound fails, it tests the same route without poison. A passing clear
-bound admits with `WaitForClear` at the last safe retreat index. The follower
-sends no hop past that index while the fact is Unknown. At the retreat tile it
-waits for the published remainder, not a new full window. One skipped or
-duplicated observation can extend that deadline to cover the restarted clean
-window, but only while dispatch acceptance remains valid. The hold permits
-one such extension. It covers the next update after one missed deadline update,
-then a fresh 31-tick window. Thus, the total wait is at most the initial
-remainder plus 32, never more than 63 observed game ticks.
-Further gaps cannot extend the deadline again. Clear, poison, or cure evidence
-still takes precedence on the final tick. An unresolved deadline reports
-`PoisonUnsettled { waited, cause }` with the last reset cause. A modal, guardian
-hold, incomplete fact, incomplete dispatch trace, or relog still clears
-acceptance. A position change alone does not reset it.
-If there is no safe retreat index, the clear bound admits without a hold.
-Poison alone never refuses a route without entering crossings.
-
-The `poison_long_approach` live test proves Clear before retreat through the
-captured route identity, a unique owned WalkAttempt aim before the retreat
-index, its acknowledged map flag, and observed movement toward that aim.
-The client can move between authored route points, so the sampled player tile
-is not treated as an exact route index. Missing capture facts, changed
-ownership, and retreat or off-route aims do not qualify. The 31-tick Clear
-window and all movement and hold limits are unchanged.
+Poison tracking starts `Clear` on each new login and updates strictly from
+observed in-session poison hits, varps, and cures; walks no longer carry
+unobserved poison across reconnects or hold for `PoisonUnsettled`. Poison alone
+never refuses a route without entering crossings.
 
 `RiskTables` is immutable and reused across assessments. Ordinary slot
 creation does not construct it. Host admission initializes combat/risk facts
@@ -1311,7 +1289,7 @@ and default escape without a grant. Its synthetic snapshot and map isolate
 this UI seam; the Engine L probability cell separately checks real movement.
 
 Refusals distinguish `NoRouteWithinBounds { tried, last }`, `Unsurvivable`,
-`Unknown`, `PoisonUnsettled`, and `EscapeInProgress`; an ordinary hard no-path
+and `Unknown`; an ordinary hard no-path
 does not invent an assessment. A found route carries an assessment even
 when refused. Manual success returns `WalkRoute { route, assessment }`,
 and the manual error retains the assessment/refusal and shared explanation
@@ -1343,27 +1321,16 @@ freezes manual/scenario movement during script Starting/Running/Paused/
 Stopping, native movement or an existing escape obligation.
 Advisory `assess_walk` never acquires that movement ownership.
 
-Danger routing has three levels: **Never**, **When survivable**, and
-**Always**. **Always** is the default global override. The middle level stores
-`nav.allow_danger_zones=false` and `nav.survivable_routing=true`. A saved
-middle-level pair remains selected when read. Reading it does not rewrite the
-file. If both stored bits are true, **Always** takes precedence.
+Danger routing has two levels: **Never** and **Always** (default). Legacy saved
+preferences that stored `nav.allow_danger_zones=false` and
+`nav.survivable_routing=true` load as **Never**; if both stored bits are true,
+**Always** takes precedence. Changing the level writes the stored bits cleanly.
 
-While `NET_AVAILABLE` is false, **When survivable** behaves exactly like
-**Never** for every script, walk and crossing combination. It uses the
-runtime safety net only when that net is available. Changing the level writes
-both stored bits together.
-
-With **Never** or **When survivable** and `NET_AVAILABLE` false, a walk with
-no danger request keeps exactly the router's outcome and route, including
-origin-inside walks and destination-zone completion. Its assessment is
-informational, not a new admission refusal; a manual NoPath neither creates a
-walk arm nor stops the one already walking. A script's request is enforced.
-The live observer, ordinary-walk safety behavior and escape execution belong
-to integrated acceptance; no Clear poison state or preflight movement is invented.
-Only the integrated gate, with the required live cells, v17 cutover and
-full FLOOR, may flip `NET_AVAILABLE`; a poison-observer merge by itself does
-not enable it.
+With **Never**, a walk with no danger request avoids danger zones and keeps the
+router's outcome and route, including origin-inside walks and destination-zone
+completion. A script's explicit crossing request is enforced against the 1%
+part-one death bound. Permitted native walks arm `WalkGuard` for food,
+protection prayer, and observed poison-cure upkeep only.
 
 `Traveller::follow` walks loc hops and fires packed OP_NPC, boats,
 gliders, webs, EssenceSession, Shantay, Al Kharid toll dialogue, and teles.

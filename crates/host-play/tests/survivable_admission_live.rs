@@ -1,5 +1,5 @@
 //! Compat v1 keeps its own sustain and legacy walk result on real content.
-//! Probability admission and live poison holds are tested in the host module.
+//! Probability admission and observed poison upkeep are tested in the host module.
 #![cfg(feature = "js")]
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

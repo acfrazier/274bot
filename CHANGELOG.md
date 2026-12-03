@@ -15,6 +15,15 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
 - Profile settings updates now write in a single SQLite transaction.
 - Navigation packs now use the V21 sectioned format. Rebake V20 packs with
   `nav-pack` before use. The separate `.navflags` file is unchanged.
+- Simplified Danger routing to **Never** and **Always** (still defaulting to
+  **Always**), removing the inactive **When survivable** menu option; saved
+  preferences from earlier releases that selected **When survivable** load as
+  **Never**.
+- Session poison tracking now starts **Clear** on each new login and updates
+  strictly from observed in-session poison hits and cures instead of carrying
+  unobserved poison across reconnects or waiting on `PoisonUnsettled`.
+- Native walks keep simple `WalkGuard` food, protection-prayer, and observed
+  poison-cure upkeep without mid-walk escape overrides or fire-chain admission.
 
 ### JavaScript scripting
 

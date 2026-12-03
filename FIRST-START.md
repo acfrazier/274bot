@@ -174,7 +174,7 @@ Next time, open the app, type your passphrase, click **Unlock vault** and click
 | The bot cannot log in and the log says "world full" | The world has no room. | A profile set to **auto** world tries the next world by itself. A profile set to one world stays there; set its world to **auto** in **Profiles**. |
 | WalkTo asks "Bake WalkTo map terrain?" | Your game files differ from the ones the package was built with. | Click **Bake now**. It runs once, takes about 15 seconds, and later starts reuse it. **Not now** keeps a map without terrain. |
 | WalkTo shows "no nav pack — run nav-pack" | The `nav` folder is missing next to the app. | Unpack the package again and keep its folders together. |
-| A bot refuses to walk, or says no bank is reachable, near dangerous monsters | Danger routing may be **Never**, or **When survivable** may reject a risky route. | Open **Nav config**. **Always** crosses without a survival check; use it only if the account can handle the monsters. Set **Never** to avoid dangerous routes by default; script requests remain subject to the 1% death bound. |
+| A bot refuses to walk, or says no bank is reachable, near dangerous monsters | Danger routing may be **Never**, or a scripted crossing may exceed the 1% death bound. | Open **Nav config**. **Always** crosses without a survival check; use it only if the account can handle the monsters. Set **Never** to avoid dangerous routes by default; script requests remain subject to the 1% death bound. |
 
 More problems are listed in [GitHub issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue)
 under the `known-issue` label.

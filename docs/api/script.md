@@ -1973,8 +1973,8 @@ Every permitted native crossing arms the walk's food guard; a compat v1 walk
 gets none. A walk-local Forbid has no danger effect. Hard
 teleport/wilderness/avoid/quest authority is never broadened.
 
-`WalkReceipt` retains `assessment: Option<Arc<RouteAssessment>>`, typed
-`refusal`, and optional passive `escape` data. `Refused` and `Aborted` map to
+`WalkReceipt` retains `assessment: Option<Arc<RouteAssessment>>` and typed
+`refusal`. `Refused` and `Aborted` map to
 `ActionError::Blocked(detail)`, never ordinary arrival. Quester/Gatherer keep
 their existing parked/blocked handling with the reason; both frontends show
 the current or last reason under **Walk risk**.
@@ -1983,7 +1983,7 @@ crossing: `blocked by danger zones: <zones>; to allow it, set Danger routing to
 Always in Nav config, or allow danger zones for this script in Script prefs`.
 `NativeActions::assess_walk(request, cx)` is compute-only: its independent
 correlated `AssessReceipt` includes the assessment and route ticks, spends no
-walk/event budget, arms no route or guard, and may run during a live escape.
+walk/event budget, and arms no route or guard.
 It can be requested without a foreground action handle; its run-owned
 compute authority does not replace or revoke the foreground walk or interaction.
 Taking it, replacing it or revoking the script run invalidates the old request.
