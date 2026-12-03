@@ -1,4 +1,149 @@
 use super::*;
+use crate::combat::risk::{
+    assess, drive_synchronously,
+    tests::{estimate, facts, fixture, input, tile},
+    timeline, RiskInput,
+};
+use nav_planner::{
+    producer,
+    router::{Leg, Route},
+    transport::TransportEdge,
+    world::NavWorld,
+};
+use std::future::ready;
+
+fn route_ceiling(
+    world: &NavWorld,
+    route: &Route,
+    context: &Estimate<'_>,
+    input: RiskInput,
+) -> (usize, Vec<Floor>) {
+    let view = producer::route_view(world, route).unwrap();
+    let assessment = assess(view, context, input);
+    let route = NetRoute {
+        path: view,
+        assessment: &assessment,
+        zones: context.zones.unwrap(),
+        wilderness: context.wilderness,
+    };
+    let path = RoutePath::new(view).unwrap();
+    let account =
+        timeline::known_poison_charge(input.poison, input.tick, context.risks.poison_unknown_v)
+            .unwrap()
+            .account_pulse();
+    drive_synchronously(async {
+        let mut work = Work::default();
+        let mut checkpoint = || ready(());
+        let clock = Clock::route(path, 5, &mut work, &mut checkpoint)
+            .await
+            .unwrap();
+        let mut model = schedule(&clock, context, route, &mut work, &mut checkpoint)
+            .await
+            .unwrap();
+        prefix_poison(&mut model, &clock, account, &mut work, &mut checkpoint)
+            .await
+            .unwrap();
+        let floors = ceiling(
+            route,
+            path,
+            &clock,
+            &model,
+            account,
+            &mut work,
+            &mut checkpoint,
+        )
+        .await
+        .unwrap();
+        (usize::from(clock.end), floors)
+    })
+}
+
+const PACED_ENTRY_HP: u8 = 6;
+
+fn wolf_ceiling() -> Option<(usize, Vec<Floor>)> {
+    let (combat, risks) = facts()?;
+    let (world, route) = fixture(&[(102, 839)], false, 113);
+    let mut condition = input(PoisonState::Clear);
+    condition.hp = PACED_ENTRY_HP;
+    Some(route_ceiling(
+        &world,
+        &route,
+        &estimate(&world, combat, risks),
+        condition,
+    ))
+}
+
+#[test]
+fn ceiling_prices_the_second_running_step_before_acquisition() {
+    let Some((_, floors)) = wolf_ceiling() else {
+        return;
+    };
+    // From x=100, only the second running step reaches the wolf's
+    // acquisition tile. Pursuit does not start until tick 1.
+    assert!(
+        matches!(floors[0], Floor::At(hp) if hp >= PACED_ENTRY_HP),
+        "the second step must make fire certain at tick 0, got {:?}",
+        floors[0]
+    );
+}
+
+#[test]
+fn ceiling_keeps_pursuit_after_the_walk_ends() {
+    let Some((end, floors)) = wolf_ceiling() else {
+        return;
+    };
+    // There are no positions left to raise the ceiling beyond the
+    // walk clock, but a pursuer can still be retained.
+    assert_eq!(floors.get(end + 1), Some(&Floor::Unbounded));
+}
+
+#[test]
+fn ceiling_covers_the_bounded_hold_on_a_poisoned_ladder() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, mut route) = fixture(&[], false, 100);
+    let at = tile(100);
+    let to = api::WorldTile { level: 1, ..at };
+    let edge = TransportEdge {
+        kind: nav_planner::transport::TransportKind::Ladder,
+        at,
+        to,
+        takeoff: None,
+        player_delta: None,
+        loc_id: 1747,
+        option: 1,
+        ticks: 3,
+        dir: None,
+        open_loc_id: None,
+        skill_req: vec![],
+        item_req: vec![],
+        consumed_req: vec![],
+        item_returns: vec![],
+        quest_req: vec![],
+        varp_req: vec![],
+        worn_req: vec![],
+        worn_all_req: vec![],
+        forbidden_held: vec![],
+        forbidden_worn: vec![],
+        members_req: false,
+        wildy_cap: None,
+        quest_gates: None,
+    };
+    route.ticks = f64::from(edge.ticks);
+    route.legs[0] = Leg::Transport {
+        edge: Box::new(edge),
+    };
+    route.dest = to;
+    let condition = input(PoisonState::Poisoned {
+        per_tick: 2,
+        last_mark: 999,
+        hit_since_mark: true,
+    });
+    let (end, floors) = route_ceiling(&world, &route, &estimate(&world, combat, risks), condition);
+    // No pursuer or walking position can cover the middle of this hold.
+    assert_eq!(floors[end / 2], Floor::Unbounded);
+}
 
 fn attack(tick: u16, hit: f64, amount: u8) -> Event {
     Event {

@@ -10,7 +10,7 @@ use nav_planner::producer;
 use nav_planner::router::{Leg, Route};
 use nav_planner::transport::TransportGraph;
 use nav_planner::world::NavWorld;
-use nav_planner::zones::{Zone, ZoneClass, ZoneKind, ZoneTable};
+use nav_planner::zones::{ThreatEnvelope, Zone, ZoneClass, ZoneKind, ZoneTable};
 use std::sync::LazyLock;
 use std::time::Instant;
 
@@ -18,7 +18,7 @@ const SCORPION: i32 = 108;
 const SPIDER: i32 = 134;
 const TRIBESMAN: i32 = 191;
 
-fn facts() -> Option<&'static (Arc<CombatTables>, RiskTables)> {
+pub(super) fn facts() -> Option<&'static (Arc<CombatTables>, RiskTables)> {
     static FACTS: LazyLock<(Arc<CombatTables>, RiskTables)> = LazyLock::new(|| {
         let combat =
             CombatTables::build(api::game_data::for_revision(ClientRevision::R289).unwrap())
@@ -29,11 +29,20 @@ fn facts() -> Option<&'static (Arc<CombatTables>, RiskTables)> {
     api::test_support::game_data_available().then(|| &*FACTS)
 }
 
-fn tile(x: i32) -> WorldTile {
+pub(super) fn tile(x: i32) -> WorldTile {
     WorldTile { x, z: 8, level: 0 }
 }
 
-fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
+pub(super) fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
+    fixture_with_envelopes(sites, linger, end, Vec::new())
+}
+
+fn fixture_with_envelopes(
+    sites: &[(i32, i32)],
+    linger: bool,
+    end: i32,
+    envelopes: Vec<ThreatEnvelope>,
+) -> (NavWorld, Route) {
     let mut graph = TransportGraph::default();
     let mut kinds = Vec::<ZoneKind>::new();
     let zones = sites
@@ -74,6 +83,8 @@ fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
             16,
             &graph.wilderness,
         )
+        .unwrap()
+        .with_threat_envelopes(envelopes)
         .unwrap(),
     );
     let world = NavWorld::from_parts(
@@ -107,7 +118,7 @@ fn fixture(sites: &[(i32, i32)], linger: bool, end: i32) -> (NavWorld, Route) {
     )
 }
 
-fn input(poison: PoisonState) -> RiskInput {
+pub(super) fn input(poison: PoisonState) -> RiskInput {
     let mut input = RiskInput::default();
     input.tick = 1_000;
     input.pos = tile(100);
@@ -126,7 +137,7 @@ fn input(poison: PoisonState) -> RiskInput {
     input
 }
 
-fn estimate<'a>(
+pub(super) fn estimate<'a>(
     world: &'a NavWorld,
     combat: &'a CombatTables,
     risks: &'a RiskTables,
@@ -259,6 +270,41 @@ fn a_retreat_inside_the_threat_mask_is_not_a_way_out_before_acquisition() {
         assert_eq!(risk.fire_floor, Some(i32::MAX), "position {here:?}");
         assert_eq!(risk.eat_floor, i32::MAX, "position {here:?}");
     }
+}
+
+#[test]
+fn retreat_prices_a_crossed_mask_before_its_acquisition_index() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    // The first wolf can acquire at x=103 without having an attack tile
+    // there. Its mask clips the earlier approach at x=101 and meets the
+    // path again at x=106. The second wolf makes standing or going
+    // forward unsafe, so the only safe stop is the retreat to x=100.
+    let mask = |zone, min_x, max_x, bits| ThreatEnvelope {
+        zone,
+        min_x,
+        min_z: tile(min_x).z,
+        max_x,
+        max_z: tile(max_x).z,
+        words: Box::new([bits]),
+    };
+    let (world, route) = fixture_with_envelopes(
+        &[(103, 839), (102, 839)],
+        false,
+        106,
+        vec![mask(0, 101, 106, 0b100001), mask(1, 102, 106, 0b11111)],
+    );
+    let context = estimate(&world, combat, risks);
+    let assessment = assess(
+        producer::route_view(&world, &route).unwrap(),
+        &context,
+        input(PoisonState::Clear),
+    );
+    let risk = observe_walk(&world, &route, &assessment, tile(103), 0, combat).unwrap();
+    // From the second paced step (x=105), five tiles and launch lag
+    // cost ten ticks: three 3-damage hits per wolf, plus a 3-HP reserve.
+    assert_eq!(risk.fire_floor, Some(21));
 }
 
 #[test]
