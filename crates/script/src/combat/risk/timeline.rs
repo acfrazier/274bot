@@ -156,7 +156,7 @@ pub(super) fn attack_duration(kind: &KindRisk) -> Result<i32, UnknownWhy> {
         .ok_or(UnknownWhy::Overflow)
 }
 
-fn kind_attack(
+pub(super) fn kind_attack(
     row: &ZoneInterval,
     input: &RiskInput,
     risks: &RiskTables,

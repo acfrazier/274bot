@@ -33,7 +33,7 @@ const PRAYER_STABLE_TICKS: usize = 3;
 const POISON_DRAIN: &str = "~stat_drain hitpoints 12 0";
 const POISON_SEED: &str = "~poison 27";
 const FIRE_HP_BASE: i32 = 40;
-const FIRE_HP: i32 = 14;
+const FIRE_HP: i32 = 24;
 const SENTRY_ID: i32 = 96;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +60,7 @@ impl Case {
                 "setstat defence 1",
                 "setstat prayer 1",
                 "setstat hitpoints 40",
-                "~stat_drain hitpoints 26 0",
+                "~stat_drain hitpoints 16 0",
             ],
             Self::Protect => &[
                 "setstat attack 1",
@@ -334,19 +334,19 @@ fn npc_fixture(
 }
 
 fn fire_crossing(world: &nav_planner::world::NavWorld) -> Fixture {
-    // Start in the desert wolves' priced pursuit envelope, outside their
-    // five-tile wander plus one-tile hunt reach (Npc.ts:702-710,993-1019).
-    // Only two wolves can acquire along the four-step diagonal. At three
-    // damage per wolf every four ticks (R289 desert_wolf; npc_combat_melee.rs2:
-    // 2-8,27-39), two attacks apiece still leave the seeded 14 HP alive.
+    // Start outside acquisition; the first diagonal step enters it. The
+    // seven-step leg reaches beyond all three wolves' attack masks and
+    // spawn tethers (Npc.ts:652-669). The seeded 24 HP covers two volleys
+    // from all three wolves at 3 damage per wolf every four ticks
+    // (R289 desert_wolf; npc_combat_melee.rs2:2-8,27-39).
     let origin = WorldTile {
-        x: 3319,
-        z: 3062,
+        x: 3325,
+        z: 3053,
         level: 0,
     };
     let destination = WorldTile {
-        x: 3315,
-        z: 3058,
+        x: 3332,
+        z: 3046,
         ..origin
     };
     let spawn = WorldTile {

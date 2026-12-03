@@ -8,6 +8,7 @@
 //! zone's risk facts come from its facade kind view (`ZoneKindView`) and the
 //! NPC-keyed [`RiskTables`]; no kind-row order or pack index reaches here.
 mod facts;
+mod fire;
 mod geometry;
 mod input;
 pub mod odds;
@@ -22,6 +23,9 @@ use api::condition::PoisonState;
 use api::WorldTile;
 pub(crate) use facts::poison_unknown_v_rows;
 pub use facts::*;
+pub use fire::{
+    fire_candidate, fire_candidate_cooperative, FireBounds, FireCandidate, FIRE_WORK_BUDGET,
+};
 /// Return the process-local build count for risk-table test assertions.
 #[cfg(feature = "test-hooks")]
 pub fn risk_table_build_count_for_test() -> usize {
@@ -103,7 +107,8 @@ pub fn assessment_heap_bounds() -> Option<RiskHeapBounds> {
     Some(RiskHeapBounds {
         peak_bytes: retained_bytes
             .checked_add(supplies::SCRATCH_HEAP_BYTES)?
-            .checked_add(poison::SCRATCH_HEAP_BYTES)?,
+            .checked_add(poison::SCRATCH_HEAP_BYTES)?
+            .checked_add(fire::SCRATCH_HEAP_BYTES)?,
         retained_bytes,
     })
 }
@@ -402,6 +407,9 @@ pub struct RouteAssessment {
     pub volley: u8,
     /// Conservative probability of death with the carried food guard.
     pub bound: f64,
+    /// Upper bounds under armed accounting only. `bound` keeps its independent meaning.
+    pub fire: Option<f64>,
+    pub death_before_fire: Option<f64>,
     pub poison: PoisonReceipt,
     /// How unknown poison affected the admission bound, if it was relevant.
     pub poison_test: PoisonTest,

@@ -1,5 +1,7 @@
 //! Allocation-free runtime wake and net-risk floor for an already admitted walk.
 use super::consts::{LAG, PACE_AHEAD, TOPUP_WINDOW};
+use super::fire::{paced_floor, Floor};
+use super::odds::{self, Event, EventKind, HitChance};
 use super::{CrossingGeom, KindRisk, RouteAssessment, RoutePath, Style, UnknownKind, ZoneInterval};
 use crate::combat::arbiter;
 use crate::combat::frame::Frame;
@@ -182,6 +184,27 @@ impl NetCost {
         self.damage.saturating_add(self.margin.max(2))
     }
 
+    fn floor(self, hp_max: u8) -> i32 {
+        if self.damage == i32::MAX {
+            return i32::MAX;
+        }
+        // This corridor uses the sum of raw maximum hits, one poison
+        // envelope and the W2 launch reserve. Their point masses commute.
+        // Keep one capped event rather than allocating a list of maxima.
+        let damage = self.fire().saturating_sub(1).min(i32::from(hp_max)) as u8;
+        odds::escape_floor(
+            &[Event {
+                tick: 0,
+                kind: EventKind::Certain,
+                amount: damage,
+                hit: HitChance::ceil_from(0.0),
+            }],
+            hp_max,
+            super::consts::DEATH_BOUND,
+        )
+        .map_or(i32::MAX, i32::from)
+    }
+
     fn without_current_poison(self, poison_fire: i32) -> i32 {
         if self.damage == i32::MAX || poison_fire < 0 {
             i32::MAX
@@ -219,17 +242,24 @@ impl PositionClock {
 
 struct Work {
     remaining: usize,
+    exhausted: bool,
 }
 
 impl Work {
     const fn new() -> Self {
+        Self::limited(RUNTIME_WORK_BUDGET)
+    }
+
+    const fn limited(remaining: usize) -> Self {
         Self {
-            remaining: RUNTIME_WORK_BUDGET,
+            remaining,
+            exhausted: false,
         }
     }
 
     fn charge(&mut self) -> bool {
         if self.remaining == 0 {
+            self.exhausted = true;
             false
         } else {
             self.remaining -= 1;
@@ -335,6 +365,11 @@ pub(crate) fn evaluate(
 
     let mut fire_floor = None;
     let mut eat_floor = 0;
+    let max_hp = u8::try_from(arbiter::stat(frame, 3).1)
+        .ok()
+        .filter(|hp| *hp != 0)
+        .or_else(|| route.map(|route| route.assessment.input.hp_max))
+        .unwrap_or(0);
     match route.zip(cursor) {
         Some((route, cursor)) => {
             let corridor = Corridor {
@@ -369,8 +404,8 @@ pub(crate) fn evaluate(
                 if !risky {
                     continue;
                 }
-                let cost = minimum_candidate(&corridor, index, clock, &mut work);
-                fire = Some(fire.unwrap_or(0).max(cost.fire()));
+                let cost = minimum_candidate(&corridor, index, clock, false, &mut work);
+                fire = Some(fire.unwrap_or(0).max(cost.floor(max_hp)));
             }
             fire_floor = fire;
 
@@ -388,7 +423,7 @@ pub(crate) fn evaluate(
                 {
                     continue;
                 }
-                let cost = minimum_candidate(&corridor, index, clock, &mut work);
+                let cost = minimum_candidate(&corridor, index, clock, false, &mut work);
                 eat_floor = eat_floor.max(
                     cost.without_current_poison(poison_fire)
                         .saturating_add(cost.margin.max(2))
@@ -401,7 +436,13 @@ pub(crate) fn evaluate(
                 fire_floor = Some(i32::MAX);
                 eat_floor = i32::MAX;
             } else if poison_fire > 0 {
-                fire_floor = Some(poison_fire.saturating_add(2));
+                fire_floor = Some(
+                    NetCost {
+                        damage: poison_fire,
+                        margin: 2,
+                    }
+                    .floor(max_hp),
+                );
             }
         }
     }
@@ -412,6 +453,71 @@ pub(crate) fn evaluate(
         top_up,
         pre_raise,
     })
+}
+
+/// A state class on the retained walk, before any live pursuit can be
+/// present. The caller accounts for every possible pursuit and queued launch
+/// separately. Only a forward subpath of this leg (or staying put) has an
+/// execution certificate: the router proved no reverse or cross-hop move.
+pub(super) fn planned_floor(
+    route: NetRoute<'_>,
+    leg: u8,
+    tiles: &[WorldTile],
+    first: usize,
+    index: u16,
+    poison: u8,
+    budget: &mut super::fire::Work,
+) -> Result<Floor, super::UnknownWhy> {
+    let limit = budget.remaining().min(RUNTIME_WORK_BUDGET);
+    let mut work = Work::limited(limit);
+    let cursor = FootCursor {
+        index,
+        leg,
+        start: first,
+        end: first + tiles.len(),
+        tiles,
+    };
+    let live = LiveRows {
+        rows: [LiveRisk::EMPTY; 4],
+        len: 0,
+        global_unknown: false,
+    };
+    let corridor = Corridor {
+        route,
+        cursor,
+        rejoin: None,
+        live: &live,
+        protection: Protection {
+            active: None,
+            points: 0,
+        },
+        poison_fire: i32::from(poison),
+        pending_damage: Some(0),
+    };
+    let end = (usize::from(index) + usize::from(PACE_AHEAD)).min(cursor.end - 1) as u16;
+    let floor = paced_floor((index..=end).map(|position| {
+        if !work.charge() {
+            return Floor::Unbounded;
+        }
+        let clock = PositionClock::projected(usize::from(index), usize::from(position), 0);
+        let active = (position == index && poison != 0)
+            || risk_at(&corridor, position, clock.leaves(), &mut work).unwrap_or(true);
+        if !active {
+            Floor::Dormant
+        } else {
+            let cost = minimum_candidate(&corridor, position, clock, true, &mut work);
+            if cost.damage == i32::MAX {
+                Floor::Unbounded
+            } else {
+                Floor::At(cost.floor(route.assessment.input.hp_max) as u8)
+            }
+        }
+    }));
+    budget.charge(limit - work.remaining)?;
+    if work.exhausted {
+        return Err(super::UnknownWhy::Overflow);
+    }
+    Ok(floor)
 }
 
 fn valid_route(route: NetRoute<'_>) -> Option<RoutePath<'_>> {
@@ -552,6 +658,24 @@ fn plan_risk_at(
         }
     }
     Some(false)
+}
+
+/// A non-foot phase has no corridor certificate if its observed tile could
+/// acquire a new row or stay within an already retained threat mask.
+pub(super) fn continues_exposure(
+    route: NetRoute<'_>,
+    tile: WorldTile,
+    budget: &mut super::fire::Work,
+) -> Result<bool, super::UnknownWhy> {
+    let limit = budget.remaining().min(RUNTIME_WORK_BUDGET);
+    let mut work = Work::limited(limit);
+    let exposed = acquisition_at(route, tile, &mut work) != Some(false)
+        || plan_risk_at(route, tile, None, &mut work) != Some(false);
+    budget.charge(limit - work.remaining)?;
+    if work.exhausted {
+        return Err(super::UnknownWhy::Overflow);
+    }
+    Ok(exposed)
 }
 
 fn approaching_crossings<'a>(
@@ -763,17 +887,13 @@ fn endpoint_safe(
         ..
     } = *corridor;
     let index = usize::from(endpoint);
-    if index < cursor.start || index >= cursor.end || live.global_unknown {
+    if !work.charge() || index < cursor.start || index >= cursor.end || live.global_unknown {
         return false;
     }
     let tile = cursor.tile(endpoint);
-    if plan_risk_at(
-        route,
-        tile,
-        corridor.rejoin.is_none().then_some(endpoint),
-        work,
-    ) != Some(false)
-    {
+    // The attack clock does not release an acquired pursuer. A route tile
+    // visited before acquisition is no safer on retreat than on a rejoin.
+    if plan_risk_at(route, tile, None, work) != Some(false) {
         return false;
     }
     let total_elapsed = clock.leaves().saturating_add(movement).saturating_add(LAG);
@@ -787,11 +907,15 @@ fn minimum_candidate(
     corridor: &Corridor<'_>,
     start: u16,
     clock: PositionClock,
+    forward_only: bool,
     work: &mut Work,
 ) -> NetCost {
     let Corridor { route, cursor, .. } = *corridor;
     let mut best = None;
     let mut consider = |endpoint: u16, work: &mut Work| {
+        if forward_only && endpoint < start {
+            return false;
+        }
         let distance = usize::from(start.abs_diff(endpoint));
         let movement = super::walk_ticks(distance)
             .unwrap_or(i32::MAX)
@@ -885,7 +1009,7 @@ fn candidate_cost(
         if !work.charge() {
             return NetCost::UNBOUNDED;
         }
-        let (first, last) = if corridor.rejoin.is_some() {
+        let (first, last) = if corridor.rejoin.is_some() || attack_at(row, start) {
             (lo, hi)
         } else {
             (lo.max(row.a.max(row.e)), hi.min(row.b).min(row.f))
@@ -1225,6 +1349,8 @@ mod bench {
             hp_after: 99,
             volley: 0,
             bound: 0.0,
+            fire: None,
+            death_before_fire: None,
             poison: Default::default(),
             poison_test: super::super::PoisonTest::NotNeeded,
             input: super::super::RiskInput::default(),
@@ -1274,8 +1400,13 @@ mod bench {
         let started = Instant::now();
         for _ in 0..1_000 {
             let mut work = Work::new();
-            let cost =
-                minimum_candidate(&corridor, cursor.index, PositionClock::default(), &mut work);
+            let cost = minimum_candidate(
+                &corridor,
+                cursor.index,
+                PositionClock::default(),
+                false,
+                &mut work,
+            );
             checksum = checksum.wrapping_add(cost.fire());
         }
         eprintln!(

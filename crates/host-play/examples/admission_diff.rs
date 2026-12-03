@@ -1,4 +1,4 @@
-//! Compare held and activated danger decisions on the revision-289 pack in BOT_NAV_PACK.
+//! Compare held admission and the WF candidate on the revision-289 pack in BOT_NAV_PACK.
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use api::{
@@ -18,7 +18,7 @@ use nav_planner::{
 };
 use script::combat::{
     guard::shared_tables,
-    risk::{RouteAssessment, SupplyNeed, Verdict},
+    risk::{FireCandidate, RouteAssessment, SupplyNeed, Verdict, FIRE_WORK_BUDGET},
     tables::{CombatStat, FoodFact},
     CombatTables,
 };
@@ -196,6 +196,14 @@ impl Mode {
             Self::RequestedMiddle => (WhenSurvivable, false, true),
         };
         level.decide_with_net(Default::default(), Default::default(), request, net)
+    }
+
+    fn wf_lane(self) -> Option<usize> {
+        match self {
+            Self::ActiveNever | Self::ActiveMiddle => Some(0),
+            Self::RequestedNever | Self::RequestedMiddle => Some(1),
+            _ => None,
+        }
     }
 }
 
@@ -536,6 +544,61 @@ impl Classes {
     }
 }
 
+#[derive(Default)]
+struct WfComparison {
+    class_b: [Vec<String>; 2],
+    q1_full_exact_a: [bool; 2],
+    q1_replacement_safe: [bool; 2],
+}
+
+impl WfComparison {
+    const MIDDLE: [Mode; 2] = [Mode::ActiveMiddle, Mode::RequestedMiddle];
+
+    fn record(&mut self, row: &str, mode: Mode, rated: &Rated, candidate: FireCandidate) -> bool {
+        let bounds = candidate.bounds;
+        let fire = bounds.map(|bound| bound.fire);
+        let death = bounds.map(|bound| bound.death_before_fire);
+        let sum = bounds.map(|bound| bound.sum);
+        let part1_admitted = rated.refusal.is_none();
+        let admitted = candidate.verdict == Verdict::Survivable;
+        println!(
+            "  WF {row} {}: same geometry; part1={:?} bound={:e} admitted={part1_admitted}; fire={fire:?} death_before_fire={death:?} sum={sum:?} verdict={:?} admitted={admitted} visits={}/{} scratch_peak_bytes={}",
+            mode.name(),
+            rated.assessment.verdict,
+            rated.assessment.bound,
+            candidate.verdict,
+            candidate.visits,
+            FIRE_WORK_BUDGET,
+            candidate.scratch_peak_bytes,
+        );
+        if part1_admitted && !admitted {
+            let lane = mode
+                .wf_lane()
+                .expect("only dispatch-eligible modes are compared");
+            self.class_b[lane].push(format!("{row}: {} -> {:?}", mode.name(), candidate.verdict));
+        }
+        admitted
+    }
+
+    fn report(&self) {
+        for (i, lane) in ["active", "requested"].into_iter().enumerate() {
+            let full = self.q1_full_exact_a[i];
+            let replacement = self.q1_replacement_safe[i];
+            println!(
+                "WF candidate Q1 {lane}: full_exact_A={full} replacement_survivable_with_sapphire_and_k<=27={replacement} proceed={}",
+                full && replacement,
+            );
+            println!(
+                "WF candidate Class B {lane}: count={}",
+                self.class_b[i].len()
+            );
+            for row in &self.class_b[i] {
+                println!("  WF B {lane} {row}");
+            }
+        }
+    }
+}
+
 fn print_cell_watches(out: &Rated, back: &Observation) {
     let Ok(back) = back else {
         return;
@@ -598,7 +661,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bank_targets: &bank_targets,
         lobster,
     };
-    println!("pack={} selected_revision={} NET_AVAILABLE={NET_AVAILABLE}; summed part-1 model (WF not evaluated)", path.display(), selected.revision());
+    println!("pack={} selected_revision={} NET_AVAILABLE={NET_AVAILABLE}; held part-1 admission and comparison-only WF candidate (no admission change)", path.display(), selected.revision());
     println!(
         "Q1 bank First ({} eligible): {:?}",
         eligible.len(),
@@ -609,6 +672,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let setup = start.elapsed();
     let mut classes = Classes::default();
+    let mut wf = WfComparison::default();
     let mut full_q1_a = false;
     let mut replacement_q1_safe = false;
     for loadout in [FULL, REPLACEMENT] {
@@ -622,6 +686,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let start = Instant::now();
             let row = format!("{}/{}", query.label, loadout.name);
             println!("{row} {:?} -> {:?}", query.from, query.to);
+            let mut wf_admitted = [false; Mode::ALL.len()];
             let matrix = Mode::ALL.map(|mode| {
                 let decision = mode.decision();
                 let start = Instant::now();
@@ -631,6 +696,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match &observation {
                     Ok(rated) => print_rated(&label, rated),
                     Err(error) => println!("  {label}: {error:?}"),
+                }
+                if mode.wf_lane().is_some() {
+                    match &observation {
+                        Ok(rated) => {
+                            let candidate =
+                                admission::fire_candidate(&rated.route, &world, &rated.assessment);
+                            wf_admitted[mode as usize] = wf.record(&row, mode, rated, candidate);
+                        }
+                        Err(error) => println!(
+                            "  WF {row} {}: no same-route comparison ({error:?})",
+                            mode.name()
+                        ),
+                    }
                 }
                 observation
             });
@@ -653,6 +731,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let Some(rated) = &provisioned {
                 print_rated("active WhenSurvivable after concrete provisioning", rated);
+                let candidate = admission::fire_candidate(&rated.route, &world, &rated.assessment);
+                let label = format!(
+                    "{row} provisioned k={}",
+                    rated.assessment.input.food_counts[0]
+                );
+                // Active and requested WhenSurvivable have the same grant and
+                // part-1 enforcement. Price the concretely re-assessed route once.
+                for mode in WfComparison::MIDDLE {
+                    wf.record(&label, mode, rated, candidate);
+                }
                 if middle.is_some_and(|base| base.route != rated.route) {
                     println!("    provisioned route: {:?}", rated.route);
                     print_crossings(rated, &world, &combat)?;
@@ -692,6 +780,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let k = seeded.assessment.input.food_counts[0];
                             replacement_q1_safe = k <= CELL_FOOD_CAP;
                             set_food(&mut state, lobster.item_id, k);
+                            let candidate = admission::fire_candidate(
+                                &seeded.route,
+                                &world,
+                                &seeded.assessment,
+                            );
+                            let label = format!("{row} replacement k={k} with sapphire");
+                            for (lane, mode) in WfComparison::MIDDLE.into_iter().enumerate() {
+                                let admitted = wf.record(&label, mode, seeded, candidate);
+                                wf.q1_replacement_safe[lane] = k <= CELL_FOOD_CAP && admitted;
+                            }
                             let actual_return =
                                 Query::od("return from winning bank", seeded.route.dest, RESET);
                             let back = probe.check(actual_return, loadout, &state, decision);
@@ -708,6 +806,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 } else {
                     full_q1_a = matches!(held, Err(RouteError::NoPath)) && actual_safe.is_some();
+                    for (lane, mode) in WfComparison::MIDDLE.into_iter().enumerate() {
+                        wf.q1_full_exact_a[lane] =
+                            matches!(held, Err(RouteError::NoPath)) && wf_admitted[mode as usize];
+                    }
                 }
             }
             println!("  {row} elapsed_us={}", start.elapsed().as_micros());
@@ -724,6 +826,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "Q1 full_exact_A={full_q1_a} replacement_survivable_with_sapphire={replacement_q1_safe}"
     );
+    wf.report();
     let elapsed = start.elapsed();
     println!(
         "Timing: setup_ms={:.3} matrix_ms={:.3} elapsed_ms={:.3}",

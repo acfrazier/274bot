@@ -1951,6 +1951,8 @@ mod operate_receipt_tests {
             hp_after: 10,
             volley: 0,
             bound: 0.0,
+            fire: None,
+            death_before_fire: None,
             poison: Default::default(),
             poison_test: PoisonTest::NotNeeded,
             input: RiskInput::default(),
