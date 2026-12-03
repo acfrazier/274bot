@@ -3,7 +3,7 @@
 Request: `BAKED-REACH-1023`, BR0. Status: accepted integration contract.
 
 This document records the reachability format and runtime ownership rules.
-Version 20 adds baked mobile threat masks. `nav_planner::pack::FORMAT_ID` names the current format.
+`nav_planner::pack::FORMAT_ID` names the current format, `274V21`.
 ADR 0019 removed file-identity fields and manifest bindings in `274V19`. `nav-bake` is a local
 tooling producer. Product builds stage pre-generated payloads from
 `target/local-data/nav/<revision>/`; they do not run the baker or publish a
@@ -17,19 +17,21 @@ Main's acceptance are part of this contract.
 ## Wire rules
 
 All integers are little-endian unless the pack format specifies otherwise.
-Every length counts bytes. Every count counts records. Offsets are relative to
-the start of the section payload, not to its length prefix or the file.
-No implicit padding is permitted. Reserved bytes must be zero.
+Every length counts bytes. Every count counts records. Reach directory offsets
+are relative to the start of their section body, not to the file. Within each
+body, no implicit padding is permitted. Reserved bytes must be zero.
 
-Keep the existing body through the zone section in its existing order.
-`nav_planner::pack::VERSION` names the whole-world version byte; `FORMAT_ID` names its format.
-Append these fields in exactly this order:
+The [V21 pack table](../api/nav.md) gives each section's file offset and length.
+There is no length prefix in the reach section body. The baker writes these
+sections after `THRT`, in this order:
 
-1. Multiway keys: `u32 count`, followed by `count` sorted unique `u32` keys.
-2. Labels: `u32 byte_length`, followed by the labels payload.
-3. Graph: `u32 byte_length`, followed by the graph payload.
-4. Placements: `u32 byte_length`, followed by the placements payload.
-5. Stands: `u32 byte_length`, followed by the stands payload.
+| ID | Payload |
+| --- | --- |
+| `MWAY` | `u32` count followed by that many sorted unique `u32` keys |
+| `RLAB` | Labels |
+| `RGRA` | Graph |
+| `RPLC` | Placements |
+| `RSTD` | Stands |
 
 All coordinate keys use `level << 28 | x << 14 | z`, including the S3
 multiway keys (`x = zx`, `z = zz`) and the packed game tiles below.
@@ -42,7 +44,7 @@ S3's older document calls the multiway field v17. The current combined format in
 
 **Mobile threat masks.**
 
-The zone section ends with a `u32` threat-record count, after the stationary shapes.
+The separate `THRT` section starts with a `u32` threat-record count.
 Each record stores a zone index (`u16`), four inclusive bounds (`i32`), a word count (`u32`), and mask words (`u64`).
 The bound order is `min_x`, `min_z`, `max_x`, `max_z`.
 Bits use row-major order, with x changing fastest. Unused final-word bits are zero.

@@ -124,46 +124,82 @@ stored in the pack and do not authenticate the source tree. Product builds
 stage local payloads without rebaking them. Re-run nav-pack after a content
 change.
 
-The pack serializes the whole-world `WorldCollision` (four planes, packed
-9-bit walk per tile: `u8` face + `SQ_BLOCKED`, row-major z-then-x) plus
-the derived `TransportGraph`. Magic `b"274V"`, version byte **20**. Each
-edge's reusable `item_req` remains a held-item gate; v15 added count-prefixed
-`(id, count)` `consumed_req` and `item_returns` vectors after it. Version 16
-added a count-prefixed `worn_all_req` ID vector after the existing any-of
-`worn_req`; every listed item must be equipped at traversal time. It also
-stores an optional exact `takeoff` tile after quest gates and before approach
-geometry. Version 17 appends count-prefixed `forbidden_held` and
-`forbidden_worn` ID vectors after `worn_all_req`: content-derived absence
-gates (see "Content exclusions at entrances" below). `at` remains the loc/NPC
-interaction anchor and `to` remains the final landing. An absent takeoff
-preserves legacy radius/footprint admission; an exact takeoff admits only
-that stand, on the same valid game plane as `at`, and must pass the edge's
-standable/footprint admission predicate. Travellers walk to that planned tile
-before interacting and never send from a nearby substitute. Requirement
-counts (`item_req`, `consumed_req`, `item_returns`) must be positive — the
-bake rejects non-positive counts — and returned items require consumed
-resources.
-Version 20 keeps typed per-edge quest-stage gates and the content-derived
-bank-stand table after the edges. Version 19 removed quest-family digests and
-extractor schema. The pack keeps per-edge `members_req`, a per-edge wilderness
-teleport cap, a wilderness-level formula after the banks, and the content-derived
-zone table. V13's approach geometry follows the takeoff tag. It uses tag `0`
-(absent) or tag `1` followed by `width:u8`, `length:u8`, and
-`blocked_sides:u8` (a rotated four-bit mask).
-Ladder/Stairs/AgilityShortcut/SpiritTree edges use it; an exact takeoff still
-honors that geometry. Legacy edges without takeoff retain prior
-Door/NPC/teleport admission. Zone data includes stable kind identities/labels,
-NPC/hazard rows, curated groups, carves and shaped masks. A shape row stores a
-zone index u16, north extent u8, and row-major u64 cell mask; the shaped NPC's
-`r` byte stores its east extent.
-Thus shaped bounds up to 8×8 remain self-describing. Decoding any v20 pack
-installs `Some(ZoneTable)`, even when its row counts are zero; legacy grids
-and synthetic in-memory graphs use `zones: None`. After the zone table the
-pack stores sorted unique multiway keys and the reachability atlas. Older
-incompatible versions return `BadVersion`. The decoder rebuilds the zone spatial
-index. Raw `u32` flags stay off the pack wire.
-The optional `274F` sidecar holds raw flags for collision paint. A separate
-`274R` sidecar carries the paint-reach bitset.
+The V21 pack (`274V21`) stores whole-world collision and the derived
+`TransportGraph` in named sections. All integers are little-endian.
+
+```text
+header (16 bytes): b"274V", u8 version = 21, 3 zero bytes, u32 section_count, 4 zero bytes
+entry (24 bytes):  id[4], u16 section_version, u16 flags, u64 offset, u64 length
+```
+
+The header precedes 1–64 entries. Each ID is unique and uses four uppercase
+ASCII letters or digits. Offsets are absolute byte offsets. Only flag bit 0
+(`REQUIRED`) is defined. Entries follow file order. Each body starts at the
+next 8-byte boundary after the table or previous body. Padding bytes are zero.
+The last body ends at EOF. The table stores no payload hash.
+
+| Sections | Contents |
+| --- | --- |
+| `GEOM`, `WALK`, `BLKD` | Geometry and four collision planes. Each tile uses a `u8` walk-face byte and one `SQ_BLOCKED` bit, in row-major z-then-x order. |
+| `REQS`, `EDGE` | Shared requirement sets and edge bodies, with separate ordered transport and teleport rows. |
+| `BANK`, `WILD` | Content-derived bank stands and the wilderness-level formula. |
+| `ZONE`, `THRT` | Zone kinds, rows, groups, carves and shapes in `ZONE`. Mobile threat masks are in `THRT`. Both sections are required, even when empty. |
+| `MWAY`, `RLAB`, `RGRA`, `RPLC`, `RSTD` | Sorted unique multiway keys and the [reachability atlas](../dev/baked-reachability.md#wire-rules). |
+
+The baker writes these sections in the listed order, all with section version 1.
+The reader validates the table before decoding any body. It rejects missing
+required sections, unsupported versions of known sections, and unknown sections
+with the `REQUIRED` flag. It skips unknown optional bodies. Each known decoder
+must consume exactly the listed length. Trailing bytes are an error.
+
+`REQS` starts with a `u16` kind count. Each kind declares a length-prefixed ASCII
+name, a `u8` word count (0–8), one `u8` type per word, and a `u8` list type.
+A `u32` string count follows, with each UTF-8 string prefixed by its `u16` byte
+length. The `u32` term count precedes terms with a `u8` kind index, the declared
+32-bit words, and a list if declared. Word type 0 is `i32`. Type 1 is a `u32`
+string index. List type 0 is absent. Type 1 is a `u16` count followed by `i32`
+values. The final `u32` set count precedes `(u32 first_term, u16 count)` runs
+into the term array. Set 0 is empty.
+
+The registered kinds are:
+
+- Two integer words: `skill_min`, `held_min`, `consumes`, `returns`, `varp_min`.
+- One integer word: `wildy_max`. No words or list: `members`.
+- No words and an integer list: `worn_any`, `worn_all`, `absent_held`, `absent_worn`.
+- One string word: `journal_complete`, `quest_complete`.
+- Quest and signal string words, then integer bound flags, minimum and maximum:
+  `quest_window` and `quest_window_or_complete`.
+
+Kind indexes are local to the section. The reader rejects unknown names and
+word or list shapes that do not match the registered name. Held, consumed, and
+returned item counts must be positive. Item returns require a consumed item.
+
+`EDGE` starts with a `u16` attribute count and declarations of
+`(u8 name_len, ASCII name bytes, u8 word_count)`. An attribute may use 0–6
+`i32` words. The reader accepts only registered names and widths. The `u32`
+body count precedes bodies with a `u8` kind, `at` and `to` tiles (three `i32`
+values each), `i32` loc ID, option and ticks, and a `u8` attribute count.
+Each attribute uses a `u8` declaration index followed by its words. A `u32`
+count precedes each row array, ordinary transports first and teleports second.
+Each row is `(u32 body_index, u32 requirement_set_index)`. The reader expands
+the rows in producer order.
+
+`at` is the interaction anchor. `to` is the landing tile. An absent `takeoff`
+attribute preserves radius or footprint admission. An exact takeoff must be
+on the same valid game plane as `at` and pass standability and footprint checks.
+Travellers use that tile, not a nearby substitute. The `approach` attribute
+stores width, length, and a rotated four-bit blocked-side mask for Ladder,
+Stairs, AgilityShortcut, or SpiritTree edges. Exact takeoffs honor it too.
+
+Each `ZONE` shape row stores a `u16` zone index, a `u8` north extent, and a
+row-major `u64` cell mask. The shaped NPC's `r` byte stores its east extent.
+The reader rebuilds the zone spatial index and installs `Some(ZoneTable)` even
+when its row counts are zero. Legacy grids and synthetic in-memory graphs
+can use `zones: None`.
+
+`nav-pack --sections PACK` prints each section's SHA-256 without adding hashes
+to the pack. The separate `.navflags` (`274F`) sidecar holds raw `u32` flags for
+collision paint. The separate `274R` sidecar carries the paint-reach bitset.
 
 Stationary ranged hunters with content `check_vis=lineofsight` retain their
 range-derived bounds. The bake carves their permanent occlusion from the spawn.
@@ -220,13 +256,14 @@ the land route around the back available; unknown or lower combat is refused
 there. Rebake packs to obtain these carves; runtime routing does not require
 the raw flags sidecar.
 
-v14 introduced bit `0x80` in the existing edge-kind byte for player-relative
-Ladder/Stairs landings, including supported gangplank Cross edges encoded as
-Ladder; v20 retains this encoding. The remaining kind value keeps its kind.
-A flagged edge stores the canonical loc-anchor-derived `to`; decoding recovers
-`player_delta = to - at`. The flag is invalid on other kinds. Absolute
-landings do not set it.
-`decode` accepts only the current `nav_planner::pack::VERSION`. Older incompatible packs return `BadVersion`.
+The zero-word `player_relative` attribute marks Ladder or Stairs landings.
+This includes supported gangplank Cross edges encoded as Ladder. The body
+stores the canonical loc-anchor-derived `to`, so decoding recovers
+`player_delta = to - at`. Other kinds cannot use this attribute. Absolute
+landings omit it.
+
+`decode` accepts only V21 whole-world packs. Older packs return `BadVersion`.
+Rebake them with `nav-pack`.
 The `274N` grid decoder (`decode_grid`) stays for old boolean-walk files.
 
 The local producer writes the current pack and its feature sidecars from local
@@ -469,8 +506,8 @@ The door interpreter distinguishes passability from NPC side effects.
 analysis establishes the same crossing. That proc selects Black Knights and
 starts their attack; it does not change the crossing condition or player
 landing. Unsupported calls and control flow remain outside the derived edge.
-The v20 edge format has no danger-side-effect field. This exception adds no
-danger metadata and does not claim that the crossing is safe.
+Edge rows carry no danger-side-effect field. This exception adds no danger
+metadata and does not claim that the crossing is safe.
 
 Paired gate entrances can carry existing `QuestGate::Window` conditions for
 unambiguous selected quest signals. Each NPC-state alternative must prove the
@@ -584,11 +621,8 @@ the approach side of the loc's row or column can count as crossed before the
 door opens, so callers must not relax it for door hops. Diagonal doors keep
 their separate content-derived geometry.
 
-The corrected straight-door geometry adds no door-specific wire fields. The
-v20 pack retains the v12 zone table, resource-accounting vectors, exclusion
-vectors, multiway key list, and reachability atlas. Local payloads reflect the
-content used for their bake. Re-run `nav-pack` after content changes; product
-builds do not automatically rebake.
+The corrected straight-door geometry adds no door-specific wire fields.
+Re-run `nav-pack` after content changes. Product builds do not rebake packs.
 
 ### Quest-stage gates (`nav_planner::quest_gates`)
 
@@ -1116,8 +1150,8 @@ magic attack and refuse it while the player was in combat within 8 ticks and
 table. Overlapping shared-attacker intervals of at most 8 ticks form one
 cluster, across NPC kinds, only where every relevant tile widened by reach
 is outside the multiway table. The cluster uses the smallest interval and
-strongest maximum hit and hit chance. V20 acquisition and attack exposure
-remain separate: `threat_contains` and `attack_first` still govern damage.
+strongest maximum hit and hit chance. Acquisition and attack exposure remain
+separate: `threat_contains` and `attack_first` still govern damage.
 For on-hit combat-variable writers such as shades, every slot rolls damage.
 An NPC death can clear the player's combat tick. A cluster of `k` NPCs adds
 up to `k - 1` immediate attacks for recoil deaths, plus one for each retained

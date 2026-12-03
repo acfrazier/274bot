@@ -85,8 +85,8 @@ pub struct TransportEdge {
     /// admission for existing transports.
     pub takeoff: Option<WorldTile>,
     /// Content `movecoord(coord, ...)` displacement from the actual operable
-    /// takeoff stand. `None` is an absolute landing. Packed in the kind byte's
-    /// high bit; the canonical graph's `to - at` supplies the displacement.
+    /// takeoff stand. `None` is an absolute landing. The V21 `player_relative`
+    /// attribute uses the canonical graph's `to - at` as the displacement.
     pub player_delta: Option<WorldTile>,
     pub loc_id: i32,
     pub option: i32,
@@ -117,12 +117,10 @@ pub struct TransportEdge {
     /// gates every edge through it; gliders, Zanaris, spirit trees, stage
     /// doors and the spell table read their own `map_members` shape. The
     /// bake refuses a graph whose free edge's source reads `map_members`,
-    /// or whose members edge has no refusal or pinned members arm. Packed
-    /// as a `u8` on the v9 wire.
+    /// or whose members edge has no refusal or pinned members arm.
     pub members_req: bool,
     /// Content-derived max wilderness level this teleport may be used from
     /// (`~wilderness_level(coord) > cap` refuses). `None` = no wilderness cap.
-    /// Packed as i32le on the v10 wire after `members_req` (`-1` = None).
     pub wildy_cap: Option<i32>,
     /// Quest-stage gates: a completed quest or a closed stage window over a
     /// selected progress signal. Only resolved progress evidence can open

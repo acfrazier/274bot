@@ -56,3 +56,6 @@ pub(crate) mod world_memory_tests;
 #[cfg(test)]
 #[path = "perf_corpus_tests.rs"]
 mod perf_corpus_tests;
+
+#[cfg(test)]
+mod nav_storage_counters;

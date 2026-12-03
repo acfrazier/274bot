@@ -10,41 +10,39 @@
 //! The parser lives in `nav-bake::pack`. Blocking loc footprints come from
 //! `[loc_N]` `blockwalk` (default yes).
 //!
-//! Pack format (274V): magic `b"274V"`, version `u8` 20, collision origin
-//! `(x, z, level)` i32le, width/height u32le, the four-plane walk surface,
-//! blocked bit-plane, transport edges and requirement payloads, bank stands,
-//! wilderness rules, zones, multiway keys, and reachability sections.
-//! Transport edges include typed quest-stage gates but no quest-family
-//! identity metadata. Older whole-world streams return
-//! [`PackError::BadVersion`]; malformed gate keys, windows, resource
-//! requirements, takeoffs, or approach geometry return [`PackError::BadLength`].
-//! Takeoff levels must match the loc anchor's valid game plane, and exact
-//! tiles must be standable in the decoded collision.
+//! Pack format (274V): a V21 header and table followed by bounded sections.
+//! Transport rows refer to interned bodies and requirement sets on disk.
+//! The decoded graph retains one edge per row in its original order.
 
 use std::fmt;
-use std::io::{self, BufRead, Cursor, Read};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 use api::query::loc_approach::LocApproach;
-use api::selected::{FactKey, FactStrings, InclusiveRange, QuestGate, StageWindow};
+use api::selected::{FactKey, FactStrings};
 use api::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::grid::{DoorEdge, StepGrid};
-use crate::quest_gates::QuestGates;
 use crate::tile::Tile;
-use crate::transport::{DoorDir, TransportEdge, TransportGraph, TransportKind};
+use crate::transport::{TransportEdge, TransportGraph, TransportKind};
 
 mod banks;
 mod coord;
+mod decode;
+mod edges;
 mod mapsquare;
 mod multiway;
 mod reach;
 mod sidecars;
+mod table;
 mod zones;
 use banks::read_bank_stands;
 pub use banks::{BankAccess, BankStand};
 pub use coord::{pack_tile_key, unpack_tile_key, KEY_COORD_MAX, KEY_LEVELS};
+#[cfg(test)]
+pub(crate) use decode::decode_transport;
+pub use edges::{EdgeAttribute, TermKind, MAX_EDGE_ATTRIBUTE_WORDS};
 pub use mapsquare::walkable_dots;
 pub use multiway::{
     decode_multiway_section, encode_multiway_keys, keys_from_tiles, validate_multiway_keys,
@@ -57,6 +55,10 @@ pub use sidecars::{
     ReachSidecar, ReachSidecarHeader, ReachSidecarLoad, FLAGS_HEADER_LEN, MAGIC_CANLIGHT,
     MAGIC_FLAGS, MAGIC_REACH, VERSION_CANLIGHT, VERSION_FLAGS, VERSION_REACH,
 };
+pub use table::{
+    KnownSection, PackTable, SectionEntry, SectionId, TableFault, ENTRY_BYTES, HEADER_BYTES,
+    MAX_SECTIONS, REQUIRED, REQUIRED_SECTIONS,
+};
 pub use zones::MAX_PACKED_INDEX;
 
 /// Grid (274N) format version: boolean walk bytes + doors.
@@ -65,33 +67,17 @@ pub const VERSION_GRID: u8 = 1;
 /// Grid (274N) file magic.
 pub const MAGIC_GRID: &[u8; 4] = b"274N";
 
-/// Current pack format version (collision + transport graph). v3 adds the
-/// per-edge `dir`/`open_loc_id` fields, v4 stores the four collision planes,
-/// v5 adds the per-edge worn-item id list `worn_req`, and v6 replaces the
-/// four u32 flag planes with compact packed walk words. v7 splits those
-/// words into the `u8` face byte plus packed `SQ_BLOCKED` bit-plane. v8
-/// appends the bank stand table; v9 adds `members_req`; v10 adds wilderness
-/// teleport caps and the Wilderness-level formula. v11 adds typed quest-stage
-/// gates. v12 appends the zone table, v13 approach geometry, v14 player-relative
-/// landings, v15 consumed resources and returns, v16 `worn_all_req` plus
-/// optional exact takeoff, v17 observed held/equipment exclusions, and v18
-/// survivable multiway keys plus the reachability atlas. v19 removes quest
-/// family identity metadata while retaining gate payloads. v20 appends packed
-/// threat envelopes after the zone acquisition shapes.
-pub const VERSION: u8 = 20;
+/// Whole-file container version. Individual sections version independently.
+pub const VERSION: u8 = 21;
 
 /// Current pack file magic.
 pub const MAGIC: &[u8; 4] = b"274V";
 
 /// Pack format identity as it appears in bundled navigation identities.
-/// A format improvement changes this identity and invalidates staged builds.
-pub const FORMAT_ID: &str = "274V20";
+pub const FORMAT_ID: &str = "274V21";
 
 /// Bytes per door entry.
 pub const DOOR_BYTES: usize = 40;
-
-/// High bit of a ladder/stairs kind byte: `to - at` is a player displacement.
-pub const PLAYER_RELATIVE: u8 = 0x80;
 
 /// Largest grid side a pack may decode (16384×16384 tiles ≈ 256 MB of walk
 /// bytes; the whole-world bbox is 1792×9088, comfortably under).
@@ -110,6 +96,33 @@ pub enum PackError {
     Truncated,
     /// Declared grid or door count is inconsistent.
     BadLength(String),
+    TableInvalid {
+        reason: TableFault,
+    },
+    MissingSection {
+        id: SectionId,
+    },
+    SectionVersion {
+        id: SectionId,
+        found: u16,
+        expected: u16,
+    },
+    UnknownRequiredSection {
+        id: SectionId,
+    },
+    SectionLength {
+        id: SectionId,
+    },
+    UnknownTermKind {
+        name: Box<str>,
+    },
+    StringIndex {
+        kind: Box<str>,
+        index: u32,
+    },
+    UnknownEdgeAttribute {
+        name: Box<str>,
+    },
 }
 
 impl fmt::Display for PackError {
@@ -122,6 +135,30 @@ impl fmt::Display for PackError {
             }
             PackError::Truncated => write!(f, "pack file truncated"),
             PackError::BadLength(m) => write!(f, "inconsistent pack: {m}"),
+            PackError::TableInvalid { reason } => {
+                write!(f, "invalid pack table ({reason:?}); rebake it with nav-pack")
+            }
+            PackError::MissingSection { id } => {
+                write!(f, "missing pack section {id}; rebake it with nav-pack")
+            }
+            PackError::SectionVersion { id, found, expected } => write!(
+                f, "unsupported {id} section version {found} (expected {expected}); rebake it with nav-pack"
+            ),
+            PackError::UnknownRequiredSection { id } => {
+                write!(f, "unknown required section {id}; rebake it with nav-pack")
+            }
+            PackError::SectionLength { id } => {
+                write!(f, "incorrect {id} section length; rebake it with nav-pack")
+            }
+            PackError::UnknownTermKind { name } => {
+                write!(f, "unknown term kind or shape {name:?}; rebake it with nav-pack")
+            }
+            PackError::StringIndex { kind, index } => write!(
+                f, "string index {index} for term {kind:?} is out of range; rebake it with nav-pack"
+            ),
+            PackError::UnknownEdgeAttribute { name } => {
+                write!(f, "unknown edge attribute or shape {name:?}; rebake it with nav-pack")
+            }
         }
     }
 }
@@ -324,9 +361,8 @@ fn decode_grid_body<R: PackRead>(mut r: R) -> Result<StepGrid, PackError> {
     Ok(StepGrid::from_parts(origin, width, height, walk, doors))
 }
 
-/// Dispatch a bounded stream by magic, preserving the legacy-grid fallback
-/// and draining accepted trailing bytes for callers that hash while reading.
-pub(super) fn decode_any_reader<R: BufRead, T>(
+/// Dispatch by magic. Only the legacy grid accepts trailing bytes.
+pub(super) fn decode_any_reader<R: Read + Seek, T>(
     reader: &mut R,
     length: usize,
     from_pack: impl FnOnce(
@@ -337,14 +373,20 @@ pub(super) fn decode_any_reader<R: BufRead, T>(
     ) -> T,
     from_grid: impl FnOnce(StepGrid) -> T,
 ) -> Result<T, PackError> {
-    let mut r = BoundedReader::new(reader, length);
+    if length < MAGIC.len() {
+        return Err(PackError::Truncated);
+    }
+    reader.rewind().map_err(PackError::Io)?;
     let mut magic = [0u8; 4];
-    r.read_bytes_exact(&mut magic)?;
+    reader.read_exact(&mut magic).map_err(map_stream_error)?;
     if &magic == MAGIC {
-        let (collision, graph, banks, atlas) = decode_pack_body(&mut r)?;
-        r.drain_remaining()?;
+        let table = PackTable::read_after_magic(reader, length as u64)?;
+        let (collision, graph, banks, atlas) = decode::read_world(reader, &table)?;
         Ok(from_pack(collision, graph, banks, atlas))
     } else if &magic == MAGIC_GRID {
+        let remaining = length - MAGIC_GRID.len();
+        let mut reader = BufReader::new(reader.take(remaining as u64));
+        let mut r = BoundedReader::new(&mut reader, remaining);
         let grid = decode_grid_body(&mut r)?;
         r.drain_remaining()?;
         Ok(from_grid(grid))
@@ -371,221 +413,17 @@ pub fn load_grid(path: &Path) -> Result<StepGrid, PackError> {
 
 /// Deserialize the whole-world pack, validating magic, version, and lengths.
 /// The `at` and zone bucket indices are rebuilt from their packed tables.
-/// Version 20 is the current accepted wire format; older streams are rejected
-/// with the ordinary [`PackError::BadVersion`] error. Quest gates remain
-/// actual fact payloads and have no file-identity binding; malformed resource
-/// requirements, gates, approach geometry, or threat envelopes are rejected.
+/// Older whole-world streams return [`PackError::BadVersion`].
 pub fn decode(bytes: &[u8]) -> Result<(WorldCollision, TransportGraph, Vec<BankStand>), PackError> {
     let (collision, graph, banks, _) = decode_full(bytes)?;
     Ok((collision, graph, banks))
 }
 
-/// Decode a v20 pack including its reachability atlas.
-pub fn decode_full(
-    bytes: &[u8],
-) -> Result<
-    (
-        WorldCollision,
-        TransportGraph,
-        Vec<BankStand>,
-        crate::reachability::ReachabilityAtlas,
-    ),
-    PackError,
-> {
-    let mut r = Cursor::new(bytes);
-    read_magic(&mut r, MAGIC)?;
-    decode_pack_body(r)
-}
-
-fn decode_pack_body<R: PackRead>(
-    mut r: R,
-) -> Result<
-    (
-        WorldCollision,
-        TransportGraph,
-        Vec<BankStand>,
-        crate::reachability::ReachabilityAtlas,
-    ),
-    PackError,
-> {
-    let version = read_u8(&mut r)?;
-    if version != VERSION {
-        return Err(PackError::BadVersion(version));
-    }
-    // Gate keys share one allocation per distinct string; the table itself
-    // is dropped with this decode.
-    let mut keys = FactStrings::default();
-    let origin = WorldTile {
-        x: read_i32(&mut r)?,
-        z: read_i32(&mut r)?,
-        level: read_i32(&mut r)?,
-    };
-    let width = read_u32(&mut r)? as usize;
-    let height = read_u32(&mut r)? as usize;
-    if width == 0 || height == 0 || width > MAX_GRID || height > MAX_GRID {
-        return Err(PackError::BadLength(format!(
-            "grid {width}x{height} exceeds the {MAX_GRID} tile cap"
-        )));
-    }
-    let plane = width
-        .checked_mul(height)
-        .ok_or_else(|| PackError::BadLength("grid size overflows".into()))?;
-    let cells = plane
-        .checked_mul(4)
-        .ok_or_else(|| PackError::BadLength("grid size overflows".into()))?;
-    if cells > r.remaining() {
-        return Err(PackError::Truncated);
-    }
-    let mut walk = vec![0u8; cells];
-    r.read_bytes_exact(&mut walk)?;
-    let words = cells.div_ceil(64);
-    let remaining = r.remaining();
-    let mut blocked = Vec::with_capacity(words.min(remaining / 8));
-    for _ in 0..words {
-        blocked.push(read_u64(&mut r)?);
-    }
-    let n_edges = read_u32(&mut r)? as usize;
-    // Cap the preallocation at what the remaining bytes can hold; the reads
-    // themselves still fail with Truncated past the real end.
-    let remaining = r.remaining();
-    let mut graph = TransportGraph {
-        // A v16 edge is at least 97 bytes, including its takeoff field and trailer.
-        edges: Vec::with_capacity(n_edges.min(remaining / 97)),
-        approaches: Vec::with_capacity(n_edges.min(remaining / 97)),
-        ..Default::default()
-    };
-    for _ in 0..n_edges {
-        let packed_kind = read_u8(&mut r)?;
-        let kind = kind_from_u8(packed_kind & !PLAYER_RELATIVE)?;
-        let player_relative = packed_kind & PLAYER_RELATIVE != 0;
-        if player_relative && !matches!(kind, TransportKind::Ladder | TransportKind::Stairs) {
-            return Err(PackError::BadLength(
-                "player-relative landing is only valid for ladders and stairs".into(),
-            ));
-        }
-        let mut edge = TransportEdge {
-            kind,
-            player_delta: None,
-            at: WorldTile {
-                x: read_i32(&mut r)?,
-                z: read_i32(&mut r)?,
-                level: read_i32(&mut r)?,
-            },
-            to: WorldTile {
-                x: read_i32(&mut r)?,
-                z: read_i32(&mut r)?,
-                level: read_i32(&mut r)?,
-            },
-            loc_id: read_i32(&mut r)?,
-            option: read_i32(&mut r)?,
-            ticks: read_i32(&mut r)?,
-            dir: dir_from_u8(read_u8(&mut r)?)?,
-            open_loc_id: {
-                let id = read_i32(&mut r)?;
-                if id == -1 {
-                    None
-                } else {
-                    Some(id)
-                }
-            },
-            skill_req: read_req_pairs(&mut r)?,
-            item_req: read_req_pairs(&mut r)?,
-            consumed_req: read_req_pairs(&mut r)?,
-            item_returns: read_req_pairs(&mut r)?,
-            quest_req: read_req_strings(&mut r)?,
-            varp_req: read_req_pairs(&mut r)?,
-            worn_req: read_req_ids(&mut r)?,
-            worn_all_req: read_req_ids(&mut r)?,
-            forbidden_held: read_req_ids(&mut r)?,
-            forbidden_worn: read_req_ids(&mut r)?,
-            members_req: match read_u8(&mut r)? {
-                0 => false,
-                1 => true,
-                other => {
-                    return Err(PackError::BadLength(format!(
-                        "members_req flag {other} is not 0 or 1"
-                    )));
-                }
-            },
-            wildy_cap: {
-                let cap = read_i32(&mut r)?;
-                if cap < 0 {
-                    if cap != -1 {
-                        return Err(PackError::BadLength(format!(
-                            "wildy_cap {cap} is not -1 or a non-negative level"
-                        )));
-                    }
-                    None
-                } else {
-                    Some(cap)
-                }
-            },
-            quest_gates: read_quest_gates(&mut r, &mut keys)?,
-            takeoff: None,
-        };
-        edge.takeoff = read_takeoff(&mut r, edge.at)?;
-        validate_resource_requirements(&edge)?;
-        if player_relative {
-            let delta = |to: i32, at: i32| {
-                to.checked_sub(at).ok_or_else(|| {
-                    PackError::BadLength("player-relative displacement overflows i32".into())
-                })
-            };
-            edge.player_delta = Some(WorldTile {
-                x: delta(edge.to.x, edge.at.x)?,
-                z: delta(edge.to.z, edge.at.z)?,
-                level: delta(edge.to.level, edge.at.level)?,
-            });
-        }
-        let approach = read_approach(&mut r, kind)?;
-        if kind == TransportKind::Teleport {
-            graph.teleports.push(edge);
-        } else {
-            graph.edges.push(edge);
-            graph.approaches.push(approach);
-        }
-    }
-    let banks = read_bank_stands(&mut r)?;
-    graph.wilderness = read_wilderness_rules(&mut r)?;
-    let zone_table = zones::read_table(
-        &mut r,
-        origin,
-        width as u32,
-        height as u32,
-        &graph.wilderness,
-        &mut keys,
-    )?;
-    graph.zones = zone_table;
-    graph.multiway = multiway::decode_multiway_keys(&mut r)?;
-    let atlas = reach::decode_atlas_sections(&mut r)?;
-    let collision = WorldCollision {
-        origin,
-        width,
-        height,
-        // The packed walk surface is the resident form; the raw flags
-        // live only in the sidecar (loaded on demand for debug paints).
-        walk,
-        blocked,
-        flags: None,
-    };
-    for (index, edge) in graph.edges.iter().enumerate() {
-        if let Some(takeoff) = edge.takeoff {
-            validate_takeoff_admission(
-                &collision,
-                edge,
-                takeoff,
-                graph.approaches.get(index).copied().flatten(),
-            )?;
-        }
-    }
-    for edge in &graph.teleports {
-        if let Some(takeoff) = edge.takeoff {
-            validate_takeoff_admission(&collision, edge, takeoff, None)?;
-        }
-    }
-    graph.rebuild_index(&collision);
-    atlas.validate(&collision, &graph)?;
-    Ok((collision, graph, banks, atlas))
+/// Decode a V21 pack including its reachability atlas.
+pub fn decode_full(bytes: &[u8]) -> Result<decode::DecodedPack, PackError> {
+    let mut reader = Cursor::new(bytes);
+    let table = PackTable::read(&mut reader, bytes.len() as u64)?;
+    decode::read_world(&mut reader, &table)
 }
 
 /// Wire byte → [`TransportKind`], rejecting unknown values.
@@ -602,59 +440,6 @@ fn kind_from_u8(b: u8) -> Result<TransportKind, PackError> {
         8 => Ok(TransportKind::Npc),
         _ => Err(PackError::BadLength(format!("unknown transport kind {b}"))),
     }
-}
-
-/// Wire byte → `Option<DoorDir>` (`0` = None), rejecting unknown values.
-fn dir_from_u8(b: u8) -> Result<Option<DoorDir>, PackError> {
-    match b {
-        0 => Ok(None),
-        1 => Ok(Some(DoorDir::N)),
-        2 => Ok(Some(DoorDir::E)),
-        3 => Ok(Some(DoorDir::S)),
-        4 => Ok(Some(DoorDir::W)),
-        _ => Err(PackError::BadLength(format!("unknown door dir {b}"))),
-    }
-}
-
-/// Read a count-prefixed `(id, value)` pair vector.
-fn read_req_pairs<R: PackRead>(r: &mut R) -> Result<Vec<(i32, i32)>, PackError> {
-    let n = read_u32(r)? as usize;
-    let remaining = r.remaining();
-    let mut out = Vec::with_capacity(n.min(remaining / 8));
-    for _ in 0..n {
-        out.push((read_i32(r)?, read_i32(r)?));
-    }
-    Ok(out)
-}
-
-/// Read a count-prefixed length-prefixed UTF-8 string vector.
-fn read_req_strings<R: PackRead>(r: &mut R) -> Result<Vec<String>, PackError> {
-    let n = read_u32(r)? as usize;
-    let remaining = r.remaining();
-    let mut out = Vec::with_capacity(n.min(remaining / 4));
-    for _ in 0..n {
-        let len = read_u32(r)? as usize;
-        if len > r.remaining() {
-            return Err(PackError::Truncated);
-        }
-        let mut buf = vec![0u8; len];
-        r.read_bytes_exact(&mut buf)?;
-        let s = String::from_utf8(buf)
-            .map_err(|_| PackError::BadLength("quest req is not UTF-8".into()))?;
-        out.push(s);
-    }
-    Ok(out)
-}
-
-/// Read a count-prefixed i32le id vector.
-fn read_req_ids<R: PackRead>(r: &mut R) -> Result<Vec<i32>, PackError> {
-    let n = read_u32(r)? as usize;
-    let remaining = r.remaining();
-    let mut out = Vec::with_capacity(n.min(remaining / 4));
-    for _ in 0..n {
-        out.push(read_i32(r)?);
-    }
-    Ok(out)
 }
 
 /// Validate item requirement counts and the replacement-after-consumption invariant.
@@ -676,47 +461,6 @@ pub fn validate_resource_requirements(edge: &TransportEdge) -> Result<(), PackEr
         ));
     }
     Ok(())
-}
-
-/// Read an edge's quest-stage gates. Malformed keys and windows are rejected.
-fn read_quest_gates<R: PackRead>(
-    r: &mut R,
-    keys: &mut FactStrings,
-) -> Result<Option<QuestGates>, PackError> {
-    let n = read_u32(r)? as usize;
-    if n == 0 {
-        return Ok(None);
-    }
-    let remaining = r.remaining();
-    let mut gates = Vec::with_capacity(n.min(remaining / 6));
-    for _ in 0..n {
-        gates.push(match read_u8(r)? {
-            0 => QuestGate::Complete(read_key(r, keys)?),
-            tag @ (1 | 2) => {
-                let window = StageWindow {
-                    quest: read_key(r, keys)?,
-                    signal: read_key(r, keys)?,
-                    values: InclusiveRange {
-                        min: read_bound(r)?,
-                        max: read_bound(r)?,
-                    },
-                };
-                if tag == 2 {
-                    QuestGate::WindowOrComplete(window)
-                } else {
-                    QuestGate::Window(window)
-                }
-            }
-            other => {
-                return Err(PackError::BadLength(format!(
-                    "quest gate tag {other} is not 0, 1 or 2"
-                )));
-            }
-        });
-    }
-    QuestGates::new(gates)
-        .map(Some)
-        .map_err(|error| PackError::BadLength(error.to_string()))
 }
 
 fn validate_takeoff(at: WorldTile, takeoff: WorldTile) -> Result<(), PackError> {
@@ -746,9 +490,10 @@ pub fn validate_takeoff_admission(
     }
     let admissible = approach.map_or_else(
         || {
-            (takeoff.x - edge.at.x)
-                .abs()
-                .max((takeoff.z - edge.at.z).abs())
+            takeoff
+                .x
+                .abs_diff(edge.at.x)
+                .max(takeoff.z.abs_diff(edge.at.z))
                 <= 1
         },
         |shape| {
@@ -768,94 +513,17 @@ pub fn validate_takeoff_admission(
     Ok(())
 }
 
-fn read_takeoff<R: PackRead>(r: &mut R, at: WorldTile) -> Result<Option<WorldTile>, PackError> {
-    let tag = read_u8(r)?;
-    let tile = WorldTile {
-        x: read_i32(r)?,
-        z: read_i32(r)?,
-        level: read_i32(r)?,
-    };
-    match tag {
-        0 if tile.x == 0 && tile.z == 0 && tile.level == 0 => Ok(None),
-        0 => Err(PackError::BadLength(
-            "absent transport takeoff has nonzero payload".into(),
-        )),
-        1 => {
-            validate_takeoff(at, tile)?;
-            Ok(Some(tile))
-        }
-        other => Err(PackError::BadLength(format!(
-            "transport takeoff tag {other} is not 0 or 1"
-        ))),
-    }
-}
-
-/// Read and validate an edge's v13 footprint-approach geometry.
-fn read_approach<R: PackRead>(
-    r: &mut R,
-    kind: TransportKind,
-) -> Result<Option<LocApproach>, PackError> {
-    match read_u8(r)? {
-        0 => Ok(None),
-        1 => {
-            let approach = LocApproach {
-                width: read_u8(r)?,
-                length: read_u8(r)?,
-                blocked_sides: read_u8(r)?,
-            };
-            if approach.width == 0 || approach.length == 0 {
-                return Err(PackError::BadLength(
-                    "approach geometry dimensions must be positive".into(),
-                ));
-            }
-            if approach.blocked_sides & !0x0f != 0 {
-                return Err(PackError::BadLength(format!(
-                    "approach blocked-side mask {:#04x} exceeds 0x0f",
-                    approach.blocked_sides
-                )));
-            }
-            if !matches!(
-                kind,
-                TransportKind::Ladder
-                    | TransportKind::Stairs
-                    | TransportKind::AgilityShortcut
-                    | TransportKind::SpiritTree
-            ) {
-                return Err(PackError::BadLength(format!(
-                    "approach geometry is not valid for {kind:?}"
-                )));
-            }
-            Ok(Some(approach))
-        }
-        tag => Err(PackError::BadLength(format!(
-            "approach geometry tag {tag} is not 0 or 1"
-        ))),
-    }
-}
-
 /// Read a length-prefixed UTF-8 fact key through the decode's interner.
 fn read_key<R: PackRead>(r: &mut R, keys: &mut FactStrings) -> Result<FactKey, PackError> {
     r.read_fact_key(keys)
 }
 
-fn read_bound<R: PackRead>(r: &mut R) -> Result<Option<i32>, PackError> {
-    match read_u8(r)? {
-        0 => Ok(None),
-        1 => Ok(Some(read_i32(r)?)),
-        other => Err(PackError::BadLength(format!(
-            "stage window bound flag {other} is not 0 or 1"
-        ))),
-    }
-}
 fn read_wilderness_rules<R: PackRead>(
     r: &mut R,
 ) -> Result<crate::transport::WildernessRules, PackError> {
     let n = read_u32(r)? as usize;
-    let remaining = r.remaining();
-    if n > remaining / 28 {
-        return Err(PackError::BadLength(format!(
-            "wilderness zone count {n} exceeds remaining pack bytes"
-        )));
+    if n > r.remaining().saturating_sub(8) / 28 {
+        return Err(PackError::Truncated);
     }
     let mut zones = Vec::with_capacity(n);
     for _ in 0..n {

@@ -10,8 +10,15 @@
 //! the whole decoded world, not the atlas alone, so the next change to the
 //! shared navigation state is a conscious one.
 
-use crate::world::NavWorld;
+use std::fs::File;
 use std::path::Path;
+
+use allocation_counter::measure;
+use api::snapshot::WorldTile;
+
+use crate::collision::WorldCollision;
+use crate::nav_storage_counters::{empty_world_pack, measure_transport_graph};
+use crate::world::NavWorld;
 
 /// Measured decoded world on the V20 R289 content pack: 92,048,745 B.
 /// Pursuit envelopes retain both acquisition carves and attack masks. Add the
@@ -21,6 +28,11 @@ const PROFILE_BOUND_SHARED_NAV_STATE_LIMIT: usize = 92_114_288;
 /// Measured V20 R377 decoded world: 86,086,513 B. Apply the same capped
 /// headroom and 8-byte alignment as the R289 bound: 86,152,056 B.
 const PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT: usize = 86_152_056;
+
+// V21 measured 326,988 B temporary plane decode storage; add 5% and align.
+const LARGE_PLANE_TRANSIENT_LIMIT: usize = 343_344;
+// V20 retained 9,792,901 B; add 64 KiB and align to eight bytes.
+const REAL_289_TRANSPORT_LIMIT: i64 = 9_858_440;
 
 /// Retained bytes of one decoded nav world: the process-shared state that a
 /// bound profile owns once and every bot lease borrows. The `pack` is a
@@ -90,5 +102,68 @@ fn real_377_profile_bound_nav_state_stays_inside_its_total_tripwire() {
         "revision-377 profile-bound shared navigation state grew to {bytes} bytes \
          (limit {PROFILE_BOUND_R377_SHARED_NAV_STATE_LIMIT}); update the measured \
          total and its headroom consciously"
+    );
+}
+
+#[test]
+fn reference_size_planes_decode_without_a_plane_sized_temporary() {
+    let width = 1_792;
+    let height = 9_088;
+    let cells = width * height * 4;
+    let collision = WorldCollision {
+        origin: WorldTile {
+            x: 0,
+            z: 0,
+            level: 0,
+        },
+        width,
+        height,
+        walk: vec![0; cells],
+        blocked: vec![0; cells.div_ceil(64)],
+        flags: None,
+    };
+    let bytes = empty_world_pack(&collision);
+    let mut world = None;
+    let measured = measure(|| {
+        world = Some(NavWorld::from_bytes(&bytes).expect("reference-size synthetic pack decodes"));
+    });
+    let world = world.expect("large-plane decode retains its result");
+    let retained =
+        usize::try_from(measured.bytes_current).expect("retained allocation is nonnegative");
+    let peak = usize::try_from(measured.bytes_max).expect("peak allocation is nonnegative");
+    assert_eq!(world.collision.walk.len(), cells);
+    assert_eq!(world.collision.blocked.len(), cells.div_ceil(64));
+    eprintln!("large planes: retained={retained} peak={peak}");
+    assert!(
+        peak <= retained + LARGE_PLANE_TRANSIENT_LIMIT,
+        "large-plane decode peak {peak} exceeds retained {retained} plus transient limit {LARGE_PLANE_TRANSIENT_LIMIT}",
+    );
+}
+
+#[test]
+fn real_289_retained_transport_stays_inside_its_total_tripwire() {
+    let default_pack = NavWorld::default_pack_path();
+    let Some(path) = api::test_support::local_asset_path(
+        "NAV_PACK",
+        &default_pack.to_string_lossy(),
+        "revision-289 navigation pack",
+    ) else {
+        return;
+    };
+    let collision = NavWorld::load_pack(&path)
+        .expect("reference world decodes")
+        .collision;
+    let mut file = File::open(&path).expect("reference pack opens");
+    let length = file.metadata().expect("reference pack metadata").len();
+    let (allocation, graph) = measure_transport_graph(&mut file, length, &collision);
+    assert!(!graph.edges.is_empty() && !graph.teleports.is_empty());
+    eprintln!(
+        "real 289 transport: retained={} peak={}",
+        allocation.bytes_current, allocation.bytes_max
+    );
+    assert!(
+        allocation.bytes_current <= REAL_289_TRANSPORT_LIMIT,
+        "real 289 transport exceeds retained ceiling {REAL_289_TRANSPORT_LIMIT}: {}",
+        allocation.bytes_current
     );
 }

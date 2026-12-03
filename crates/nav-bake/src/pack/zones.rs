@@ -1,8 +1,8 @@
 use nav_planner::pack::{PackError, MAX_PACKED_INDEX};
 use nav_planner::zones::{Zone, ZoneClass, ZoneKind, ZoneTable, NO_SHAPE};
-pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
+pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<(usize, usize), PackError> {
     let Some(table) = table else {
-        return Ok(24);
+        return Ok((20, 4));
     };
 
     packed_count(table.kinds().len(), u16::MAX as usize, "zone kind")?;
@@ -21,7 +21,7 @@ pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
         ));
     }
 
-    let mut bytes = 24usize;
+    let mut bytes = 20usize;
     for kind in table.kinds() {
         bytes = add_size(bytes, 7, "zone kind fields")?;
         bytes = add_size(bytes, string_size(&kind.id, "zone kind id")?, "zone kind")?;
@@ -148,6 +148,7 @@ pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
         "zone shapes",
     )?;
     let mut previous_threat_zone = None;
+    let mut threat_bytes = 4usize;
     for envelope in table.threat_envelopes() {
         if previous_threat_zone.is_some_and(|zone| zone >= envelope.zone) {
             return Err(PackError::BadLength(
@@ -204,16 +205,16 @@ pub(super) fn wire_size(table: Option<&ZoneTable>) -> Result<usize, PackError> {
             .len()
             .checked_mul(8)
             .ok_or_else(|| PackError::BadLength("threat envelope size overflows".into()))?;
-        bytes = add_size(bytes, 22, "threat envelope fields")?;
-        bytes = add_size(bytes, word_bytes, "threat envelope words")?;
+        threat_bytes = add_size(threat_bytes, 22, "threat envelope fields")?;
+        threat_bytes = add_size(threat_bytes, word_bytes, "threat envelope words")?;
     }
-    Ok(bytes)
+    Ok((bytes, threat_bytes))
 }
 
 pub(super) fn write_table(out: &mut Vec<u8>, table: Option<&ZoneTable>) -> Result<(), PackError> {
     // `encode` preflights the complete table with `wire_size` before writing.
     let Some(table) = table else {
-        for _ in 0..6 {
+        for _ in 0..5 {
             out.extend_from_slice(&0u32.to_le_bytes());
         }
         return Ok(());
@@ -310,6 +311,14 @@ pub(super) fn write_table(out: &mut Vec<u8>, table: Option<&ZoneTable>) -> Resul
             .ok_or_else(|| PackError::BadLength("zone shape index is out of range".into()))?;
         out.extend_from_slice(&bits.to_le_bytes());
     }
+    Ok(())
+}
+
+pub(super) fn write_threats(out: &mut Vec<u8>, table: Option<&ZoneTable>) -> Result<(), PackError> {
+    let Some(table) = table else {
+        out.extend_from_slice(&0u32.to_le_bytes());
+        return Ok(());
+    };
     out.extend_from_slice(
         &to_u32(table.threat_envelopes().len(), "zone threat envelope count")?.to_le_bytes(),
     );
