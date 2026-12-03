@@ -218,7 +218,7 @@ pub(super) fn request(
     )
 }
 /// Replay the captured live Select input and write its per-job CPU evidence.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub fn measures_captured_native_bank_pick_cpu() {
     use api::identity::Deadline;
     use api::work::{MonotonicClock, SharedCancellation, SliceBudget, SystemClock};

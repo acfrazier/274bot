@@ -480,9 +480,9 @@ impl PickResult {
         }
     }
 
-    fn incomplete(detail: &'static str, nodes_settled: Option<usize>) -> Self {
+    fn incomplete(detail: impl Into<Arc<str>>, nodes_settled: Option<usize>) -> Self {
         let mut result = Self::plain(None, None, PickKind::NoCandidate);
-        result.failure_detail = Some(Arc::from(detail));
+        result.failure_detail = Some(detail.into());
         result.refusal = Some(WalkRefusal::SearchIncomplete { nodes_settled });
         result
     }
@@ -3813,7 +3813,7 @@ fn submit_pending_bank_pick_with_service(
     enum Attempt {
         Accepted(WorkTicket<BankPickSpec>, WorkCancellation<BankPickSpec>),
         Refused(SubmissionRefusal, Box<AdmittedBankPickJob>, PublishSequence),
-        IdentityFailed(Box<AdmittedBankPickJob>, String),
+        IdentityFailed(Box<AdmittedBankPickJob>, api::identity::IdentityError),
     }
     let attempt = {
         let mut service = shared.lock();
@@ -3835,7 +3835,7 @@ fn submit_pending_bank_pick_with_service(
                     }
                 }
             }
-            Err(error) => Attempt::IdentityFailed(job, error.to_string()),
+            Err(error) => Attempt::IdentityFailed(job, error),
         }
     };
 
@@ -3885,6 +3885,8 @@ fn submit_pending_bank_pick_with_service(
                             let job = active.job.clone();
                             let result = if job.request.service.is_some() {
                                 PickResult::service(ServicePickOutcome::NotSettled)
+                            } else if job.request.native.is_some() {
+                                PickResult::incomplete(reason.to_string(), None)
                             } else {
                                 PickResult::plain(None, None, PickKind::NoCandidate)
                             };
@@ -3904,6 +3906,8 @@ fn submit_pending_bank_pick_with_service(
                         let job = active.job.clone();
                         let result = if job.request.service.is_some() {
                             PickResult::service(ServicePickOutcome::NotSettled)
+                        } else if job.request.native.is_some() {
+                            PickResult::incomplete(error.to_string(), None)
                         } else {
                             PickResult::plain(None, None, PickKind::NoCandidate)
                         };
