@@ -46,6 +46,10 @@ pub const NPC_ECHO: f32 = 1.8;
 pub const PLAYER_ECHO: f32 = 2.0;
 /// Half-size of the player cross in NDC.
 pub const PLAYER_CROSS_NDC: f32 = 0.035;
+/// Pending WalkTo selection cross.
+pub const SELECTION_ECHO: f32 = 1.8;
+/// Half-size of the selection cross in NDC.
+pub const SELECTION_CROSS_NDC: f32 = 0.05;
 /// Full rotation period of the sweep, seconds.
 pub const SWEEP_PERIOD_SECS: f32 = 3.0;
 /// The sweep's leading edge on the outer ring; its fading arc is the sweep.
@@ -122,6 +126,8 @@ pub struct RadarInput<'a> {
     pub actors: &'a [RadarActor],
     pub here: Option<WorldTile>,
     pub here_yaw: i32,
+    /// Pending WalkTo selection, drawn only on its own plane.
+    pub selection: Option<WorldTile>,
     pub centre: WorldTile,
     /// World tiles from view centre to NDC ±1 on the shorter pane axis.
     pub tiles_to_ndc: f32,
@@ -253,6 +259,9 @@ pub struct RadarState {
     pub route: Vec<WorldTile>,
     pub actors: Vec<RadarActor>,
     pub here_yaw: i32,
+    /// Last drawable scope rectangle, in terminal cells. Empty when the
+    /// radar is hidden or has no collision world.
+    pub(crate) scope: Rect,
     last_draw: Option<Instant>,
     epoch: Option<Instant>,
     /// Sweep angle at the last paint; the next frame sweeps on from here.
@@ -265,6 +274,7 @@ pub struct RadarView<'a> {
     pub route: Option<&'a Route>,
     pub centre: WorldTile,
     pub zoom: usize,
+    pub selection: Option<WorldTile>,
 }
 
 impl RadarState {
@@ -315,8 +325,10 @@ impl RadarState {
     /// Decay, stroke, bloom, and paint the radar into `area`.
     pub fn paint(&mut self, buf: &mut Buffer, area: Rect, world: &NavWorld, view: RadarView<'_>) {
         if area.width == 0 || area.height == 0 {
+            self.scope = Rect::default();
             return;
         }
+        self.scope = area;
         self.outlines
             .sync(world, view.centre, view.zoom, area.width, area.height);
         self.route.clear();
@@ -354,6 +366,7 @@ impl RadarState {
                 actors: &self.actors,
                 here: view.here,
                 here_yaw: self.here_yaw,
+                selection: view.selection,
                 centre: view.centre,
                 tiles_to_ndc: tiles_to_ndc(area.width, area.height, view.zoom),
             },
@@ -495,17 +508,30 @@ pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam)
         beam.trace(x0, y0, x1, y1, brightness);
     }
 
+    let plane = input.here.map_or(input.centre.level, |h| h.level);
     for w in input.route.windows(2) {
+        if w[0].level != plane || w[1].level != plane {
+            continue;
+        }
         let (x0, y0) = to_ndc(w[0].x as f32 + 0.5, w[0].z as f32 + 0.5);
         let (x1, y1) = to_ndc(w[1].x as f32 + 0.5, w[1].z as f32 + 0.5);
         beam.trace(x0, y0, x1, y1, ROUTE_BRIGHTNESS);
     }
 
+    if let Some(selected) = input.selection {
+        if selected.level == plane {
+            let (sx, sy) = to_ndc(selected.x as f32 + 0.5, selected.z as f32 + 0.5);
+            let c = SELECTION_CROSS_NDC;
+            beam.trace(sx - c, sy, sx + c, sy, SELECTION_ECHO);
+            beam.trace(sx, sy - c, sx, sy + c, SELECTION_ECHO);
+        }
+    }
+
     // Graticule, rim and self are the bot's scope; without one in game the
     // sweep still turns about the view centre and shows only as echoes.
-    let Some(here) = input.here else {
+    if input.here.is_none() {
         return;
-    };
+    }
     let (ox, oy) = origin;
     for &radius in &RING_RADII_NDC {
         trace_arc(beam, (ox, oy), radius, 0.0, TAU, RING_BRIGHTNESS);
@@ -524,7 +550,7 @@ pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam)
     );
 
     for actor in input.actors {
-        if actor.level != here.level {
+        if actor.level != plane {
             continue;
         }
         let (ax, ay) = to_ndc(actor.x as f32 + 0.5, actor.z as f32 + 0.5);
@@ -1189,6 +1215,7 @@ mod tests {
                 actors: &[],
                 here: None,
                 here_yaw: 0,
+                selection: None,
                 centre,
                 tiles_to_ndc: tiles_to_ndc(21, 21, ZOOMS.len() - 1),
             },
@@ -1229,6 +1256,7 @@ mod tests {
                 actors: &[],
                 here: None,
                 here_yaw: 0,
+                selection: None,
                 centre,
                 tiles_to_ndc: tiles_to_ndc(21, 21, ZOOMS.len() - 1),
             },
@@ -1263,6 +1291,7 @@ mod tests {
                 actors: &[],
                 here: Some(here),
                 here_yaw: 0,
+                selection: None,
                 centre: here,
                 tiles_to_ndc: tiles_to_ndc(21, 21, ZOOMS.len() - 1),
             },
@@ -1294,6 +1323,7 @@ mod tests {
             actors: &actors,
             here: Some(here),
             here_yaw: 0,
+            selection: None,
             centre: here,
             tiles_to_ndc: tiles_to_ndc(21, 21, ZOOMS.len() - 1),
         };
@@ -1375,5 +1405,134 @@ mod tests {
         fill_remaining_route(&mut out, &route, Some(wtile(2, 0)));
         assert_eq!(out, vec![wtile(2, 0), wtile(3, 0)]);
         assert_eq!(out.capacity(), cap, "clear+push retains capacity");
+    }
+
+    #[derive(Default)]
+    struct Rec {
+        traces: Vec<(f32, f32, f32, f32)>,
+        points: Vec<(f32, f32)>,
+    }
+
+    impl Beam for Rec {
+        fn segment(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, _brightness: f32) {
+            self.traces.push((x0, y0, x1, y1));
+        }
+
+        fn trace(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, _brightness: f32) {
+            self.traces.push((x0, y0, x1, y1));
+        }
+
+        fn point(&mut self, x: f32, y: f32, _brightness: f32) {
+            self.points.push((x, y));
+        }
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1.0e-4
+    }
+
+    fn at(rec: &Rec, x: f32, y: f32) -> bool {
+        rec.traces
+            .iter()
+            .any(|&(x0, y0, x1, y1)| (near(x0, x) && near(y0, y)) || (near(x1, x) && near(y1, y)))
+    }
+
+    fn point_at(rec: &Rec, x: f32, y: f32) -> bool {
+        rec.points
+            .iter()
+            .any(|&(px, py)| near(px, x) && near(py, y))
+    }
+
+    #[test]
+    fn route_actors_and_selection_stay_on_the_selected_plane() {
+        let centre = WorldTile {
+            x: 10,
+            z: 10,
+            level: 1,
+        };
+        let route = [
+            WorldTile {
+                x: 8,
+                z: 10,
+                level: 1,
+            },
+            WorldTile {
+                x: 10,
+                z: 10,
+                level: 1,
+            },
+            WorldTile {
+                x: 12,
+                z: 10,
+                level: 0,
+            },
+        ];
+        let actors = [
+            RadarActor {
+                x: 12,
+                z: 10,
+                level: 0,
+                orientation: 0,
+                kind: RadarKind::Npc,
+            },
+            RadarActor {
+                x: 8,
+                z: 10,
+                level: 1,
+                orientation: 0,
+                kind: RadarKind::Npc,
+            },
+        ];
+        let mut input = RadarInput {
+            outlines: &[],
+            route: &route,
+            actors: &actors,
+            here: Some(centre),
+            here_yaw: 0,
+            selection: Some(WorldTile {
+                x: 6,
+                z: 10,
+                level: 1,
+            }),
+            centre,
+            tiles_to_ndc: 10.0,
+        };
+        let mut rec = Rec::default();
+        draw_radar(&input, SweepArc::FULL, &mut rec);
+
+        let (rx0, ry0) = world_to_ndc(8.5, 10.5, centre, 10.0);
+        let (rx1, ry1) = world_to_ndc(10.5, 10.5, centre, 10.0);
+        assert!(
+            rec.traces.iter().any(|&(x0, y0, x1, y1)| {
+                near(x0, rx0) && near(y0, ry0) && near(x1, rx1) && near(y1, ry1)
+            }),
+            "the on-plane route segment must draw"
+        );
+        let (off_x, off_y) = world_to_ndc(12.5, 10.5, centre, 10.0);
+        assert!(!at(&rec, off_x, off_y), "off-plane route must not draw");
+        assert!(
+            !point_at(&rec, off_x, off_y),
+            "off-plane actor must not draw"
+        );
+        let (actor_x, actor_y) = world_to_ndc(8.5, 10.5, centre, 10.0);
+        assert!(point_at(&rec, actor_x, actor_y), "on-plane actor must draw");
+        let (sel_x, sel_y) = world_to_ndc(6.5, 10.5, centre, 10.0);
+        let c = SELECTION_CROSS_NDC;
+        assert!(
+            at(&rec, sel_x + c, sel_y) && at(&rec, sel_x, sel_y + c),
+            "on-plane selection must draw"
+        );
+
+        input.selection = Some(WorldTile {
+            x: 6,
+            z: 10,
+            level: 0,
+        });
+        let mut other = Rec::default();
+        draw_radar(&input, SweepArc::FULL, &mut other);
+        assert!(
+            !at(&other, sel_x + c, sel_y) && !at(&other, sel_x, sel_y + c),
+            "an off-plane selection must not draw"
+        );
     }
 }

@@ -34,6 +34,16 @@ const NEAR: f32 = 0.25;
 /// "No face" in [`Edge::faces`].
 const NO_FACE: u32 = u32::MAX;
 
+/// Run a client cache decoder that keeps its panic contract, converting a
+/// malformed archive into `None` instead of unwinding into the demo.
+fn catch_cache_panic<T>(f: impl FnOnce() -> T) -> Option<T> {
+    let previous_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    std::panic::set_hook(previous_hook);
+    result.ok()
+}
+
 /// Curated NPC names, with fallback type ids used only when the name is
 /// missing from the config table.
 const CURATED: &[(&str, &[i32])] = &[
@@ -134,7 +144,9 @@ impl Wireframe {
 pub fn boot_local_snapshot(cache_dir: &Path, unpack_dir: &Path) -> Result<usize, String> {
     let cache = path_utf8(cache_dir)?;
     let unpack = path_utf8(unpack_dir)?;
-    match client::unpack::boot_snapshot(cache, unpack, None, None) {
+    let boot = catch_cache_panic(|| client::unpack::boot_snapshot(cache, unpack, None, None))
+        .ok_or_else(|| "cache snapshot decoder failed on malformed input".to_string())?;
+    match boot {
         SnapshotBoot::Ready {
             loaded,
             first,
@@ -167,13 +179,7 @@ pub fn unpack_npcs(cache_dir: &Path) -> Result<Vec<NpcType>, String> {
     // `JagFile::new` and the config decoders keep the client's panic
     // contract for corrupt archives. The demo is a read-only inspection
     // tool, so a bad `--cache` must be an error, not a crash.
-    let previous_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        Cache::unpack(&JagFile::new(bytes))
-    }));
-    std::panic::set_hook(previous_hook);
-    let cache = decoded.map_err(|_| {
+    let cache = catch_cache_panic(|| Cache::unpack(&JagFile::new(bytes))).ok_or_else(|| {
         format!(
             "config archive {}: invalid or unsupported cache data",
             cache_dir.display()
@@ -331,9 +337,9 @@ fn wireframe_from_npc(npc: &NpcType) -> Result<NamedWireframe, String> {
     let mut parts = Vec::with_capacity(ids.len());
     let mut missing = Vec::new();
     for &id in ids {
-        match Model::load(id) {
-            Some(model) => parts.push(model),
-            None => missing.push(id),
+        match catch_cache_panic(|| Model::load(id)) {
+            Some(Some(model)) => parts.push(model),
+            _ => missing.push(id),
         }
     }
     if parts.is_empty() {
@@ -721,5 +727,36 @@ mod tests {
         rec.0.clear();
         draw_wireframe(&mut w, 0.0, 0.0, &mut rec);
         assert!(rec.0.is_empty());
+    }
+
+    #[test]
+    fn truncated_versionlist_is_an_error_not_a_panic() {
+        let root =
+            std::env::temp_dir().join(format!("274bot-vector-versionlist-{}", std::process::id()));
+        let cache = root.join("cache");
+        let unpack = root.join("unpack");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::create_dir_all(&unpack).unwrap();
+        for name in [
+            "config",
+            "interface",
+            "textures",
+            "media",
+            "title",
+            "sounds",
+            "wordenc",
+            "versionlist",
+        ] {
+            std::fs::write(cache.join(name), b"").unwrap();
+        }
+        std::fs::write(cache.join("versionlist"), [0_u8]).unwrap();
+
+        let result = boot_local_snapshot(&cache, &unpack);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            result.is_err(),
+            "a truncated versionlist must return a cache error"
+        );
     }
 }

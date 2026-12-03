@@ -352,7 +352,7 @@ impl TuiSession {
                         s.npcs(),
                         s.players(),
                         s.local_player(),
-                        app.here.map(|h| h.level),
+                        Some(i32::from(app.map.plane)),
                     );
                 }
                 if app.map_active {

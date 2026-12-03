@@ -112,6 +112,8 @@ impl TuiApp {
         // The fleet-wide capacity warning sits above the header on every
         // screen, wrapped so it is never cut off; the shell takes the rest.
         let full = frame.area();
+        // A radar scope only exists when this frame actually paints one.
+        self.radar.scope = Rect::default();
         let banner_h = self
             .capacity
             .as_deref()
