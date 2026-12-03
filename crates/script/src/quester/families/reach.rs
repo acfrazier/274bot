@@ -6,7 +6,7 @@ use crate::ground_take::FailureLedger;
 use crate::interact::InteractReq;
 use crate::native::{
     defer_budget, walk::Walk, ActionContext, ActionError, HoldResume, InteractionDispatch,
-    NativeMachine, WalkRecovery, WalkRecoveryFrame, WalkRequest,
+    NativeMachine, WalkRequest,
 };
 use crate::reach_rules::{flood, loc_walk_id, Serve, Target};
 use api::ground_take::{GroundKey, GroundRefusal, TakeOutcome, TakeSettlement};
@@ -119,7 +119,7 @@ pub struct Reach {
     walk: Option<Walk>,
     /// The door-recovery walk's episode: one fresh plan after a failure, on a later observed tick.
     /// Absent until a walk begins, so a reach that never walks carries no episode.
-    recovery: Option<Box<WalkRecovery>>,
+    recovery: Option<Box<super::ApproachRecovery>>,
     request_id: u64,
     /// The last emitted target click was within interaction range on the
     /// snapshot that chose it, before the server could transform the loc or
@@ -905,12 +905,12 @@ impl Reach {
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
         let recovery = self.recovery.get_or_insert_with(Box::default);
-        let attempt = match super::walk_attempt(recovery, cx) {
+        let (attempt, _) = match recovery.next(&request, None, cx) {
             Poll::Pending => return Err(ActionError::BudgetExhausted),
             Poll::Ready(attempt) => attempt?,
         };
         self.walk = Some(Walk::begin(request, cx)?);
-        recovery.submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+        recovery.submitted(attempt, cx);
         self.phase = Phase::WaitWalk { door };
         Ok(())
     }
@@ -920,7 +920,7 @@ impl Reach {
     fn with_last_walk_failure(&self, error: ActionError) -> ActionError {
         self.recovery
             .as_deref()
-            .and_then(WalkRecovery::last_receipt)
+            .and_then(super::ApproachRecovery::last_receipt)
             .map_or(error, |failed| {
                 ActionError::Blocked(failed.failure_detail_or_fallback())
             })
@@ -1916,6 +1916,63 @@ mod recovery_tests {
         assert_eq!(bench.sent.len(), 1);
     }
 
+    /// A door approach that found no route is not the target's replan: once the door is gone, the
+    /// walk on to the target is a request of its own, sent although the player has not moved.
+    #[test]
+    fn the_walk_to_the_target_is_not_withheld_by_the_door_approachs_no_path() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let facing = WorldTile {
+            x: ANCHOR.x - 1,
+            ..ANCHOR
+        };
+        let mut bench = Bench::new();
+        bench.begin(1, |cx| {
+            let mut machine = reach(
+                args(
+                    ReachKind::Name {
+                        name: Arc::from("Door"),
+                    },
+                    None,
+                ),
+                Phase::WaitWalk {
+                    door: Some((1530, ANCHOR)),
+                },
+            );
+            let request = walk_request(facing, 0, Some(1530), cx.evidence());
+            let mut recovery = crate::quester::families::ApproachRecovery::toward(&request);
+            machine.walk = Some(Walk::begin(request, cx).expect("the door approach begins"));
+            recovery.submitted(WalkAttempt::Initial, cx);
+            machine.recovery = Some(Box::new(recovery));
+            machine
+        });
+        assert_eq!(bench.sent.len(), 1, "the door approach");
+        assert!(bench.poll(2).is_pending());
+
+        bench.answer(3, WalkEnd::NoPath, Some("no route to the door"));
+        assert!(bench.poll(3).is_pending());
+        assert_eq!(bench.sent.len(), 1, "the tick of the failure sends nothing");
+        assert!(bench.poll(4).is_pending());
+        assert_eq!(
+            bench.sent.len(),
+            2,
+            "the walk to the target is the next one"
+        );
+        assert_eq!(bench.sent[1].target, ANCHOR);
+
+        // The target's walk has the allowance of its own, and ends with its own last failure.
+        bench.answer(5, WalkEnd::NoPath, Some("no route to the target"));
+        assert!(bench.poll(5).is_pending());
+        match bench.poll(6) {
+            Poll::Ready(Err(ActionError::Blocked(detail))) => {
+                assert_eq!(detail.as_ref(), "no route to the target");
+            }
+            _ => panic!("the target's own failure ends the reach"),
+        }
+        assert_eq!(bench.sent.len(), 2);
+    }
+
     /// A retry that cannot even be planned reports the failure the walk had, not the planner's
     /// own error: the ground item's area is not observed, so no stand can be chosen.
     #[test]
@@ -1939,8 +1996,8 @@ mod recovery_tests {
                 Walk::begin(walk_request(ANCHOR, 1, None, cx.evidence()), cx)
                     .expect("the first walk begins"),
             );
-            let mut recovery = WalkRecovery::default();
-            recovery.submitted(WalkAttempt::Initial, WalkRecoveryFrame::new(cx, None), None);
+            let mut recovery = crate::quester::families::ApproachRecovery::default();
+            recovery.submitted(WalkAttempt::Initial, cx);
             machine.recovery = Some(Box::new(recovery));
             machine
         });

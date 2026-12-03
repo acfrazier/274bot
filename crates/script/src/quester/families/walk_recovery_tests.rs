@@ -1,10 +1,10 @@
 //! The Quester's bounded walk recovery, driven through the real native ledger.
 //!
-//! Every owner of the shared walk step asks one `WalkRecovery` episode for each request after
+//! Every owner of the shared walk step asks one `ApproachRecovery` episode for each request after
 //! the first. The host's answers are scripted receipts, so each case names one way the policy can
 //! fail: a request spent without being sent, a retry that runs on the tick of the failure it
 //! answers, a failure that is lost or replaced, a terminal that is retried, an episode that
-//! survives its step.
+//! survives its step, a target that is chosen after a failure and never sent.
 
 use super::tests::{local_player, post_walk_receipt_with, with_tick};
 use super::*;
@@ -789,5 +789,150 @@ fn a_failure_that_is_not_a_route_failure_replans_the_approach_and_never_probes()
         driver.walks().len(),
         2,
         "only a route failure sends the probe"
+    );
+}
+
+/// The same closed door in the same straight wall, on another tile.
+fn wall_door_at(tile: WorldTile) -> LocView {
+    LocView {
+        tile,
+        ..wall_door()
+    }
+}
+
+/// A driver whose account stands far from a door it cannot see yet, and the run that has sent its
+/// approach to the door's anchor.
+fn anchor_approach() -> (Driver, Box<dyn StepRun>) {
+    let mut driver = Driver::at(START);
+    let mut run = driver.begin(&open_the_door(), 1);
+    assert!(driver.poll(run.as_mut(), 2).is_pending());
+    let walks = driver.walks();
+    assert_eq!(walks.len(), 1, "the anchor approach's initial request");
+    assert_eq!(walks[0].target, DOOR, "the unseen door's anchor");
+    assert_eq!(walks[0].radius, 1);
+    (driver, run)
+}
+
+#[test]
+fn a_wall_approach_that_follows_a_failed_anchor_approach_still_probes_the_wall_tile() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut driver, mut run) = anchor_approach();
+    driver.answer(3, WalkEnd::Failed, Some("the anchor approach failed"));
+    assert!(driver.poll(run.as_mut(), 3).is_pending());
+    assert_eq!(
+        driver.walks().len(),
+        1,
+        "the tick of the failure sends nothing"
+    );
+
+    // The door comes into view while the anchor approach recovers: its approach is a new target
+    // with the wall tile's probe of its own, not the anchor's replan.
+    driver.snapshot.seed_locs(vec![wall_door()]);
+    assert!(driver.poll(run.as_mut(), 4).is_pending());
+    let walks = driver.walks();
+    assert_eq!(walks.len(), 2, "the door's approach is the next request");
+    assert_ne!(walks[1].target, DOOR, "the tile that faces the wall");
+    assert_eq!(walks[1].radius, 0);
+
+    driver.answer(5, WalkEnd::NoPath, Some("no route to the facing tile"));
+    assert!(driver.poll(run.as_mut(), 5).is_pending());
+    assert!(driver.poll(run.as_mut(), 6).is_pending());
+    let walks = driver.walks();
+    assert_eq!(walks.len(), 3, "the wall approach is entitled to its probe");
+    assert_eq!(walks[2].target, DOOR, "from the wall's own tile");
+    assert_eq!(walks[2].radius, 0);
+
+    driver.answer(7, WalkEnd::NoPath, Some("no route to the wall tile"));
+    let result = driver.run_to_end(run.as_mut(), 7, 11, "after the probe");
+    assert_eq!(result.err(), Some(blocked("no route to the wall tile")));
+    assert_eq!(driver.walks().len(), 3, "a wall's probe is made once");
+}
+
+#[test]
+fn a_new_approach_target_is_not_withheld_by_the_old_targets_no_path() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let (mut driver, mut run) = anchor_approach();
+    driver.answer(3, WalkEnd::NoPath, Some("no route to the anchor"));
+    assert!(driver.poll(run.as_mut(), 3).is_pending());
+
+    // The player has not moved, so the anchor approach has nothing to replan from. The door that
+    // comes into view is another target, and its first request is sent.
+    driver.snapshot.seed_locs(vec![wall_door()]);
+    assert!(
+        driver.poll(run.as_mut(), 4).is_pending(),
+        "the door's approach is in flight"
+    );
+    let walks = driver.walks();
+    assert_eq!(walks.len(), 2, "the door's approach is the next request");
+    let facing = walks[1].target;
+    assert_ne!(facing, DOOR, "the tile that faces the wall");
+    assert_eq!(walks[1].radius, 0);
+
+    // The new target has the whole allowance of its own, and ends with its own last failure.
+    driver.answer(5, WalkEnd::Failed, Some("the door approach failed"));
+    assert!(driver.poll(run.as_mut(), 5).is_pending());
+    assert!(driver.poll(run.as_mut(), 6).is_pending());
+    let walks = driver.walks();
+    assert_eq!(walks.len(), 3, "the door's fresh plan");
+    assert_eq!(walks[2].target, facing);
+
+    driver.answer(7, WalkEnd::Failed, Some("the fresh door approach failed"));
+    let result = driver.run_to_end(run.as_mut(), 7, 11, "after the fresh plan");
+    assert_eq!(
+        result.err(),
+        Some(blocked("the fresh door approach failed"))
+    );
+    assert_eq!(driver.walks().len(), 3);
+}
+
+#[test]
+fn a_step_that_keeps_choosing_new_approach_targets_ends_once_its_restarts_are_spent() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    // Each round the newest approach finds no route and the step then sees the door on another
+    // tile of the anchor's area: always a target it has not tried.
+    let doors = [
+        DOOR,
+        WorldTile {
+            z: DOOR.z + 1,
+            ..DOOR
+        },
+        WorldTile {
+            z: DOOR.z - 1,
+            ..DOOR
+        },
+        WorldTile {
+            x: DOOR.x + 1,
+            ..DOOR
+        },
+        WorldTile {
+            x: DOOR.x - 1,
+            ..DOOR
+        },
+    ];
+    let (mut driver, mut run) = anchor_approach();
+    let mut ended = None;
+    for (round, door) in doors.into_iter().enumerate() {
+        let failed_at = 3 + 2 * round as u64;
+        driver.answer(failed_at, WalkEnd::NoPath, Some("no route"));
+        assert!(driver.poll(run.as_mut(), failed_at).is_pending());
+        driver.snapshot.seed_locs(vec![wall_door_at(door)]);
+        if let Poll::Ready(result) = driver.poll(run.as_mut(), failed_at + 1) {
+            ended = Some(result);
+            break;
+        }
+    }
+    let result = ended.expect("the step went on choosing new targets for ever");
+    assert_eq!(result.err(), Some(blocked("no route")));
+    // The anchor, its restarts, and the last episode's own allowance: never one request per target.
+    assert!(
+        driver.walks().len() <= 1 + usize::from(APPROACH_RETARGETS) + 1,
+        "{} requests",
+        driver.walks().len()
     );
 }

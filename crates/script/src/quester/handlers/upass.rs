@@ -38,12 +38,11 @@
 use crate::interact::InteractReq;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, InteractionDispatch, NativeActions, NativeMachine,
-    WalkRecovery,
 };
 use crate::quester::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
-use crate::quester::families::{begin_approach_walk, reach, settle_approach_walk};
+use crate::quester::families::{begin_approach_walk, reach, settle_approach_walk, ApproachRecovery};
 use crate::quester::prereq::walk::PrereqWalk;
 use api::WorldTile;
 use super::upass_store::{self, RouteStore};
@@ -717,7 +716,7 @@ struct Run {
 #[derive(Default)]
 struct Hop {
     walk: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
 }
 
 impl Hop {

@@ -80,11 +80,129 @@ pub(crate) fn walk_attempt(
         .map_err(walk_failure)
 }
 
-/// Begin one approach walk as the next attempt of `recovery`'s episode, which every approach owner
-/// shares with the `walk` step. Only a request that was sent spends the allowance: a begin that
-/// finds the tick's event spent tries the same attempt again on the next tick.
+/// How many times a step's recovery may restart for another approach: the one plan and two replans
+/// of the shared walk policy (`native::QUEST_WALK_MAX_ATTEMPTS`), counted in approaches.
+const APPROACH_RETARGETS: u8 = crate::native::QUEST_WALK_MAX_ATTEMPTS - 1;
+
+/// What makes one approach a different target from another: where it goes, how its arrival is
+/// judged, and whether it has a wall tile to probe. The evidence and the options a request carries
+/// do not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Aim {
+    target: WorldTile,
+    radius: u16,
+    loc_id: Option<i32>,
+    arrival: nav_planner::contract::ArrivalKind,
+    wall: bool,
+}
+
+impl Aim {
+    fn new(request: &crate::native::WalkRequest, wall: Option<WorldTile>) -> Self {
+        Self {
+            target: request.target,
+            radius: request.radius,
+            loc_id: request.loc_id,
+            arrival: request.arrival,
+            wall: wall.is_some(),
+        }
+    }
+}
+
+/// A Quester approach owner's walk recovery: the [`WalkRecovery`] episode of the approach the
+/// owner is making now.
+///
+/// The episode's allowance belongs to its approach. A fresh plan is a second try at the same
+/// target, and a `NoPath` or a risk refusal withholds it until the player has moved or the risk
+/// has changed. A step that chooses another approach while its episode recovers (the loc that
+/// appears after the anchor walk failed, the next loc of its kind) is not retrying the old target:
+/// its request is the first of a new episode, with the wall tile of its own as the one alternative.
+/// Each such restart spends one of [`APPROACH_RETARGETS`]; a step that keeps choosing new approaches
+/// then ends with the last failure.
+#[derive(Default)]
+pub(crate) struct ApproachRecovery {
+    episode: WalkRecovery,
+    aim: Option<Aim>,
+    retargets: u8,
+}
+
+impl ApproachRecovery {
+    /// The recovery of an approach whose first request, to `request`'s target, is about to be sent
+    /// by its owner (which then registers it with [`Self::submitted`]).
+    fn toward(request: &crate::native::WalkRequest) -> Self {
+        Self {
+            aim: Some(Aim::new(request, None)),
+            ..Self::default()
+        }
+    }
+
+    /// The approach is over or abandoned: the next one begins a new episode with the full
+    /// allowance.
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The most recent real failure of the approach, even across re-issues.
+    pub(crate) fn last_receipt(&self) -> Option<&WalkReceipt> {
+        self.episode.last_receipt()
+    }
+
+    /// Register a request that was sent as `attempt`; only the owner that sent it calls this.
+    fn submitted(&mut self, attempt: WalkAttempt, cx: &crate::native::ActionContext<'_>) {
+        self.episode
+            .submitted(attempt, WalkRecoveryFrame::new(cx, None), None);
+    }
+
+    /// The attempt the episode permits for the approach to `request` now, and the wall tile to send
+    /// it to when that attempt is the wall probe. `wall` is this approach's own wall tile, if it
+    /// has one.
+    fn next(
+        &mut self,
+        request: &crate::native::WalkRequest,
+        wall: Option<WorldTile>,
+        cx: &crate::native::ActionContext<'_>,
+    ) -> Poll<Result<(WalkAttempt, Option<WorldTile>), ActionError>> {
+        self.retarget(Aim::new(request, wall));
+        loop {
+            let attempt = std::task::ready!(walk_attempt(&mut self.episode, cx))?;
+            match (attempt, wall) {
+                // A new episode: its one alternative is this approach's own wall tile, if it has one.
+                (WalkAttempt::Initial, _) => {
+                    self.episode = WalkRecovery::new(usize::from(wall.is_some()));
+                    return Poll::Ready(Ok((attempt, None)));
+                }
+                (WalkAttempt::Alternative(_), Some(tile))
+                    if self
+                        .episode
+                        .last_receipt()
+                        .is_some_and(reach_rules::loc_wall_route_failed) =>
+                {
+                    return Poll::Ready(Ok((attempt, Some(tile))));
+                }
+                // No route failure entitles the approach to the probe, or the wall is no longer its
+                // own: no other target remains, so the episode ends with its last failure.
+                (WalkAttempt::Alternative(_), _) => self.episode.alternatives_exhausted(),
+                _ => return Poll::Ready(Ok((attempt, None))),
+            }
+        }
+    }
+
+    /// Note the approach the owner asks for now. Another one than the episode recovers from is
+    /// a new episode while the restarts last; afterwards the old episode's rules decide.
+    fn retarget(&mut self, aim: Aim) {
+        let changed = self.aim.replace(aim).is_some_and(|before| before != aim);
+        if changed && self.episode.recovering() && self.retargets < APPROACH_RETARGETS {
+            self.retargets += 1;
+            self.episode.reset();
+        }
+    }
+}
+
+/// Begin one approach walk as the next attempt of `recovery`'s episode: the first request of an
+/// approach, or the one fresh plan that follows its failure on a later observed tick. Only a
+/// request that was sent spends the allowance: a begin that finds the tick's event spent tries the
+/// same attempt again on the next tick.
 pub(crate) fn begin_approach_walk(
-    recovery: &mut WalkRecovery,
+    recovery: &mut ApproachRecovery,
     request: crate::native::WalkRequest,
     cx: &mut StepContext<'_, '_>,
 ) -> Poll<Result<PrereqWalk, ActionError>> {
@@ -97,57 +215,29 @@ pub(crate) fn begin_approach_walk(
 /// ended incomplete, keep that meaning (`reach_rules::loc_wall_route_failed`); no other failure
 /// sends the probe.
 pub(crate) fn begin_wall_approach_walk(
-    recovery: &mut WalkRecovery,
+    recovery: &mut ApproachRecovery,
     request: crate::native::WalkRequest,
     wall: Option<WorldTile>,
     cx: &mut StepContext<'_, '_>,
 ) -> Poll<Result<PrereqWalk, ActionError>> {
-    loop {
-        let attempt = std::task::ready!(walk_attempt(recovery, &cx.tick.cx))?;
-        let request = match (attempt, wall) {
-            // A new episode: its one alternative is this approach's own wall tile, if it has one.
-            (WalkAttempt::Initial, _) => {
-                *recovery = WalkRecovery::new(usize::from(wall.is_some()));
-                request
-            }
-            (WalkAttempt::Alternative(_), Some(tile))
-                if recovery
-                    .last_receipt()
-                    .is_some_and(reach_rules::loc_wall_route_failed) =>
-            {
-                reach_rules::loc_wall_fallback_request(tile, cx.required_after)
-            }
-            // No route failure entitles the approach to the probe, or the wall is no longer its
-            // own: no other target remains, so the episode ends with its last failure.
-            (WalkAttempt::Alternative(_), _) => {
-                recovery.alternatives_exhausted();
-                continue;
-            }
-            _ => request,
-        };
-        return begin_attempt(recovery, attempt, request, cx);
-    }
-}
-
-fn begin_attempt(
-    recovery: &mut WalkRecovery,
-    attempt: WalkAttempt,
-    request: crate::native::WalkRequest,
-    cx: &mut StepContext<'_, '_>,
-) -> Poll<Result<PrereqWalk, ActionError>> {
+    let (attempt, probe) = std::task::ready!(recovery.next(&request, wall, &cx.tick.cx))?;
+    let request = match probe {
+        Some(tile) => reach_rules::loc_wall_fallback_request(tile, cx.required_after),
+        None => request,
+    };
     let handle = std::task::ready!(crate::native::defer_budget(PrereqWalk::begin(
         request,
         cx.tick.actions,
         &mut cx.tick.cx,
     )))?;
-    recovery.submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx, None), None);
+    recovery.submitted(attempt, &cx.tick.cx);
     Poll::Ready(Ok(handle))
 }
 
-/// Judge a terminal receipt of an approach owner's walk by its episode. `Pending`: the episode
-/// recovers and sends its next attempt, through [`begin_approach_walk`], on a later observed tick.
-/// `Ready(Ok)`: the arrival's evidence, with the episode over. `Ready(Err)`: the Quester's terminal.
-pub(crate) fn settle_approach_walk(
+/// Judge a terminal receipt of a walk by its episode. `Pending`: the episode recovers and sends its
+/// next attempt on a later observed tick. `Ready(Ok)`: the arrival's evidence, with the episode
+/// over. `Ready(Err)`: the Quester's terminal.
+pub(crate) fn settle_walk(
     recovery: &mut WalkRecovery,
     receipt: WalkReceipt,
     cx: &crate::native::ActionContext<'_>,
@@ -180,9 +270,24 @@ pub(crate) fn settle_approach_walk(
     }
 }
 
+/// [`settle_walk`] for an approach owner. `Pending`: the episode recovers and sends its next
+/// attempt, through [`begin_approach_walk`], on a later observed tick. `Ready(Ok)`: the approach is
+/// over, and so it is when the server moved the player: the owner's next approach is a new one.
+pub(crate) fn settle_approach_walk(
+    recovery: &mut ApproachRecovery,
+    receipt: WalkReceipt,
+    cx: &crate::native::ActionContext<'_>,
+) -> Poll<Result<api::quest_progress::EvidenceStamp, ActionError>> {
+    let settled = settle_walk(&mut recovery.episode, receipt, cx);
+    if matches!(settled, Poll::Ready(Ok(_) | Err(ActionError::Relocated(_)))) {
+        recovery.reset();
+    }
+    settled
+}
+
 /// [`settle_approach_walk`] for a wall approach with `wall` as its probe tile.
 pub(crate) fn settle_wall_approach_walk(
-    recovery: &mut WalkRecovery,
+    recovery: &mut ApproachRecovery,
     mut receipt: WalkReceipt,
     wall: Option<WorldTile>,
     cx: &crate::native::ActionContext<'_>,
@@ -1470,13 +1575,9 @@ impl WalkPlan {
 impl StepPlan for WalkPlan {
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         let request = self.request(cx.required_after);
+        let mut recovery = ApproachRecovery::toward(&request);
         let handle = PrereqWalk::begin(request, cx.tick.actions, &mut cx.tick.cx)?;
-        let mut recovery = WalkRecovery::default();
-        recovery.submitted(
-            WalkAttempt::Initial,
-            WalkRecoveryFrame::new(&cx.tick.cx, None),
-            None,
-        );
+        recovery.submitted(WalkAttempt::Initial, &cx.tick.cx);
         Ok(Box::new(WalkRun {
             plan: self.clone(),
             handle: Some(handle),
@@ -1502,7 +1603,7 @@ impl StepPlan for WalkPlan {
 struct WalkRun {
     plan: WalkPlan,
     handle: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     /// Walk requests this step has sent, for the retry trace.
     requests: u8,
     warning: Option<Arc<str>>,
@@ -1847,7 +1948,7 @@ impl TalkPlan {
             options: self.options.clone(),
             expect_combat: self.expect_combat,
             walk: None,
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             dialogue: None,
             started: false,
             open_page,
@@ -1876,14 +1977,14 @@ struct TalkRun {
     options: dialogue::DialogueOptions,
     expect_combat: Option<i32>,
     walk: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     dialogue: Option<ActionHandle<dialogue::Dialogue>>,
     started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     open_page: bool,
 }
 // Dialogue, its last-send receipt, PrereqWalk and the walk recovery episode remain inline.
-// Measured 1008 B with combat interruption, plus 64 B headroom.
+// Measured 1040 B with combat interruption, plus 32 B headroom.
 const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 1072) as usize];
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
@@ -2316,7 +2417,7 @@ pub(crate) struct InteractRun {
     waiting: Option<&'static str>,
     settle_duration: Duration,
     walk: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     /// The alternate wall-side tile selected for the approach, retained across retries.
     wall_fallback_tile: Option<WorldTile>,
     reach: Option<PrereqReach>,
@@ -2365,7 +2466,7 @@ impl InteractRun {
             missing_deadline: None,
             waiting: None,
             settle_duration: Duration::from_millis(plan.settle_ms.unwrap_or(20_000)),
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             walk: None,
             wall_fallback_tile: None,
             reach: None,
@@ -3630,7 +3731,7 @@ impl StepPlan for UseOnPlan {
             deadline: None,
             settle_duration: Duration::from_millis(self.settle_ms.unwrap_or(20_000)),
             walk: None,
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             wall_fallback_tile: None,
             interaction: None,
             round_before: None,
@@ -3680,7 +3781,7 @@ struct UseOnRun {
     deadline: Option<Duration>,
     settle_duration: Duration,
     walk: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     /// The alternate wall-side tile selected for the approach, retained across retries.
     wall_fallback_tile: Option<WorldTile>,
     interaction: Option<ActionHandle<UseOnAction>>,

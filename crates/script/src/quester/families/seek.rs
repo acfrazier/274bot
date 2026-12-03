@@ -234,11 +234,17 @@ impl Run {
         let mut request = reach::walk_request(goals.as_slice()[0], 0, None, cx.required_after);
         request.arrival = nav_planner::contract::ArrivalKind::Area;
         request.candidate_goals = Some(goals);
-        self.walk = Some(std::task::ready!(super::begin_approach_walk(
-            &mut self.recovery,
+        // The goals follow the player, so a fresh plan from a new tile is the same approach, not a
+        // new one: the leg is one episode.
+        let attempt = std::task::ready!(super::walk_attempt(&mut self.recovery, &cx.tick.cx))?;
+        let walk = std::task::ready!(crate::native::defer_budget(PrereqWalk::begin(
             request,
-            cx
-        ))?);
+            cx.tick.actions,
+            &mut cx.tick.cx,
+        )))?;
+        self.recovery
+            .submitted(attempt, WalkRecoveryFrame::new(&cx.tick.cx, None), None);
+        self.walk = Some(walk);
         Poll::Ready(Ok(()))
     }
 
@@ -250,7 +256,7 @@ impl Run {
         receipt: WalkReceipt,
         cx: &ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        // The goals belonged to the old position (`super::settle_approach_walk`).
+        // The goals belonged to the old position (`super::settle_walk`).
         if matches!(receipt.end, WalkEnd::Relocated(_)) {
             self.recovery.reset();
             return receipt.into_arrival().map(|_| true);

@@ -22,12 +22,12 @@ use crate::dialogue_outcome::DialogueOutcome;
 use crate::interact::InteractReq;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, HoldResume, InteractionDispatch, NativeActions,
-    NativeMachine, WalkRecovery,
+    NativeMachine,
 };
 use crate::quester::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
-use crate::quester::families::{begin_approach_walk, reach, settle_approach_walk};
+use crate::quester::families::{begin_approach_walk, reach, settle_approach_walk, ApproachRecovery};
 use crate::quester::families::dialogue::{
     self, Dialogue, DialogueArgs, DialogueOptions, DialogueTarget, DIALOGUE_APPROACH_SLACK_TICKS,
 };
@@ -138,7 +138,7 @@ impl StepPlan for Plan {
             radius: self.radius,
             approach: self.approach,
             walk: None,
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             reach: None,
             stage: Stage::Door,
             reading: RiddleReading::default(),
@@ -182,7 +182,7 @@ struct Run {
     radius: i32,
     approach: reach::ApproachMode,
     walk: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     reach: Option<PrereqReach>,
     stage: Stage,
     reading: RiddleReading,
@@ -1590,7 +1590,7 @@ mod tests {
             radius: 1,
             approach: reach::ApproachMode::Never,
             walk: None,
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             reach: None,
             stage: Stage::Awaiting { deadline: 100 },
             reading: RiddleReading::default(),

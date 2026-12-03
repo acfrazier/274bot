@@ -263,7 +263,7 @@ impl StepPlan for Plan {
             fishing: FishingSurvey::default(),
             gather: None,
             walk: None,
-            recovery: crate::native::WalkRecovery::default(),
+            recovery: super::ApproachRecovery::default(),
             last_attempt: None,
         }))
     }
@@ -290,7 +290,7 @@ struct Run {
     fishing: FishingSurvey,
     gather: Option<ActionHandle<GatherRun>>,
     walk: Option<PrereqWalk>,
-    recovery: crate::native::WalkRecovery,
+    recovery: super::ApproachRecovery,
     last_attempt: Option<u64>,
     cross: Arc<[Arc<str>]>,
 }

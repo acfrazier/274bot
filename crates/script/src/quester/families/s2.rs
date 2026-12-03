@@ -1,10 +1,12 @@
 //! Bank, shop, production, equipment and loadout compiled families.
-use super::{begin_approach_walk, loc_needs_approach, reach, settle_approach_walk, NoArgs};
+use super::{
+    begin_approach_walk, loc_needs_approach, reach, settle_approach_walk, ApproachRecovery, NoArgs,
+};
 use crate::acquire::buy::{BuyMachine, BuyRequest, PurchaseRefusal};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::{AcquireOutcome, AcquirePlan, AcquireRequest, DepositSpec, OpenGate};
 use crate::combat::RaisedPrayers;
-use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, WalkRecovery};
+use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions};
 use crate::native_bank::{BankAction, BankItem, BankReceipt};
 use crate::native_equipment::{EquipmentMachine, EquipmentRequest};
 use crate::native_production::{MakeMachine, MakeRequest};
@@ -536,7 +538,7 @@ impl StepPlan for BuyPlan {
                 restock: Some(self.restock.clone()),
             },
             walk: None,
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             buy: None,
         }))
     }
@@ -545,7 +547,7 @@ struct BuyRun {
     tile: WorldTile,
     request: BuyRequest,
     walk: Option<PrereqWalk>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     buy: Option<ActionHandle<BuyMachine>>,
 }
 impl StepRun for BuyRun {
@@ -798,7 +800,7 @@ impl StepPlan for MakePlan {
             },
             small_handle: None,
             trigger_reach: None,
-            recovery: WalkRecovery::default(),
+            recovery: ApproachRecovery::default(),
             make: None,
         }))
     }
@@ -809,7 +811,7 @@ impl StepPlan for MakePlan {
 
 #[expect(
     clippy::large_enum_variant,
-    reason = "Keep the measured 248 B PrereqWalk inline in the 1336 B MakeRun; a box adds one heap allocation per running Make walk."
+    reason = "Keep the measured 248 B PrereqWalk inline in the 1272 B MakeRun; a box adds one heap allocation per running Make walk."
 )]
 enum MakeSmallHandle {
     Walk(PrereqWalk),
@@ -821,7 +823,7 @@ struct MakeRun {
     request: MakeRequest,
     small_handle: Option<MakeSmallHandle>,
     trigger_reach: Option<PrereqReach>,
-    recovery: WalkRecovery,
+    recovery: ApproachRecovery,
     make: Option<ActionHandle<MakeMachine>>,
 }
 

@@ -1868,7 +1868,7 @@ impl CombatRun {
             self.return_recovery.reset();
             return self.rebegin_combat(cx, true);
         }
-        match super::settle_approach_walk(&mut self.return_recovery, receipt, &cx.tick.cx) {
+        match super::settle_walk(&mut self.return_recovery, receipt, &cx.tick.cx) {
             // The episode sends its fresh plan from `retry_return_to_stand` on a later tick.
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),

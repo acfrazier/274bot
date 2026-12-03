@@ -447,17 +447,10 @@ impl StepPlan for TradePlan {
             .partner
             .ok_or(PairError::MissingPartner)
             .map_err(PairError::action)?;
-        let mut recovery = crate::native::WalkRecovery::default();
-        let mut walk = PrereqWalk::begin(
-            super::reach::walk_request(self.tile, 1, None, cx.required_after),
-            cx.tick.actions,
-            &mut cx.tick.cx,
-        )?;
-        recovery.submitted(
-            crate::native::WalkAttempt::Initial,
-            crate::native::WalkRecoveryFrame::new(&cx.tick.cx, None),
-            None,
-        );
+        let request = super::reach::walk_request(self.tile, 1, None, cx.required_after);
+        let mut recovery = super::ApproachRecovery::toward(&request);
+        let mut walk = PrereqWalk::begin(request, cx.tick.actions, &mut cx.tick.cx)?;
+        recovery.submitted(crate::native::WalkAttempt::Initial, &cx.tick.cx);
         let revoker = walk.revoker().ok_or(ActionError::Stale)?;
         port.register_action(&token, cx.tick.cx.run(), revoker)
             .map_err(PairError::action)?;
@@ -482,7 +475,7 @@ struct TradeRun {
     walk: Option<PrereqWalk>,
     /// The approach arrived: later polls trade instead of approaching.
     approached: bool,
-    recovery: crate::native::WalkRecovery,
+    recovery: super::ApproachRecovery,
     tile: WorldTile,
     trade: Option<ActionHandle<TradeMachine>>,
     args: Option<TradeArgs>,
