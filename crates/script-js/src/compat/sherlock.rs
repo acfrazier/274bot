@@ -63,15 +63,18 @@ use crate::compat::clue::{Delegation, Outcome};
 use api::selected::RunKey;
 use script::card::SettingDef;
 use script::combat::{
-    begin_clear_owned_prayers, ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene,
-    RaisedPrayers,
+    begin_clear_owned_prayers,
+    guard::{DropWhy, EscapeState},
+    ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene, RaisedPrayers,
 };
 use script::interact::InteractReq;
 use script::native::death::hitpoints_zero;
+use script::native::{ledger::AfterHold, walk::Walk};
 use script::native::{
     ActionError, ActionHandle, CompiledCard, ConfigError, HostFrame, Interrupt, NativeOutput,
     NativePhase, NativeTick, PrepareContext, PreparedConfig, RetainedMemory, Script, ScriptFailure,
     ScriptFlow, ScriptStatus, SettingsApply, SettingsBag, StartError, StatusField, StatusValue,
+    WalkAttempt, WalkEnd, WalkReceipt, WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame,
 };
 use script::paint::{host_control_buttons, ScriptPaint};
 use script::reach_rules::Target;
@@ -254,6 +257,85 @@ enum Fight {
     ClearPrayers(ActionHandle<ClearPrayers>),
 }
 
+/// The historical ten active minutes, in 600 ms game ticks. This only bounds
+/// fresh-plan admission; each Walk owns its independent progress deadline.
+const CLUE_WALK_TRIP_TICKS: u64 = 1_000;
+
+struct ClueWalk {
+    target: (WorldTile, u16, Option<i32>),
+    handle: Option<ActionHandle<Walk>>,
+    recovery: WalkRecovery,
+    deadline: u64,
+}
+
+impl ClueWalk {
+    fn suspend(&mut self) {
+        self.handle = None;
+        self.recovery.suspend_follow();
+    }
+
+    fn poll(&mut self, tick: &mut NativeTick<'_>) -> Poll<Result<(), ScriptFailure>> {
+        let expired = tick.cx.eligible_ticks() >= self.deadline;
+        if let Some(handle) = self.handle.as_ref() {
+            let result = std::task::ready!(tick.actions.poll(handle, &mut tick.cx));
+            self.handle = None;
+            let receipt = match result {
+                Ok(receipt) => receipt,
+                Err(ActionError::Stale | ActionError::Cancelled) => return Poll::Ready(Ok(())),
+                Err(error) => return Poll::Ready(Err(clue_walk_action_failure(error))),
+            };
+            if let Some(end) =
+                self.recovery
+                    .observe(receipt, WalkRecoveryFrame::new(&tick.cx, None), false)
+            {
+                return Poll::Ready(end.map(|_| ()).map_err(clue_walk_recovery_failure));
+            }
+            // Fail on this receipt if the trip cannot start another plan.
+            // Otherwise the core waits for the next eligible tick.
+            return if expired {
+                self.finish()
+            } else {
+                Poll::Pending
+            };
+        }
+
+        if tick.cx.after_hold() == AfterHold::Settling || !tick.cx.may_begin_this_tick() {
+            return Poll::Pending;
+        }
+        let attempt = std::task::ready!(self.recovery.next(WalkRecoveryFrame::new(&tick.cx, None)))
+            .map_err(clue_walk_recovery_failure)?;
+        if expired && attempt == WalkAttempt::Fresh {
+            return self.finish();
+        }
+        let (target, radius, loc_id) = self.target;
+        let request = script::quester::families::reach::walk_request(
+            target,
+            radius,
+            loc_id,
+            tick.cx.evidence(),
+        );
+        match tick.actions.begin::<Walk>(request, &mut tick.cx) {
+            Ok(handle) => {
+                self.recovery
+                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx, None), None);
+                self.handle = Some(handle);
+                Poll::Pending
+            }
+            Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
+                Poll::Pending
+            }
+            Err(ActionError::Stale | ActionError::Cancelled) => Poll::Ready(Ok(())),
+            Err(error) => Poll::Ready(Err(clue_walk_action_failure(error))),
+        }
+    }
+
+    fn finish(&mut self) -> Poll<Result<(), ScriptFailure>> {
+        self.recovery
+            .finish()
+            .map(|end| end.map(|_| ()).map_err(clue_walk_recovery_failure))
+    }
+}
+
 /// The compiled solve-clue card.
 #[derive(Default)]
 pub struct Sherlock {
@@ -280,7 +362,7 @@ pub struct Sherlock {
     tables: Option<Arc<CombatTables>>,
     blocked: Option<ScriptFailure>,
     block_user_input: bool,
-    clue_walk: Option<ActionHandle<script::native::walk::Walk>>,
+    clue_walk: Option<ClueWalk>,
 }
 
 impl Script for Sherlock {
@@ -288,9 +370,9 @@ impl Script for Sherlock {
         // A reconnect advances the run's session; publish the current key.
         let run = tick.cx.run();
         if self.run != Some(run) {
-            if let Some(handle) = self.clue_walk.take() {
-                tick.actions.cancel(handle);
-            }
+            // The reconnect hook aborts the solver's token; the next clue
+            // step must be identified from the new session, not the old goal.
+            self.clue_walk = None;
             self.run = Some(run);
             self.dirty = true;
         }
@@ -454,7 +536,9 @@ impl Script for Sherlock {
                 self.outcome = Some(Outcome::cancelled(id));
             }
             self.fight = None;
-            self.clue_walk = None;
+            if let Some(walk) = self.clue_walk.as_mut() {
+                walk.suspend();
+            }
             self.hygiene_pending = !self.hygiene_owned.is_empty();
         }
     }
@@ -475,29 +559,15 @@ impl Sherlock {
     }
 
     fn poll_clue_walk(&mut self, tick: &mut NativeTick<'_>) -> Poll<()> {
-        let Some(handle) = self.clue_walk.as_ref() else {
+        let Some(walk) = self.clue_walk.as_mut() else {
             return Poll::Ready(());
         };
-        match tick.actions.poll(handle, &mut tick.cx) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Ok(receipt)) => {
-                let timed_out = script::native::walk::is_deadline_receipt(&receipt);
-                self.clue_walk = None;
-                if receipt.end != script::native::WalkEnd::Arrived {
-                    self.blocked = Some(clue_walk_receipt_failure(receipt, timed_out));
-                }
-                Poll::Ready(())
-            }
-            Poll::Ready(Err(ActionError::Stale | ActionError::Cancelled)) => {
-                self.clue_walk = None;
-                Poll::Ready(())
-            }
-            Poll::Ready(Err(error)) => {
-                self.clue_walk = None;
-                self.blocked = Some(clue_walk_action_failure(error));
-                Poll::Ready(())
-            }
+        let result = std::task::ready!(walk.poll(tick));
+        self.clue_walk = None;
+        if let Err(failure) = result {
+            self.blocked = Some(failure);
         }
+        Poll::Ready(())
     }
 
     fn poll_fight(&mut self, tick: &mut NativeTick<'_>) -> Poll<()> {
@@ -868,34 +938,25 @@ impl Sherlock {
         }
     }
 
-    /// Starts one native `Walk` action for a clue `walk-near` step. Keeping the
-    /// handle until its arrival receipt prevents the clue pump from dispatching
-    /// the same route again every tick.
+    /// Own the same clue goal through its initial walk and one fresh plan.
     fn begin_clue_walk(&mut self, tick: &mut NativeTick<'_>, answer: &Value) {
-        let Some((target, radius, loc_id)) = clue_walk_target(answer) else {
+        let Some(target) = clue_walk_target(answer) else {
             self.blocked = Some(ScriptFailure {
                 code: Arc::from("clue-walk-invalid"),
                 message: Arc::from("clue walk target is malformed"),
             });
             return;
         };
-        let request = script::quester::families::reach::walk_request(
+        self.clue_walk = Some(ClueWalk {
             target,
-            radius,
-            loc_id,
-            tick.cx.evidence(),
-        );
-        match tick
-            .actions
-            .begin::<script::native::walk::Walk>(request, &mut tick.cx)
-        {
-            Ok(handle) => {
-                self.clue_walk = Some(handle);
-            }
-            Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {}
-            Err(ActionError::Stale | ActionError::Cancelled) => {}
-            Err(error) => self.blocked = Some(clue_walk_action_failure(error)),
-        }
+            handle: None,
+            recovery: WalkRecovery::default(),
+            deadline: tick
+                .cx
+                .eligible_ticks()
+                .saturating_add(CLUE_WALK_TRIP_TICKS),
+        });
+        let _ = self.poll_clue_walk(tick);
     }
 
     /// Abort action authorities after the chat latch confirms death. The clue
@@ -908,9 +969,7 @@ impl Sherlock {
                 Fight::ClearPrayers(handle) => actions.cancel(handle),
             }
         }
-        if let Some(handle) = self.clue_walk.take() {
-            actions.cancel(handle);
-        }
+        self.clue_walk = None;
         // Death turns prayers off. A later activation belongs to the user,
         // not to the Combat owner that died.
         self.hygiene_owned = RaisedPrayers::empty();
@@ -1326,21 +1385,20 @@ fn clue_walk_target(step: &Value) -> Option<(WorldTile, u16, Option<i32>)> {
     ))
 }
 
-fn clue_walk_receipt_failure(
-    receipt: script::native::WalkReceipt,
-    timed_out: bool,
-) -> ScriptFailure {
-    if receipt.end == script::native::WalkEnd::UserInput {
-        return ScriptFailure {
-            code: Arc::from("manual-movement"),
-            message: Arc::from("manual movement"),
-        };
+fn clue_walk_recovery_failure(failure: WalkRecoveryFailure) -> ScriptFailure {
+    match failure {
+        WalkRecoveryFailure::Receipt(receipt) => clue_walk_receipt_failure(&receipt),
+        WalkRecoveryFailure::Interrupted(error) => clue_walk_action_failure(error),
     }
-    if timed_out {
-        return ScriptFailure {
-            code: Arc::from("clue-walk-timeout"),
-            message: Arc::from("clue walk timed out"),
-        };
+}
+
+fn clue_walk_receipt_failure(receipt: &WalkReceipt) -> ScriptFailure {
+    if receipt.end == WalkEnd::UserInput
+        || receipt
+            .escape
+            .is_some_and(|escape| escape.state == EscapeState::Dropped(DropWhy::UserInput))
+    {
+        return clue_walk_action_failure(ActionError::UserInput);
     }
     ScriptFailure {
         code: Arc::from("clue-walk-failed"),
@@ -2390,91 +2448,255 @@ mod tests {
     }
 
     #[test]
-    fn native_clue_walk_deadline_blocks_with_named_reason_without_reissuing() {
+    fn native_clue_walk_timeout_replans_once_before_trip_expires() {
         if !api::test_support::game_data_available() {
             return;
         }
         let data = selected();
-        let (held_id, _) = search_row(&data);
-        let mut frame = wounded(&[(held_id, 1)], 10);
-        let here = far();
-        frame.here = Some(here);
-        frame.snapshot.seed_ingame(2);
-        frame.snapshot.seed_tile(WorldTile {
-            x: here.0,
-            z: here.1,
-            level: here.2,
-        });
+        let mut frame = distant_search_frame(&data);
         let mut script = Sherlock::default();
         let mut ledger = None;
         crate::compat::clue::on_reset();
+
         let (flow, _) = tick_native(&mut frame, &mut script, &data, &mut ledger, 1);
         assert_eq!(flow, ScriptFlow::Continue);
-        let deadline = u64::from(script::native::walk::WALK_PLAN_WAIT_TICKS);
-        let (flow, interacts) = tick_native(&mut frame, &mut script, &data, &mut ledger, deadline);
-        assert_eq!(
-            flow,
-            ScriptFlow::Continue,
-            "not yet the walk's observed-tick deadline"
+        let initial = ledger.as_ref().unwrap().test_outbox()[0].authority();
+        let wait = u64::from(script::native::walk::WALK_PLAN_WAIT_TICKS);
+        let (flow, _) = tick_native(&mut frame, &mut script, &data, &mut ledger, wait);
+        assert_eq!(flow, ScriptFlow::Continue);
+        assert!(initial.live(), "the action still has one eligible tick");
+        let (flow, interacts) = tick_native(&mut frame, &mut script, &data, &mut ledger, wait + 1);
+        assert_eq!(flow, ScriptFlow::Continue);
+        assert!(interacts.is_empty());
+        assert!(
+            !initial.live(),
+            "the real Walk cancelled its timed-out request"
         );
-        assert!(interacts.is_empty());
-        assert_eq!(ledger.as_ref().unwrap().test_outbox().len(), 1);
+        let first = script
+            .clue_walk
+            .as_ref()
+            .unwrap()
+            .recovery
+            .last_receipt()
+            .expect("recovery retains the actual deadline receipt");
+        assert!(script::native::walk::is_deadline_receipt(first));
+        let first_detail = first.detail.clone().unwrap();
+        assert!(ledger.as_ref().unwrap().test_outbox().is_empty());
+
+        let retry_tick = wait + 2;
         let (flow, interacts) =
-            tick_native(&mut frame, &mut script, &data, &mut ledger, deadline + 1);
-        let ScriptFlow::Blocked(failure) = flow else {
-            panic!("the finite walk deadline must block: {flow:?}");
+            tick_native(&mut frame, &mut script, &data, &mut ledger, retry_tick);
+        assert_eq!(flow, ScriptFlow::Continue);
+        assert!(interacts.is_empty());
+        let [retry] = ledger.as_ref().unwrap().test_outbox() else {
+            panic!("expected exactly one fresh clue walk");
         };
-        assert_eq!(failure.code.as_ref(), "clue-walk-timeout");
-        assert_eq!(failure.message.as_ref(), "clue walk timed out");
-        assert!(interacts.is_empty());
-        assert!(script.clue_walk.is_none());
-        let (flow, interacts) =
-            tick_native(&mut frame, &mut script, &data, &mut ledger, deadline + 2);
-        assert!(matches!(flow, ScriptFlow::Blocked(_)));
-        assert!(interacts.is_empty());
+        assert_ne!(retry.request_id, initial.request_id());
+        let HostEffect::Walk(request) = &retry.effect else {
+            panic!("expected a fresh clue walk");
+        };
+        let (_, (x, z, level)) = search_row(&data);
+        assert_eq!(request.target, WorldTile { x, z, level });
+        assert_eq!(request.radius, 1);
         assert_eq!(
-            ledger
+            script
+                .clue_walk
                 .as_ref()
                 .unwrap()
-                .test_outbox()
-                .iter()
-                .filter(|envelope| { matches!(envelope.effect, HostEffect::Walk(_)) })
-                .count(),
-            0,
-            "timeout cancels the queued walk and never rearms it"
+                .recovery
+                .last_receipt()
+                .and_then(|receipt| receipt.detail.as_deref()),
+            Some(first_detail.as_ref())
         );
+
+        let (flow, interacts) = tick_native(
+            &mut frame,
+            &mut script,
+            &data,
+            &mut ledger,
+            retry_tick + wait,
+        );
+        let ScriptFlow::Blocked(failure) = flow else {
+            panic!("the second Walk timeout must end the trip: {flow:?}");
+        };
+        assert_eq!(failure.code.as_ref(), "clue-walk-failed");
+        assert_eq!(failure.message, first_detail);
+        assert!(interacts.is_empty());
+        assert!(script.clue_walk.is_none());
+        assert!(ledger.as_ref().unwrap().test_outbox().is_empty());
+        crate::compat::clue::on_reset();
+    }
+
+    fn distant_search_frame(data: &SelectedGameData) -> Frame {
+        let (held_id, _) = search_row(data);
+        let mut frame = wounded(&[(held_id, 1)], 10);
+        let (x, z, level) = far();
+        frame.snapshot.seed_ingame(2);
+        seat_player(&mut frame.snapshot, WorldTile { x, z, level });
+        frame
+    }
+
+    fn tick_clue_slot(slot: &mut script::slot::SlotScript, frame: &Frame, tick: u64) {
+        slot.sync_compiled_clue(false);
+        slot.on_game_tick(&mut script::ScriptCtx {
+            driver: &mut script::ctx::test_support::NullDriver::default(),
+            tick,
+            here: frame.here,
+            walk: None,
+            walk_with: None,
+            inv: None,
+            snapshot: Some(&frame.snapshot),
+            obj_names: None,
+            compiled: script::CompiledTick::default(),
+        });
+    }
+
+    fn post_clue_walk_end(
+        slot: &mut script::slot::SlotScript,
+        request: &script::native::HostAction,
+        tick: u64,
+        end: script::native::WalkEnd,
+        detail: Option<&str>,
+    ) {
+        slot.complete_native_walk(
+            &request.authority(),
+            script::native::WalkReceipt {
+                goal: None,
+                request_id: request.request_id.get(),
+                evidence: api::quest_progress::EvidenceStamp {
+                    run: request.run(),
+                    tick,
+                    sequence: tick,
+                },
+                end,
+                blocked: None,
+                detail: detail.map(Arc::from),
+                refusal: None,
+                assessment: None,
+                escape: None,
+                prereq_allow: None,
+            },
+        );
+    }
+
+    #[test]
+    fn clue_walk_reports_last_failure_and_does_not_retry_after_the_trip_allowance() {
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        use script::native::WalkEnd;
+        let data = selected();
+        let frame = distant_search_frame(&data);
+        for elapsed in [1, CLUE_WALK_TRIP_TICKS] {
+            crate::compat::clue::on_reset();
+            let mut slot = script::slot::SlotScript::new();
+            slot.start_test_script(Box::new(Sherlock::default()), Some(Arc::clone(&data)))
+                .unwrap();
+            tick_clue_slot(&mut slot, &frame, 1);
+            let first = slot.take_native_action().unwrap();
+            let failure_tick = 1 + elapsed;
+            post_clue_walk_end(
+                &mut slot,
+                &first,
+                failure_tick,
+                WalkEnd::Blocked,
+                Some("gate shut"),
+            );
+            tick_clue_slot(&mut slot, &frame, failure_tick);
+
+            let expected_detail = if elapsed == 1 {
+                assert!(slot.native_status().unwrap().failure.is_none());
+                // Pausing a pending retry does not forget the first failure.
+                slot.pause();
+                tick_clue_slot(&mut slot, &frame, failure_tick + 1);
+                assert!(slot.take_native_action().is_none());
+                slot.resume();
+                let retry_tick = failure_tick + 2;
+                tick_clue_slot(&mut slot, &frame, retry_tick);
+                let retry = slot
+                    .take_native_action()
+                    .expect("the first failure permits a retry");
+                assert_ne!(retry.request_id, first.request_id);
+
+                // A pause revokes even an admitted Walk. Re-admitting it keeps
+                // the already-spent fresh attempt instead of restarting the trip.
+                slot.pause();
+                assert!(!retry.live());
+                slot.resume();
+                let resumed_tick = retry_tick + CLUE_WALK_TRIP_TICKS + 1;
+                tick_clue_slot(&mut slot, &frame, resumed_tick);
+                let resumed = slot
+                    .take_native_action()
+                    .expect("resume the interrupted walk");
+                assert_ne!(resumed.request_id, retry.request_id);
+                post_clue_walk_end(
+                    &mut slot,
+                    &resumed,
+                    resumed_tick + 1,
+                    WalkEnd::Failed,
+                    Some("route ended at the river"),
+                );
+                tick_clue_slot(&mut slot, &frame, resumed_tick + 1);
+                "route ended at the river"
+            } else {
+                "gate shut"
+            };
+            let status = slot.native_status().unwrap();
+            let failure = status
+                .failure
+                .as_ref()
+                .expect("failure ends the trip on this tick");
+            assert_eq!(failure.code.as_ref(), "clue-walk-failed");
+            assert_eq!(failure.message.as_ref(), expected_detail);
+            tick_clue_slot(&mut slot, &frame, failure_tick + CLUE_WALK_TRIP_TICKS + 5);
+            assert!(slot.take_native_action().is_none());
+        }
         crate::compat::clue::on_reset();
     }
 
     #[test]
-    fn manual_clue_movement_keeps_its_reason_after_the_deadline() {
-        for timed_out in [false, true] {
-            let failure = clue_walk_receipt_failure(
-                script::native::WalkReceipt {
-                    goal: None,
-                    request_id: 1,
-                    prereq_allow: None,
-                    evidence: api::quest_progress::EvidenceStamp {
-                        run: RunKey {
-                            slot: 1,
-                            run: 1,
-                            session: 1,
-                        },
-                        tick: 1002,
-                        sequence: 1002,
-                    },
-                    end: script::native::WalkEnd::UserInput,
-                    blocked: None,
-                    detail: None,
-                    refusal: None,
-                    assessment: None,
-                    escape: None,
-                },
-                timed_out,
-            );
-            assert_eq!(failure.code.as_ref(), "manual-movement");
-            assert_eq!(failure.message.as_ref(), "manual movement");
+    fn clue_walk_manual_input_and_death_are_terminal_without_replanning() {
+        if !api::test_support::game_data_available() {
+            return;
         }
+        use script::native::WalkEnd;
+        let data = selected();
+        let frame = distant_search_frame(&data);
+        for (end, detail, code, message, failure_tick) in [
+            (
+                WalkEnd::UserInput,
+                None,
+                "manual-movement",
+                "manual movement",
+                CLUE_WALK_TRIP_TICKS + 1,
+            ),
+            (
+                WalkEnd::Failed,
+                Some("died at the clue gate"),
+                "clue-walk-failed",
+                "died at the clue gate",
+                2,
+            ),
+        ] {
+            crate::compat::clue::on_reset();
+            let mut slot = script::slot::SlotScript::new();
+            slot.start_test_script(Box::new(Sherlock::default()), Some(Arc::clone(&data)))
+                .unwrap();
+            tick_clue_slot(&mut slot, &frame, 1);
+            let first = slot.take_native_action().unwrap();
+            post_clue_walk_end(&mut slot, &first, failure_tick, end, detail);
+            tick_clue_slot(&mut slot, &frame, failure_tick);
+            let status = slot.native_status().unwrap();
+            let failure = status
+                .failure
+                .as_ref()
+                .expect("the first receipt is terminal");
+            assert_eq!(failure.code.as_ref(), code);
+            assert_eq!(failure.message.as_ref(), message);
+            tick_clue_slot(&mut slot, &frame, failure_tick + 1);
+            assert!(slot.take_native_action().is_none());
+        }
+        crate::compat::clue::on_reset();
     }
 
     #[test]

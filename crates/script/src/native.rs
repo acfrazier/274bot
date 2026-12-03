@@ -2176,7 +2176,7 @@ mod walk_recovery {
 
         /// An owner-initiated pause, hold or reconnection revokes the current
         /// handle, not the plan allowance or its last actual failure.
-        pub(crate) fn suspend_follow(&mut self) {
+        pub fn suspend_follow(&mut self) {
             if let Phase::Following { floor, .. } = self.phase {
                 self.phase = Phase::Suspended(floor);
             }
