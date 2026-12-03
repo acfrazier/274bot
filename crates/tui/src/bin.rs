@@ -76,7 +76,8 @@ mod runner;
 mod scripts;
 mod settings_persist;
 mod surface;
-mod terminal;
+pub(crate) mod terminal;
+mod vector_models;
 use self::action_dispatch::*;
 pub use self::args::*;
 use self::duel_arena::*;
@@ -87,6 +88,7 @@ use self::live::*;
 use self::runner::*;
 use self::surface::*;
 use self::terminal::*;
+use self::vector_models::*;
 
 /// The stage of the session file the log pane's status line follows.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -1094,6 +1096,20 @@ pub(super) fn install_tui_panic_hook() {
 pub fn main() -> ExitCode {
     let args = parse_args();
     frontend_core::launch::warn_legacy_passphrase_env("tui-play");
+    if args.vector_demo {
+        let result = if args.vector_models {
+            run_vector_models(&args)
+        } else {
+            crate::vector::run_demo(args.vector_scene)
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("tui-play: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(out) = &args.map_bundle {
         return map_bundle(&args.profile, out);
     }

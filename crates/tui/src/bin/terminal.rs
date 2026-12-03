@@ -3,15 +3,15 @@
 use super::*;
 
 /// Raw mode was enabled for this process. `restore_terminal` clears it.
-static RAW_MODE: AtomicBool = AtomicBool::new(false);
+pub(crate) static RAW_MODE: AtomicBool = AtomicBool::new(false);
 
 /// Alternate screen + mouse capture were entered. Cleared on restore.
-static ALT_SCREEN: AtomicBool = AtomicBool::new(false);
+pub(crate) static ALT_SCREEN: AtomicBool = AtomicBool::new(false);
 
 /// Leave the headed TUI (raw mode / alt screen) if this process entered it.
 /// Idempotent. `process::exit` skips Drop, so memory-profile paths call this
 /// before printing PASS/FAIL.
-pub(super) fn restore_terminal() {
+pub(crate) fn restore_terminal() {
     if RAW_MODE.swap(false, Ordering::SeqCst) {
         disable_raw_mode().ok();
     }
@@ -27,7 +27,7 @@ pub(super) fn restore_terminal() {
     crate::stderr_capture::restore();
 }
 
-pub(super) struct TerminalGuard;
+pub(crate) struct TerminalGuard;
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
@@ -131,7 +131,14 @@ pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, 
         if let Some(code) = headed_frame(&mut session, &mut app, &mut terminal, &mut deferred)? {
             return Ok(code);
         }
-        if event::poll(Duration::from_millis(50)).map_err(|e| e.to_string())? {
+        // The radar animates at the game's 50 fps client cycle; the other
+        // panes only change on pump, so they keep the cheaper 20 Hz loop.
+        let poll = if app.radar_visible() {
+            Duration::from_millis(20)
+        } else {
+            Duration::from_millis(50)
+        };
+        if event::poll(poll).map_err(|e| e.to_string())? {
             // The app decides which pane, popup or overlay an event reaches
             // (params/loadouts come back as actions that need the session);
             // resize needs nothing, the next draw re-records hit regions.

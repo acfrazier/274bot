@@ -229,7 +229,7 @@ impl TuiApp {
             "Overview" if self.memory.is_some_and(frontend_core::MemoryNotice::can_relog) =>
                 "i log in · u log out · r Relog now · x remove · o settings · l loadouts · w manual walk",
             "Overview" => "i log in · u log out · x remove · o settings · l loadouts · w manual walk",
-            "Map" => "arrows pan · +/- zoom · Enter select/walk · / search · g group · t teleport · Esc back",
+            "Map" => "arrows pan · +/- zoom · v radar · Enter select/walk · / search · g group · t teleport · Esc back",
             #[cfg(feature = "js")]
             "Script" => "b browse · t start · P pause · e stop · f load · v params · R reload · T/E all",
             #[cfg(all(feature = "luau", not(feature = "js")))]

@@ -347,6 +347,14 @@ impl TuiSession {
                     .collect();
                 app.locs_near.sort_by_key(|(d, _)| *d);
                 app.locs_near.truncate(3);
+                if app.radar_visible() {
+                    app.radar.copy_actors(
+                        s.npcs(),
+                        s.players(),
+                        s.local_player(),
+                        app.here.map(|h| h.level),
+                    );
+                }
                 if app.map_active {
                     if let Some(context) = self.map_context(app) {
                         match frontend_core::walk_map::observed_walk_services(s, context) {
@@ -367,6 +375,7 @@ impl TuiSession {
                 app.stats_rows.clear();
                 app.locs_near.clear();
                 app.map_observed.clear();
+                app.radar.clear_actors();
             }
             // The script's paint frame rides the status row (copied from
             // the isolate each observe); the chat pane shows it in place
@@ -393,6 +402,7 @@ impl TuiSession {
             if app.map_active {
                 app.map_observed.clear();
             }
+            app.radar.clear_actors();
         }
         if app.settings_dirty {
             self.persist_settings(app);

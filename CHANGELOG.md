@@ -43,6 +43,9 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
 - Retired the standalone `e2e-suite` binary and the `--upstream-e2e-verdict`
   CLI alias; live checks run through the host, TUI, and panel harnesses
   directly.
+- Added the TUI vector radar (`v` in the Map pane), the standalone
+  `--vector-demo` phosphor scenes, and `--vector-models` NPC cache-model
+  wireframes.
 
 ## [0.3.0] — 2026-12-01 — Beta 3
 

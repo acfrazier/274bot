@@ -45,6 +45,7 @@ pub mod shell;
 pub mod status;
 pub(crate) mod stderr_capture;
 pub(crate) mod text;
+pub mod vector;
 pub mod world_picker;
 
 pub use app::{AppAction, SettingFeedback, TuiApp};

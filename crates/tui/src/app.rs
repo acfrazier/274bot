@@ -37,7 +37,7 @@ use nav_planner::world::NavWorld;
 use crate::chat::{chat_modal_open, Chat, ChatAction, ChatState, ChatView};
 use crate::commands::{script_command, Command, Unavailable};
 use crate::fleet::FleetState;
-use crate::layout::{Pane, Regions, Screen};
+use crate::layout::{Pane, Regions, Screen, SizeClass};
 use crate::loadouts::{LoadoutsPane, LoadoutsState};
 use crate::map::{Map, MapAction, MapView, ObservedMark, ZOOMS};
 use crate::overlay::Modal;
@@ -48,6 +48,34 @@ use crate::script_shape::{card_selection, BrowseCard, ScriptClick, ScriptPane};
 use crate::servers::{ServersPane, ServersState};
 use crate::settings::{SettingsEdit, SettingsState};
 use crate::status::StatusPane;
+use crate::vector::radar::{view_centre, RadarState, RadarView};
+
+/// What the WalkTo pane shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MapMode {
+    /// The walkable-tile cell map.
+    #[default]
+    Cells,
+    /// The phosphor radar in the map pane.
+    Radar,
+    /// The radar without the map buttons/legend, and with status hidden.
+    RadarFull,
+}
+
+impl MapMode {
+    /// `v`: cells → radar → full-body radar → cells.
+    pub fn next(self) -> Self {
+        match self {
+            MapMode::Cells => MapMode::Radar,
+            MapMode::Radar => MapMode::RadarFull,
+            MapMode::RadarFull => MapMode::Cells,
+        }
+    }
+
+    pub fn is_radar(self) -> bool {
+        self != MapMode::Cells
+    }
+}
 
 #[cfg(any(feature = "js", feature = "luau"))]
 fn default_catalog_browse_dir() -> std::path::PathBuf {
@@ -523,6 +551,11 @@ pub struct TuiApp {
     pub map_reach: Option<Arc<[u64]>>,
     /// Drawing state for the map widget (pan, plane and optional layers).
     pub map: MapView,
+    /// Cell map, pane radar, or full-body radar (`v` in the Map pane).
+    pub map_mode: MapMode,
+    /// Phosphor, outline cache, and actor samples for radar mode. Allocated
+    /// lazily on the first radar paint.
+    pub radar: RadarState,
     /// Shared host selection/action model. The TUI owns only this one
     /// application view, never a model per bot.
     pub map_model: WalkMap,
@@ -746,6 +779,8 @@ impl TuiApp {
             world: None,
             map_reach: None,
             map: MapView::new(),
+            map_mode: MapMode::Cells,
+            radar: RadarState::default(),
             map_model: WalkMap::new(),
             map_active: false,
             here: None,
@@ -1646,10 +1681,23 @@ impl TuiApp {
         self.map_search_results.clear();
     }
 
+    /// Whether the animated radar is actually on screen. Toggling `v` in
+    /// the Map pane keeps its mode when another tab is selected, but the
+    /// hidden scope must cost nothing.
+    pub fn radar_visible(&self) -> bool {
+        let compact_fleet =
+            self.regions.class == SizeClass::Compact && self.key_focus == Pane::Fleet;
+        self.map_active && self.screen == Screen::Map && self.map_mode.is_radar() && !compact_fleet
+    }
+
     /// The Map tab's own keys (after the router tried the `MAP_KEYS`
     /// commands and Esc-to-leave): plane, diagnostic layers, the group
     /// toggle for the selected bot, one-shot zone crossing, Enter select/confirm, pan and zoom.
     pub(crate) fn map_pane_key(&mut self, key: KeyEvent) -> AppAction {
+        if matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V')) {
+            self.map_mode = self.map_mode.next();
+            return AppAction::None;
+        }
         match key.code {
             KeyCode::PageUp => self.set_map_plane(self.map.plane.saturating_add(1)),
             KeyCode::PageDown => self.set_map_plane(self.map.plane.saturating_sub(1)),
@@ -2445,32 +2493,71 @@ impl TuiApp {
         }
         self.refresh_walk_permissions();
         self.sync_walk_label();
+        let full = self.map_mode == MapMode::RadarFull;
+        let mode_label = match self.map_mode {
+            MapMode::Cells => "cells",
+            MapMode::Radar => "radar",
+            MapMode::RadarFull => "radar full",
+        };
         let title = format!(
-            "Map · plane {} · {:?} · {} · arrows/hjkl pan · +/- zoom · / search",
+            "Map · plane {} · {:?} · {} · {} · arrows/hjkl pan · +/- zoom · v view",
             self.map.plane,
             self.map_catalogue_status,
-            self.walk_send.walk_label()
+            self.walk_send.walk_label(),
+            mode_label
         );
         let block = Block::default().borders(Borders::ALL).title(title);
         let inner = block.inner(area);
         frame.render_widget(block, area);
-        let [map_area, button_area, info_area] = Layout::vertical([
-            Constraint::Min(1),
-            Constraint::Length(inner.height.min(1)),
-            // Shared permission copy wraps; keep the legend and observations visible.
-            Constraint::Length(inner.height.saturating_sub(2).min(9)),
-        ])
-        .areas(inner);
-        self.regions.map = map_area;
-        self.draw_map_buttons(frame.buffer_mut(), button_area);
+        let (map_area, button_area, info_area) = if full {
+            (inner, Rect::default(), Rect::default())
+        } else {
+            let [map_area, button_area, info_area] = Layout::vertical([
+                Constraint::Min(1),
+                Constraint::Length(inner.height.min(1)),
+                // Shared permission copy wraps; keep the legend and observations visible.
+                Constraint::Length(inner.height.saturating_sub(2).min(9)),
+            ])
+            .areas(inner);
+            (map_area, button_area, info_area)
+        };
+        self.regions.map = if self.map_mode.is_radar() {
+            Rect::default()
+        } else {
+            map_area
+        };
+        if !full {
+            self.draw_map_buttons(frame.buffer_mut(), button_area);
+        }
 
-        let observed = self.observed_marks();
         let catalogue = self.map_catalogue.clone();
         let poi_count = catalogue
             .as_ref()
             .map(|c| c.entries().len())
             .unwrap_or(self.map_pois.len());
-        if let Some(world) = self.world.clone() {
+        if self.map_mode.is_radar() {
+            let block = Block::default().borders(Borders::ALL).title("radar");
+            let scope = block.inner(map_area);
+            frame.render_widget(block, map_area);
+            if let Some(world) = self.world.clone() {
+                let centre = view_centre(self.here, self.map.pan);
+                self.radar.paint(
+                    frame.buffer_mut(),
+                    scope,
+                    &world,
+                    RadarView {
+                        here: self.here,
+                        route: self.route.as_deref(),
+                        centre,
+                        zoom: self.map.zoom,
+                    },
+                );
+            } else {
+                Paragraph::new("collision unavailable (nav pack not loaded)")
+                    .render(scope, frame.buffer_mut());
+            }
+        } else if let Some(world) = self.world.clone() {
+            let observed = self.observed_marks();
             let mut map = Map::new(&world, &mut self.map, |_| {})
                 .reach(self.map_reach.as_deref())
                 .selected_poi(self.map_poi_sel)
@@ -2490,6 +2577,9 @@ impl TuiApp {
         } else {
             Paragraph::new("collision unavailable (nav pack not loaded)")
                 .render(map_area, frame.buffer_mut());
+        }
+        if full {
+            return;
         }
 
         let send = match self.walk_send.mode {
