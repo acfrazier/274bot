@@ -548,7 +548,7 @@ pub(crate) fn permits_view(
     assessment.verdict == Verdict::Survivable || assessment.plan.crossings.is_empty()
 }
 
-fn retained_bot_route_view<'a>(
+pub(crate) fn retained_bot_route_view<'a>(
     legacy: Option<&'a Route>,
     compact: Option<&'a RoutePath>,
     world: &'a NavWorld,

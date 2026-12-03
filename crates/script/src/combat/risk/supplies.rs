@@ -64,6 +64,9 @@ pub struct GuardTick {
     pub burst: Option<i32>,
     /// Poison damage charged into the selector's bite threshold.
     pub poison_fire: i32,
+    /// Exact caller line and optional pre-entry top-up.
+    pub eat_floor: i32,
+    pub top_up: bool,
     /// Whether the guard cannot admit any action on this tick.
     pub input_locked: bool,
 }
@@ -355,9 +358,8 @@ fn death_probability(current: &[f64], max_food: u8, visits: &mut u32) -> Result<
 ///
 /// Each bite heals after two ticks and makes the next bite eligible three ticks
 /// after admission. At every tick, scheduled damage precedes delayed healing,
-/// which precedes a possible guard bite. `Some(0)` danger suppresses a bite
-/// unless `poison_fire` is positive, matching the live guard's charged-poison
-/// rule. `Food` must describe homogeneous ordinary food; callers must not add
+/// which precedes a possible guard bite. `Food` must describe homogeneous
+/// ordinary food; callers must not add
 /// bank food or mix incompatible food timings.
 ///
 /// HP is restricted to `1..=127`, food count to `0..=28`, and the event cap is
@@ -442,36 +444,27 @@ pub fn guarded_bound(
             }
 
             let observation = guard(tick as u16);
-            let can_eat = (observation.danger != Some(0) || observation.poison_fire > 0)
-                && !observation.input_locked
-                && ready_min != 0;
+            let can_eat = !observation.input_locked && ready_min != 0;
             if can_eat {
                 let hp_cap = i32::from(hp_max);
                 let heal = i32::from(food.heal);
-                let line = policy::eat_line(
-                    observation.danger,
-                    observation.burst,
-                    hp_cap,
-                    observation.poison_fire,
-                    0,
-                );
-                if i32::from(ready_min) <= line {
+                let inputs = policy::EatInputs {
+                    hp: i32::from(ready_min),
+                    hp_max: hp_cap,
+                    danger: observation.danger,
+                    burst: observation.burst,
+                    poison_fire: observation.poison_fire,
+                    tick: tick as u16,
+                    eat_floor: observation.eat_floor,
+                    top_up: observation.top_up,
+                };
+                if inputs.tier() != policy::BiteTier::None {
                     let (new_ready_min, ate) = admit_food(
                         &scratch.current,
                         &mut scratch.next,
                         hp_max,
                         max_food,
-                        |hp| {
-                            policy::eats_food(
-                                hp,
-                                hp_cap,
-                                heal,
-                                observation.danger,
-                                observation.burst,
-                                observation.poison_fire,
-                                0,
-                            )
-                        },
+                        |hp| policy::EatInputs { hp, ..inputs }.accepts(heal),
                         &mut visits,
                     )?;
                     std::mem::swap(&mut scratch.current, &mut scratch.next);

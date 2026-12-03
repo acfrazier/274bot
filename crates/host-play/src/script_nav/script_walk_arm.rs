@@ -146,7 +146,7 @@ impl ScriptWalkArm {
             // A v1 card keeps frozen danger routing on the machine-owned
             // native walks too, as on its compiled walks (`compiled_options`).
             let compat_v1 = bot.is_some_and(|bot| bot.compat_v1);
-            let food_credit = crate::script_runtime::walk_permissions::walk_arms_danger_food_guard(
+            let food_credit = crate::script_runtime::walk_permissions::walk_may_eat_at_net_line(
                 decision,
                 request.allow.food,
                 compat_v1,
@@ -238,7 +238,7 @@ impl ScriptWalkArm {
     pub(crate) fn queue_native_route(
         mut self,
         snapshot: &GameSnapshot,
-        request: script::native::WalkRequest,
+        mut request: script::native::WalkRequest,
         authority: script::native::HostAuthority,
         session_permissions: Option<script::native::WalkPermissions>,
         manual_bank_fetch: Option<bool>,
@@ -326,17 +326,18 @@ impl ScriptWalkArm {
             decision = grant.decision;
             options.zones = decision.zones();
         }
-        // Route credit and the danger-food guard consume the same decision.
-        let route_food = crate::script_runtime::walk_permissions::walk_arms_danger_food_guard(
+        let route_food = crate::script_runtime::walk_permissions::walk_may_eat_at_net_line(
             decision,
             request.allow.food,
             compat_v1,
         );
-        let danger_guard = route_food;
         let mut allow = request.allow;
         allow.food = route_food;
-        let protect = request.protect;
-        let guard = if protect || request.food_guard || request.cure_guard || danger_guard {
+        let explicit_guard = request.protect || request.food_guard || request.cure_guard;
+        if !explicit_guard {
+            request.allow.food = route_food;
+        }
+        let guard = if !compat_v1 || explicit_guard {
             let view = SnapshotView::new(
                 Some(snapshot),
                 EvidenceStamp {
@@ -346,7 +347,7 @@ impl ScriptWalkArm {
                 },
             );
             let tables = if let Some(world) = self.world.as_deref() {
-                crate::script_runtime::admission::condition_tables(world).map(|(tables, _)| tables)
+                crate::script_runtime::admission::combat_tables_for_estimate(world)
             } else {
                 script::combat::guard::shared_tables().ok()
             };
@@ -367,6 +368,7 @@ impl ScriptWalkArm {
             };
             match admission {
                 Ok(guard) => Some(guard),
+                Err(script::combat::guard::GuardRefusal::Tables) if !explicit_guard => None,
                 Err(reason) => {
                     self.refuse_native_with_detail(
                         authority,
@@ -454,7 +456,9 @@ impl ScriptWalkArm {
                 .expect("navs mutex poisoned")
                 .get_mut(&self.name)
             {
-                bot.walk_guard = guard;
+                if bot.walk_guard.is_none() {
+                    bot.walk_guard = guard;
+                }
                 bot.route_dialogue_prefer = request.dialogue_prefer;
             }
         }

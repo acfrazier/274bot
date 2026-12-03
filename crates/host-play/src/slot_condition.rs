@@ -1000,4 +1000,295 @@ mod tests {
         rig.edge();
         assert!(matches!(rig.poison(), PoisonState::Onset { .. }));
     }
+
+    fn safe_walk_arm(at: WorldTile) -> crate::WalkArm {
+        let tiles: Vec<_> = (0..=8)
+            .map(|offset| WorldTile {
+                x: at.x + offset,
+                ..at
+            })
+            .collect();
+        let to = tiles[8];
+        crate::WalkArm {
+            route: Some(Arc::new(nav_planner::router::Route {
+                legs: vec![nav_planner::router::Leg::Walk { tiles }],
+                dest: to,
+                ticks: 4.0,
+            })),
+            route_generation: 19,
+            admission: Some(Box::new(crate::admission::Admission::manual(
+                crate::WalkGlobals::default().manual_decision(false),
+                Default::default(),
+                19,
+            ))),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    #[ignore = "bounded, isolated W2 footprint and dormant-edge timing"]
+    fn w2_retained_and_dense_dormant() {
+        use crate::script_runtime::{step_manual_walk_guard, step_script_walk_guard, NavBot};
+        use script::combat::{
+            guard::{Escape, WalkGuard},
+            risk::{Crossing, CrossingGeom, RouteAssessment, RoutePlan, SupplyNeed, ZoneInterval},
+        };
+        use std::{hint::black_box, mem::size_of, time::Instant};
+
+        if !api::test_support::game_data_available() {
+            return;
+        }
+        let cold = Instant::now();
+        let memory = allocation_counter::measure(|| {
+            black_box(script::combat::guard::shared_tables().unwrap());
+        });
+        println!(
+            "cold CombatTables: {:?} allocated={} retained={} peak={}",
+            cold.elapsed(),
+            memory.bytes_total,
+            memory.bytes_current,
+            memory.bytes_max
+        );
+        println!("retained bytes: assessment={} plan_inline={} interval={} geometry={} crossing={} supply={} route_path={} manual_projection={} slot_nav={} slot_guard={} host_escape={} host_escape_option={} admission={}",
+            size_of::<RouteAssessment>(), size_of::<RoutePlan>(), size_of::<ZoneInterval>(),
+            size_of::<CrossingGeom>(), size_of::<Crossing>(), size_of::<SupplyNeed>(),
+            size_of::<crate::walk_plan::RoutePath>(), size_of::<crate::WalkArm>(),
+            size_of::<NavBot>(), size_of::<Option<WalkGuard>>(), size_of::<Escape>(),
+            size_of::<Option<Escape>>(), size_of::<crate::admission::Admission>());
+
+        let mut rig = Rig::login(0).unwrap();
+        rig.snapshot
+            .seed_world(api::snapshot::WorldStateView::default());
+        rig.snapshot.seed_equipment(Vec::new());
+        let at = local_player().player.network;
+        let players = (1..=64)
+            .map(|index| {
+                let mut player = local_player().player;
+                player.index = index;
+                player.network.x += index as i32 % 10;
+                player.network.z += index as i32 / 10;
+                player.actor.tile = player.network;
+                player
+            })
+            .collect();
+        rig.snapshot.seed_players(players);
+        rig.snapshot.seed_npcs(
+            (0..160)
+                .map(|index| {
+                    let tile = WorldTile {
+                        x: at.x + index as i32 % 16,
+                        z: at.z + index as i32 / 16,
+                        ..at
+                    };
+                    api::snapshot::NpcView {
+                        index,
+                        r#type: Some(1),
+                        name: None,
+                        actions: Vec::new(),
+                        tile,
+                        distance: 1,
+                        animation: -1,
+                        animation_frame: -1,
+                        pose_animation: -1,
+                        orientation: 0,
+                        target_orientation: 0,
+                        overhead_text: None,
+                        spot_animation: -1,
+                        spot_animation_stamp: -1,
+                        health: 1,
+                        total_health: 1,
+                        face_entity: -1,
+                        target: None,
+                        moving: false,
+                        running: false,
+                        in_combat: false,
+                        level: 1,
+                        size: 1,
+                        network: tile,
+                        x: 0,
+                        z: 0,
+                        yaw: 0,
+                    }
+                })
+                .collect(),
+        );
+        let arm = safe_walk_arm(at);
+        let mut manual = NavBot::default();
+        let mut script = NavBot {
+            route: arm.route.clone(),
+            admission: arm.admission.clone(),
+            route_generation: arm.route_generation,
+            ..Default::default()
+        };
+        let mut driver = rig.client;
+        const SAMPLES: usize = 1_024;
+        let mut manual_ns = [0; SAMPLES];
+        let mut script_ns = [0; SAMPLES];
+        let memory = allocation_counter::measure(|| {
+            for (edge, (manual_ns, script_ns)) in
+                manual_ns.iter_mut().zip(&mut script_ns).enumerate()
+            {
+                rig.snapshot.seed_tick(LOGIN_TICK + edge as u32);
+                let start = Instant::now();
+                let observed = step_manual_walk_guard(
+                    &mut driver,
+                    &rig.snapshot,
+                    &mut manual,
+                    &arm,
+                    None,
+                    "alice",
+                    false,
+                )
+                .unwrap();
+                *manual_ns = start.elapsed().as_nanos();
+                assert!(black_box(observed).risk.is_none());
+                let start = Instant::now();
+                let observed = step_script_walk_guard(
+                    &mut driver,
+                    &rig.snapshot,
+                    &mut script,
+                    None,
+                    "alice",
+                    false,
+                )
+                .unwrap();
+                *script_ns = start.elapsed().as_nanos();
+                assert!(black_box(observed).risk.is_none());
+            }
+        });
+        for (label, values) in [("manual", &mut manual_ns), ("script", &mut script_ns)] {
+            values.sort_unstable();
+            println!(
+                "dormant {label}: edges={SAMPLES} NPCs=160 players=64 p50={}ns p95={}ns",
+                values[SAMPLES / 2],
+                values[SAMPLES * 95 / 100]
+            );
+        }
+        println!(
+            "dormant total allocated={} retained={}",
+            memory.bytes_total, memory.bytes_current
+        );
+        assert_eq!(memory.bytes_total, 0);
+    }
+
+    #[test]
+    fn manual_and_script_walks_observe_before_follow_without_claiming_escape() {
+        use crate::script_runtime::{step_manual_walk_guard, step_script_walk_guard, NavBot};
+        let Some(mut rig) = Rig::login(0) else {
+            return;
+        };
+        rig.snapshot
+            .seed_world(api::snapshot::WorldStateView::default());
+        rig.snapshot.seed_equipment(Vec::new());
+        rig.snapshot.seed_varps(Vec::new());
+        rig.snapshot.seed_stats(vec![StatView {
+            index: 3,
+            name: "Hitpoints".into(),
+            effective: 1,
+            base: 40,
+            xp: 0,
+            used: true,
+        }]);
+        rig.edge();
+        let name = "alice";
+        let at = local_player().player.network;
+        let arm = safe_walk_arm(at);
+        let to = arm.route.as_ref().unwrap().dest;
+        let mut bot = NavBot {
+            condition: std::mem::take(&mut rig.condition),
+            ..Default::default()
+        };
+        let mut driver = crate::tests::nav_client();
+        let packets_before = driver.packet_commit_count();
+        let dormant = step_manual_walk_guard(
+            &mut driver,
+            &rig.snapshot,
+            &mut bot,
+            &arm,
+            None,
+            name,
+            false,
+        )
+        .expect("manual walk observes a complete frame");
+        assert!(dormant.risk.is_none());
+        assert!(step_manual_walk_guard(
+            &mut driver,
+            &rig.snapshot,
+            &mut bot,
+            &arm,
+            None,
+            name,
+            false
+        )
+        .is_none());
+        rig.condition = std::mem::take(&mut bot.condition);
+        rig.observe(1, Some((2, 5)), false);
+        assert!(matches!(
+            rig.poison(),
+            PoisonState::Poisoned { per_tick: 5, .. }
+        ));
+        // A posted projectile targeting us whose launch cannot be attributed:
+        // no route-less candidate may underprice that pending raw impact.
+        rig.snapshot
+            .seed_projectiles(vec![api::snapshot::ProjectileView {
+                spotanim: -1,
+                level: at.level,
+                src: to,
+                target: Some(api::snapshot::ActorTargetView {
+                    kind: api::snapshot::ActorKind::Player,
+                    index: 0,
+                }),
+                t1: 32,
+                t2: 60,
+            }]);
+        bot.condition = std::mem::take(&mut rig.condition);
+        let held =
+            step_manual_walk_guard(&mut driver, &rig.snapshot, &mut bot, &arm, None, name, true)
+                .expect("guardian hold must not freeze observation");
+        assert!(held.risk.is_some());
+        assert!(held.poison_changed);
+        assert!(held.poison_fire > 0);
+        assert!(held.would_fire);
+        assert!(held.op.is_none());
+        rig.condition = std::mem::take(&mut bot.condition);
+        rig.edge();
+        bot.condition = std::mem::take(&mut rig.condition);
+        let again = step_manual_walk_guard(
+            &mut driver,
+            &rig.snapshot,
+            &mut bot,
+            &arm,
+            None,
+            name,
+            false,
+        )
+        .unwrap();
+        assert!(!again.would_fire);
+        assert_eq!(arm.queued_tile().map(|tile| tile.x), Some(to.x));
+        assert!(bot.slot_escape().is_none());
+        assert_eq!(driver.packet_commit_count(), packets_before);
+
+        // A new script action owns the same slot, and can observe before its
+        // asynchronous route is installed. The old manual guard is retired.
+        bot.admission = arm.admission.clone();
+        bot.admission_pending = true;
+        bot.requested_route = Some((
+            to,
+            0,
+            false,
+            false,
+            false,
+            nav_planner::zones::ZoneExempt::NONE,
+        ));
+        rig.condition = std::mem::take(&mut bot.condition);
+        rig.edge();
+        bot.condition = std::mem::take(&mut rig.condition);
+        let script = step_script_walk_guard(&mut driver, &rig.snapshot, &mut bot, None, name, true)
+            .expect("route-less script request observes a complete frame");
+        assert!(script.would_fire);
+        assert!(script.op.is_none());
+        assert!(!bot.has_route());
+        assert!(bot.slot_escape().is_none());
+        assert_eq!(driver.packet_commit_count(), packets_before);
+    }
 }

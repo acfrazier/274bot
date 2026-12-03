@@ -6,7 +6,7 @@ use api::condition::{BotCondition, PoisonState, WindowReset};
 use api::interact::{ActionSpec, Driver, Interactions, OpTarget, SendResult};
 use api::quest_progress::EvidenceStamp;
 use api::snapshot::{GameSnapshot, ReadContext, SnapshotView, WorldTile};
-use nav_executor::TravelOptions;
+use nav_executor::{TravelOptions, TravelWaitReason, Traveller};
 use nav_planner::arrival::ArrivalKind;
 use nav_planner::bank_fetch::{bank_access_tiles, is_bank_access, BankStep, SAME_BANK};
 use nav_planner::router::{
@@ -16,7 +16,8 @@ use nav_planner::router::{
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::RwLock;
-use script::combat::guard::GUARD_PRAYER_WINDOW_TICKS;
+use script::combat::guard::{WalkInput, WalkObservation, GUARD_PRAYER_WINDOW_TICKS};
+use script::combat::risk::walk_net::NetRoute;
 use script::combat::schedule::elapsed;
 use script::combat::{GuardFailure, GuardOp, GuardProtect};
 
@@ -495,6 +496,7 @@ impl WalkGuardOff {
 }
 
 pub(super) fn owe_walk_guard_off(bot: &mut NavBot) {
+    bot.manual_guard_generation = None;
     if let Some(guard) = bot.walk_guard.take() {
         let awaiting_on = guard.pending_protect().is_some();
         let admitted_tick = guard.pending_protect_tick().unwrap_or_default();
@@ -829,6 +831,7 @@ fn finish_prayer_off(
     true
 }
 
+/// Standalone upkeep for Guardian Fight and compat's explicit guards.
 pub(crate) fn tick_walk_guard(
     driver: &mut dyn Driver,
     snapshot: &GameSnapshot,
@@ -844,6 +847,299 @@ pub(crate) fn tick_walk_guard(
         guard.admitted(&op, &view);
     }
     Some(op)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum GuardOwner {
+    Script,
+    Manual,
+}
+
+struct GuardDispatch<'a> {
+    name: &'a str,
+    generation: u64,
+    owner: GuardOwner,
+    condition: Option<&'a BotCondition>,
+    cure_policy: script::survival::CurePoison,
+    route: Option<NetRoute<'a>>,
+    input: WalkInput,
+}
+
+fn tick_net_walk_guard(
+    driver: &mut dyn Driver,
+    snapshot: &GameSnapshot,
+    guard: &mut script::combat::WalkGuard,
+    dispatch: GuardDispatch<'_>,
+) -> Option<WalkObservation> {
+    let view = guard_view(snapshot);
+    let GuardDispatch {
+        name,
+        generation,
+        owner,
+        condition,
+        cure_policy,
+        route,
+        input,
+    } = dispatch;
+    let observation = guard.tick_walk(&view, condition, cure_policy, route, input)?;
+    let eat_floor = observation.risk.as_ref().map_or(0, |risk| risk.eat_floor);
+    if observation.poison_changed {
+        api::host_log!(
+            api::hostlog::Category::NavTrace,
+            api::hostlog::Level::Info,
+            slot = name,
+            "walk-net poison generation={} tick={} hp={} eat_floor={} poison={}",
+            generation,
+            snapshot.tick(),
+            observation.hp,
+            eat_floor,
+            observation.poison_fire,
+        );
+    }
+    if let Some(floor) = observation
+        .risk
+        .as_ref()
+        .and_then(|risk| risk.fire_floor)
+        .filter(|_| observation.would_fire)
+    {
+        api::host_log!(
+            api::hostlog::Category::NavEvent,
+            api::hostlog::Level::Warn,
+            slot = name,
+            "walk-net would-fire generation={} tick={} at={:?} hp={} floor={} eat_floor={} poison={} owner={:?} reason=EscapeDisabled",
+            generation, snapshot.tick(), snapshot.tile(), observation.hp, floor, eat_floor,
+            observation.poison_fire, owner,
+        );
+    }
+    if let Some(op) = observation.op.as_ref() {
+        if apply_guard_op(driver, snapshot, op, Some(name)) {
+            guard.admitted(op, &view);
+            api::host_log!(
+                api::hostlog::Category::NavEvent,
+                api::hostlog::Level::Info,
+                slot = name,
+                "walk-net upkeep generation={} tick={} at={:?} hp={} eat_floor={} poison={} owner={:?} op={:?}",
+                generation, snapshot.tick(), snapshot.tile(), observation.hp, eat_floor,
+                observation.poison_fire, owner, op,
+            );
+        }
+    }
+    Some(observation)
+}
+
+fn net_route<'a>(
+    world: Option<&'a NavWorld>,
+    legacy: Option<&'a Route>,
+    compact: Option<&'a crate::walk_plan::RoutePath>,
+    assessment: Option<&'a script::combat::risk::RouteAssessment>,
+    generation: u64,
+) -> Option<NetRoute<'a>> {
+    let assessment = assessment.filter(|assessment| assessment.generation == generation)?;
+    let world = world?;
+    let path = crate::admission::retained_bot_route_view(legacy, compact, world)?;
+    let zones = nav_planner::producer::zones_view(world).ok().flatten()?;
+    Some(NetRoute {
+        path,
+        assessment,
+        zones,
+    })
+}
+
+fn teleport_owns_input(traveller: &Traveller) -> bool {
+    traveller.current_wait_status().is_some_and(|(wait, _, _)| {
+        wait == TravelWaitReason::Transport(nav_planner::transport::TransportKind::Teleport)
+    })
+}
+
+fn slot_teleport_owns_input(bot: &NavBot) -> bool {
+    teleport_owns_input(&bot.traveller)
+        || bot.manual_guard_generation.is_some_and(|generation| {
+            bot.manual_arm
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .is_some_and(|arm| {
+                    let arm = arm.lock().expect("manual walk arm mutex poisoned");
+                    arm.route_generation == generation && teleport_owns_input(&arm.traveller)
+                })
+        })
+}
+
+fn guard_owns_input(bot: &NavBot, tick: u16) -> bool {
+    bot.walk_guard
+        .as_ref()
+        .is_some_and(|guard| guard.blocks_follow(tick))
+}
+
+fn observe_slot_walk_guard(
+    world: Option<&NavWorld>,
+    admission: &crate::admission::Admission,
+    may_protect: bool,
+    protected_items: Option<Arc<[script::combat::FoodReserve]>>,
+) -> Option<script::combat::WalkGuard> {
+    let tables = match world {
+        Some(world) => crate::admission::combat_tables_for_estimate(world),
+        None => script::combat::guard::shared_tables().ok(),
+    }?;
+    let may_eat = super::walk_permissions::walk_may_eat_at_net_line(
+        admission.decision,
+        admission.allow.food,
+        admission.compat_v1,
+    );
+    Some(script::combat::WalkGuard::observer(
+        tables,
+        may_eat,
+        may_protect,
+        protected_items,
+    ))
+}
+
+/// WalkTo uses the slot's guard, never the temporary NavBot used to adapt
+/// manual bank/follow state. Its input decision precedes the frontend pump.
+pub(crate) fn step_manual_walk_guard(
+    driver: &mut dyn Driver,
+    snapshot: &GameSnapshot,
+    bot: &mut NavBot,
+    arm: &crate::WalkArm,
+    world: Option<&NavWorld>,
+    name: &str,
+    observe_only: bool,
+) -> Option<WalkObservation> {
+    if arm.route.is_none() && arm.bank_fetch.is_none() && !arm.admission_pending {
+        if bot.manual_guard_generation.is_some() {
+            owe_walk_guard_off(bot);
+        }
+        return None;
+    }
+    let admission = arm.admission.as_deref()?;
+    let generation = arm.route_generation;
+    if bot.manual_guard_generation != Some(generation) || bot.walk_guard.is_none() {
+        let guard = observe_slot_walk_guard(world, admission, admission.allow.prayer, None)?;
+        owe_walk_guard_off(bot);
+        bot.walk_guard = Some(guard);
+        bot.manual_guard_generation = Some(generation);
+    }
+    let input = if observe_only
+        || teleport_owns_input(&arm.traveller)
+        || admission.escape.is_some_and(crate::admission::escape_live)
+    {
+        WalkInput::ObserveOnly
+    } else {
+        WalkInput::Upkeep {
+            raise_prayer: bot.walk_guard_off.is_none() && bot.combat_prayer_off.is_none(),
+        }
+    };
+    tick_net_walk_guard(
+        driver,
+        snapshot,
+        bot.walk_guard.as_mut()?,
+        GuardDispatch {
+            name,
+            generation,
+            owner: GuardOwner::Manual,
+            condition: bot
+                .condition
+                .current()
+                .filter(|fact| fact.tick == snapshot.tick()),
+            cure_policy: bot.cure_poison,
+            route: net_route(
+                world,
+                arm.route.as_deref(),
+                None,
+                arm.assessment.as_deref(),
+                generation,
+            ),
+            input,
+        },
+    )
+}
+
+/// Script work can be admitted before any route is published. Neither this
+/// proof nor upkeep depends on the route worker or bank fetch making progress.
+pub(crate) fn step_script_walk_guard(
+    driver: &mut dyn Driver,
+    snapshot: &GameSnapshot,
+    bot: &mut NavBot,
+    world: Option<&NavWorld>,
+    name: &str,
+    observe_only: bool,
+) -> Option<WalkObservation> {
+    if !bot.walk_observation_active()
+        || bot.admission.as_deref()?.compat_v1
+        || bot.native_walk.as_ref().is_some_and(|owner| !owner.live())
+    {
+        return None;
+    }
+    if bot.manual_guard_generation.is_some() {
+        owe_walk_guard_off(bot);
+    }
+    let admission = bot.admission.as_deref()?;
+    if bot.walk_guard.is_none() {
+        bot.walk_guard =
+            observe_slot_walk_guard(world, admission, false, bot.walk_protected_items.clone());
+    }
+    let input_held = observe_only
+        || teleport_owns_input(&bot.traveller)
+        || admission.escape.is_some_and(crate::admission::escape_live);
+    #[cfg(all(
+        feature = "scenario-luau",
+        any(feature = "live-harness", feature = "test-support")
+    ))]
+    let input_held = input_held
+        // A File walk is only authorized to emit its audited follow inputs.
+        || bot.file_walk.as_ref().is_some_and(|trace| trace.request == bot.walk_request_id);
+    let input = if input_held {
+        WalkInput::ObserveOnly
+    } else {
+        WalkInput::Upkeep {
+            raise_prayer: bot.walk_guard_off.is_none() && bot.combat_prayer_off.is_none(),
+        }
+    };
+    let guard = bot.walk_guard.as_mut()?;
+    let observation = tick_net_walk_guard(
+        driver,
+        snapshot,
+        guard,
+        GuardDispatch {
+            name,
+            generation: bot.route_generation,
+            owner: GuardOwner::Script,
+            condition: bot
+                .condition
+                .current()
+                .filter(|fact| fact.tick == snapshot.tick()),
+            cure_policy: bot.cure_poison,
+            route: net_route(
+                world,
+                bot.route.as_deref(),
+                bot.compact_route.as_ref(),
+                bot.assessment.as_deref(),
+                bot.route_generation,
+            ),
+            input,
+        },
+    )?;
+    record_unprotectable(bot, snapshot.tick(), observation.op.as_ref());
+    Some(observation)
+}
+
+fn record_unprotectable(bot: &mut NavBot, tick: u32, op: Option<&GuardOp>) {
+    if let Some(GuardOp::Unprotectable { protect, reason }) = op {
+        if let Some(owner) = bot.native_walk.as_ref().filter(|owner| owner.live()) {
+            bot.walk_guard_events.push((
+                owner.clone(),
+                script::native::WalkEvent {
+                    request_id: owner.request_id().get(),
+                    evidence: EvidenceStamp {
+                        run: owner.run(),
+                        tick: u64::from(tick),
+                        sequence: u64::from(tick),
+                    },
+                    kind: script::native::WalkEventKind::Unprotectable { protect: *protect },
+                    detail: unprotectable_detail(*protect, *reason),
+                },
+            ));
+        }
+    }
 }
 
 /// The single takeover seam, called before frontend and script consumers.
@@ -1484,7 +1780,6 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
         use nav_planner::transport::TransportKind;
         let unsupported = trace.unsupported_continuation
             || bot.bank_fetch.is_some()
-            || bot.walk_guard.is_some()
             || bot.walk_guard_off.is_some()
             || bot.combat_prayer_off.is_some()
             || bot.slot_escape().is_some()
@@ -1531,6 +1826,10 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
         publish_script_walk(cx.statuses, cx.name, bot.route_destination());
         return true;
     }
+    let input_available = (bot.walk_guard_off.is_some() || bot.combat_prayer_off.is_some())
+        && !cx.hold
+        && !guard_owns_input(bot, cx.snapshot.tick() as u16)
+        && !slot_teleport_owns_input(bot);
     if cx
         .snapshot
         .stats()
@@ -1540,7 +1839,7 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
         bot.walk_guard = None;
         bot.walk_guard_off = None;
         bot.combat_prayer_off = None;
-    } else if bot.walk_guard_off.is_some() {
+    } else if bot.walk_guard_off.is_some() && input_available {
         finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
         // Only the first pacing window defers navigation. Cleanup
         // may watch one off retry while later follow/bank work runs.
@@ -1559,7 +1858,9 @@ fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) ->
             return true;
         }
     }
-    finish_combat_prayers(driver, cx.snapshot, bot, Some(cx.name));
+    if input_available && bot.combat_prayer_off.is_some() {
+        finish_combat_prayers(driver, cx.snapshot, bot, Some(cx.name));
+    }
     if bot.combat_prayer_off.is_some() {
         record_walk_no_progress(
             cx.name,
@@ -1611,6 +1912,16 @@ fn step_disconnected_or_bank_fetch<D: Driver>(driver: &mut D, cx: &NavStepContex
             abort_walk_on_bot(bot);
         }
         if bot.bank_fetch.is_some() {
+            if guard_owns_input(bot, cx.snapshot.tick() as u16) {
+                record_walk_no_progress(
+                    cx.name,
+                    bot,
+                    cx.here,
+                    cx.snapshot.tick(),
+                    Some(WalkWaitReason::WalkGuard),
+                );
+                return true;
+            }
             step_bank_fetch_on_bot(
                 driver,
                 cx.snapshot,
@@ -1825,8 +2136,11 @@ fn step_follow_and_publish<D: Driver>(
     if bot.has_route() {
         // `requested_route == armed`: the arrival above is for this walk.
         if arrival.arrived && bot.bank_fetch.is_none() && bot.requested_route == armed.armed {
+            let guard_locked = guard_owns_input(bot, cx.snapshot.tick() as u16);
             owe_walk_guard_off(bot);
-            finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
+            if !guard_locked {
+                finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
+            }
             if bot.tracks_door_crossing() {
                 bot.traveller
                     .observe_door_crossing(cx.snapshot, &mut bot.crossing_tracker);
@@ -1875,40 +2189,24 @@ fn follow_bot_route<D: Driver>(
                     && route.destination().level == *level
         )
     });
-    // A later route may follow while the old off-click is watched,
-    // but cannot raise a protect that debt could clear.
-    let guard_op = if bot.walk_guard_off.is_none() {
-        let condition = bot
-            .condition
-            .current()
-            .filter(|fact| fact.tick == cx.snapshot.tick());
-        tick_walk_guard(
+    // Compat's explicit guards run at their original follow-only seam.
+    if bot
+        .admission
+        .as_ref()
+        .is_some_and(|admission| admission.compat_v1)
+        && bot.walk_guard_off.is_none()
+    {
+        let op = tick_walk_guard(
             driver,
             cx.snapshot,
             &mut bot.walk_guard,
-            condition,
+            bot.condition
+                .current()
+                .filter(|fact| fact.tick == cx.snapshot.tick()),
             Some(cx.name),
             bot.cure_poison,
-        )
-    } else {
-        None
-    };
-    if let Some(GuardOp::Unprotectable { protect, reason }) = guard_op {
-        if let Some(owner) = bot.native_walk.as_ref().filter(|owner| owner.live()) {
-            bot.walk_guard_events.push((
-                owner.clone(),
-                script::native::WalkEvent {
-                    request_id: owner.request_id().get(),
-                    evidence: EvidenceStamp {
-                        run: owner.run(),
-                        tick: u64::from(cx.snapshot.tick()),
-                        sequence: u64::from(cx.snapshot.tick()),
-                    },
-                    kind: script::native::WalkEventKind::Unprotectable { protect },
-                    detail: unprotectable_detail(protect, reason),
-                },
-            ));
-        }
+        );
+        record_unprotectable(bot, cx.snapshot.tick(), op.as_ref());
     }
     let skip_follow = !bot.has_route()
         || bot

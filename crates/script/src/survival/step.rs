@@ -272,6 +272,7 @@ impl SurvivalStep {
                         hp_max,
                         tick,
                         eat_floor,
+                        top_up: false,
                     },
                     cx.protected_items(),
                 )

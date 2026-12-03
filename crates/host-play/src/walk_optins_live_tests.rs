@@ -525,9 +525,11 @@ fn live_quester_walk_optins() {
             .iter()
             .flatten()
             .all(|sample| sample["allow_bank_fetch"] == false
-                && sample["bank_budget_active"] == false
-                && sample["guard_active"] == false),
-        "global fetch never reaches native BankBudget; danger does not start WalkGuard"
+                && sample["bank_budget_active"] == false),
+        "global fetch never reaches native BankBudget"
     );
+    assert!(admissions[0]
+        .iter()
+        .any(|sample| sample["guard_active"] == true));
     play.script_stop(account);
 }

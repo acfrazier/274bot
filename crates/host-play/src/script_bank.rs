@@ -3203,8 +3203,7 @@ pub(super) fn queue_native_bank_pick_scoped(
             )
         });
     let mut allow = WalkAllow::default();
-    allow.food =
-        super::walk_permissions::walk_arms_danger_food_guard(decision, allow.food, compat_v1);
+    allow.food = super::walk_permissions::walk_may_eat_at_net_line(decision, allow.food, compat_v1);
     let mut admission = Admission::from_decision(
         decision,
         allow,

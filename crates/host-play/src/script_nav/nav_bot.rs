@@ -320,6 +320,22 @@ impl NavBot {
             || self.carried_walk.is_some()
     }
 
+    /// An admitted walk may have neither path installed while its worker
+    /// runs. An advisory or an already-ended owner does not own the guard.
+    pub(crate) fn walk_observation_active(&self) -> bool {
+        self.has_route()
+            || self.bank_fetch.is_some()
+            || self.admission_pending
+            || self.route_ticket.as_ref().is_some_and(|owner| {
+                owner.active && matches!(owner.kind, RouteDemandKind::Walk { .. })
+            })
+            || self
+                .pending_route
+                .as_ref()
+                .and_then(|demand| demand.kind())
+                .is_some_and(|kind| matches!(kind, RouteDemandKind::Walk { .. }))
+    }
+
     /// Abandon the walk's route work (its accepted ticket and queued demand)
     /// when bank work takes over the nav entry or the walk is revoked or ended.
     /// A live advisory and its result stay; only an already-revoked advisory is

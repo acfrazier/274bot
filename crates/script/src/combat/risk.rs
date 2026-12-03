@@ -17,6 +17,7 @@ pub mod supplies;
 #[cfg(test)]
 mod tests;
 mod timeline;
+pub mod walk_net;
 use api::condition::PoisonState;
 use api::WorldTile;
 pub(crate) use facts::poison_unknown_v_rows;
@@ -30,6 +31,8 @@ pub(crate) use geometry::walk_ticks;
 pub use geometry::{build_plan, RoutePath};
 pub use input::*;
 use nav_planner::contract::{BoundZoneKey, ContractError, PackId, ZoneKey, ZoneTableView};
+#[cfg(test)]
+pub(crate) use replay::replay_bite;
 pub use replay::{
     assess, assess_cooperative, candidate_cost, eat_line, estimated_floor, replay, Estimate,
     PoisonTest, ReplayResult,
@@ -507,6 +510,8 @@ pub fn supply_bound(
                             ))
                         }),
                         poison_fire: i32::from(poison),
+                        eat_floor: 0,
+                        top_up: false,
                         input_locked: false,
                     };
                 }
@@ -516,6 +521,8 @@ pub fn supply_bound(
                 danger: Some(0),
                 burst: Some(0),
                 poison_fire: i32::from(poison),
+                eat_floor: 0,
+                top_up: false,
                 input_locked: false,
             }
         })
