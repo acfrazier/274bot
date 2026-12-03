@@ -307,6 +307,7 @@ fn unknown_assessment(
     Arc::new(RouteAssessment {
         verdict: Verdict::Unknown(why),
         bound: 1.0,
+        poison: Default::default(),
         poison_test: risk::PoisonTest::NotNeeded,
         plan: Default::default(),
         crossings: Box::new([]),
@@ -605,6 +606,12 @@ where
 }
 
 pub fn fresh(assessment: &RouteAssessment, input: RiskInput) -> bool {
+    // Each modeled application is checked against an absolute immunity deadline.
+    if matches!(assessment.input.poison, PoisonState::Immune { .. })
+        && assessment.input.tick != input.tick
+    {
+        return false;
+    }
     let mut assessed = assessment.input;
     // Clock age alone is not a changed loadout. Position, actor/due identity,
     // poison, carried counts, locks and off-debt are all compared exactly.
@@ -618,6 +625,8 @@ fn log_level(assessment: &RouteAssessment) -> api::hostlog::Level {
     if assessment.verdict == Verdict::Survivable
         && assessment.crossings.iter().all(|row| row.worst == 0)
         && assessment.bound <= 0.0
+        && assessment.poison.first_hit.is_none()
+        && assessment.poison.first_mark.is_none()
         && matches!(assessment.poison_test, risk::PoisonTest::NotNeeded)
     {
         api::hostlog::Level::Debug
@@ -635,13 +644,14 @@ pub fn log(slot: Option<&str>, assessment: &RouteAssessment, compat_v1: bool) {
         .sum::<u32>();
     api::host_log!(api::hostlog::Category::NavEvent, log_level(assessment),
         slot = slot.unwrap_or("?"),
-        "risk={:?} bound={:.12} poison_test={:?} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} poison={:?} own_clear={} compat_v1={} reason={}",
+        "risk={:?} bound={:.12} poison_test={:?} worst={} volley={} floor={} hp={}/{} food={:?} prayer={} pulse={} poison_first_hit={:?} poison_first_mark={:?} poison={:?} own_clear={} compat_v1={} reason={}",
         assessment.verdict,
         assessment.bound, assessment.poison_test, worst,
         assessment.volley, assessment.crossings.iter().map(|row| row.floor_deep).max().unwrap_or(0),
         assessment.input.hp, assessment.input.hp_max,
         assessment.input.food_counts,
         if assessment.crossings.iter().any(|row| row.protect_credited) { "credited" } else { "no" },
+        assessment.poison.pulse, assessment.poison.first_hit, assessment.poison.first_mark,
         assessment.input.poison, assessment.input.own_damage_clear(), compat_v1, assessment.reason,
     );
 }
@@ -830,3 +840,7 @@ pub(crate) fn refuse(
 #[cfg(test)]
 #[path = "survivable_probability_live_tests.rs"]
 mod probability_live_tests;
+
+#[cfg(test)]
+#[path = "admission_poison_tests.rs"]
+mod poison_tests;

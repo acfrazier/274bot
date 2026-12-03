@@ -1015,6 +1015,7 @@ fn admission_witness_requires_advisory_food_and_successful_native_arrival() {
         hp_after: 40,
         volley: 0,
         bound: 0.0,
+        poison: Default::default(),
         poison_test: script::combat::risk::PoisonTest::NotNeeded,
         input,
         generation: 1,
