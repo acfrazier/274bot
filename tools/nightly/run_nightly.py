@@ -801,7 +801,7 @@ def slug(branch: str) -> str:
 
 
 def catalog_cells(tree: Path) -> list[str]:
-    """Scenario names from the checked-out catalog's REGISTRY table, in order."""
+    """Scenario names from the checked-out catalog's registries, in order."""
     text = rtext(tree / CATALOG_RS)
     start = text.index("const REGISTRY: &[Entry] = &[")
     end = text.index("\n];", start)
@@ -812,6 +812,24 @@ def catalog_cells(tree: Path) -> list[str]:
         raise RuntimeError(
             f"{CATALOG_RS}: parsed {len(names)} names from {entries} REGISTRY entries; "
             "the registry format changed, update catalog_cells()")
+
+    file_start = text.find("const FILE_REGISTRY: &[FileEntry] = &[")
+    if file_start >= 0:
+        file_end = text.index("\n];", file_start)
+        file_block = text[file_start:file_end]
+        file_names = re.findall(
+            r'FileEntry\s*\{\s*name\s*:\s*"([A-Za-z0-9_]+)"', file_block)
+        file_entries = len(re.findall(r"FileEntry\s*\{", file_block))
+        if len(file_names) != file_entries:
+            raise RuntimeError(
+                f"{CATALOG_RS}: parsed {len(file_names)} names from "
+                f"{file_entries} FILE_REGISTRY entries; the registry format changed, "
+                "update catalog_cells()")
+        seen = set(names)
+        for name in file_names:
+            if name not in seen:
+                names.append(name)
+                seen.add(name)
     return names
 
 

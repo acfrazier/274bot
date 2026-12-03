@@ -760,21 +760,37 @@ function feasiblePaths(
     return out;
 }
 
-/** Fresh-login mode gates only statically bound future queues by their scheduling paths. */
-export function postCompletionProgressWriters(
-    blocks: readonly Rs2Block[],
+/** One variable assignment candidate for post-completion analysis. */
+export type PostCompletionWriterCandidate = { block: Rs2Block; line: number; right: string };
+export type PostCompletionWriter = { file: string; line: number; right: string };
+export type PostCompletionWriterFinder = (
+    variable: string,
+    completed: RangeWire,
+    candidates: readonly PostCompletionWriterCandidate[],
+    completionPrerequisite?: string | null,
+    domainForVariable?: (name: string) => RangeWire | null,
+    afterFreshLogin?: boolean,
+) => PostCompletionWriter[];
+
+function copyScriptGraph(graph: ScriptGraph): ScriptGraph {
+    const byId = new Map<string, BlockRef>();
+    for (const [id, block] of graph.byId) byId.set(id, { ...block });
+    return { ...graph, byId };
+}
+
+function postCompletionProgressWritersWithGraph(
+    graph: ScriptGraph,
     variable: string,
     completed: RangeWire,
     constants: ReadonlyMap<string, number>,
-    candidates: readonly { block: Rs2Block; line: number; right: string }[],
+    candidates: readonly PostCompletionWriterCandidate[],
     completionPrerequisite?: string | null,
     domainForVariable?: (name: string) => RangeWire | null,
     afterFreshLogin = false,
-) {
+): PostCompletionWriter[] {
     const parsedPrerequisite = completionPrerequisite ? parseBool(completionPrerequisite) : null;
     const prerequisite = parsedPrerequisite && supportedBooleanExpression(parsedPrerequisite, constants)
         ? parsedPrerequisite : null;
-    const graph = controlGraph(blocks, variable, constants, selectorResolver(blocks, constants));
     if (afterFreshLogin && graph.queueTargetsComplete) {
         for (const block of graph.byId.values()) {
             if (block.block.kind === 'queue') block.entry = false;
@@ -784,7 +800,7 @@ export function postCompletionProgressWriters(
     // Fresh-login mode constrains them only when every queue target is bound.
     const byBlock = new Map([...graph.byId.values()].map((block) => [block.block, block]));
     const assignment = new RegExp(`^%${variable}\\s*=\\s*(.+?)\\s*;?$`);
-    const possible: { file: string; line: number; right: string }[] = [];
+    const possible: PostCompletionWriter[] = [];
     for (const candidate of candidates) {
         if (completed.min === completed.max && constantValue(candidate.right, constants) === completed.min) continue;
         const site = { file: candidate.block.span.file, line: candidate.line, right: candidate.right };
@@ -806,6 +822,55 @@ export function postCompletionProgressWriters(
         }
     }
     return possible;
+}
+
+/** Reuse a variable's parsed control graph within one progress-window calculation. */
+export function createPostCompletionWriterFinder(
+    blocks: readonly Rs2Block[],
+    constants: ReadonlyMap<string, number>,
+): PostCompletionWriterFinder {
+    const graphs = new Map<string, ScriptGraph>();
+    return (variable, completed, candidates, completionPrerequisite, domainForVariable, afterFreshLogin) => {
+        let graph = graphs.get(variable);
+        if (!graph) {
+            graph = controlGraph(blocks, variable, constants, selectorResolver(blocks, constants));
+            graphs.set(variable, graph);
+        }
+        return postCompletionProgressWritersWithGraph(
+            copyScriptGraph(graph),
+            variable,
+            completed,
+            constants,
+            candidates,
+            completionPrerequisite,
+            domainForVariable,
+            afterFreshLogin,
+        );
+    };
+}
+
+/** Fresh-login mode gates only statically bound future queues by their scheduling paths. */
+export function postCompletionProgressWriters(
+    blocks: readonly Rs2Block[],
+    variable: string,
+    completed: RangeWire,
+    constants: ReadonlyMap<string, number>,
+    candidates: readonly PostCompletionWriterCandidate[],
+    completionPrerequisite?: string | null,
+    domainForVariable?: (name: string) => RangeWire | null,
+    afterFreshLogin = false,
+) {
+    const graph = controlGraph(blocks, variable, constants, selectorResolver(blocks, constants));
+    return postCompletionProgressWritersWithGraph(
+        graph,
+        variable,
+        completed,
+        constants,
+        candidates,
+        completionPrerequisite,
+        domainForVariable,
+        afterFreshLogin,
+    );
 }
 
 type WriterRange = { kind: 'constant'; value: number } | { kind: 'increment' };
@@ -997,9 +1062,21 @@ function journalGraph(content: string, variable: string, constants: ReadonlyMap<
     return graph;
 }
 
-export function journalAfterWindow(content: string, variable: string, proves: RangeWire, stageDomain: RangeWire): RangeWire {
+export function createJournalAfterWindow(content: string) {
     const constants = readConstants(content);
-    return computedAfter({ id: variable }, proves, journalGraph(content, variable, constants), variable, constants, stageDomain);
+    const graphs = new Map<string, PreservationGraph>();
+    return (variable: string, proves: RangeWire, stageDomain: RangeWire): RangeWire => {
+        let graph = graphs.get(variable);
+        if (!graph) {
+            graph = journalGraph(content, variable, constants);
+            graphs.set(variable, graph);
+        }
+        return computedAfter({ id: variable }, proves, graph, variable, constants, stageDomain);
+    };
+}
+
+export function journalAfterWindow(content: string, variable: string, proves: RangeWire, stageDomain: RangeWire): RangeWire {
+    return createJournalAfterWindow(content)(variable, proves, stageDomain);
 }
 
 export function assertPrereqPreservation(

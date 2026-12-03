@@ -1510,6 +1510,49 @@ class Revision377CellSkipTests(unittest.TestCase):
                 self.assertIn("377", skips[cell])
 
 
+class CatalogCellsTests(unittest.TestCase):
+    def catalog_cells(self, text):
+        with tempfile.TemporaryDirectory() as temporary:
+            tree = Path(temporary)
+            catalog = tree / rn.CATALOG_RS
+            catalog.parent.mkdir(parents=True)
+            catalog.write_text(text, encoding="utf-8")
+            return rn.catalog_cells(tree)
+
+    def test_file_registry_names_follow_table_names_without_duplicates(self):
+        names = self.catalog_cells(
+            'const REGISTRY: &[Entry] = &[\n'
+            '    Entry::new("walk"),\n'
+            '    Entry::new("bank"),\n'
+            '];\n'
+            'const FILE_REGISTRY: &[FileEntry] = &[\n'
+            '    FileEntry { name: "walk", file_name: "walk.luau", source: "" },\n'
+            '    FileEntry { name: "file_walk", file_name: "file_walk.luau", source: "" },\n'
+            '];\n'
+        )
+        self.assertEqual(names, ["walk", "bank", "file_walk"])
+
+    def test_legacy_catalog_without_file_registry_keeps_table_names(self):
+        names = self.catalog_cells(
+            'const REGISTRY: &[Entry] = &[\n'
+            '    Entry::new("walk"),\n'
+            '    Entry::fallible("bank", bank),\n'
+            '];\n'
+        )
+        self.assertEqual(names, ["walk", "bank"])
+
+    def test_file_registry_entry_count_mismatch_fails_loudly(self):
+        with self.assertRaisesRegex(RuntimeError, "FILE_REGISTRY"):
+            self.catalog_cells(
+                'const REGISTRY: &[Entry] = &[\n'
+                '    Entry::new("walk"),\n'
+                '];\n'
+                'const FILE_REGISTRY: &[FileEntry] = &[\n'
+                '    FileEntry { file_name: "missing-name.luau", source: "" },\n'
+                '];\n'
+            )
+
+
 class CellsFileTests(unittest.TestCase):
     def test_a_relative_cells_file_is_read_beside_the_script(self):
         self.assertEqual(rn.cells_file_path(None, "cells-274.conf"), rn.HERE / "cells-274.conf")

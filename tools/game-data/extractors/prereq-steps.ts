@@ -5,7 +5,7 @@ import {
 } from './common.ts';
 import { parseRs2Blocks, stripComment, stripComments } from './gathering-content.ts';
 import { parseBody } from './gathering-rs2.ts';
-import { assertPrereqPreservation, journalAfterWindow } from './prereq-preservation.ts';
+import { assertPrereqPreservation, createJournalAfterWindow } from './prereq-preservation.ts';
 import { captureProgressWriterDomains, type ProgressWriterDomains } from './quests.ts';
 import { boundedJournalRange } from './prereq-journal-proof.ts';
 import { deriveJournalRows } from './journal-rules.ts';
@@ -903,6 +903,7 @@ export function deriveStageJournals(
     questRows: readonly { id: string; varp: string; complete: number; journal_script: string | null; stage_domain: RangeWire | null }[],
 ): PrereqJournalWire[] {
     const writerDomains = captureProgressWriterDomains(content);
+    const afterWindow = createJournalAfterWindow(content);
     return DERIVED_JOURNAL_QUESTS.flatMap((id) => {
         const quest = questRows.find((row) => row.id === id);
         if (!quest || !quest.journal_script || !quest.stage_domain) {
@@ -912,7 +913,7 @@ export function deriveStageJournals(
             content,
             { id, varp: quest.varp, complete: quest.complete, journal_script: quest.journal_script },
             writerDomains.values(quest.varp),
-            (proves) => journalAfterWindow(content, quest.varp, proves, quest.stage_domain!),
+            (proves) => afterWindow(quest.varp, proves, quest.stage_domain!),
         );
         if (rows.length === 0) throw new Error(`prereq_steps: no stage of ${id} can be told apart from its journal page`);
         return rows;

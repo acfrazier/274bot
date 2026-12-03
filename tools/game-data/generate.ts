@@ -2671,7 +2671,67 @@ export function debugArtifactBytes(artifact: DebugArtifact): string {
 const hiddenSites = new Map<number, GatherSiteWire[]>();
 export type GenerationStage = 1 | 2;
 
+type StageTwoRange = { min: number; max: number };
+type StageTwoQuestRow = {
+    id: string;
+    varp: string;
+    complete: number;
+    journal_script: string | null;
+    stage_domain: StageTwoRange | null;
+    colour_authoritative: boolean;
+    transmission: string;
+};
+type StageTwoQuestFacts = { rows: StageTwoQuestRow[] };
+
+function isStageTwoRange(value: unknown): value is StageTwoRange | null {
+    if (value === null) return true;
+    if (typeof value !== 'object' || Array.isArray(value) || !('min' in value) || !('max' in value)) return false;
+    return typeof value.min === 'number' && Number.isInteger(value.min)
+        && typeof value.max === 'number' && Number.isInteger(value.max);
+}
+
+function isStageTwoQuestRow(value: unknown): value is StageTwoQuestRow {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    return 'id' in value && typeof value.id === 'string'
+        && 'varp' in value && typeof value.varp === 'string'
+        && 'complete' in value && typeof value.complete === 'number'
+        && 'journal_script' in value && (typeof value.journal_script === 'string' || value.journal_script === null)
+        && 'stage_domain' in value && isStageTwoRange(value.stage_domain)
+        && 'colour_authoritative' in value && typeof value.colour_authoritative === 'boolean'
+        && 'transmission' in value && typeof value.transmission === 'string';
+}
+
+function isStageTwoQuestFacts(value: unknown): value is StageTwoQuestFacts {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+        && 'rows' in value && Array.isArray(value.rows) && value.rows.every(isStageTwoQuestRow);
+}
+
+function generateStageTwoPrereqSteps(spec: Revision) {
+    const questsFile = path.join(path.dirname(spec.output), String(spec.revision), 'quests.json');
+    if (!fs.existsSync(questsFile)) throw new Error(`${spec.revision}: stage 2 requires stage 1 output ${questsFile}`);
+    const questsFamily: unknown = JSON.parse(fs.readFileSync(questsFile, 'utf8'));
+    if (typeof questsFamily !== 'object' || questsFamily === null || Array.isArray(questsFamily)
+        || !('schema' in questsFamily) || questsFamily.schema !== QUESTS_SCHEMA
+        || !('facts' in questsFamily) || !isStageTwoQuestFacts(questsFamily.facts)) {
+        throw new Error(`${spec.revision}: stage 1 quest output is malformed at ${questsFile}`);
+    }
+    const authoredSteps = extractPrereqStepsFacts(spec.revision);
+    const derivedJournals = deriveStageJournals(spec.content, questsFamily.facts.rows);
+    assertPrereqStepFacts(spec.content, authoredSteps, questsFamily.facts.rows, derivedJournals);
+    const prereqSteps = { rows: authoredSteps.rows, journals: [...authoredSteps.journals, ...derivedJournals] };
+    const prereqFamily: FamilyDraft = { schema: PREREQ_STEPS_SCHEMA, payload: prereqSteps };
+    const prereqStepsFile = path.join(path.dirname(spec.output), String(spec.revision), 'prereq_steps.json');
+    fs.mkdirSync(path.dirname(prereqStepsFile), { recursive: true });
+    fs.writeFileSync(prereqStepsFile, familyBytes(prereqFamily, 'prereq_steps'));
+    return {
+        revision: spec.revision,
+        prereq_steps: path.relative(root, prereqStepsFile),
+        derived_journals: derivedJournals.length,
+    };
+}
+
 async function generate(spec: Revision, stage: GenerationStage) {
+    if (stage === 2 && spec.revision === 289) return generateStageTwoPrereqSteps(spec);
     // Revision 274 predates PvP V0 (PVP-DESIGN-1026): its core omits those facts.
     const pvpV0 = spec.revision !== 274;
     for (const requiredInput of ['data/pack/server/obj.dat', 'data/pack/server/npc.dat', 'data/pack/client/config']) {
@@ -2786,16 +2846,6 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const questsFile = path.join(path.dirname(spec.output), String(spec.revision), 'quests.json');
     fs.mkdirSync(path.dirname(questsFile), { recursive: true });
     fs.writeFileSync(questsFile, familyBytes(quests, 'quests'));
-    let prereqStepsFile: string | undefined;
-    if (stage === 2 && spec.revision === 289) {
-        const authoredSteps = extractPrereqStepsFacts(spec.revision);
-        const derivedJournals = deriveStageJournals(spec.content, questIdentity.rows);
-        assertPrereqStepFacts(spec.content, authoredSteps, questIdentity.rows, derivedJournals);
-        const prereqSteps = { rows: authoredSteps.rows, journals: [...authoredSteps.journals, ...derivedJournals] };
-        const prereqFamily: FamilyDraft = { schema: PREREQ_STEPS_SCHEMA, payload: prereqSteps };
-        prereqStepsFile = path.join(path.dirname(spec.output), String(spec.revision), 'prereq_steps.json');
-        fs.writeFileSync(prereqStepsFile, familyBytes(prereqFamily, 'prereq_steps'));
-    }
 
     const directionSeek = extractDirectionSeek(spec.content);
     const trails = extractTrailFacts(spec.content, objModule.default.configs, spec.revision);
@@ -2905,7 +2955,6 @@ async function generate(spec: Revision, stage: GenerationStage) {
         families: [
             'gathering',
             'quests',
-            ...(prereqStepsFile ? ['prereq_steps'] : []),
             'bank_npcs',
             'debug',
         ],
