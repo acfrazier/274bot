@@ -241,7 +241,7 @@ fn a_swung_leaf_blocking_the_departure_step_is_closed_once_then_walked() {
 #[test]
 fn a_non_door_blocking_the_same_departure_step_is_not_operated() {
     let (mut client, _, mut driver, route) = blocked_leaf_fixture(3);
-    let cache = Arc::get_mut(&mut client.cache).expect("sole cache owner");
+    let cache = cache_mut(&mut client);
     cache.locs[1531].name = "Wall".into();
     cache.locs[1531].op.clear();
     let mut snapshot = snap_at(&mut client, 2, 2);
