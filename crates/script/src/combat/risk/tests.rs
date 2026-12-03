@@ -156,9 +156,14 @@ fn marks(exposure: &Exposure, account: u8) -> Charge {
 }
 
 fn phase_replay(hits: &[Application], ends: &[u16], account: u8) -> Charge {
-    drive_synchronously(poison::compose(hits, ends, account, false, &mut || {
-        std::future::ready(())
-    }))
+    drive_synchronously(poison::compose(
+        hits,
+        ends,
+        ends[ends.len() - 1],
+        account,
+        false,
+        &mut || std::future::ready(()),
+    ))
     .unwrap()
 }
 
@@ -566,6 +571,111 @@ fn a_live_poison_kind_attacker_is_charged_not_refused() {
         (6, Some(0), Some(1))
     );
     assert_eq!(assessed.poison_test, PoisonTest::NotNeeded);
+    input.set_map_members(false);
+    assert!(assessed.bound > assess(view, &context, input).bound);
+}
+
+#[test]
+fn content_poison_preserves_account_marks_in_the_attack_tail() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[], false, 106);
+    let view = producer::route_view(&world, &route).unwrap();
+    let path = RoutePath::new(view).unwrap();
+    let context = estimate(&world, combat, risks);
+    let mut input = input(PoisonState::Poisoned {
+        per_tick: 5,
+        last_mark: 971,
+        hit_since_mark: false,
+    });
+    input.hp = 20;
+    input.live_len = 1;
+    input.live[0] = LiveRow {
+        actor: ActorRef {
+            kind: ActorKind::Npc,
+            index: 1,
+        },
+        ident: SCORPION,
+        max_hit: risks.npc(SCORPION).unwrap().max_hit,
+        rate: 4,
+        due_tick: u16::MAX,
+    };
+    let known =
+        timeline::known_poison_charge(input.poison, input.tick, risks.poison_unknown_v).unwrap();
+    let assess_marks = |members| {
+        let mut input = input;
+        input.set_map_members(members);
+        let assessed = assess(view, &context, input);
+        let exposure = collected(path, &assessed.plan, &input, combat);
+        let charge = drive_synchronously(exposure.charge(
+            known.account_pulse(),
+            known.first_account_mark(),
+            &mut || std::future::ready(()),
+        ))
+        .unwrap();
+        let marks = timeline::with_event_buffer(|events| {
+            let summary = timeline::build_timeline(
+                path,
+                &assessed.plan,
+                &input,
+                combat,
+                risks,
+                &charge,
+                events,
+            )
+            .unwrap();
+            assert_eq!(summary.ticks, 32);
+            events
+                .events()
+                .iter()
+                .filter(|event| event.kind == odds::EventKind::Poison)
+                .map(|event| (event.tick, event.amount))
+                .collect::<Vec<_>>()
+        });
+        (assessed, marks)
+    };
+    assert_eq!(path.ticks(), 11);
+    let (free, free_marks) = assess_marks(false);
+    let (members, member_marks) = assess_marks(true);
+    assert_eq!(free_marks, [(1, 5), (31, 5)]);
+    assert!(
+        member_marks
+            .iter()
+            .any(|&(tick, _)| tick > path.ticks() as u16),
+        "{member_marks:?}"
+    );
+    assert!(
+        total(&member_marks) >= total(&free_marks),
+        "{member_marks:?}"
+    );
+    assert!(free.bound > 0.0 && members.bound >= free.bound);
+}
+
+#[test]
+fn content_poison_can_apply_on_a_live_hit_after_arrival() {
+    let Some((combat, risks)) = facts() else {
+        return;
+    };
+    let (world, route) = fixture(&[], false, 106);
+    let view = producer::route_view(&world, &route).unwrap();
+    let context = estimate(&world, combat, risks);
+    let mut input = input(PoisonState::Immune { until_lower: 1011 });
+    input.hp = 20;
+    input.live_len = 1;
+    input.live[0] = LiveRow {
+        actor: ActorRef {
+            kind: ActorKind::Npc,
+            index: 1,
+        },
+        ident: SCORPION,
+        max_hit: risks.npc(SCORPION).unwrap().max_hit,
+        rate: 4,
+        due_tick: u16::MAX,
+    };
+    let assessed = assess(view, &context, input);
+    assert_eq!(assessed.poison.first_hit, Some(12));
+    assert_eq!(assessed.poison.first_mark, Some(13));
     input.set_map_members(false);
     assert!(assessed.bound > assess(view, &context, input).bound);
 }

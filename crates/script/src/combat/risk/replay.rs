@@ -483,10 +483,7 @@ pub(super) fn origin_duration(live: &LiveRow, tables: &CombatTables) -> Result<i
     let npc =
         super::facts::effective_npc_row(live.ident, tables).ok_or(UnknownWhy::AlreadyEngaged)?;
     let kind = KindRisk::from_npc(npc, tables);
-    if kind.r == 0 {
-        return Err(UnknownWhy::Overflow);
-    }
-    add(mul(i32::from(kind.r), 2)?, LAG)
+    super::timeline::attack_duration(&kind)
 }
 
 /// One interval's damage inside the window `low..=high`: its maximum hit

@@ -352,7 +352,7 @@ struct RouteSample {
 }
 #[derive(Default)]
 struct AdmissionImmuneState {
-    dose_seeded: bool,
+    seeds_sent: usize,
     drink_requested: bool,
     drink_sent: bool,
     drink_error: Option<String>,
@@ -854,6 +854,8 @@ fn run_admission_immune_proof(
         && first_crossing
         && first.risk.as_ref().is_some_and(|risk| {
             risk["poison"] == "Clear"
+                && risk["hp_max"] == 99
+                && risk["defence"] == 99
                 && risk["request_id"].as_u64()
                     == first.route.as_ref().map(|sample| sample.request_id)
                 && risk["crossings"].as_u64().is_some_and(|count| count > 0)
@@ -1606,37 +1608,44 @@ fn frame_hook(
                 return;
             }
         }
-        if scenario == Scenario::AdmissionImmune {
-            let dose_seeded = state
-                .admission_immune
-                .as_ref()
-                .is_some_and(|proof| proof.dose_seeded);
-            if !dose_seeded {
-                if snapshot
-                    .inventory()
-                    .iter()
-                    .any(|item| item.def.id == ANTIPOISON_ID && item.count > 0)
-                {
-                    state.setup_error =
-                        Some("fresh account already held an antipoison dose".into());
-                    return;
-                }
-                if !api::interact::cheat(client, "give 1doseantipoison 1").is_sent() {
-                    state.setup_error = Some("antipoison dose seed was refused".into());
-                    return;
-                }
-                state
-                    .admission_immune
-                    .as_mut()
-                    .expect("immune scenario retains its proof state")
-                    .dose_seeded = true;
+        if scenario == Scenario::AdmissionImmune && !state.teleport_sent {
+            const SEEDS: [&str; 3] = [
+                "setstat hitpoints 99",
+                "setstat defence 99",
+                "give 1doseantipoison 1",
+            ];
+            if !(client.ingame && client.scene_state == 2) || state.setup_error.is_some() {
                 return;
             }
-            if !state.walk_started
-                && !snapshot
-                    .inventory()
-                    .iter()
-                    .any(|item| item.def.id == ANTIPOISON_ID && item.count == 1)
+            let proof = state
+                .admission_immune
+                .as_mut()
+                .expect("immune scenario retains its proof state");
+            let doses: i32 = snapshot
+                .inventory()
+                .iter()
+                .filter(|item| item.def.id == ANTIPOISON_ID)
+                .map(|item| item.count)
+                .sum();
+            if let Some(&command) = SEEDS.get(proof.seeds_sent) {
+                if proof.seeds_sent == 0 && doses != 0 {
+                    state.setup_error =
+                        Some("fresh account already held an antipoison dose".into());
+                } else if api::interact::cheat(client, command).is_sent() {
+                    proof.seeds_sent += 1;
+                } else {
+                    state.setup_error = Some(format!("Immune seed was refused: {command}"));
+                }
+                return;
+            }
+            // Wait for observed stats and dose before teleporting to the spiders.
+            if doses != 1
+                || ![1, 3].into_iter().all(|index| {
+                    snapshot
+                        .stats()
+                        .iter()
+                        .any(|stat| stat.index == index && stat.base == 99 && stat.effective == 99)
+                })
             {
                 return;
             }
@@ -1959,6 +1968,9 @@ fn risk_sample(play: &Play, account: &str) -> Option<Value> {
         "complete": assessment.plan.complete,
         "crossings": assessment.crossings.len(),
         "crossing_max_poison": assessment.crossings.iter().map(|row| row.poison).max().unwrap_or(0),
+        "hp": assessment.input.hp,
+        "hp_max": assessment.input.hp_max,
+        "defence": assessment.input.defence,
         "missing_facts": assessment.input.missing_facts(),
         "overflow": assessment.input.overflow(),
         "foods": assessment.input.food_iter().collect::<Vec<_>>(),

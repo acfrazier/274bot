@@ -1,7 +1,7 @@
 use super::consts::{LAG, MAX_EVENTS, POISON_PERIOD, SINGLE_WAY_LULL};
 use super::odds::{hit_chance, Event, EventBuf, EventKind, HitChance};
 use super::poison::Charge;
-use super::{RiskInput, RiskTables, RoutePath, RoutePlan, UnknownWhy, ZoneInterval};
+use super::{KindRisk, RiskInput, RiskTables, RoutePath, RoutePlan, UnknownWhy, ZoneInterval};
 use crate::combat::tables::CombatTables;
 use api::condition::PoisonState;
 use nav_planner::contract::MultiwayView;
@@ -146,8 +146,7 @@ pub(super) fn npc_hit(
     Ok(HitChance::ceil_from(hit_chance(attack_roll, defence_roll)))
 }
 
-fn attack_duration(live: &super::LiveRow, risks: &RiskTables) -> Result<i32, UnknownWhy> {
-    let kind = risks.npc(live.ident).ok_or(UnknownWhy::AlreadyEngaged)?;
+pub(super) fn attack_duration(kind: &KindRisk) -> Result<i32, UnknownWhy> {
     if kind.r == 0 {
         return Err(UnknownWhy::Overflow);
     }
@@ -557,7 +556,7 @@ fn build(
         if kind.unknown_for().is_some() || live.rate == 0 {
             return Err(UnknownWhy::AlreadyEngaged);
         }
-        let duration = attack_duration(live, schedule.risks)?;
+        let duration = attack_duration(kind)?;
         last_tick = last_tick.max(duration);
         let (event_kind, hit) = if kind.shared_attack() {
             (
