@@ -1,0 +1,17 @@
+# Known platform failures: pre-existing, recorded so a run that hits one is
+# recognised instead of investigated. Keyed by platform and CI test lane.
+# `python3 -B tools/ci/policy_guards.py known-failures` validates this file.
+
+[[failure]]
+id = "macos-adopted-reset-socket-write-transport"
+platform = "macos"
+lane = "workspace"
+test = "play_login::release_tests::real_client_adopted_reset_socket_reports_write_transport_event"
+reason = "Fails with InvalidInput when the adopted reset socket is written on macOS; passes on Linux. Stays a known macOS failure until the portability fix lands."
+
+[[failure]]
+id = "linux-32-thread-host-watch-rate-timing"
+platform = "linux"
+lane = "workspace"
+test = "host watch-rate timing tests"
+reason = "Timing assertions are unreliable when the host test binary runs under 32 test threads; pass with fewer threads."

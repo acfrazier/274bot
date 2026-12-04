@@ -1,0 +1,147 @@
+# Variants of OperatorCommand that the panel and tui sources do not both name.
+# `census.py` requires each entry to match the sources exactly and fails on a new gap,
+# a stale entry or a renamed variant. Remove an entry when the gap closes.
+
+[[variant]]
+name = "SwitchWorld"
+panel = false
+tui = false
+reason = "Reached through frontend-core routing (a fleet plan or the world switch), not submitted by a surface directly."
+
+[[variant]]
+name = "SetWorld"
+panel = false
+tui = false
+reason = "Reached through frontend-core routing (a fleet plan or the world switch), not submitted by a surface directly."
+
+[[variant]]
+name = "AssignScript"
+panel = false
+tui = false
+reason = "Reached through frontend-core routing (a fleet plan or the world switch), not submitted by a surface directly."
+
+[[variant]]
+name = "AssignAndRestart"
+panel = false
+tui = false
+reason = "Reached through frontend-core routing (a fleet plan or the world switch), not submitted by a surface directly."
+
+[[variant]]
+name = "SetRaster"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "SetDraw"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "SetRenderAll"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "SetMultiBox"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "DebugCommand"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "BakeMapNow"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "DeclineMapBake"
+panel = true
+tui = false
+reason = "Graphics, map-bake or debug control; the tui has no game view."
+
+[[variant]]
+name = "SetAutoLogin"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "ResetVault"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "PrepareScriptCard"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "SaveOperatorScriptSettings"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "EditParameterText"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "TranspileAll"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "DeleteProfile"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "DiscardProfileEdits"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "KeepEditing"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "EditLoadoutDraft"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "CopyEquipmentToLoadout"
+panel = true
+tui = false
+reason = "Panel form or editor flow; tui parity was not established when the census landed."
+
+[[variant]]
+name = "ApplySettingsToMarked"
+panel = false
+tui = true
+reason = "Tui marked-settings sync flow; panel parity was not established when the census landed."
+
+[[variant]]
+name = "CancelSettingsSync"
+panel = false
+tui = true
+reason = "Tui marked-settings sync flow; panel parity was not established when the census landed."

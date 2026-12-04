@@ -1,0 +1,5 @@
+{
+  "scope": "crates/script-js/src/shim/**/*.js",
+  "files": 165,
+  "total_bytes": 257933
+}
