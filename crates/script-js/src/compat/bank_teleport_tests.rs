@@ -291,6 +291,9 @@ const UPSTREAM: [Upstream; 7] = [
 
 #[test]
 fn spec_follows_upstream_catalog_on_the_content_it_targets() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     for revision in [ClientRevision::R274, ClientRevision::R289] {
         select(revision);
         for row in &UPSTREAM {
@@ -321,6 +324,24 @@ fn spec_follows_upstream_catalog_on_the_content_it_targets() {
 
 #[test]
 fn a_catalog_spell_the_content_lacks_has_no_spec() {
+    let path_377 = format!(
+        "{}/../api/data/game-data/377.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    if !api::test_support::game_data_available()
+        || api::test_support::local_asset_path_377(
+            "",
+            &path_377,
+            "revision 377 game data for BankTeleport spec test",
+        )
+        .is_none()
+        || matches!(
+            api::game_data::for_revision(ClientRevision::R377),
+            Err(api::game_data::GameDataError::LocalDataUnavailable)
+        )
+    {
+        return;
+    }
     // Revision 377's spellbook has no Trollheim row; upstream's static catalog does.
     select(ClientRevision::R377);
     assert!(matches!(with_spell("trollheim", |_| ()), Ok(None)));
@@ -351,6 +372,9 @@ fn unlocked_by(name: &str) -> Result<Option<bool>, &'static str> {
 
 #[test]
 fn unlocked_needs_the_magic_level_and_a_complete_quest() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     World::new().magic(24).post();
     assert_eq!(unlocked_by("Varrock"), Ok(Some(false)));
@@ -381,6 +405,9 @@ fn unlocked_needs_the_magic_level_and_a_complete_quest() {
 
 #[test]
 fn an_unposted_quest_tab_is_not_complete() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     let mut world = World::new().magic(70);
     world.quests = None;
@@ -390,6 +417,9 @@ fn an_unposted_quest_tab_is_not_complete() {
 
 #[test]
 fn an_unposted_magic_stat_is_an_error_not_level_zero() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     let mut world = World::new();
     world.magic = None;
@@ -404,6 +434,9 @@ fn an_unposted_magic_stat_is_an_error_not_level_zero() {
 
 #[test]
 fn stock_withdraws_only_when_one_cast_is_stockable() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     assert_eq!(stock("Off"), "done null");
     // Pack and bank together cover Varrock's runes, and the three new stacks fit.
@@ -432,6 +465,9 @@ fn stock_withdraws_only_when_one_cast_is_stockable() {
 
 #[test]
 fn stock_needs_a_free_slot_per_new_stack() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     let junk = [("Logs", 1); 26];
     // Two free slots for Varrock's three new stacks.
@@ -448,6 +484,9 @@ fn stock_needs_a_free_slot_per_new_stack() {
 
 #[test]
 fn cast_checks_before_it_touches_the_spellbook() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     assert_eq!(cast("Off", false), "done false");
     World::new().inv(&VARROCK_RUNES).post();
@@ -482,6 +521,9 @@ fn cast_checks_before_it_touches_the_spellbook() {
 
 #[test]
 fn cast_above_wilderness_level_20_leaves_only_the_deep_surface_strip_when_asked() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     // Level 20 is the last level a cast works from: z 3520 + 8 * 19 + 7 = 3679.
     let cases = [
@@ -501,6 +543,9 @@ fn cast_above_wilderness_level_20_leaves_only_the_deep_surface_strip_when_asked(
 
 #[test]
 fn the_deep_wilderness_exit_walks_to_row_3660_with_teleports_off() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     World::new()
         .at(at(3100, 3800, 0))
@@ -535,6 +580,9 @@ fn the_deep_wilderness_exit_walks_to_row_3660_with_teleports_off() {
 
 #[test]
 fn depart_refuses_its_route_when_a_spell_is_affordable_and_closes_otherwise() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     // Varrock is affordable from the bank: upstream would route, the host cannot.
     World::new().bank(&RUNE_BANK).post();
@@ -564,6 +612,9 @@ fn depart_refuses_its_route_when_a_spell_is_affordable_and_closes_otherwise() {
 
 #[test]
 fn depart_reserves_what_the_card_still_needs_and_counts_the_pack_toward_it() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     let law = [("Law rune", 10)];
     // The card keeps all 10 Law runes and holds none: the bank's are spoken for, so no spell
@@ -586,6 +637,9 @@ fn depart_reserves_what_the_card_still_needs_and_counts_the_pack_toward_it() {
 
 #[test]
 fn depart_needs_the_pack_room_the_cast_needs_and_a_castable_place() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     let junk = [("Logs", 1); 28];
     // A full pack has no room for three new stacks.
@@ -605,6 +659,9 @@ fn depart_needs_the_pack_room_the_cast_needs_and_a_castable_place() {
 
 #[test]
 fn depart_cannot_decide_without_magic_or_a_keep_list() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     select(ClientRevision::R289);
     let mut unposted = World::new().bank(&RUNE_BANK);
     unposted.magic = None;

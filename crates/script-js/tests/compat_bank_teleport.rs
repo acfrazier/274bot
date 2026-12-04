@@ -208,6 +208,9 @@ fn upstream_specs() -> Value {
 
 #[test]
 fn the_spec_and_supply_rows_equal_upstreams_spellbook_teleports() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         const names = ['Varrock', 'lumbridge', 'FALADOR', 'Camelot', 'Ardougne', 'Watchtower', 'Trollheim'];
@@ -249,6 +252,9 @@ fn the_spec_and_supply_rows_equal_upstreams_spellbook_teleports() {
 
 #[test]
 fn a_bad_name_throws_as_the_frozen_module_does_and_unknown_members_are_not_implemented() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         const caught = (f) => { try { f(); return 'returned'; } catch (e) { return String(e.message); } };
@@ -284,6 +290,9 @@ fn a_bad_name_throws_as_the_frozen_module_does_and_unknown_members_are_not_imple
 
 #[test]
 fn off_stocks_and_casts_nothing() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         globalThis.__out = JSON.stringify([
@@ -306,6 +315,9 @@ fn off_stocks_and_casts_nothing() {
 
 #[test]
 fn unlocked_reads_the_posted_magic_stat_and_quest_tab() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         globalThis.__out = JSON.stringify(['Varrock', 'Falador', 'Camelot', 'Ardougne', 'Watchtower'].map((name) => BankTeleport.unlocked(name)));
@@ -335,6 +347,9 @@ fn unlocked_reads_the_posted_magic_stat_and_quest_tab() {
 
 #[test]
 fn a_cast_presses_the_button_logs_and_settles_two_ticks_after_the_landing() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         globalThis.__result = await BankTeleport.cast('Varrock', (message) => __logs.push(message));
@@ -378,6 +393,9 @@ fn a_cast_presses_the_button_logs_and_settles_two_ticks_after_the_landing() {
 
 #[test]
 fn a_cast_that_never_lands_logs_the_failure_and_falls_back_to_walking() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         globalThis.__result = await BankTeleport.cast('Varrock', (message) => __logs.push(message));
@@ -404,6 +422,9 @@ fn a_cast_that_never_lands_logs_the_failure_and_falls_back_to_walking() {
 
 #[test]
 fn a_cast_short_of_runes_does_not_press_anything() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         globalThis.__result = await BankTeleport.cast('Varrock', (message) => __logs.push(message));
@@ -427,6 +448,9 @@ fn a_cast_short_of_runes_does_not_press_anything() {
 
 #[test]
 fn depart_refuses_the_route_it_cannot_take_instead_of_walking() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let iso = spawn(
         r#"
         try {
