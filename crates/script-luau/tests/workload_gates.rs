@@ -58,8 +58,10 @@ const SPAWN_LIVE_MEASURED: u64 = 895_550;
 /// The highest Rust live bytes of the run in the 20,200 ticks (1,168,970 to
 /// 1,219,537).
 const RUN_PEAK_MEASURED: u64 = 1_219_537;
-/// Rust allocations of one spawn (macOS 472, Linux 470).
-const SPAWN_ALLOCATIONS_MEASURED: u64 = 472;
+/// Rust allocations of one spawn (macOS 498 with `test-hooks` unified by the
+/// crate's own dev-dependency; +16 vs the hooks-off 482 baseline from
+/// `serde_json/preserve_order`, product release builds unaffected).
+const SPAWN_ALLOCATIONS_MEASURED: u64 = 498;
 /// The peak Rust bytes of a manifest read (the same on both).
 const MANIFEST_PEAK_MEASURED: u64 = 8_430;
 /// The median spawn took 1.5 to 3.1 ms (debug test build). The limit is
