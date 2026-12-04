@@ -1240,6 +1240,7 @@ struct SlotObserveCtx<'a> {
     map_members: bool,
     script_tick: &'a mut u64,
     last_nav_step: Option<NavStepKey>,
+    last_nav_step_pending_only: Option<NavStepKey>,
     nav_world_state_cache: super::script_runtime::NavWorldStateCache,
     session_epoch: u64,
     debug_replies: super::debug_replies::DebugReplies,
@@ -2065,6 +2066,7 @@ impl<'a> SlotFrameRunner<'a> {
                 // either changes so the hop budget counts server ticks, not 20 ms
                 // frames (panel `tick_latch`).
                 last_nav_step: None,
+                last_nav_step_pending_only: None,
                 nav_world_state_cache: super::script_runtime::NavWorldStateCache::default(),
                 session_epoch: 0,
                 debug_replies: super::debug_replies::DebugReplies::default(),
@@ -2735,6 +2737,7 @@ impl<'a> SlotObserveCtx<'a> {
             }
         }
         self.last_nav_step = None;
+        self.last_nav_step_pending_only = None;
     }
 
     fn run_observe(
@@ -2907,12 +2910,41 @@ impl<'a> SlotObserveCtx<'a> {
             }
         }
         // Poll work independently of the per-player follow latch.
+        let had_route = self
+            .args
+            .slot_navs
+            .lock()
+            .expect("slot_navs mutex poisoned")
+            .get(name)
+            .is_some_and(NavBot::has_route);
         crate::script_runtime::pump_route_work(&self.args.slot_navs, name);
+        let has_route_now = self
+            .args
+            .slot_navs
+            .lock()
+            .expect("slot_navs mutex poisoned")
+            .get(name)
+            .is_some_and(NavBot::has_route);
+        // An earlier 20 ms frame on this same tick may have stepped solely
+        // because route work was in flight (`!had_route && route_work_pending`),
+        // without a hold or exclusive batch. Once the worker delivers the route
+        // on a later frame of the same tick, release that pending-only latch so
+        // follow sends its first step without waiting an extra 600 ms tick.
+        if !had_route
+            && has_route_now
+            && !hold
+            && !exclusive
+            && self.last_nav_step_pending_only == Some(nav_key)
+        {
+            self.last_nav_step = None;
+            self.last_nav_step_pending_only = None;
+        }
         // Per-uid nav step on the pump, gated on the player-gen/tile latch
         // like the panel's WalkTo hook so a hop is sent once per server tick,
         // not re-sent every 20 ms frame. The snapshot was already rebuilt
         // above. Guardian hold and a dispatched batch freeze follow for this
         // key; the armed route resumes at the next key.
+        let mut pending_only_step = false;
         if nav_step_due(&mut self.last_nav_step, nav_key, hold, exclusive, || {
             self.args
                 .slot_navs
@@ -2920,14 +2952,22 @@ impl<'a> SlotObserveCtx<'a> {
                 .expect("slot_navs mutex poisoned")
                 .get(name)
                 .is_some_and(|b| {
-                    b.has_route()
-                        || b.route_work_pending()
+                    let action_armed = b.has_route()
                         || b.bank_fetch.is_some()
                         || (b.walk_guard.is_some() && b.manual_guard_generation.is_none())
                         || b.walk_guard_off.is_some()
-                        || b.combat_prayer_off.is_some()
+                        || b.combat_prayer_off.is_some();
+                    if action_armed {
+                        true
+                    } else if b.route_work_pending() {
+                        pending_only_step = true;
+                        true
+                    } else {
+                        false
+                    }
                 })
         }) {
+            self.last_nav_step_pending_only = pending_only_step.then_some(nav_key);
             let before_outcome = self
                 .args
                 .slot_navs
