@@ -35,7 +35,10 @@ export async function launchBrowser() {
                 reservedPage = undefined;
                 return nativePage;
             }
-            if (page) throw new Error('one page per test');
+            if (page) {
+                if (!page.isClosed()) throw new Error('one active native page per test');
+                await page.close();
+            }
             page = new HostPage();
             return page;
         },

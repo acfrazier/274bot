@@ -2,3 +2,6 @@
 	path = vendor/fr-client-rust
 	url = https://github.com/acfrazier/FR-client-bothost.git
 	branch = multirev-bh-modular
+[submodule "crates/script-js/tests/upstream/rs2b0t"]
+	path = crates/script-js/tests/upstream/rs2b0t
+	url = https://github.com/rs2b2t/rs2b0t.git

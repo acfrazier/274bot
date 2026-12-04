@@ -276,6 +276,7 @@ fn scene_status(
 
 struct Session {
     account: String,
+    uid: i32,
     tested: bool,
     observer: bool,
     logs: Vec<RunnerLog>,
@@ -287,9 +288,10 @@ struct Session {
 }
 
 impl Session {
-    fn new(account: String) -> Self {
+    fn new(account: String, uid: i32) -> Self {
         Self {
             account,
+            uid,
             tested: false,
             observer: false,
             logs: Vec::new(),
@@ -362,6 +364,36 @@ struct Adapter {
 }
 
 impl Adapter {
+    fn spawn_session_slot(&mut self) -> Result<(), String> {
+        let session = self.session.as_ref().ok_or("no session")?;
+        self.play.try_spawn_slot(
+            Profile {
+                username: session.account.clone(),
+                password: "test".into(),
+                uid: session.uid,
+                settings: ProfileSettings::default(),
+            },
+            None,
+            None,
+            None,
+        )
+    }
+
+    fn reload(&mut self) -> Reply {
+        let account = self.session.as_ref().ok_or("no session")?.account.clone();
+        // Browser reload closes its transport even where the server rejects
+        // the in-game logout action. Join the old slot before reusing its profile.
+        self.play.stop_slot(&account);
+        let session = self.session.as_mut().ok_or("no session")?;
+        *session = Session {
+            settings: std::mem::take(&mut session.settings),
+            loadouts: std::mem::take(&mut session.loadouts),
+            ..Session::new(account, session.uid)
+        };
+        self.spawn_session_slot()?;
+        self.start_script("E2EObserver")
+    }
+
     // The only script-start helper: both registry.start and tutorial.startScript use it.
     fn start_script(&mut self, name: &str) -> Reply {
         // A card that asked to stop retires over later ticks (upstream `stopping`). Upstream's
@@ -641,26 +673,16 @@ impl Adapter {
                 let account = host_play::mint_live_names(1)
                     .pop()
                     .expect("one live account was requested");
-                let uid = nonce.subsec_nanos() as i32;
-                let session = Session::new(account);
-                NATIVE_EVENTS.capture(Some(&session.account));
-                if let Err(error) = self.play.try_spawn_slot(
-                    Profile {
-                        username: session.account.clone(),
-                        password: "test".into(),
-                        uid,
-                        settings: ProfileSettings::default(),
-                    },
-                    None,
-                    None,
-                    None,
-                ) {
+                NATIVE_EVENTS.capture(Some(&account));
+                self.session = Some(Session::new(account, nonce.subsec_nanos() as i32));
+                if let Err(error) = self.spawn_session_slot() {
+                    self.session = None;
                     NATIVE_EVENTS.capture(None);
                     return Err(error);
                 }
-                self.session = Some(session);
                 self.start_script("E2EObserver")
             }
+            "reload" => self.reload(),
             "evaluate" => self.evaluate(&request),
             "settings" => {
                 let name = request["name"].as_str().ok_or("missing script")?;
@@ -1086,7 +1108,7 @@ fn upstream_e2e_corpus() {
 #[test]
 fn fixture_settings_supply_named_operator_loadout_at_start() {
     let _home = script::IsolatedEnv::enter("upstream-loadout-fixture");
-    let mut session = Session::new("alice".into());
+    let mut session = Session::new("alice".into(), 0);
     let loadouts = json!({
         "sets": r#"[{"name":"Melee","worn":{"righthand":"Rune scimitar"},"carry":[{"item":"Lobster","qty":8}]}]"#
     });
@@ -1128,7 +1150,7 @@ fn fixture_settings_supply_named_operator_loadout_at_start() {
 #[test]
 fn fixture_bank_settings_do_not_override_account_facts_at_start() {
     let _home = script::IsolatedEnv::enter("upstream-zanaris-fixture");
-    let mut session = Session::new("alice".into());
+    let mut session = Session::new("alice".into(), 0);
     session
         .set_settings(
             "Global",

@@ -154,7 +154,7 @@
       "deadline_seconds": 600,
       "gate_class": "non-gating",
       "eligibility": "excluded",
-      "reason": "Excluded: depends on browser-only rs2b0t.client internals.",
+      "reason": "Excluded: the local player hitmark slots (value, type, and expiry cycle) exist in the Rust snapshot, but the JavaScript FlatBuffer exports only the taking_damage boolean. The oracle must observe each new slot/cycle and distinguish regular hits from poison.",
       "family_paths": [
         "crates/scenario/src/scenarios/combat/auto_fighter.rs"
       ],
@@ -320,6 +320,28 @@
         "crates/scenario/src/scenarios/production/agility.rs"
       ],
       "sha256": "c952b3e2111c98ee771c30b12f1f15adefcd3b57ac0ee1c5af92038c8e4f2926"
+    },
+    {
+      "id": "brimhaven-landing-plank-live",
+      "path": "e2e/brimhaven-landing-plank-live.ts",
+      "family": "BrimhavenAgility",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 6600,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: the native library runner could not load BrimhavenAgility because ../../event/webwalk/teleportExecute.js failed to import; no arena attempt ran.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/agility.rs"
+      ],
+      "sha256": "b777d6bd57df50c9863ad0afc8e4476514fd84e1e3667ca571328f07f0620162"
     },
     {
       "id": "brimhaven-swarm-597-live",
@@ -565,6 +587,29 @@
       "sha256": "819b9470d73864f1a88b017b2ab0b69f4eaf0afcaa36e6ac0ab14e6b158dd524"
     },
     {
+      "id": "flaxrunner-bank-results-live",
+      "path": "e2e/flaxrunner-bank-results-live.ts",
+      "family": "FlaxRunner",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "page-expose-function",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 900,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: page.exposeFunction is unsupported, and the oracle patches Traversal and Bank on a browser page whose state survives script starts. The native adapter replaces the observer isolate when a script starts.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/flax.rs"
+      ],
+      "sha256": "d3f3d05883c09779169d89c891bf0aa66c8798c7faaba881dcec6da7304035bc"
+    },
+    {
       "id": "flour-collector-310-live",
       "path": "e2e/flour-collector-310-live.ts",
       "family": "FlourCollector",
@@ -586,6 +631,51 @@
         "crates/scenario/src/scenarios/production/flour_collector.rs"
       ],
       "sha256": "b89c18be8dfdeaa7b9d8fa5e9a1585858bd0732ccc62cccd23040e9c0a8ff244"
+    },
+    {
+      "id": "gnome-fruit-bank-live",
+      "path": "e2e/gnome-fruit-bank-live.ts",
+      "family": "GnomeMagicChopper",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "page-events",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: after the first full-pack bank trip, the live script deposited the seeded Strange fruit and resumed chopping Magic logs.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/gnome.rs"
+      ],
+      "sha256": "369fcc5f7694647573a60855dea10b184fbd0dc25d6fe128e88e74edb395e733"
+    },
+    {
+      "id": "gnome-magic-north-stair-live",
+      "path": "e2e/gnome-magic-north-stair-live.ts",
+      "family": "GnomeMagicChopper",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: the live script selected the real north staircase and reached the bank floor after starting north of it.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/gnome.rs"
+      ],
+      "sha256": "b96732ab1b52394e123b59ab5bc9acb677ce744898801284794ef43370f14216"
     },
     {
       "id": "greendragon-pk-flee-test",
@@ -626,7 +716,7 @@
       "deadline_seconds": 600,
       "gate_class": "non-gating",
       "eligibility": "excluded",
-      "reason": "Excluded: depends on browser-only rs2b0t.client internals.",
+      "reason": "Excluded: the ingame getter is mapped, but the live script fails to load with DROP_DB.Red dragon is not iterable and the harness refuses the ~bank_f2p account fixture.",
       "family_paths": [
         "crates/scenario/src/scenarios/combat/green_dragon.rs"
       ],
@@ -907,10 +997,10 @@
         "screenshot-evidence",
         "upstream-no-deploy"
       ],
-      "deadline_seconds": 600,
-      "gate_class": "non-gating",
-      "eligibility": "excluded",
-      "reason": "Excluded: depends on browser DOM, page navigation, or reload APIs.",
+      "deadline_seconds": 1800,
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: all 14 live combat, safe-spot, loot, and bank-trip assertions passed. The debug overlay is not used as evidence.",
       "family_paths": [
         "crates/scenario/src/scenarios/jive.rs"
       ],
@@ -1156,9 +1246,9 @@
         "page-events"
       ],
       "deadline_seconds": 600,
-      "gate_class": "non-gating",
-      "eligibility": "excluded",
-      "reason": "Excluded: depends on browser DOM, page navigation, or reload APIs.",
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: the same account reconnected partway through the maze and the native guardian completed the remaining route.",
       "family_paths": [
         "crates/scenario/src/scenarios/guardian_events.rs"
       ],

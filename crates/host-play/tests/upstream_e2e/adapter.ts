@@ -204,7 +204,14 @@ export class HostPage {
         }
     }
     isClosed() { return this.closed; }
-    reload(): never { return this.unsupported('page.reload'); }
+    async reload() {
+        if (this.closed) throw new Error('host page is closed');
+        if (!this.connected) throw new Error('host page has no session to reload');
+        this.throwConsoleFailure();
+        await rpc({ op: 'reload' });
+        this.throwConsoleFailure();
+    }
+    exposeFunction(): never { return this.unsupported('page.exposeFunction'); }
     locator(): never { return this.unsupported('page.locator'); }
     getByRole(): never { return this.unsupported('page.getByRole'); }
     getByText(): never { return this.unsupported('page.getByText'); }
@@ -221,6 +228,7 @@ export class HostPage {
             const fail = error => globalThis.__e2eEvaluation = { id: ${id}, done: true, error: String(error?.stack ?? error) };
             globalThis.__e2eEvaluation = { id: ${id}, done: false };
             try {
+                const document = globalThis.__e2eOverlayDocument;
                 const value = (${fn.toString()})(${JSON.stringify(arg) ?? 'undefined'});
                 if (value && typeof value.then === 'function') value.then(finish, fail);
                 else finish(value);
@@ -313,7 +321,7 @@ export function installAdapters(noDeployEntry?: string) {
             path: join(directory, args.path.includes('tutorial/') ? 'tutorial.ts' : 'harness.ts'),
         }));
         if (noDeployEntry) {
-            build.onLoad({ filter: /[/\\]jive(?:demons|kbd)-live\.ts$/ }, ({ path }) => {
+            build.onLoad({ filter: /[/\\]jive(?:demons|dragons|kbd)-live\.ts$/ }, ({ path }) => {
                 if (path === noDeployEntry) return nativeBundleSource(path);
             });
         }

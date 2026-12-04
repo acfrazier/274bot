@@ -98,8 +98,8 @@ function parseManifest(value: unknown): Manifest {
     }
     const cases = value.cases.map(parseCase);
     const ids = new Set(cases.map(testCase => testCase.id));
-    if (cases.length !== 90 || ids.size !== cases.length) {
-        throw new Error(`upstream manifest must contain 90 unique A/B cases; got ${cases.length}`);
+    if (!cases.length || ids.size !== cases.length) {
+        throw new Error('upstream manifest must contain unique cases');
     }
     return { pin: PIN, abi_pin: ABI_PIN, cases };
 }
@@ -117,6 +117,9 @@ const output = resolve(outputValue);
 const allowHead = process.argv.includes('--allow-head') || process.env.UEP_ALLOW_HEAD === '1';
 const requested = (process.env.UEP_CASES ?? '').split(',').map(id => id.trim()).filter(Boolean);
 if (new Set(requested).size !== requested.length) throw new Error('UEP_CASES must contain unique IDs');
+// Explicit trials keep the manifest non-gating until the unchanged oracle passes.
+const probeExcluded = process.env.UEP_PROBE_EXCLUDED === '1';
+if (probeExcluded && !requested.length) throw new Error('UEP_PROBE_EXCLUDED requires explicit UEP_CASES');
 const byId = new Map(manifest.cases.map(testCase => [testCase.id, testCase]));
 for (const id of requested) {
     if (!byId.has(id)) throw new Error(`unknown upstream case ${id}`);
@@ -272,7 +275,7 @@ async function runCorpus() {
         if (!allowHead && sha256 !== testCase.sha256) throw new Error(`pinned upstream source hash mismatch: ${testCase.id}`);
         let outcome: Outcome;
 
-        if (testCase.eligibility === 'excluded') {
+        if (testCase.eligibility === 'excluded' && !probeExcluded) {
             outcome = { verdict: 'UNSUPPORTED', reason: testCase.reason };
         } else if (sha256 === null) {
             outcome = { verdict: 'FAIL', reason: 'case source is missing at rs2b0t HEAD', classification: 'compat drift' };
@@ -370,7 +373,8 @@ const caseIndex = process.argv.indexOf('--case');
 if (caseIndex >= 0) {
     const id = process.argv[caseIndex + 1];
     const testCase = byId.get(id);
-    if (!testCase || !cases.some(selected => selected.id === id) || testCase.eligibility !== 'adopted') {
+    if (!testCase || !cases.some(selected => selected.id === id) ||
+        (testCase.eligibility !== 'adopted' && !probeExcluded)) {
         throw new Error(`unknown or excluded upstream case ${id}`);
     }
     await runChild(testCase, sourcePath(testCase), resolve(output, testCase.id), join(resolve(output, testCase.id), '.runner-result.json'));
