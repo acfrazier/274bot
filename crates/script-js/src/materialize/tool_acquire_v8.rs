@@ -1,17 +1,17 @@
 //! `ToolAcquire` (frozen `bot/api/acquisition/ToolAcquire.ts`) as one native call per export:
 //! `__rs2b0t_tool_acquire(op, ...args)`.
 //!
-//! The tables, vendors and planners are `tool_acquire`; this module is the V8 side. It builds the constant
+//! The tables, vendors and planners are `script::acquire::tool`; this module is the V8 side. It builds the constant
 //! exports once per isolate (the vendor and anvil objects are shared by identity with the plans that name them),
 //! reads the caller's `AcquireWorld` and arrays where the frozen code reads them, and builds plan objects in the
 //! frozen field order. The fishing members of the module are `gather_catalog_v8` (`fishing_gear.js`);
 //! `walkToToolVendor` is the `tool-vendor-walk` machine.
 
 use super::callback_v8::{self as cb, Callback, Flow, ForOf, JsResult, Poll, Throw};
-use super::tool_acquire::{self as acquire, Gear, Plan, Shopkeeper, World};
 use super::tools_v8::{best_from_tiers_with, TierAvailability};
 use crate::runtime::v8_runtime::Runtime;
 use api::snapshot::WorldTile;
+use script::acquire::tool::{self as acquire, Gear, Plan, Shopkeeper, World};
 use script::gather_locations::js_max;
 use std::{cell::RefCell, rc::Rc};
 

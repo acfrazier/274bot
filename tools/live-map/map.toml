@@ -182,6 +182,7 @@ globs = [
   "crates/script-luau/src/lib.rs",
   "crates/script-luau/src/runtime.rs",
   "crates/script-luau/src/manifest.rs",
+  "crates/script/src/manifest/**",
   "crates/script-luau/src/prelude.rs",
   "crates/script-luau/tests/scenario*.rs",
   "crates/script-luau/tests/runtime.rs",
@@ -2902,7 +2903,11 @@ globs = [
   "crates/script-js/src/compat/flax_pocket.rs",
   "crates/script-js/src/compat/nearest_bank.rs",
   "crates/script-js/src/compat/ride_spinning_wheel.rs",
+  "crates/script-js/src/compat/task_host.rs",
   "crates/script-js/src/compat/tool_vendor_walk.rs",
+  "crates/script/src/acquire/flax_pocket.rs",
+  "crates/script/src/bank/magic.rs",
+  "crates/script/src/task/**",
 ]
 cells = [
   "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
@@ -2939,6 +2944,7 @@ globs = [
   "crates/script-js/src/shim/special_crossing.js",
   "crates/script-js/src/shim/superheat.js",
   "crates/script-js/src/shim/tool_acquire.js",
+  "crates/script/src/acquire/tool.rs",
   "crates/script-js/src/shim/withdraw_to.js",
 ]
 cells = [
@@ -2948,7 +2954,7 @@ cells = [
 # BankTeleport's native depart and arrival steps: run in the
 # adopted corpus.
 [[cover]]
-globs = ["crates/script-js/src/compat/bank_teleport.rs"]
+globs = ["crates/script-js/src/compat/bank_teleport.rs", "crates/script/src/bank/teleport.rs"]
 cells = [
   "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
 ]

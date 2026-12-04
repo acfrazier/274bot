@@ -13,9 +13,10 @@ use deno_ast::swc::common::Span;
 use deno_ast::{MediaType, ParseParams, ParsedSource, StartSourcePos};
 pub(crate) use exports::ModuleSources;
 use exports::{DirectConst, ExportSupplier, ModuleGraph, ModuleNode};
-use literal::{parse_literal, LiteralValue, SpannedValue};
-use script::manifest::{DeclaredHostCapabilities, HostCapability};
-use std::collections::{HashMap, HashSet};
+use literal::parse_literal;
+use script::manifest::literal::SpannedLiteral as SpannedValue;
+use script::manifest::{validate_capabilities, DeclaredHostCapabilities, ManifestValidationReason};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 
@@ -185,52 +186,21 @@ fn parse_capabilities(
     source: &str,
     field_path: &str,
 ) -> Result<DeclaredHostCapabilities, ScriptDeclarationError> {
-    let LiteralValue::Array(values) = &value.value else {
-        return Err(manifest_error(
-            path,
-            source,
-            value.span.clone(),
-            field_path,
-            ManifestReason::WrongType("array of strings"),
-        ));
-    };
-    let mut seen = HashSet::with_capacity(values.len());
-    let mut capabilities = DeclaredHostCapabilities::EMPTY;
-    for item in values {
-        let LiteralValue::String(name) = &item.value else {
-            return Err(manifest_error(
-                path,
-                source,
-                item.span.clone(),
-                field_path,
-                ManifestReason::WrongType("string"),
-            ));
+    validate_capabilities(value, field_path, true).map_err(|error| {
+        let reason = match error.reason {
+            ManifestValidationReason::WrongType(expected) => {
+                DeclarationReason::Manifest(ManifestReason::WrongType(expected))
+            }
+            ManifestValidationReason::UnknownCapability(name) => {
+                DeclarationReason::Capability(CapabilityReason::Unknown(name))
+            }
+            ManifestValidationReason::DuplicateCapability(name) => {
+                DeclarationReason::Capability(CapabilityReason::Duplicate(name))
+            }
+            _ => unreachable!("capability validation returns only capability-list errors"),
         };
-        if !seen.insert(name.as_str()) {
-            return Err(ScriptDeclarationError::new(
-                path,
-                source,
-                item.span.clone(),
-                field_path,
-                DeclarationReason::Capability(CapabilityReason::Duplicate(name.clone())),
-            ));
-        }
-        match name.as_str() {
-            "host-packet-protocol" => {
-                capabilities = [HostCapability::HostPacketProtocol].into_iter().collect()
-            }
-            _ => {
-                return Err(ScriptDeclarationError::new(
-                    path,
-                    source,
-                    item.span.clone(),
-                    field_path,
-                    DeclarationReason::Capability(CapabilityReason::Unknown(name.clone())),
-                ));
-            }
-        }
-    }
-    Ok(capabilities)
+        ScriptDeclarationError::new(path, source, error.span, error.field_path, reason)
+    })
 }
 
 fn one_direct_const(
@@ -283,22 +253,6 @@ fn declaration_error(
     reason: DeclarationReason,
 ) -> ScriptDeclarationError {
     ScriptDeclarationError::new(&node.path, &node.source, span, field_path, reason)
-}
-
-fn manifest_error(
-    path: &Path,
-    source: &str,
-    span: Range<usize>,
-    field_path: &str,
-    reason: ManifestReason,
-) -> ScriptDeclarationError {
-    ScriptDeclarationError::new(
-        path,
-        source,
-        span,
-        field_path,
-        DeclarationReason::Manifest(reason),
-    )
 }
 
 fn parse_source(path: &Path, source: &str) -> Result<(ParsedSource, usize), ExtractionError> {

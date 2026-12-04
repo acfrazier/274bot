@@ -29,6 +29,10 @@ allocation-counter = "0.8.1"
 syn = { version = "=2.0.119", features = ["full", "visit"] }
 # Real TOML parsing for the live-map checks in `tests/thinness.rs`.
 toml_edit = "=0.23.4"
+# The surface test hooks follow the core's: `script/test-hooks` is on whenever
+# another crate in the same test build enables it, and the run's hook methods
+# must then exist (`script::surface::SurfaceRun`).
+script-luau = { path = ".", features = ["test-hooks"] }
 
 [lints]
 workspace = true

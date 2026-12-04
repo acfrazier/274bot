@@ -896,7 +896,7 @@ the curated JS entry points, not aliases for Core types.
  | `compat/food_policy.rs`, `compat/supply_v2.rs`, `compat/boost_potions.rs`, `compat/prayer.rs`, `compat/autocast.rs`, `compat/ranged.rs`, `compat/special.rs`, `compat/melee_weapons.rs`, `compat/escape_runes.rs`, `compat/attack_clock.rs`, `compat/fight_upkeep.rs` | combat and supply policy (JS runtime) | live in `script-js`; descriptors, predicates, arm sequencing |
  | `compat/gather_tools.rs` | gather-tool selection (JS runtime) | lives in `script-js`; policy over the posted rows |
  | `compat/dialog.rs`, `compat/dialogue_outcome.rs`, `compat/teleport.rs`, `compat/trade.rs`, `compat/partner_trade.rs`, `compat/drive_partner_trade.rs` | dialog, teleport, and trade sequences (JS runtime) | live in `script-js`; machine families |
- | `compat/death_recovery.rs` | death latch and recovery run (JS runtime) | lives in `script-js`; chat latch plus walk-back |
+ | `native/death.rs`, `compat/death_recovery.rs` | death latch and recovery run | the latch and the recovery task live in `script`; `script-js` keys one latch per JS task instance and hosts the row |
  | `compat/periodic_bank.rs` | periodic bank run (JS runtime) | lives in `script-js`; validate and execute |
  | `compat/walk.rs`, `compat/walk_wait.rs`, `scene/reach.rs`, `scene/reach_entity.rs`, `scene/scene_query.rs`, `scene/inspect_wait.rs`, `scene/task_clock.rs`, `scene/watchdog.rs`, `compat/anchor_return.rs`, `compat/boat_fare.rs`, `scene/event_signal.rs` | walk, wait, and reach helpers (JS runtime) | live in `script-js`; tick waits, arrival, boat-fare recovery, return-to-anchor |
  | `scene/line_of_sight.rs` | line-of-sight over the posted table (JS runtime) | lives in `script-js`; isolate-scene reads |

@@ -111,7 +111,7 @@ fn find_boundary<'s>(
         return Ok(v8::Array::new(scope, 0).into());
     };
     let undefined: v8::Local<v8::Value> = v8::undefined(scope).into();
-    let walls = flax_pocket::pocket_walls(start, |tile| {
+    let walls = flax_pocket::pocket_walls(start, &flax_pocket::can_step, |tile| {
         let x = cb::num(scope, f64::from(tile.x));
         let z = cb::num(scope, f64::from(tile.z));
         let level = cb::num(scope, f64::from(tile.level));

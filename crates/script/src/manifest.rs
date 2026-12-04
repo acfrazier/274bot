@@ -1,4 +1,11 @@
 //! Language-neutral metadata for native script declarations.
+pub mod literal;
+mod validation;
+
+pub use validation::{
+    project_manifest, validate_capabilities, ManifestValidationError, ManifestValidationOptions,
+    ManifestValidationReason,
+};
 
 use crate::card::{ItemOptionCandidate, ItemOptionSpec, SettingDef};
 use std::iter::FromIterator;

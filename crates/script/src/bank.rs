@@ -10,9 +10,13 @@ pub mod request;
 pub mod sort;
 
 pub mod compat;
+/// The `BankMagicBot` base class tasks (`api/magic/BankMagicBot.ts`).
+pub mod magic;
 pub(crate) mod seat_open;
 pub(crate) mod seat_sort;
 pub(crate) mod seat_transfer;
+/// The spellbook bank teleport (`api/bank/BankTeleport.ts`).
+pub mod teleport;
 
 pub use crate::native_bank::{
     AccessKind, BankPickOutcome, BankPickReceipt, BankPickRequest, BankStandAccess, Close, Deposit,

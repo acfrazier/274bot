@@ -1,9 +1,17 @@
 //! The stale-HP rule for a bite and its one survival log line. The step, the
-//! walk guard and the combat machine share both, so they cannot drift.
+//! walk guard and the combat machine share both, so they cannot drift. The
+//! compatibility `eatSelectedFood` task ([`EatSelectedFood`]) bounds its
+//! confirmation by the same rule.
 
+use api::game_data::SelectedGameData;
 use api::hostlog::{Category, Level};
+use serde::Deserialize;
+use serde_json::json;
 
+use crate::bank::ops::BankRow;
 use crate::combat::tables::FoodFact;
+use crate::interact::InteractReq;
+use crate::task::{item_offers, Host, SceneView, Start, Tick, Ticked};
 
 /// Observed ticks, counted from the server tick that ran a bite, that a bite
 /// may wait for its heal to show in the Hitpoints stat. It is the food's own
@@ -15,7 +23,13 @@ use crate::combat::tables::FoodFact;
 /// input lock after it (`Schedule::admitted`) is its delay, and a food with
 /// neither delay is over in one tick.
 pub(crate) fn heal_wait_ticks(food: &FoodFact) -> u16 {
-    let wait = match (food.eat_delay_arg, food.message_delay) {
+    consume_wait_ticks(food.eat_delay_arg, food.message_delay)
+}
+
+/// [`heal_wait_ticks`] over a consume row's own delays: `eat_delay_arg` and
+/// the consume message's `p_delay`.
+pub fn consume_wait_ticks(eat_delay_arg: Option<i32>, message_delay: Option<i32>) -> u16 {
+    let wait = match (eat_delay_arg, message_delay) {
         (Some(arg), _) => arg.saturating_add(1),
         (None, Some(delay)) => delay.saturating_add(2),
         (None, None) => 1,
@@ -169,5 +183,185 @@ impl Bite {
     /// Emit the line once, at the end of the bite.
     pub(crate) fn log(&self) {
         api::host_log!(Category::NavEvent, Level::Info, "{}", self.line());
+    }
+}
+
+/// `eatSelectedFood`'s callbacks: `status`, called synchronously.
+pub const EAT_CALLBACKS: &[&str] = &["status"];
+const EAT_STATUS: usize = 0;
+/// [`EAT_CALLBACKS`] called without `await`.
+pub const EAT_SYNC_HOOKS: &[usize] = &[EAT_STATUS];
+
+/// How `eatSelectedFood` proves the bite (`eating.ts:25,30`).
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Confirm {
+    /// Hitpoints rose.
+    Heal,
+    /// The food count fell or Hitpoints rose.
+    Bite,
+}
+
+/// `eatSelectedFood(bot, food, confirm)`'s arguments.
+#[derive(Deserialize)]
+pub struct EatArgs {
+    id: i32,
+    slot: i32,
+    name: String,
+    confirm: Confirm,
+}
+
+#[derive(Clone, Copy)]
+enum EatPhase {
+    Status,
+    Eat,
+    Heal {
+        before_hp: i32,
+        due_tick: u64,
+    },
+    Bite {
+        before_hp: i32,
+        before_count: i32,
+        due_tick: u64,
+    },
+}
+
+/// `eatSelectedFood` (`eating.ts`): the status line, the slot-exact bite and
+/// its confirmation. The confirmation is bounded by the food's own consume
+/// delays ([`consume_wait_ticks`]), counted from the tick the bite went out
+/// (`consume.rs2:115-134` applies the effect on the tick the server runs it).
+pub struct EatSelectedFood {
+    args: EatArgs,
+    wait_ticks: u16,
+    phase: EatPhase,
+}
+
+fn hitpoints<S: SceneView>(scene: &S) -> i32 {
+    scene.hitpoints().map_or(0, |(effective, _)| effective)
+}
+
+/// `Skills.effective / Skills.level * 100`, rounded half up.
+fn hp_percentage<S: SceneView>(scene: &S) -> f64 {
+    scene
+        .hitpoints()
+        .filter(|&(_, base)| base > 0)
+        .map_or(100.0, |(effective, base)| {
+            (f64::from(effective) / f64::from(base) * 100.0 + 0.5).floor()
+        })
+}
+
+fn count_by_id<S: SceneView>(scene: &S, id: i32) -> i32 {
+    scene.inv().map_or(0, |rows| {
+        rows.iter()
+            .filter(|row| row.id() == id)
+            .map(|row| row.count())
+            .sum()
+    })
+}
+
+impl EatSelectedFood {
+    /// Begin on the selected content: the food's consume row bounds the
+    /// confirmation; an item without one is over in a tick.
+    pub fn begin(args: EatArgs, data: &SelectedGameData) -> Start<Self, bool> {
+        let (eat_delay, message_delay) = data
+            .consumption_facts()
+            .iter()
+            .find(|fact| fact.item.id == args.id)
+            .map_or((None, None), |fact| {
+                (fact.eat_delay_arg, fact.message_delay)
+            });
+        Start::Run(Self {
+            args,
+            wait_ticks: consume_wait_ticks(eat_delay, message_delay),
+            phase: EatPhase::Status,
+        })
+    }
+
+    pub fn step<H: Host>(&mut self, host: &mut H) -> Ticked<bool, H> {
+        let id = self.args.id;
+        Ok(match self.phase {
+            EatPhase::Status => {
+                let percentage = host.observe(hp_percentage);
+                self.phase = EatPhase::Eat;
+                Tick::call(
+                    EAT_STATUS,
+                    vec![json!(format!(
+                        "eating {} ({percentage}% hp)",
+                        self.args.name
+                    ))],
+                )
+            }
+            EatPhase::Eat => {
+                if let Some(Err(thrown)) = host.reply() {
+                    return Ok(Tick::thrown(thrown));
+                }
+                let slot = self.args.slot;
+                let (before_hp, tick, bite) = host.observe(|scene| {
+                    let bite = scene
+                        .inv()
+                        .and_then(|rows| {
+                            rows.iter()
+                                .find(|row| row.id() == id && row.slot() == Some(slot))
+                        })
+                        .filter(|row| item_offers(*row, "Eat"))
+                        .map(|row| {
+                            (
+                                row.name().unwrap_or_default().to_owned(),
+                                count_by_id(scene, id),
+                            )
+                        });
+                    (hitpoints(scene), scene.tick().unwrap_or_default(), bite)
+                });
+                let before_count = bite.map(|(name, count)| {
+                    // The isolate wire carries Held by name; slot-exact Held is native-only.
+                    host.emit(InteractReq::Held {
+                        name,
+                        action: "Eat".to_owned(),
+                        slot: None,
+                        target_item_id: None,
+                    });
+                    count
+                });
+                let due_tick = tick.saturating_add(u64::from(self.wait_ticks));
+                self.phase = match (self.args.confirm, before_count) {
+                    (Confirm::Heal, _) => EatPhase::Heal {
+                        before_hp,
+                        due_tick,
+                    },
+                    (Confirm::Bite, Some(before_count)) => EatPhase::Bite {
+                        before_hp,
+                        before_count,
+                        due_tick,
+                    },
+                    (Confirm::Bite, None) => return Ok(Tick::Done(false)),
+                };
+                Tick::Wait
+            }
+            EatPhase::Heal {
+                before_hp,
+                due_tick,
+            } => host.observe(|scene| {
+                if hitpoints(scene) > before_hp {
+                    Tick::Done(true)
+                } else if scene.tick().is_some_and(|tick| tick >= due_tick) {
+                    Tick::Done(false)
+                } else {
+                    Tick::Wait
+                }
+            }),
+            EatPhase::Bite {
+                before_hp,
+                before_count,
+                due_tick,
+            } => host.observe(|scene| {
+                if count_by_id(scene, id) < before_count || hitpoints(scene) > before_hp {
+                    Tick::Done(true)
+                } else if scene.tick().is_some_and(|tick| tick >= due_tick) {
+                    Tick::Done(false)
+                } else {
+                    Tick::Wait
+                }
+            }),
+        })
     }
 }

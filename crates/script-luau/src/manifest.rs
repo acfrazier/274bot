@@ -1,28 +1,20 @@
 //! The static manifest reader of a Luau script (ADR 0023 item 18).
 //!
-//! The first statement of a `.luau` file is `manifest { ... }`. This module
-//! reads that statement in Rust, with a closed literal grammar, and gives the
-//! neutral [`ScriptManifest`] of the `script` crate. It starts no VM and runs no
-//! script code: every refusal is a typed [`ManifestError`] with a source
-//! position. [`erase_manifest`] gives the body that the run compiles. It
-//! replaces the statement with spaces and keeps each line break, so the line
-//! numbers of the VM's errors stay those of the file.
-//!
-//! The grammar and the field rules are those of the JavaScript v2 reader
-//! (`script-js`, `library/manifest/`). The Luau reader differs in two places.
-//! A `capabilities` entry is refused with its own reason, because Luau has no
-//! packet API (design rule O6). The text of a field and the value of a setting
-//! follow the same rules, so one neutral model describes both surfaces.
+//! Luau syntax and source erasure stay in this frontend. Parsed literals are
+//! projected by `script::manifest`, which owns the shared schema validation
+//! and `SettingDef` construction. This reader starts no VM and runs no script
+//! code: every refusal is typed and retains a source position.
 
-use std::collections::HashSet;
 use std::fmt;
 use std::ops::Range;
 
 #[cfg(feature = "scenario-luau")]
 use std::sync::Arc;
 
-use script::card::SettingDef;
-use script::manifest::{DeclaredHostCapabilities, ManifestText, ScriptManifest};
+use script::manifest::literal::{LiteralValue, SpannedLiteral, SpannedProperty};
+use script::manifest::{
+    project_manifest, ManifestValidationOptions, ManifestValidationReason, ScriptManifest,
+};
 #[cfg(feature = "scenario-luau")]
 use script::surface::extension::ExtensionValue;
 
@@ -40,34 +32,6 @@ const BOM: &str = "\u{feff}";
 const RESERVED_WORDS: &[&str] = &[
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
     "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-];
-
-/// The fields of a setting definition.
-const SETTING_FIELDS: &[&str] = &[
-    "type",
-    "default",
-    "label",
-    "min",
-    "max",
-    "options",
-    "optionLabels",
-    "group",
-    "showIf",
-    "optionsFrom",
-    "help",
-];
-
-/// The fields of the manifest table, in the order that a missing field reports.
-const MANIFEST_FIELDS: &[&str] = &[
-    "apiVersion",
-    "name",
-    "version",
-    "author",
-    "description",
-    "category",
-    "tags",
-    "settings",
-    "capabilities",
 ];
 
 /// The kind of expression that the closed grammar refuses.
@@ -174,6 +138,8 @@ pub enum ManifestReason {
     UnknownCapability(String),
     /// A capability of the model that no Luau API member uses.
     UnsupportedCapability(String),
+    /// A capability occurs more than once.
+    DuplicateCapability(String),
     /// A setting id that is empty, has outer space, or has a control character.
     InvalidSettingId,
     /// A setting with no `type`.
@@ -251,6 +217,7 @@ impl ManifestReason {
             Self::UnsupportedApiVersion(_) => "api-version-unsupported",
             Self::UnknownCapability(_) => "capability-unknown",
             Self::UnsupportedCapability(_) => "luau-capability-unsupported",
+            Self::DuplicateCapability(_) => "capability-duplicate",
             Self::InvalidSettingId => "setting-id-invalid",
             Self::MissingSettingType => "setting-type-missing",
             Self::UnknownSettingType(_) => "setting-type-unknown",
@@ -340,6 +307,9 @@ impl fmt::Display for ManifestReason {
                 f,
                 "the Luau API has no member for the capability `{name}`; use `capabilities = {{}}`"
             ),
+            Self::DuplicateCapability(name) => {
+                write!(f, "the capability `{name}` occurs twice")
+            }
             Self::InvalidSettingId => f.write_str(
                 "a setting id is non-empty text without outer space or control characters",
             ),
@@ -721,11 +691,11 @@ fn scenario_literal_error(source: &str, error: ManifestError) -> ScenarioHeaderE
 }
 
 #[cfg(feature = "scenario-luau")]
-fn extension_value(source: &str, spanned: Spanned) -> ExtensionValue {
+fn extension_value(source: &str, spanned: SpannedLiteral) -> ExtensionValue {
     let span = spanned.span;
     match spanned.value {
-        Value::String(value) => ExtensionValue::String(value),
-        Value::Number(value) => {
+        LiteralValue::String(value) => ExtensionValue::String(value),
+        LiteralValue::Number(value) => {
             let token = &source[span];
             if !token.contains(['.', 'e', 'E']) {
                 if let Ok(integer) = token.parse::<i64>() {
@@ -734,23 +704,21 @@ fn extension_value(source: &str, spanned: Spanned) -> ExtensionValue {
             }
             ExtensionValue::Number(value)
         }
-        Value::Boolean(value) => ExtensionValue::Boolean(value),
-        Value::Table(table) if table.entries.is_empty() && !table.items.is_empty() => {
-            ExtensionValue::List(
-                table
-                    .items
-                    .into_iter()
-                    .map(|item| extension_value(source, item))
-                    .collect(),
-            )
-        }
-        Value::Table(table) => ExtensionValue::Named(
-            table
-                .entries
+        LiteralValue::Boolean(value) => ExtensionValue::Boolean(value),
+        LiteralValue::Array(items) => ExtensionValue::List(
+            items
                 .into_iter()
-                .map(|entry| (entry.key, extension_value(source, entry.value)))
+                .map(|item| extension_value(source, item))
                 .collect(),
         ),
+        LiteralValue::Object(properties) => ExtensionValue::Named(
+            properties
+                .into_iter()
+                .map(|property| (property.key, extension_value(source, property.value)))
+                .collect(),
+        ),
+        LiteralValue::EmptyTable => ExtensionValue::Named(Vec::new()),
+        LiteralValue::Null => unreachable!("the Luau literal parser rejects nil"),
     }
 }
 
@@ -789,7 +757,9 @@ fn read_leading(source: &str) -> Result<Option<LuauManifest>, ManifestError> {
     }
     let table = parser.table(1)?;
     let end = parser.statement_end()?;
-    let manifest = Projector { source }.manifest(&table)?;
+    let manifest = project_manifest(&table, ManifestValidationOptions::LUAU).map_err(|error| {
+        ManifestError::new(source, error.span, error.field_path, error.reason.into())
+    })?;
     Ok(Some(LuauManifest {
         manifest,
         statement: start..end,
@@ -819,70 +789,6 @@ fn erase(source: &str, statement: &Range<usize>) -> String {
     }
     out.push_str(&rest[inside..]);
     out
-}
-
-// ---------------------------------------------------------------------------
-// The literal tree
-
-#[derive(Debug)]
-struct Spanned {
-    span: Range<usize>,
-    value: Value,
-}
-
-#[derive(Debug)]
-enum Value {
-    String(String),
-    Number(f64),
-    Boolean(bool),
-    Table(Table),
-}
-
-#[derive(Debug, Default)]
-struct Table {
-    /// `key = value` and `["key"] = value` fields, in source order.
-    entries: Vec<Entry>,
-    /// Positional items, in source order.
-    items: Vec<Spanned>,
-}
-
-#[derive(Debug)]
-struct Entry {
-    key: String,
-    key_span: Range<usize>,
-    value: Spanned,
-}
-
-impl Spanned {
-    /// The fields of a table that has no positional item. `{}` is one.
-    fn object(&self) -> Option<&[Entry]> {
-        match &self.value {
-            Value::Table(table) if table.items.is_empty() => Some(&table.entries),
-            _ => None,
-        }
-    }
-
-    /// The items of a table that has no field. `{}` is one.
-    fn array(&self) -> Option<&[Spanned]> {
-        match &self.value {
-            Value::Table(table) if table.entries.is_empty() => Some(&table.items),
-            _ => None,
-        }
-    }
-
-    fn string(&self) -> Option<&str> {
-        match &self.value {
-            Value::String(text) => Some(text),
-            _ => None,
-        }
-    }
-}
-
-fn get<'a>(entries: &'a [Entry], key: &str) -> Option<&'a Spanned> {
-    entries
-        .iter()
-        .find(|entry| entry.key == key)
-        .map(|entry| &entry.value)
 }
 
 // ---------------------------------------------------------------------------
@@ -1053,27 +959,34 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn table(&mut self, depth: usize) -> Parsed<Spanned> {
+    fn table(&mut self, depth: usize) -> Parsed<SpannedLiteral> {
         let open = self.pos;
         if depth > MAX_DEPTH {
             return self.fail(open..open + 1, ManifestReason::TooDeep);
         }
         self.pos += 1;
-        let mut table = Table::default();
+        let mut entries = Vec::new();
+        let mut items = Vec::new();
         loop {
             self.trivia()?;
             match self.peek() {
                 None => return self.fail(open..self.source.len(), ManifestReason::UnexpectedEnd),
                 Some(b'}') => {
                     self.pos += 1;
-                    return Ok(Spanned {
+                    let value = match (entries.is_empty(), items.is_empty()) {
+                        (true, true) => LiteralValue::EmptyTable,
+                        (true, false) => LiteralValue::Array(items),
+                        (false, true) => LiteralValue::Object(entries),
+                        (false, false) => unreachable!("mixed tables are refused by item()"),
+                    };
+                    return Ok(SpannedLiteral {
                         span: open..self.pos,
-                        value: Value::Table(table),
+                        value,
                     });
                 }
                 Some(_) => {}
             }
-            self.item(&mut table, depth)?;
+            self.item(&mut entries, &mut items, depth)?;
             self.trivia()?;
             match self.peek() {
                 Some(b',' | b';') => self.pos += 1,
@@ -1096,7 +1009,12 @@ impl<'a> Parser<'a> {
         self.error(span, "manifest", reason)
     }
 
-    fn item(&mut self, table: &mut Table, depth: usize) -> Parsed<()> {
+    fn item(
+        &mut self,
+        entries: &mut Vec<SpannedProperty>,
+        items: &mut Vec<SpannedLiteral>,
+        depth: usize,
+    ) -> Parsed<()> {
         let item_start = self.pos;
         let named = match self.peek() {
             Some(b'[') if self.long_bracket_level().is_none() => Some(self.bracket_key()?),
@@ -1105,24 +1023,25 @@ impl<'a> Parser<'a> {
         };
         match named {
             Some((key, key_span)) => {
-                if table.entries.iter().any(|entry| entry.key == key) {
+                if entries.iter().any(|entry| entry.key == key) {
                     return self.fail(key_span, ManifestReason::Key(KeyKind::Duplicate(key)));
                 }
                 self.trivia()?;
                 let value = self.value(depth)?;
-                table.entries.push(Entry {
+                let property_end = value.span.end;
+                entries.push(SpannedProperty {
                     key,
                     key_span,
                     value,
+                    span: item_start..property_end,
                 });
             }
             None => {
                 self.pos = item_start;
-                let value = self.value(depth)?;
-                table.items.push(value);
+                items.push(self.value(depth)?);
             }
         }
-        if !table.entries.is_empty() && !table.items.is_empty() {
+        if !entries.is_empty() && !items.is_empty() {
             return self.fail(item_start..self.pos, ManifestReason::Key(KeyKind::Mixed));
         }
         Ok(())
@@ -1180,12 +1099,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn value(&mut self, depth: usize) -> Parsed<Spanned> {
+    fn value(&mut self, depth: usize) -> Parsed<SpannedLiteral> {
         let start = self.pos;
         let value = match self.peek() {
             None => return self.fail(start..start, ManifestReason::UnexpectedEnd),
             Some(b'{') => return self.table(depth + 1),
-            Some(b'"' | b'\'') => Value::String(self.string()?.0),
+            Some(b'"' | b'\'') => LiteralValue::String(self.string()?.0),
             Some(b'`') => {
                 return self.fail(
                     start..start + 1,
@@ -1200,8 +1119,8 @@ impl<'a> Parser<'a> {
                 };
                 return self.fail(start..start + 1, ManifestReason::Expression(kind));
             }
-            Some(b'-') => Value::Number(self.number()?),
-            Some(byte) if byte.is_ascii_digit() => Value::Number(self.number()?),
+            Some(b'-') => LiteralValue::Number(self.number()?),
+            Some(byte) if byte.is_ascii_digit() => LiteralValue::Number(self.number()?),
             Some(byte) if is_identifier_start(byte) => self.word()?,
             Some(
                 b'+' | b'*' | b'/' | b'%' | b'^' | b'#' | b'<' | b'>' | b'=' | b'~' | b'&' | b'|'
@@ -1222,20 +1141,20 @@ impl<'a> Parser<'a> {
                 return self.fail(start..start + 1, ManifestReason::UnexpectedToken("a value"));
             }
         };
-        Ok(Spanned {
+        Ok(SpannedLiteral {
             span: start..self.pos,
             value,
         })
     }
 
     /// `true` or `false`; any other name is a refused expression.
-    fn word(&mut self) -> Parsed<Value> {
+    fn word(&mut self) -> Parsed<LiteralValue> {
         let start = self.pos;
         let word = self.identifier().unwrap_or_default();
         let span = start..self.pos;
         let kind = match word {
-            "true" => return Ok(Value::Boolean(true)),
-            "false" => return Ok(Value::Boolean(false)),
+            "true" => return Ok(LiteralValue::Boolean(true)),
+            "false" => return Ok(LiteralValue::Boolean(false)),
             "nil" => ExpressionKind::Nil,
             "function" => ExpressionKind::Function,
             "not" | "and" | "or" => ExpressionKind::Operator,
@@ -1386,715 +1305,54 @@ impl<'a> Parser<'a> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The projection onto the neutral model
-
-struct Projector<'a> {
-    source: &'a str,
-}
-
-impl Projector<'_> {
-    fn error(
-        &self,
-        span: &Range<usize>,
-        field_path: &str,
-        reason: ManifestReason,
-    ) -> ManifestError {
-        ManifestError::new(self.source, span.clone(), field_path, reason)
-    }
-
-    fn manifest(&self, table: &Spanned) -> Parsed<ScriptManifest> {
-        let Some(entries) = table.object() else {
-            return Err(self.error(&table.span, "manifest", ManifestReason::WrongType("object")));
-        };
-        let mut api_version = None;
-        let mut texts: [Option<String>; 5] = Default::default();
-        let mut tags = None;
-        let mut settings = None;
-        let mut capabilities = None;
-        for entry in entries {
-            let path = format!("manifest.{}", entry.key);
-            let value = &entry.value;
-            match entry.key.as_str() {
-                "apiVersion" => api_version = Some(self.api_version(value, &path)?),
-                "name" => texts[0] = Some(self.required_text(value, &path)?),
-                "version" => texts[1] = Some(self.required_text(value, &path)?),
-                "author" => texts[2] = Some(self.required_text(value, &path)?),
-                "description" => texts[3] = Some(self.required_text(value, &path)?),
-                "category" => texts[4] = Some(self.required_text(value, &path)?),
-                "tags" => tags = Some(self.tags(value, &path)?),
-                "settings" => settings = Some(self.settings(value, &path)?),
-                "capabilities" => capabilities = Some(self.capabilities(value, &path)?),
-                _ => {
-                    return Err(self.error(
-                        &entry.key_span,
-                        &path,
-                        ManifestReason::UnknownField(entry.key.clone()),
-                    ));
-                }
+impl From<ManifestValidationReason> for ManifestReason {
+    fn from(reason: ManifestValidationReason) -> Self {
+        match reason {
+            ManifestValidationReason::UnknownField(value) => Self::UnknownField(value),
+            ManifestValidationReason::MissingField(value) => Self::MissingField(value),
+            ManifestValidationReason::WrongType(value) => Self::WrongType(value),
+            ManifestValidationReason::Empty => Self::Empty,
+            ManifestValidationReason::Whitespace => Self::Whitespace,
+            ManifestValidationReason::ControlCharacter => Self::ControlCharacter,
+            ManifestValidationReason::DuplicateTag(value) => Self::DuplicateTag(value),
+            ManifestValidationReason::MalformedApiVersion => Self::MalformedApiVersion,
+            ManifestValidationReason::UnsupportedApiVersion(value) => {
+                Self::UnsupportedApiVersion(value)
             }
-        }
-        let [name, version, author, description, category] = texts;
-        let (
-            Some(api_version),
-            Some(name),
-            Some(version),
-            Some(author),
-            Some(description),
-            Some(category),
-            Some(tags),
-            Some(settings),
-            Some(capabilities),
-        ) = (
-            api_version,
-            name,
-            version,
-            author,
-            description,
-            category,
-            tags,
-            settings,
-            capabilities,
-        )
-        else {
-            let missing = MANIFEST_FIELDS
-                .iter()
-                .find(|field| get(entries, field).is_none())
-                .copied()
-                .unwrap_or("apiVersion");
-            return Err(self.error(
-                &table.span,
-                &format!("manifest.{missing}"),
-                ManifestReason::MissingField(missing),
-            ));
-        };
-        Ok(ScriptManifest::new(
-            api_version,
-            ManifestText {
-                name,
-                version,
-                author,
-                description,
-                category,
-            },
-            tags,
-            settings,
-            capabilities,
-        ))
-    }
-
-    fn api_version(&self, value: &Spanned, path: &str) -> Parsed<u32> {
-        let Value::Number(number) = value.value else {
-            return Err(self.error(
-                &value.span,
-                path,
-                ManifestReason::WrongType("integer numeric literal"),
-            ));
-        };
-        if number.fract() != 0.0 || number < 0.0 || number > f64::from(u32::MAX) {
-            return Err(self.error(&value.span, path, ManifestReason::MalformedApiVersion));
-        }
-        let version = number as u32;
-        if version != 2 {
-            return Err(self.error(
-                &value.span,
-                path,
-                ManifestReason::UnsupportedApiVersion(version),
-            ));
-        }
-        Ok(version)
-    }
-
-    /// A display text: control characters, then empty, then outer space.
-    fn required_text(&self, value: &Spanned, path: &str) -> Parsed<String> {
-        let Some(text) = value.string() else {
-            return Err(self.error(&value.span, path, ManifestReason::WrongType("string")));
-        };
-        self.display_text(text, &value.span, path)?;
-        if text.is_empty() {
-            return Err(self.error(&value.span, path, ManifestReason::Empty));
-        }
-        if text.trim() != text {
-            return Err(self.error(&value.span, path, ManifestReason::Whitespace));
-        }
-        Ok(text.to_owned())
-    }
-
-    fn display_text(&self, text: &str, span: &Range<usize>, path: &str) -> Parsed<()> {
-        if text.chars().any(is_forbidden_display_character) {
-            return Err(self.error(span, path, ManifestReason::ControlCharacter));
-        }
-        Ok(())
-    }
-
-    fn tags(&self, value: &Spanned, path: &str) -> Parsed<Vec<String>> {
-        let Some(items) = value.array() else {
-            return Err(self.error(
-                &value.span,
-                path,
-                ManifestReason::WrongType("array of strings"),
-            ));
-        };
-        let mut tags = Vec::with_capacity(items.len());
-        let mut seen = HashSet::with_capacity(items.len());
-        for item in items {
-            let Some(tag) = item.string() else {
-                return Err(self.error(&item.span, path, ManifestReason::WrongType("string")));
-            };
-            self.display_text(tag, &item.span, path)?;
-            if tag.is_empty() {
-                return Err(self.error(&item.span, path, ManifestReason::Empty));
+            ManifestValidationReason::UnknownCapability(value) => Self::UnknownCapability(value),
+            ManifestValidationReason::UnsupportedCapability(value) => {
+                Self::UnsupportedCapability(value)
             }
-            if !seen.insert(tag) {
-                return Err(self.error(
-                    &item.span,
-                    path,
-                    ManifestReason::DuplicateTag(tag.to_owned()),
-                ));
+            ManifestValidationReason::DuplicateCapability(value) => {
+                Self::DuplicateCapability(value)
             }
-            tags.push(tag.to_owned());
-        }
-        Ok(tags)
-    }
-
-    /// The neutral model has one capability, and no Luau API member uses it.
-    /// So the only list that a Luau manifest can declare is the empty one.
-    fn capabilities(&self, value: &Spanned, path: &str) -> Parsed<DeclaredHostCapabilities> {
-        let Some(items) = value.array() else {
-            return Err(self.error(
-                &value.span,
-                path,
-                ManifestReason::WrongType("array of strings"),
-            ));
-        };
-        let Some(item) = items.first() else {
-            return Ok(DeclaredHostCapabilities::EMPTY);
-        };
-        let Some(name) = item.string() else {
-            return Err(self.error(&item.span, path, ManifestReason::WrongType("string")));
-        };
-        let reason = match name {
-            "host-packet-protocol" => ManifestReason::UnsupportedCapability(name.to_owned()),
-            _ => ManifestReason::UnknownCapability(name.to_owned()),
-        };
-        Err(self.error(&item.span, path, reason))
-    }
-
-    fn settings(&self, value: &Spanned, path: &str) -> Parsed<Vec<SettingDef>> {
-        let Some(entries) = value.object() else {
-            return Err(self.error(&value.span, path, ManifestReason::WrongType("object")));
-        };
-        let mut settings = Vec::with_capacity(entries.len());
-        let mut references = Vec::new();
-        for entry in entries {
-            let id = entry.key.as_str();
-            let setting_path = format!("{path}.{id}");
-            if id.is_empty() || id.trim() != id || id.chars().any(is_forbidden_display_character) {
-                return Err(self.error(
-                    &entry.key_span,
-                    &setting_path,
-                    ManifestReason::InvalidSettingId,
-                ));
+            ManifestValidationReason::InvalidSettingId => Self::InvalidSettingId,
+            ManifestValidationReason::MissingSettingType => Self::MissingSettingType,
+            ManifestValidationReason::UnknownSettingType(value) => Self::UnknownSettingType(value),
+            ManifestValidationReason::MissingSettingDefault => Self::MissingSettingDefault,
+            ManifestValidationReason::UnknownSettingField(value) => {
+                Self::UnknownSettingField(value)
             }
-            let Some(fields) = entry.value.object() else {
-                return Err(self.error(
-                    &entry.value.span,
-                    &setting_path,
-                    ManifestReason::SettingWrongType("object"),
-                ));
-            };
-            let (setting, reference) = self.setting(id, &entry.value, fields, &setting_path)?;
-            settings.push(setting);
-            references.extend(reference);
-        }
-        for reference in references {
-            let referenced = settings
-                .iter()
-                .find(|setting| setting.id == reference.key)
-                .map(|setting| setting.ty.as_str());
-            let Some(ty) = referenced else {
-                return Err(self.error(
-                    &reference.span,
-                    &reference.path,
-                    ManifestReason::UnknownReference(reference.key),
-                ));
-            };
-            if reference.owner == reference.key || !matches!(ty, "string" | "string[]") {
-                return Err(self.error(
-                    &reference.span,
-                    &reference.path,
-                    ManifestReason::InvalidReference,
-                ));
+            ManifestValidationReason::SettingWrongType(value) => Self::SettingWrongType(value),
+            ManifestValidationReason::SettingFieldNotAllowed { field, ty } => {
+                Self::SettingFieldNotAllowed { field, ty }
             }
-        }
-        Ok(settings)
-    }
-
-    fn setting(
-        &self,
-        id: &str,
-        whole: &Spanned,
-        fields: &[Entry],
-        path: &str,
-    ) -> Parsed<(SettingDef, Option<ShowReference>)> {
-        for field in fields {
-            if !SETTING_FIELDS.contains(&field.key.as_str()) {
-                return Err(self.error(
-                    &field.key_span,
-                    &format!("{path}.{}", field.key),
-                    ManifestReason::UnknownSettingField(field.key.clone()),
-                ));
+            ManifestValidationReason::NonFiniteBound => Self::NonFiniteBound,
+            ManifestValidationReason::InvertedRange => Self::InvertedRange,
+            ManifestValidationReason::DefaultOutsideRange => Self::DefaultOutsideRange,
+            ManifestValidationReason::EmptyOptions => Self::EmptyOptions,
+            ManifestValidationReason::DuplicateOption(value) => Self::DuplicateOption(value),
+            ManifestValidationReason::DefaultNotOption(value) => Self::DefaultNotOption(value),
+            ManifestValidationReason::UnknownOptionLabel(value) => Self::UnknownOptionLabel(value),
+            ManifestValidationReason::UnknownReference(value) => Self::UnknownReference(value),
+            ManifestValidationReason::InvalidReference => Self::InvalidReference,
+            ManifestValidationReason::EmptyCondition => Self::EmptyCondition,
+            ManifestValidationReason::DuplicateCondition(value) => Self::DuplicateCondition(value),
+            ManifestValidationReason::UnknownOptionSource(value) => {
+                Self::UnknownOptionSource(value)
             }
-        }
-        let Some(ty_value) = get(fields, "type") else {
-            return Err(self.error(
-                &whole.span,
-                &format!("{path}.type"),
-                ManifestReason::MissingSettingType,
-            ));
-        };
-        let ty = self.setting_string(ty_value, &format!("{path}.type"))?;
-        if !matches!(ty, "boolean" | "number" | "string" | "string[]" | "tile") {
-            return Err(self.error(
-                &ty_value.span,
-                &format!("{path}.type"),
-                ManifestReason::UnknownSettingType(ty.to_owned()),
-            ));
-        }
-        let Some(default) = get(fields, "default") else {
-            return Err(self.error(
-                &whole.span,
-                &format!("{path}.default"),
-                ManifestReason::MissingSettingDefault,
-            ));
-        };
-        let default_text = self.default_text(default, ty, &format!("{path}.default"))?;
-        let label = self.optional_text(fields, "label", path)?;
-        let help = self.optional_text(fields, "help", path)?;
-        let group = self.optional_text(fields, "group", path)?;
-        let min = self.optional_number(fields, "min", ty, path)?;
-        let max = self.optional_number(fields, "max", ty, path)?;
-        if let (Some(min), Some(max_value)) = (min, max) {
-            if min > max_value {
-                let span = get(fields, "max").map_or(&whole.span, |value| &value.span);
-                return Err(self.error(
-                    span,
-                    &format!("{path}.max"),
-                    ManifestReason::InvertedRange,
-                ));
-            }
-        }
-        if let Value::Number(number) = default.value {
-            if min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max) {
-                return Err(self.error(
-                    &default.span,
-                    &format!("{path}.default"),
-                    ManifestReason::DefaultOutsideRange,
-                ));
-            }
-        }
-        if get(fields, "options").is_some() {
-            if let Some(from) = get(fields, "optionsFrom") {
-                return Err(self.error(
-                    &from.span,
-                    &format!("{path}.optionsFrom"),
-                    ManifestReason::CompetingOptions,
-                ));
-            }
-        }
-        let options = self.options(fields, ty, path)?;
-        let options_from = self.options_from(fields, ty, path)?;
-        self.default_in_options(default, ty, &options, &format!("{path}.default"))?;
-        let option_labels = self.option_labels(fields, ty, &options, path)?;
-        let (show_if, reference) = self.show_if(fields, id, path)?;
-        Ok((
-            SettingDef {
-                id: id.to_owned(),
-                ty: ty.to_owned(),
-                default: Some(default_text),
-                label,
-                min: min.map(|value| value.to_string()),
-                max: max.map(|value| value.to_string()),
-                step: None,
-                options,
-                option_labels,
-                group,
-                show_if,
-                options_from,
-                csv_toggle: None,
-                help,
-                item_option_spec: None,
-            },
-            reference,
-        ))
-    }
-
-    fn setting_string<'v>(&self, value: &'v Spanned, path: &str) -> Parsed<&'v str> {
-        value.string().ok_or_else(|| {
-            self.error(
-                &value.span,
-                path,
-                ManifestReason::SettingWrongType("string"),
-            )
-        })
-    }
-
-    fn optional_text(&self, fields: &[Entry], field: &str, path: &str) -> Parsed<Option<String>> {
-        let Some(value) = get(fields, field) else {
-            return Ok(None);
-        };
-        let value_path = format!("{path}.{field}");
-        let text = self.setting_string(value, &value_path)?;
-        self.display_text(text, &value.span, &value_path)?;
-        Ok(Some(text.to_owned()))
-    }
-
-    fn not_allowed(&self, value: &Spanned, field: &str, ty: &str, path: &str) -> ManifestError {
-        self.error(
-            &value.span,
-            &format!("{path}.{field}"),
-            ManifestReason::SettingFieldNotAllowed {
-                field: field.to_owned(),
-                ty: ty.to_owned(),
-            },
-        )
-    }
-
-    fn optional_number(
-        &self,
-        fields: &[Entry],
-        field: &str,
-        ty: &str,
-        path: &str,
-    ) -> Parsed<Option<f64>> {
-        let Some(value) = get(fields, field) else {
-            return Ok(None);
-        };
-        if ty != "number" {
-            return Err(self.not_allowed(value, field, ty, path));
-        }
-        match value.value {
-            Value::Number(number) if number.is_finite() => Ok(Some(number)),
-            Value::Number(_) => Err(self.error(
-                &value.span,
-                &format!("{path}.{field}"),
-                ManifestReason::NonFiniteBound,
-            )),
-            _ => Err(self.error(
-                &value.span,
-                &format!("{path}.{field}"),
-                ManifestReason::SettingWrongType("number"),
-            )),
+            ManifestValidationReason::CompetingOptions => Self::CompetingOptions,
+            ManifestValidationReason::InvalidTile => Self::InvalidTile,
         }
     }
-
-    /// The strings of a non-empty list, each distinct.
-    fn distinct_strings<'v>(
-        &self,
-        value: &'v Spanned,
-        path: &str,
-        empty: ManifestReason,
-        duplicate: fn(String) -> ManifestReason,
-    ) -> Parsed<Vec<&'v str>> {
-        let Some(items) = value.array() else {
-            return Err(self.error(
-                &value.span,
-                path,
-                ManifestReason::SettingWrongType("array of strings"),
-            ));
-        };
-        if items.is_empty() {
-            return Err(self.error(&value.span, path, empty));
-        }
-        let mut seen = HashSet::with_capacity(items.len());
-        let mut strings = Vec::with_capacity(items.len());
-        for item in items {
-            let Some(text) = item.string() else {
-                return Err(self.error(
-                    &item.span,
-                    path,
-                    ManifestReason::SettingWrongType("string"),
-                ));
-            };
-            if !seen.insert(text) {
-                return Err(self.error(&item.span, path, duplicate(text.to_owned())));
-            }
-            strings.push(text);
-        }
-        Ok(strings)
-    }
-
-    fn options(&self, fields: &[Entry], ty: &str, path: &str) -> Parsed<Vec<String>> {
-        let Some(value) = get(fields, "options") else {
-            return Ok(Vec::new());
-        };
-        if !matches!(ty, "string" | "string[]") {
-            return Err(self.not_allowed(value, "options", ty, path));
-        }
-        let options = self.distinct_strings(
-            value,
-            &format!("{path}.options"),
-            ManifestReason::EmptyOptions,
-            ManifestReason::DuplicateOption,
-        )?;
-        Ok(options.into_iter().map(str::to_owned).collect())
-    }
-
-    fn options_from(&self, fields: &[Entry], ty: &str, path: &str) -> Parsed<Option<String>> {
-        let Some(value) = get(fields, "optionsFrom") else {
-            return Ok(None);
-        };
-        if !matches!(ty, "string" | "string[]") {
-            return Err(self.not_allowed(value, "optionsFrom", ty, path));
-        }
-        let from = self.setting_string(value, &format!("{path}.optionsFrom"))?;
-        if !matches!(from, "loadouts" | "named-banks") {
-            return Err(self.error(
-                &value.span,
-                &format!("{path}.optionsFrom"),
-                ManifestReason::UnknownOptionSource(from.to_owned()),
-            ));
-        }
-        Ok(Some(from.to_owned()))
-    }
-
-    fn default_in_options(
-        &self,
-        default: &Spanned,
-        ty: &str,
-        options: &[String],
-        path: &str,
-    ) -> Parsed<()> {
-        if options.is_empty() {
-            return Ok(());
-        }
-        let values: Vec<&str> = match (&default.value, ty) {
-            (Value::String(value), "string") => vec![value],
-            (Value::Table(table), "string[]") => {
-                table.items.iter().filter_map(Spanned::string).collect()
-            }
-            _ => return Ok(()),
-        };
-        for value in values {
-            if !options.iter().any(|option| option == value) {
-                return Err(self.error(
-                    &default.span,
-                    path,
-                    ManifestReason::DefaultNotOption(value.to_owned()),
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn option_labels(
-        &self,
-        fields: &[Entry],
-        ty: &str,
-        options: &[String],
-        path: &str,
-    ) -> Parsed<Vec<String>> {
-        let Some(value) = get(fields, "optionLabels") else {
-            return Ok(Vec::new());
-        };
-        if !matches!(ty, "string" | "string[]") {
-            return Err(self.not_allowed(value, "optionLabels", ty, path));
-        }
-        let labels_path = format!("{path}.optionLabels");
-        let Some(labels) = value.object() else {
-            return Err(self.error(
-                &value.span,
-                &labels_path,
-                ManifestReason::SettingWrongType("object"),
-            ));
-        };
-        let mut by_option: Vec<(&str, &str)> = Vec::with_capacity(labels.len());
-        for label in labels {
-            let label_path = format!("{labels_path}.{}", label.key);
-            let text = self.setting_string(&label.value, &label_path)?;
-            self.display_text(text, &label.value.span, &label_path)?;
-            if !options.iter().any(|option| option == &label.key) {
-                return Err(self.error(
-                    &label.key_span,
-                    &label_path,
-                    ManifestReason::UnknownOptionLabel(label.key.clone()),
-                ));
-            }
-            by_option.push((&label.key, text));
-        }
-        Ok(options
-            .iter()
-            .map(|option| {
-                by_option
-                    .iter()
-                    .find(|(key, _)| *key == option)
-                    .map_or_else(|| option.clone(), |(_, text)| (*text).to_owned())
-            })
-            .collect())
-    }
-
-    fn show_if(
-        &self,
-        fields: &[Entry],
-        owner: &str,
-        path: &str,
-    ) -> Parsed<(Option<String>, Option<ShowReference>)> {
-        let Some(value) = get(fields, "showIf") else {
-            return Ok((None, None));
-        };
-        let condition_path = format!("{path}.showIf");
-        let Some(condition) = value.object() else {
-            return Err(self.error(
-                &value.span,
-                &condition_path,
-                ManifestReason::SettingWrongType("object"),
-            ));
-        };
-        for field in condition {
-            if !matches!(field.key.as_str(), "key" | "anyOf") {
-                return Err(self.error(
-                    &field.key_span,
-                    &format!("{condition_path}.{}", field.key),
-                    ManifestReason::UnknownSettingField(field.key.clone()),
-                ));
-            }
-        }
-        let Some(key_value) = get(condition, "key") else {
-            return Err(self.error(
-                &value.span,
-                &format!("{condition_path}.key"),
-                ManifestReason::SettingWrongType("string"),
-            ));
-        };
-        let key_path = format!("{condition_path}.key");
-        let key = self.setting_string(key_value, &key_path)?.to_owned();
-        let Some(any_of) = get(condition, "anyOf") else {
-            return Err(self.error(
-                &value.span,
-                &format!("{condition_path}.anyOf"),
-                ManifestReason::SettingWrongType("nonempty array of strings"),
-            ));
-        };
-        let any_of_path = format!("{condition_path}.anyOf");
-        if any_of.array().is_none() {
-            return Err(self.error(
-                &any_of.span,
-                &any_of_path,
-                ManifestReason::SettingWrongType("nonempty array of strings"),
-            ));
-        }
-        let cooked = self.distinct_strings(
-            any_of,
-            &any_of_path,
-            ManifestReason::EmptyCondition,
-            ManifestReason::DuplicateCondition,
-        )?;
-        let serialized = serde_json::json!({
-            "key": key,
-            "anyOf": cooked,
-        })
-        .to_string();
-        Ok((
-            Some(serialized),
-            Some(ShowReference {
-                owner: owner.to_owned(),
-                key,
-                path: key_path,
-                span: key_value.span.clone(),
-            }),
-        ))
-    }
-
-    fn default_text(&self, value: &Spanned, ty: &str, path: &str) -> Parsed<String> {
-        let mismatch = match (ty, &value.value) {
-            ("boolean", Value::Boolean(value)) => return Ok(value.to_string()),
-            ("number", Value::Number(value)) => return Ok(value.to_string()),
-            ("string", Value::String(value)) => return Ok(value.clone()),
-            ("string[]", Value::Table(_)) => {
-                let Some(items) = value.array() else {
-                    return Err(self.error(
-                        &value.span,
-                        path,
-                        ManifestReason::SettingWrongType("array of strings"),
-                    ));
-                };
-                let mut strings = Vec::with_capacity(items.len());
-                for item in items {
-                    let Some(text) = item.string() else {
-                        return Err(self.error(
-                            &item.span,
-                            path,
-                            ManifestReason::SettingWrongType("array of strings"),
-                        ));
-                    };
-                    strings.push(text);
-                }
-                return Ok(serde_json::json!(strings).to_string());
-            }
-            ("tile", Value::Table(_)) => {
-                let tile = value.object().and_then(parse_tile);
-                return match tile {
-                    Some(tile) => Ok(tile.to_string()),
-                    None => Err(self.error(&value.span, path, ManifestReason::InvalidTile)),
-                };
-            }
-            ("boolean", _) => "boolean",
-            ("number", _) => "number",
-            ("string", _) => "string",
-            ("string[]", _) => "array of strings",
-            _ => "tile object",
-        };
-        Err(self.error(
-            &value.span,
-            path,
-            ManifestReason::SettingWrongType(mismatch),
-        ))
-    }
-}
-
-struct ShowReference {
-    owner: String,
-    key: String,
-    path: String,
-    span: Range<usize>,
-}
-
-/// `{ x = .., z = .., level = .. }` of integers, level 0 to 3.
-fn parse_tile(entries: &[Entry]) -> Option<serde_json::Value> {
-    if entries.len() != 3 {
-        return None;
-    }
-    let mut x = None;
-    let mut z = None;
-    let mut level = None;
-    for entry in entries {
-        let Value::Number(number) = entry.value.value else {
-            return None;
-        };
-        if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
-            return None;
-        }
-        match entry.key.as_str() {
-            "x" => x = Some(number as i32),
-            "z" => z = Some(number as i32),
-            "level" if (0.0..=3.0).contains(&number) => level = Some(number as u8),
-            _ => return None,
-        }
-    }
-    Some(serde_json::json!({
-        "x": x?,
-        "z": z?,
-        "level": level?,
-    }))
-}
-
-/// Control characters and the bidirectional-format characters that text must not hold.
-fn is_forbidden_display_character(ch: char) -> bool {
-    matches!(u32::from(ch),
-        0x0000..=0x001f
-            | 0x007f..=0x009f
-            | 0x2028..=0x2029
-            | 0x202a..=0x202e
-            | 0x2066..=0x2069
-    )
 }

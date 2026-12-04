@@ -79,6 +79,8 @@ pub mod slot;
 pub mod surface;
 /// Pure condition derivation and survival arithmetic.
 pub mod survival;
+/// Surface-neutral task cores that surface step-machine hosts drive.
+pub mod task;
 pub mod trade_screen;
 pub mod watchdog;
 pub mod work_admission;
