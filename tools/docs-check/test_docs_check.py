@@ -531,6 +531,20 @@ class DocsCheckTest(unittest.TestCase):
         self.assertIn("docs/manual/page.md:3: now-word:", result.stdout)
         self.assertEqual(result.stdout.count("now-word"), 1, result.stdout)
 
+    def test_operator_appendage(self) -> None:
+        self.write("docs/dev/rules.md", "# Rules\n\nA rule (operator decision) with no date.\n")
+        self.write("docs/adr/0001-record.md", "# Record\n\nChosen (operator 2026-11-05).\n")
+        self.write("docs/dev/code.md", "# Code\n\n```text\n(operator 2026-11-05)\n```\n")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("operator-appendage", result.stdout)
+
+        self.write("docs/dev/rules.md", "# Rules\n\nA rule (operator 2026-11-05).\n")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assert_finding(result, "docs/dev/rules.md", 3, "operator-appendage")
+        self.assertEqual(self.findings(result), [("docs/dev/rules.md", 3, "operator-appendage")])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

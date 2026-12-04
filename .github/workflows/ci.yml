@@ -167,6 +167,26 @@ jobs:
         run: cargo run --locked -p xtask -- ci release-refusal-selftest
       - name: Draft release refusal
         run: cargo run --locked -p xtask -- ci release-refusal
+      - name: Policy guards self-test
+        run: cargo run --locked -p xtask -- ci policy-guards-selftest
+      - name: Branch names
+        run: cargo run --locked -p xtask -- ci branch-names
+      - name: Crate versions
+        run: cargo run --locked -p xtask -- ci versions
+      - name: Known failures record
+        run: cargo run --locked -p xtask -- ci known-failures
+      - name: Gitignore hygiene
+        run: cargo run --locked -p xtask -- ci gitignore-hygiene
+      - name: No anyhow in libraries
+        run: cargo run --locked -p xtask -- ci no-anyhow
+      - name: JS shim thinness
+        run: cargo run --locked -p xtask -- ci js-thinness
+      - name: Secrets scan
+        run: cargo run --locked -p xtask -- ci secrets-scan
+      - name: Frontend parity census self-test
+        run: cargo run --locked -p xtask -- ci frontend-parity-selftest
+      - name: Frontend parity census
+        run: cargo run --locked -p xtask -- ci frontend-parity
 
   release_tool_tests:
     name: release-tool-tests

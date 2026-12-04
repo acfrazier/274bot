@@ -13,7 +13,10 @@ Rules live in `docs/dev/writing-docs.md`; this file implements rules 1 to 14
 as the fixed rule ids named in the tool's brief. `link-missing` and
 `anchor-missing` cover every tracked page at the repository root and under
 `docs/` (except `docs/superpowers/`). The style rules cover
-`docs/manual/`, `docs/reference/` and `docs/scripting/`.
+`docs/manual/`, `docs/reference/` and `docs/scripting/`. The
+`operator-appendage` rule rejects a `(operator YYYY-MM-DD` appendage in every
+tracked page under `docs/` except decision records (`docs/adr/`,
+`docs/decisions/`); git history records who decided and when.
 
 Fenced code blocks, HTML comments and YAML front matter are ignored by every
 rule except `file-lines`.
@@ -39,6 +42,7 @@ DEFAULT_BASELINE = SCRIPT_DIR / "baseline.json"
 
 STYLE_PREFIXES = ("docs/manual/", "docs/reference/", "docs/scripting/")
 LINK_EXCLUDED_PREFIX = "docs/superpowers/"
+DECISION_RECORD_PREFIXES = ("docs/adr/", "docs/decisions/")
 
 SENTENCE_LIMIT = 30
 PARAGRAPH_LIMIT = 80
@@ -66,6 +70,7 @@ BANNED_PHRASES = ("fails closed", "best-effort", "best effort", "honest", "no lo
 BOLD_RE = re.compile(r"\*\*[^*\n]+\*\*")
 WORD_BEFORE = r"(?<![A-Za-z0-9_])"
 WORD_AFTER = r"(?![A-Za-z0-9_])"
+OPERATOR_APPENDAGE_RE = re.compile(r"\(operator \d{4}-\d{2}-\d{2}")
 NOW_RE = re.compile(WORD_BEFORE + "now" + WORD_AFTER, re.IGNORECASE)
 
 
@@ -413,6 +418,11 @@ class Checker:
             for rel in tracked
             if rel.endswith(".md") and rel.startswith(STYLE_PREFIXES)
         )
+        self.appendage_files = sorted(
+            rel
+            for rel in self.link_files
+            if rel.startswith("docs/") and not rel.startswith(DECISION_RECORD_PREFIXES)
+        )
         self.findings: list[tuple[str, int, str, str]] = []
         self.warnings: list[tuple[str, int, str, str]] = []
         self._docs: dict[str, Doc] = {}
@@ -674,11 +684,19 @@ class Checker:
             for _ in NOW_RE.finditer(text):
                 self.warn(rel, index + 1, "now-word", 'do not write "now"')
 
+    def check_operator_appendage(self, rel: str) -> None:
+        doc = self.doc(rel)
+        for index, line in enumerate(doc.visible):
+            if OPERATOR_APPENDAGE_RE.search(line):
+                self.add(rel, index + 1, "operator-appendage", "remove the `(operator <date>` appendage; git history records it")
+
     # -- driving -------------------------------------------------------
 
     def run(self) -> None:
         for rel in self.link_files:
             self.check_links(rel)
+        for rel in self.appendage_files:
+            self.check_operator_appendage(rel)
         for rel in self.style_files:
             self.check_sentences(rel)
             self.check_paragraphs(rel)

@@ -77,6 +77,30 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Policy guards and parity checks implemented as Python tools. Each guard has a
+/// negative self-test in its tool, run by the matching `-selftest` step.
+const PYTHON_STEPS: &[(&str, &str)] = &[
+    (
+        "policy-guards-selftest",
+        "tools/ci/policy_guards.py --self-test",
+    ),
+    ("branch-names", "tools/ci/policy_guards.py branch-names"),
+    ("versions", "tools/ci/policy_guards.py versions"),
+    ("known-failures", "tools/ci/policy_guards.py known-failures"),
+    (
+        "gitignore-hygiene",
+        "tools/ci/policy_guards.py gitignore-hygiene",
+    ),
+    ("no-anyhow", "tools/ci/policy_guards.py no-anyhow"),
+    ("js-thinness", "tools/ci/policy_guards.py js-thinness"),
+    ("secrets-scan", "tools/ci/policy_guards.py secrets-scan"),
+    (
+        "frontend-parity-selftest",
+        "tools/frontend-parity/census.py --self-test",
+    ),
+    ("frontend-parity", "tools/frontend-parity/census.py"),
+];
+
 const TEST_LANES: &[(&str, &str)] = &[
     ("workspace", "cargo test --workspace"),
     (
@@ -146,7 +170,12 @@ const TEST_LANES: &[(&str, &str)] = &[
 #[derive(Clone, Copy)]
 enum StepKind {
     Shell(&'static str),
-    CrateEdges { self_test: bool },
+    CrateEdges {
+        self_test: bool,
+    },
+    /// A Python tool run under the first Python 3.11 or later; the string is its
+    /// path and arguments after `-B`.
+    Python(&'static str),
     FlatBuffers,
     SelfCheck,
 }
@@ -425,6 +454,12 @@ fn steps() -> Vec<Step> {
     ];
 
     result.extend(
+        PYTHON_STEPS
+            .iter()
+            .map(|(name, command)| python(name, command)),
+    );
+
+    result.extend(
         CLIPPY_COMMANDS
             .iter()
             .map(|(name, command)| shell(name, command)),
@@ -439,6 +474,13 @@ fn steps() -> Vec<Step> {
         kind: StepKind::SelfCheck,
     });
     result
+}
+
+fn python(name: &str, command: &'static str) -> Step {
+    Step {
+        name: name.to_owned(),
+        kind: StepKind::Python(command),
+    }
 }
 
 fn shell(name: &str, command: &'static str) -> Step {
@@ -457,6 +499,7 @@ fn execute_step(
     match step.kind {
         StepKind::Shell(command) => run_shell_step(step, command, root, log),
         StepKind::CrateEdges { self_test } => crate_edges_step(step, root, log, self_test),
+        StepKind::Python(command) => python_step(step, root, log, command),
         StepKind::FlatBuffers => flatbuffers_step(step, root, options, log),
         StepKind::SelfCheck => self_check_step(root, log),
     }
@@ -777,6 +820,24 @@ fn crate_edges_step(
     if self_test {
         process.arg("--self-test");
     }
+    configure_common_environment(&mut process, root);
+    run_logged(process, log)
+}
+
+fn python_step(step: &Step, root: &Path, log: &mut File, command: &str) -> Result<i32, String> {
+    let python = select_python()?;
+    writeln!(
+        log,
+        "== {}: {} -B {command}",
+        step.name,
+        python.to_string_lossy()
+    )
+    .map_err(io_error)?;
+    let mut process = Command::new(&python);
+    process
+        .arg("-B")
+        .args(command.split_whitespace())
+        .current_dir(root);
     configure_common_environment(&mut process, root);
     run_logged(process, log)
 }

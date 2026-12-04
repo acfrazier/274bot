@@ -281,6 +281,10 @@ fn upstream_tier1_runs_unmodified_sources_in_load() {
     }
     let module = Path::new(env!("CARGO_MANIFEST_DIR")).join(UPSTREAM_MODULE);
     if !module.join(".git").exists() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "tier-1 sources not initialized in CI; run bash tools/init-upstream-tier1.sh before this test"
+        );
         eprintln!("tier-1 sources not initialized; run bash tools/init-upstream-tier1.sh");
         return;
     }
