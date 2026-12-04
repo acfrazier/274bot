@@ -1018,6 +1018,8 @@ fn is_setup_only(name: &str) -> bool {
         name,
         "Native libs (ALSA + window)"
             | "Fetch pinned client submodule as data"
+            | "Initialize pinned client"
+            | "Initialize sparse upstream tier-1 fixtures"
             | "Free runner disk"
             | "Fetch the 289 nav pack"
             | "Use the 289 nav pack"

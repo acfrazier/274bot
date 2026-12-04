@@ -1,6 +1,6 @@
 //! Frozen upstream tier-1 tests, executed as modules in the production Load isolate.
 //! Only `bun:test` is remapped to the local assertion/registration shim; upstream
-//! test sources remain byte-identical under `tests/upstream/2de6bb23`.
+//! test sources come from the pinned sparse submodule at `tests/upstream/rs2b0t`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,33 +23,12 @@ mod local_fact_catalogs;
 #[path = "common/local_game_data.rs"]
 mod local_game_data;
 
-const FROZEN_TESTS: &str = "upstream/2de6bb23";
+const UPSTREAM_MODULE: &str = "tests/upstream/rs2b0t";
 const TEST_MODULE_PREFIX: &str = "/rs2b0t/upstream/2de6bb23/test";
 const TEST_HARNESS_URL: &str = "/rs2b0t/bot/__upstream/bun_test.js";
 const EXPECTED_TEST_FILES: usize = 50;
 const SETUP_DEADLINE: Duration = Duration::from_secs(20);
 const RUN_DEADLINE: Duration = Duration::from_secs(10);
-
-fn collect_test_files(root: &Path) -> Vec<PathBuf> {
-    let mut pending = vec![root.to_path_buf()];
-    let mut tests = Vec::new();
-    while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(dir).expect("read upstream test directory") {
-            let path = entry.expect("read upstream test entry").path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.ends_with(".test.ts"))
-            {
-                tests.push(path);
-            }
-        }
-    }
-    tests.sort();
-    tests
-}
 
 fn test_url(file: &str) -> String {
     let file = file.strip_suffix(".ts").unwrap_or(file);
@@ -125,21 +104,19 @@ fn wait_ready(isolate: &LoadIsolate) -> Result<(), String> {
 }
 
 fn run_upstream_file(
-    root: &Path,
     path: &Path,
+    file: &str,
     harness: &str,
     game_data: Arc<api::game_data::SelectedGameData>,
     bank_facts: Arc<api::named_banks::NamedBankFacts>,
 ) -> serde_json::Value {
-    let relative = path.strip_prefix(root).expect("test is below frozen root");
-    let file = relative.to_string_lossy().replace('\\', "/");
     let source = match std::fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => {
             return serde_json::json!({ "file": file, "stage": "read", "error": error.to_string() })
         }
     };
-    run_upstream_source(&file, &source, harness, Some(game_data), bank_facts)
+    run_upstream_source(file, &source, harness, Some(game_data), bank_facts)
 }
 
 fn run_upstream_source(
@@ -302,15 +279,12 @@ fn upstream_tier1_runs_unmodified_sources_in_load() {
     {
         return;
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join(FROZEN_TESTS);
-    let tests = collect_test_files(&root);
-    assert_eq!(
-        tests.len(),
-        EXPECTED_TEST_FILES,
-        "tier-1 source inventory changed"
-    );
+    let module = Path::new(env!("CARGO_MANIFEST_DIR")).join(UPSTREAM_MODULE);
+    if !module.join(".git").exists() {
+        eprintln!("tier-1 sources not initialized; run bash tools/init-upstream-tier1.sh");
+        return;
+    }
+    let root = module.join("test");
     let expected: serde_json::Value =
         serde_json::from_str(include_str!("upstream/expected-2de6bb23.json"))
             .expect("parse pinned tier-1 results");
@@ -326,28 +300,6 @@ fn upstream_tier1_runs_unmodified_sources_in_load() {
         EXPECTED_TEST_FILES,
         "tier-1 manifest inventory changed"
     );
-    let source_files: Vec<String> = tests
-        .iter()
-        .map(|path| {
-            path.strip_prefix(&root)
-                .expect("test is below frozen root")
-                .to_string_lossy()
-                .replace('\\', "/")
-        })
-        .collect();
-    let manifest_files: Vec<String> = expected_files
-        .iter()
-        .map(|entry| {
-            entry["file"]
-                .as_str()
-                .expect("manifest file name")
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(
-        source_files, manifest_files,
-        "tier-1 source inventory differs from its expected-results manifest"
-    );
     for entry in expected_files {
         if entry["stage"] == "excluded" {
             assert!(
@@ -362,10 +314,16 @@ fn upstream_tier1_runs_unmodified_sources_in_load() {
     let game_data = api::game_data::for_revision(client::io::ClientRevision::R289)
         .expect("R289 selected game data");
     let bank_facts = catalog_bank_facts();
-    let results: Vec<_> = tests
+    let results: Vec<_> = expected_files
         .iter()
-        .zip(expected_files)
-        .map(|(path, expected_file)| {
+        .map(|expected_file| {
+            let file = expected_file["file"].as_str().expect("manifest file name");
+            let path = root.join(file);
+            assert!(
+                path.is_file(),
+                "missing pinned tier-1 source: {}",
+                path.display()
+            );
             if expected_file["stage"] == "excluded" {
                 serde_json::json!({
                     "file": expected_file["file"],
@@ -374,8 +332,8 @@ fn upstream_tier1_runs_unmodified_sources_in_load() {
                 })
             } else {
                 run_upstream_file(
-                    &root,
-                    path,
+                    &path,
+                    file,
                     harness,
                     Arc::clone(&game_data),
                     Arc::clone(&bank_facts),

@@ -36,8 +36,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: recursive
+      - name: Initialize pinned client
+        run: git submodule update --init --recursive -- vendor/fr-client-rust
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: rustfmt
@@ -65,8 +65,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: recursive
+      - name: Initialize pinned client
+        run: git submodule update --init --recursive -- vendor/fr-client-rust
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: clippy
@@ -138,12 +138,19 @@ jobs:
       - name: Fetch pinned client submodule as data
         run: |
           set -euo pipefail
-          expected_module_keys="$(printf '%s\n' 'submodule.vendor/fr-client-rust.branch' 'submodule.vendor/fr-client-rust.path' 'submodule.vendor/fr-client-rust.url')"
+          expected_module_keys="$(printf '%s\n' \
+            'submodule.crates/script-js/tests/upstream/rs2b0t.path' \
+            'submodule.crates/script-js/tests/upstream/rs2b0t.url' \
+            'submodule.vendor/fr-client-rust.branch' \
+            'submodule.vendor/fr-client-rust.path' \
+            'submodule.vendor/fr-client-rust.url')"
           actual_module_keys="$(git config --no-includes -f .gitmodules --name-only --list | sort)"
           test "$actual_module_keys" = "$expected_module_keys"
           test "$(git config --no-includes -f .gitmodules --get-all submodule.vendor/fr-client-rust.path)" = "vendor/fr-client-rust"
           test "$(git config --no-includes -f .gitmodules --get-all submodule.vendor/fr-client-rust.url)" = "https://github.com/acfrazier/FR-client-bothost.git"
           test "$(git config --no-includes -f .gitmodules --get-all submodule.vendor/fr-client-rust.branch)" = "multirev-bh-modular"
+          test "$(git config --no-includes -f .gitmodules --get-all submodule.crates/script-js/tests/upstream/rs2b0t.path)" = "crates/script-js/tests/upstream/rs2b0t"
+          test "$(git config --no-includes -f .gitmodules --get-all submodule.crates/script-js/tests/upstream/rs2b0t.url)" = "https://github.com/rs2b2t/rs2b0t.git"
           GIT_ALLOW_PROTOCOL=https git submodule update --init -- vendor/fr-client-rust
       - uses: dtolnay/rust-toolchain@1.98.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -167,8 +174,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
-        with:
-          submodules: recursive
+      - name: Initialize pinned client
+        run: git submodule update --init --recursive -- vendor/fr-client-rust
       - uses: dtolnay/rust-toolchain@1.98.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
@@ -284,8 +291,11 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - uses: actions/checkout@v5
-        with:
-          submodules: recursive
+      - name: Initialize pinned client
+        run: git submodule update --init --recursive -- vendor/fr-client-rust
+      - name: Initialize sparse upstream tier-1 fixtures
+        if: matrix.lane == 'workspace' || matrix.lane == 'script-load'
+        run: bash tools/init-upstream-tier1.sh
       - uses: dtolnay/rust-toolchain@1.98.1
       - name: Native libs (ALSA + window)
         run: |

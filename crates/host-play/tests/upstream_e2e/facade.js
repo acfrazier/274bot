@@ -16,6 +16,15 @@ import { ScriptRunner as E2ERunner } from '#/bot/runtime/ScriptRunner.js';
 globalThis.window = globalThis;
 globalThis.__e2eCommands = [];
 globalThis.__e2eStatus = { state: 'idle', logs: [] };
+// Evaluations can describe a debug overlay, but there is no DOM to render it.
+globalThis.__e2eOverlayDocument = Object.freeze({
+    createElement(tag) {
+        if (tag !== 'div') throw new Error(`UNSUPPORTED_CAPABILITY: document.createElement(${tag})`);
+        return { style: {} };
+    },
+    body: Object.freeze({ appendChild: element => element }),
+    getElementById: () => null
+});
 // Legacy setup helpers write the same script settings through browser storage.
 const scriptSettingsStorage = Object.freeze({
     setItem(key, value) { globalThis.__e2eCommands.push({ op: 'setting', key, value }); }
@@ -37,6 +46,7 @@ globalThis.__rs2b0t = {
 };
 globalThis.rs2b0t = {
     reader: E2EReader,
+    client: Object.freeze({ get ingame() { return E2EReader.ingame(); } }),
     actions: E2EActions,
     host: globalThis.__rs2b0t.host,
     registry: { get: name => ({ name }) },
@@ -59,11 +69,12 @@ globalThis.rs2b0t = {
             if (!meta || typeof meta.name !== 'string') throw new Error('missing script metadata');
             globalThis.__e2eCommands.push({ op: 'start', name: meta.name });
         },
-        // Upstream's runner is the in-page ScriptRunner: a running card stops through it, so its
-        // `finally` blocks run. Any other state has no run to retire and keeps the host command.
+        // Stop a running card through its runner so its `finally` blocks run.
+        // An idle/stopped page still needs its observer to answer evaluations.
         stop(reason) {
-            if (globalThis.__e2eStatus.state === 'running') E2ERunner.stop(reason);
-            else globalThis.__e2eCommands.push({ op: 'stop', reason });
+            const state = globalThis.__e2eStatus.state;
+            if (state === 'running') E2ERunner.stop(reason);
+            else if (state === 'paused') globalThis.__e2eCommands.push({ op: 'stop', reason });
         },
         pause() { globalThis.__e2eCommands.push({ op: 'pause' }); },
         resume() { globalThis.__e2eCommands.push({ op: 'resume' }); }
