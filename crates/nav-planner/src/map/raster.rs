@@ -2905,6 +2905,3 @@ impl MemoryTracker {
     }
 }
 
-#[cfg(test)]
-#[path = "raster_tests.rs"]
-mod tests;

@@ -131,14 +131,3 @@ PT2/PT3 readiness uses only the schema and accounting hooks (PT3 retains its V21
 
 The feature-only native sequence profile is not a complete `274bot-w-observation-v1` receipt. Per-account threshold capture and bounded receive/consume samples are receipt inputs; a separate engine observer and three-repeat runner are still required before a live working baseline can qualify.
 
-## Tests
-
-With the Python `jsonschema` package installed, schema tests run full Draft 2020-12
-validation, including negative receipt cases. Without it, they assert the exact
-required schema structure; the checker tests still run in full.
-
-Run the isolated Python suite with:
-
-```sh
-python3 -m unittest discover -s tools/perf-budget/tests -v
-```

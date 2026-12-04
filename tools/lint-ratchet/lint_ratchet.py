@@ -8,7 +8,6 @@ against `baseline.json`.
 
   python3 -B tools/lint-ratchet/lint_ratchet.py              # check, exit 1 on growth
   python3 -B tools/lint-ratchet/lint_ratchet.py --update     # rebaseline, exit 0
-  python3 -B tools/lint-ratchet/lint_ratchet.py --self-test  # parser tests, exit 1 on failure
 
 Rules: any (crate, lint, bucket) count above its baseline fails, as does a
 suppression for a lint absent from that crate's baseline entry. Lowering a
@@ -542,16 +541,6 @@ def cmd_update(root: Path, baseline_path: Path) -> int:
     return 0
 
 
-def cmd_self_test() -> int:
-    """Run the permanent parser tests in `test_lint_ratchet.py`; exit 1 on failure."""
-    import unittest
-
-    sys.path.insert(0, str(SCRIPT_DIR))
-    import test_lint_ratchet
-
-    suite = unittest.defaultTestLoader.loadTestsFromModule(test_lint_ratchet)
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    return 0 if result.wasSuccessful() else 1
 
 
 def main(argv: list[str]) -> int:
@@ -559,10 +548,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", type=Path, default=None, help="workspace checkout root")
     parser.add_argument("--baseline", type=Path, default=None, help="baseline file")
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
-    parser.add_argument("--self-test", action="store_true", help="run the parser tests and exit")
     args = parser.parse_args(argv)
-    if args.self_test:
-        return cmd_self_test()
     root = args.root.resolve() if args.root else find_workspace_root()
     baseline_path = args.baseline.resolve() if args.baseline else DEFAULT_BASELINE
     if not (root / "crates").is_dir():

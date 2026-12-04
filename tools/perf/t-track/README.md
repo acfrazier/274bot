@@ -18,7 +18,6 @@ bash tools/perf/t-track/check.sh /absolute/candidate.json /absolute/baseline.jso
 # Negative proof: one real slot dispatch boundary per batch does 5 ms extra work.
 # This must exit 1, reporting slot/mixed-dispatch as fail, not panic or skip.
 bash tools/perf/t-track/check.sh /absolute/seeded.json /absolute/baseline.json --seed-slow-path
-python3 -B -m unittest discover -s tools/perf/t-track -p 'test_*.py'
 ```
 
 The comparator and candidate each have three fresh test-process runs per class.
@@ -84,9 +83,7 @@ an unchanged candidate until it passes.
 The seeded mode is test-harness-only. Between slot capture and the real
 `dispatch_seat_rows` call it spins for at least 5 ms on one operation in **every**
 batch; the normal timing samples, summarizer and comparison consume that elapsed
-work. It never changes samples or band values. `test_check.py` independently checks
-the allowance boundaries, the partition, diagnostic-only max/service classes,
-clock-quantum measurement, and incomplete-load/wrong-round/invalid-quantum rejection.
+work. It never changes samples or band values.
 
 ## Coverage
 

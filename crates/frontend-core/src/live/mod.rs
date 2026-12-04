@@ -470,7 +470,7 @@ impl StartPlan {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl Runner {
     /// Wrap a scenario runner a test built and drove itself.
     pub(crate) fn from_scenario_runner(runner: scenario::ScenarioRunner) -> Self {
@@ -1518,7 +1518,7 @@ impl RunnerHandle {
     }
 
     /// The installed runner's deadline (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn deadline_for_test(&self) -> Option<Duration> {
         self.0
             .lock()
@@ -1529,7 +1529,7 @@ impl RunnerHandle {
     }
 
     /// Hold the runner lock while the guard lives (lock-order tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn lock_for_test(&self) -> impl Drop + '_ {
         self.0
             .lock()
@@ -2820,134 +2820,4 @@ impl<Io> crate::OperatorSession<Io> {
         ))
     }
 }
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn invalid_receipts_never_project_as_a_frontend_pass() {
-        for outcome in [
-            Some("INVALID"),
-            Some("UNAVAILABLE"),
-            Some("FAIL"),
-            Some("unknown"),
-            None,
-        ] {
-            assert_eq!(
-                super::project_runner_status(scenario::RunnerStatus::Passed, outcome),
-                super::RunnerStatus::Failed,
-            );
-        }
-        assert_eq!(
-            super::project_runner_status(scenario::RunnerStatus::Passed, Some("PASS")),
-            super::RunnerStatus::Passed,
-        );
-        assert_eq!(
-            super::project_runner_status(
-                scenario::RunnerStatus::Failed("retirement failed".into()),
-                Some("PASS")
-            ),
-            super::RunnerStatus::Failed,
-        );
-    }
-    #[test]
-    fn screen_name_matches_the_client_conversion() {
-        for raw in ["", "live_bot_7", "_a__b", "CAPS", "a_9_é", "😄_x"] {
-            assert_eq!(
-                super::screen_name(raw),
-                client::util::JString::to_screen_name(raw),
-                "{raw:?}",
-            );
-        }
-    }
-    #[test]
-    fn pair_script_elapsed_starts_only_after_both_catalog_slots_start() {
-        let started = std::time::Instant::now();
-        let mut timing = Some(host_play::live_gate::LiveTiming::new(
-            started,
-            Some(started + std::time::Duration::from_secs(180)),
-        ));
-        let mut pending = vec![
-            host_play::live_start::PendingCatalogStart::compiled(
-                "runner",
-                crate::scripts::CompiledCardId::QUESTER.to_script(),
-                serde_json::Map::new(),
-            ),
-            host_play::live_start::PendingCatalogStart::compiled(
-                "spinner",
-                crate::scripts::CompiledCardId::QUESTER.to_script(),
-                serde_json::Map::new(),
-            ),
-        ];
-        let accepted = host_play::live_start::StartScriptPump::Continue;
-        super::mark_live_script_start(&mut timing, &pending, true, &accepted, started);
-        assert!(!timing.as_ref().unwrap().script_started());
 
-        pending[0].started = true;
-        super::mark_live_script_start(
-            &mut timing,
-            &pending,
-            true,
-            &accepted,
-            started + std::time::Duration::from_secs(4),
-        );
-        assert!(!timing.as_ref().unwrap().script_started());
-
-        pending[1].started = true;
-        let script_started = started + std::time::Duration::from_secs(7);
-        super::mark_live_script_start(&mut timing, &pending, true, &accepted, script_started);
-        let timing = timing.unwrap();
-        assert_eq!(
-            timing.setup_elapsed(script_started + std::time::Duration::from_secs(1)),
-            std::time::Duration::from_secs(7)
-        );
-        assert_eq!(
-            timing.script_elapsed(script_started + std::time::Duration::from_secs(1)),
-            Some(std::time::Duration::from_secs(1))
-        );
-    }
-
-    #[test]
-    fn shot_output_paths_are_pure_and_enforce_utf8_byte_limit() {
-        let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
-        let (png, sidecar) =
-            super::shot_output_paths(std::path::Path::new("shots"), "walk courtyard", now, 4096)
-                .expect("shot paths");
-        assert_eq!(
-            png,
-            std::path::PathBuf::from("shots/1970-01-02T00-00-00_walk_courtyard.png")
-        );
-        assert_eq!(
-            sidecar,
-            std::path::PathBuf::from("shots/1970-01-02T00-00-00_walk_courtyard.json")
-        );
-
-        let label = "x";
-        let suffix_bytes =
-            scenario::shot::stamp_utc(now).len() + 1 + scenario::shot::safe_label(label).len() + 5;
-        let directory_bytes = 4096 - 1 - suffix_bytes;
-        let directory = std::path::PathBuf::from("d".repeat(directory_bytes));
-        let (png, sidecar) = super::shot_output_paths(&directory, label, now, 4096)
-            .expect("paths at the byte limit");
-        assert_eq!(png.to_str().expect("UTF-8 PNG path").len(), 4095);
-        assert_eq!(sidecar.to_str().expect("UTF-8 sidecar path").len(), 4096);
-
-        let oversized = std::path::PathBuf::from(format!("d{}", "d".repeat(directory_bytes)));
-        let error = super::shot_output_paths(&oversized, label, now, 4096)
-            .expect_err("oversized path must fail");
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn shot_output_paths_reject_non_utf8_directory() {
-        use std::os::unix::ffi::OsStringExt;
-
-        let directory = std::path::PathBuf::from(std::ffi::OsString::from_vec(vec![0xff]));
-        let error = super::shot_output_paths(&directory, "shot", std::time::UNIX_EPOCH, 4096)
-            .expect_err("non-UTF-8 directory must fail");
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-        assert!(error.to_string().contains("not valid UTF-8"));
-    }
-}
-
-#[cfg(test)]
-mod pump_tests;

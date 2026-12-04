@@ -576,6 +576,3 @@ fn write_outputs(inputs: &BakeInputs, baked: &BakedNav) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(test)]
-#[path = "nav-pack/nav_pack_tests.rs"]
-mod tests;

@@ -181,16 +181,6 @@ impl Painter<'_> {
     }
 }
 
-/// One chrome entry a test can find again: which band and name a hit
-/// rect belongs to. Production frames keep no such list. They build a
-/// selection's store key only on the click itself.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ChromeHit {
-    Strip(usize),
-    Tabs { band: usize, name: usize },
-    Rail(usize),
-}
 
 struct CanvasGpu {
     texture: wgpu::Texture,
@@ -248,21 +238,6 @@ pub struct PaintOverlay {
     upload_calls: u32,
 }
 
-/// Refill `slots` entry `len` with `text`, reusing its buffer, and
-/// count it. A frame ends by truncating to the count it wrote.
-#[cfg(test)]
-fn mirror_text(slots: &mut Vec<String>, len: &mut usize, text: &str) {
-    match slots.get_mut(*len) {
-        Some(slot) => {
-            if slot != text {
-                slot.clear();
-                slot.push_str(text);
-            }
-        }
-        None => slots.push(text.to_owned()),
-    }
-    *len += 1;
-}
 
 impl PaintOverlay {
     pub fn new() -> Self {
@@ -298,12 +273,6 @@ impl PaintOverlay {
         }
     }
 
-    /// Close this frame's test mirrors at the counts the frame wrote.
-    #[cfg(test)]
-    fn finish_mirrors(&mut self) {
-        self.lines.truncate(self.lines_len);
-        self.button_labels.truncate(self.button_labels_len);
-    }
 
     /// Unregister the cached canvas texture (Stop / owner teardown).
     pub fn release_canvas(&mut self, gpu: &mut dyn FrameGpu) {
@@ -316,20 +285,8 @@ impl PaintOverlay {
         self.canvas_dirty = None;
     }
 
-    #[cfg(test)]
-    pub fn canvas_gpu_alive(&self) -> bool {
-        self.canvas_gpu.is_some()
-    }
 
-    #[cfg(test)]
-    pub fn rasterize_calls(&self) -> u32 {
-        self.rasterize_calls
-    }
 
-    #[cfg(test)]
-    pub fn upload_calls(&self) -> u32 {
-        self.upload_calls
-    }
 
     /// Whether the pointer was inside the drawn paint panel on the
     /// last [`frame`](Self::frame) call. A press that starts while
@@ -351,15 +308,6 @@ impl PaintOverlay {
         min: [f32; 2],
         size: [f32; 2],
     ) -> Option<(PaintFrameHit, u64)> {
-        #[cfg(test)]
-        {
-            self.lines_len = 0;
-            self.button_labels_len = 0;
-            self.button_hits.clear();
-            self.chrome_hits.clear();
-            self.strip_status_label_rect = None;
-            self.strip_brand_label_rect = None;
-        }
         self.canvas_dest = None;
         self.canvas_dirty = None;
         self.pointer_inside_panel = false;
@@ -404,10 +352,6 @@ impl PaintOverlay {
                     let reuse_tex = ops_unchanged && self.canvas_gpu.is_some();
                     if !reuse_tex {
                         if let Some(raster) = canvas_ops.rasterize() {
-                            #[cfg(test)]
-                            {
-                                self.rasterize_calls = self.rasterize_calls.saturating_add(1);
-                            }
                             self.sync_canvas_texture(gpu, &raster, canvas_ops);
                         }
                     }
@@ -526,12 +470,6 @@ impl PaintOverlay {
             if let Some(slot) = self.layout.strip_brand() {
                 let pos = screen_point(slot.rect().x(), title_text_y, min, s);
                 let _drawn = painter.text(pos, accent, brand, slot.cells(), true);
-                #[cfg(test)]
-                {
-                    mirror_text(&mut self.lines, &mut self.lines_len, brand);
-                    self.strip_brand_label_rect =
-                        Some([pos[0], pos[1], pos[0] + _drawn, pos[1] + font_sz]);
-                }
             }
         } else if let Some(title) = paint.title() {
             painter.text(
@@ -565,24 +503,6 @@ impl PaintOverlay {
         );
 
         if !self.collapsed {
-            #[cfg(test)]
-            {
-                if paint.strip().is_none() {
-                    if let Some(title) = paint.title() {
-                        mirror_text(&mut self.lines, &mut self.lines_len, title);
-                    }
-                }
-                for row in paint.lines() {
-                    mirror_text(&mut self.lines, &mut self.lines_len, row);
-                }
-                for button in paint.buttons() {
-                    mirror_text(
-                        &mut self.button_labels,
-                        &mut self.button_labels_len,
-                        button.label(),
-                    );
-                }
-            }
             for at in 0..self.layout.tabs().len() {
                 let item = self.layout.tabs()[at];
                 let Some(band) = paint.tabs().nth(item.band_index()) else {
@@ -819,10 +739,6 @@ impl PaintOverlay {
                 depth_or_array_layers: 1,
             },
         );
-        #[cfg(test)]
-        {
-            self.upload_calls = self.upload_calls.saturating_add(1);
-        }
     }
 }
 

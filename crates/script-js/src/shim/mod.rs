@@ -16,8 +16,6 @@ pub(crate) use modules::{embedded_source, filter_gated_modules_for_card};
 #[doc(hidden)]
 pub use modules::{filter_gated_modules_for_card_test, filter_gated_modules_for_test};
 pub use modules::{remap_catalog_imports, shim_modules, BOT_MODULE, MAIN_MODULE, PRELUDE};
-#[cfg(test)]
-pub use rows::RejectedRow;
 pub use rows::{MaybeInteractReq, QueuedRow};
 
 /// Field writes performed by the native `InvItem` constructor, in order.

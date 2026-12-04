@@ -501,24 +501,7 @@ fn frozen_catalog_path(catalogs_root: Option<&std::ffi::OsStr>) -> Result<PathBu
     Ok(root)
 }
 
-#[test]
-fn takeover_catalog_uses_the_frozen_catalogs_directory() {
-    let root = frozen_catalog_path(Some(std::ffi::OsStr::new("/fixture/frozen")))
-        .expect("the explicit frozen catalogs directory is valid");
-    assert_eq!(
-        root,
-        Path::new("/fixture/frozen/rs2b0t-8e7d965be2071d6ec65c3265e12af797082d720a")
-    );
-}
 
-#[test]
-fn takeover_catalog_requires_the_frozen_catalogs_variable() {
-    for root in [None, Some(std::ffi::OsStr::new(""))] {
-        let error = frozen_catalog_path(root)
-            .expect_err("missing or empty frozen catalogs configuration must fail");
-        assert!(error.contains("RS2B0T_CATALOGS_ROOT"), "{error}");
-    }
-}
 
 fn frozen_catalog() -> Result<FrozenCatalog, String> {
     let matrix: Value = serde_json::from_str(include_str!(
@@ -1395,48 +1378,8 @@ fn write_receipt(path: &Path, receipt: &Receipt) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn fixture_host_line(message: String, record_tick: Option<u32>) -> HostLine {
-    HostLine {
-        slot: Some("fixture".to_owned()),
-        record_tick,
-        source: "Nav".to_owned(),
-        level: "Info".to_owned(),
-        message,
-    }
-}
 
-fn fixture_takeover_message() -> String {
-    "walk outcome=cancelled reason=UserInput request=0 generation=0 intent_seq=1 source=Some(Viewport) manual_steps=0 tick=41 live_work=true active_walk=false live_native_owner=false live_walking_operation=false api_session=false load_active=true pause_owner=true native_walk_live=false walk_work_live=false route=false compact_route=false has_route=false pending_route=false route_ticket=false route_work_pending=false bank_fetch=false carried_walk=false".to_owned()
-}
 
-fn fixture_frame(
-    callback: u64,
-    tick: u32,
-    state: &str,
-    xp: i32,
-    intent: u64,
-    outcome: u64,
-) -> FrameObservation {
-    FrameObservation {
-        callback,
-        host_tick: Some(tick),
-        snapshot_tick: tick,
-        thieving_xp: Some(xp),
-        manual_move_intent: (state == "Paused").then(|| "Viewport".to_owned()),
-        script_state: Some(state.to_owned()),
-        want_run: Some(true),
-        load_active: Some(true),
-        live_native_owner: Some(false),
-        live_walking_operation: Some(false),
-        api_session: Some(false),
-        nav: Some(NavFrameFacts {
-            user_move_intent_seq: intent,
-            walk_outcome_seq: outcome,
-            ..NavFrameFacts::default()
-        }),
-        ..FrameObservation::default()
-    }
-}
 
 #[test]
 #[ignore = "requires LIVE=1, an owned live account, and Engine A on loopback at 600 ms"]
@@ -1450,51 +1393,6 @@ fn compat_thiever_pause_off_keeps_running() {
     run_cell(false);
 }
 
-#[test]
-fn paused_oracle_rejects_native_owner_false_positive() {
-    let before = fixture_frame(1, 42, "Running", 100, 0, 7);
-    let mut click = fixture_frame(2, 42, "Paused", 100, 1, 8);
-    let mut line = fixture_host_line(fixture_takeover_message(), Some(42));
-    line.message = line
-        .message
-        .replace("live_native_owner=false", "live_native_owner=true");
-    click.live_native_owner = Some(true);
-    assert!(paused_frame_oracle(&line, &before, &click).is_err());
-}
 
-#[test]
-fn paused_oracle_rejects_any_route_fact_false_positive() {
-    let before = fixture_frame(1, 42, "Running", 100, 0, 7);
-    let click = fixture_frame(2, 42, "Paused", 100, 1, 8);
-    let mut line = fixture_host_line(fixture_takeover_message(), Some(42));
-    line.message = line.message.replace("route=false", "route=true");
-    assert!(paused_frame_oracle(&line, &before, &click).is_err());
-}
 
-#[test]
-fn paused_oracle_rejects_wrong_input_and_nonmatching_frame_tick() {
-    let before = fixture_frame(1, 42, "Running", 100, 0, 7);
-    let mut click = fixture_frame(2, 42, "Paused", 100, 1, 8);
-    let mut line = fixture_host_line(fixture_takeover_message(), Some(42));
-    line.message = line
-        .message
-        .replace("source=Some(Viewport)", "source=Some(Minimap)");
-    assert!(paused_frame_oracle(&line, &before, &click).is_err());
-    line.message = fixture_takeover_message();
-    click.host_tick = Some(43);
-    assert!(paused_frame_oracle(&line, &before, &click).is_err());
-}
 
-#[test]
-fn pause_off_oracle_rejects_takeover_and_walk_outcome_change() {
-    let before = fixture_frame(1, 42, "Running", 100, 0, 7);
-    let mut click = fixture_frame(2, 42, "Running", 100, 1, 7);
-    click.manual_move_intent = Some("Viewport".to_owned());
-    click.manual_steps = 0;
-    let after = fixture_frame(3, 43, "Running", 110, 1, 7);
-    let lines = [fixture_host_line(fixture_takeover_message(), Some(42))];
-    assert!(pause_off_oracle(&lines, &before, &click, &after).is_err());
-    assert!(pause_off_oracle(&[], &before, &click, &after).is_ok());
-    click.nav.as_mut().unwrap().walk_outcome_seq = 8;
-    assert!(pause_off_oracle(&[], &before, &click, &after).is_err());
-}

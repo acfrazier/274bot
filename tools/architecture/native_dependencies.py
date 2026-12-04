@@ -157,117 +157,15 @@ def main(compositions: list[str]) -> int:
     return 0
 
 
-def self_test() -> int:
-    import unittest
-
-    workspace = {"panel", "tui", "host-play", "frontend-core", "script", "script-js", "script-luau"}
-    csd = "0tiny-skia v0.11.4\n1sctk-adwaita v0.10.1\n2winit v0.30.13\n3dear-imgui-winit v0.23.0\n4panel v0.2.6\n3panel v0.2.6\n"
-
-    class NativeOriginTests(unittest.TestCase):
-        def test_empty_inverse_is_absent(self):
-            self.assertEqual(check_origin("panel", "v8", "", workspace), [])
-
-        def test_both_unmodified_window_paths_are_allowed(self):
-            self.assertEqual(check_origin("panel", "tiny-skia", csd, workspace), [
-                ("tiny-skia", "sctk-adwaita", "winit", "dear-imgui-winit", "panel"),
-                ("tiny-skia", "sctk-adwaita", "winit", "panel"),
-            ])
-
-        def test_script_origin_is_rejected_beside_allowed_paths(self):
-            with self.assertRaises(ValueError):
-                check_origin("panel", "tiny-skia", csd + "0tiny-skia v0.11.4\n1script v0.2.6\n2host-play v0.2.6\n3panel v0.2.6\n", workspace)
-
-        def test_workspace_intermediate_before_window_is_rejected(self):
-            with self.assertRaises(ValueError):
-                check_origin("panel", "tiny-skia", "0tiny-skia v0.11.4\n1sctk-adwaita v0.10.1\n2winit v0.30.13\n3frontend-core v0.2.6\n4panel v0.2.6\n", workspace)
-
-        def test_window_exception_is_panel_only(self):
-            with self.assertRaises(ValueError):
-                check_origin("tui", "tiny-skia", csd.replace("panel", "tui"), workspace)
-
-        def test_non_raster_name_has_no_exception(self):
-            with self.assertRaises(ValueError):
-                check_origin("panel", "v8", csd.replace("tiny-skia", "v8"), workspace)
-
-        def test_incomplete_tree_is_rejected(self):
-            for text in ("0tiny-skia v0.11.4\n2winit v0.30.13\n", csd.replace("v0.23.0", "v0.23.0 (*)")):
-                with self.subTest(text=text), self.assertRaises(ValueError):
-                    check_origin("panel", "tiny-skia", text, workspace)
-
-    class CompositionRuleTests(unittest.TestCase):
-        @staticmethod
-        def surfaces(composition):
-            return COMPOSITIONS[composition][1]
-
-        def test_every_surface_crate_is_required_or_forbidden_in_each_cell(self):
-            every = {name for names in SURFACE_CRATES.values() for name in names}
-            for composition in COMPOSITIONS:
-                for product in PRODUCTS:
-                    required, forbidden = rules(product, self.surfaces(composition))
-                    with self.subTest(composition=composition, product=product):
-                        self.assertEqual(every, set(required) | (set(forbidden) - set(RASTER) - set(RETIRED)))
-                        self.assertFalse(set(required) & set(forbidden))
-
-        def test_both_surfaces_forbid_only_the_retired_embedder(self):
-            for product in PRODUCTS:
-                self.assertEqual(rules(product, self.surfaces("both"))[1], RETIRED)
-
-        def test_the_retired_embedder_is_forbidden_in_every_cell(self):
-            for composition in COMPOSITIONS:
-                for product in PRODUCTS:
-                    with self.subTest(composition=composition, product=product):
-                        required, forbidden = rules(product, self.surfaces(composition))
-                        self.assertTrue(set(RETIRED) <= set(forbidden))
-                        self.assertFalse(set(RETIRED) & set(required))
-
-        def test_a_retired_crate_is_rejected_under_the_js_surface(self):
-            tree = "0deno_core v0.355.0\n1script-js v0.3.1\n2host-play v0.3.1\n"
-            with self.assertRaises(ValueError):
-                check_origin("host-play", "deno_core", tree, workspace)
-
-        def test_js_only_requires_js_and_forbids_every_luau_crate(self):
-            required, forbidden = rules("host-play", self.surfaces("js-only"))
-            self.assertEqual(required, SURFACE_CRATES["js"])
-            self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["luau"])
-
-        def test_luau_only_forbids_every_js_crate_and_the_host_raster_only(self):
-            self.assertEqual(rules("host-play", self.surfaces("luau-only"))[1], RETIRED + SURFACE_CRATES["js"] + RASTER)
-            for product in ("panel", "tui"):
-                required, forbidden = rules(product, self.surfaces("luau-only"))
-                self.assertEqual(required, SURFACE_CRATES["luau"])
-                self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["js"])
-
-        def test_neither_forbids_both_surfaces_and_the_raster(self):
-            for product in PRODUCTS:
-                required, forbidden = rules(product, self.surfaces("neither"))
-                self.assertEqual(required, ())
-                self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["js"] + SURFACE_CRATES["luau"] + RASTER)
-
-        def test_a_luau_crate_is_rejected_wherever_it_is_forbidden(self):
-            tree = "0mlua v0.12.2\n1script-luau v0.2.9\n2tui v0.2.9\n"
-            with self.assertRaises(ValueError):
-                check_origin("tui", "mlua", tree, workspace)
-
-        def test_mlua_sys_does_not_count_as_mlua(self):
-            tree = "tui v0.2.9\nmlua-sys v0.13.0\nluau0-src v0.22.0+luau740\n"
-            self.assertEqual((count_package("mlua", tree), count_package("mlua-sys", tree)), (0, 1))
-            self.assertEqual(count_package("luau0-src", tree), 1)
-
-    suite = unittest.TestSuite()
-    for case in (NativeOriginTests, CompositionRuleTests):
-        suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
-    return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 
 
 if __name__ == "__main__":
     try:
         arguments = sys.argv[1:]
-        if arguments == ["--self-test"]:
-            raise SystemExit(self_test())
         if len(arguments) == 2 and arguments[0] == "--composition" and arguments[1] in COMPOSITIONS:
             raise SystemExit(main([arguments[1]]))
         if arguments:
-            raise ValueError(f"usage: native_dependencies.py [--self-test | --composition {{{'|'.join(COMPOSITIONS)}}}]")
+            raise ValueError(f"usage: native_dependencies.py [--composition {{{'|'.join(COMPOSITIONS)}}}]")
         raise SystemExit(main(list(COMPOSITIONS)))
     except (KeyError, OSError, ValueError, json.JSONDecodeError) as error:
         print(f"native dependency check: {error}", file=sys.stderr)

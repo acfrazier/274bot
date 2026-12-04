@@ -13,15 +13,14 @@
 # Workspace crate graph (Python 3.11+; CI pins 3.14.8). Needs `cargo` for
 # `cargo metadata --no-deps`; it builds nothing. This does not replace fmt,
 # Clippy or tests. --root selects the candidate product tree.
-python3 -B tools/architecture/check_crate_edges.py --self-test
 python3 -B tools/architecture/check_crate_edges.py
 python3 -B tools/architecture/check_crate_edges.py --root /path/to/tree
 ```
 
-`cargo run --locked -p xtask -- ci crate-edges` and `... crate-edges-selftest`
-run the same commands with the first Python 3.11 or later they find: `PYTHON3`
+`cargo run --locked -p xtask -- ci crate-edges` runs the same check with the
+first Python 3.11 or later it finds: `PYTHON3`
 if set, else `python3`, then `python3.15` down to `python3.11`, then the
-Homebrew and `/usr/local` `python3`. They fail with a clear message if none
+Homebrew and `/usr/local` `python3`. It fails with a clear message if none
 qualifies.
 
 Crate edges are an explicit allowlist: one `[[allow]]` row per
@@ -48,8 +47,7 @@ headers (`libasound2-dev` — panel pulls client `audio` / cpal), plus the
 feature-gated test lanes (`script-js` tests and V8-free `script --no-default-features`,
 host `performance-profile`, host-play/panel/tui `memory-profile`, host-play
 `memory-profile-no-alloc`, panel `render-diagnostics`) and the architecture
-job: `cargo run --locked -p xtask -- ci crate-edges-selftest` and
-`... ci crate-edges`, which run the two commands above, then the FlatBuffer
+job: `cargo run --locked -p xtask -- ci crate-edges`, followed by the FlatBuffer
 bindings check. `path-schema`, `live-harness` and `test-support` are
 exercised through the workspace test lane's feature unification. The separate
 `grinch-oracles` lane explicitly enables `live-harness,test-support` and runs

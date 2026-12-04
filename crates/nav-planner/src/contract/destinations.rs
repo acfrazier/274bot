@@ -87,6 +87,3 @@ pub static WALK_DESTINATIONS: &[WalkDestination] = &[
     },
 ];
 
-#[cfg(test)]
-#[path = "destinations_tests.rs"]
-mod tests;

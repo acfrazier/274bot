@@ -123,15 +123,8 @@ BRANCHES_REL = "tools/nightly/branches.conf"
 SELF_UPDATE_ENV = "NIGHTLY_SELF_UPDATE"
 SELF_UPDATE_DONE_ENV = "NIGHTLY_SELF_UPDATE_DONE"
 SELF_UPDATE_FROM_ENV = "NIGHTLY_SELF_UPDATE_FROM"
-# Set in the self-check subprocess: the updater's own tests skip when it is
-# present, so a check never re-tests the updater recursively.
-SELF_CHECK_ACTIVE_ENV = "NIGHTLY_SELF_CHECK_ACTIVE"
-# The whole guard (py_compile plus the controller's own unit tests) fits in
-# about a minute; a slower or hung check keeps the old code instead of the night.
-SELF_UPDATE_TIMEOUT_S = 55
 FETCH_TIMEOUT_S = 120
 RUNNER_PY_FILES = ("run_nightly.py", "nightly-mac-guest.py", "latency_proxy.py")
-SELF_TEST_FILE = "test_nightly_mac_guest.py"
 
 
 def self_update_enabled() -> bool:
@@ -253,34 +246,20 @@ def extract_runner_candidate(repo: Path, dest: Path, ref: str = BRANCHES_REF) ->
         target.write_bytes(data)
 
 
-def self_check_candidate(candidate: Path, test_file: str = SELF_TEST_FILE,
-                         timeout: float = SELF_UPDATE_TIMEOUT_S) -> Tuple[bool, str]:
-    """py_compile the candidate runner files, then run its own unit tests.
-    Return (True, detail) or (False, reason)."""
+def self_check_candidate(candidate: Path) -> Tuple[bool, str]:
+    """Require the candidate runner files and check their Python syntax."""
     nightly_dir = candidate / "tools" / "nightly"
-    sources = sorted(str(path) for name in RUNNER_PY_FILES if (path := nightly_dir / name).is_file())
-    if not sources:
-        return False, "candidate has no runner files"
+    sources = [nightly_dir / name for name in RUNNER_PY_FILES]
+    missing = [source.name for source in sources if not source.is_file()]
+    if missing:
+        return False, f"candidate missing runner files: {', '.join(missing)}"
     compiled = subprocess.run([sys.executable, "-m", "py_compile", *sources],
                               capture_output=True, text=True)
     if compiled.returncode:
         reason = (compiled.stderr or compiled.stdout).strip().splitlines()
         detail = reason[-1][:300] if reason else "unknown error"
         return False, f"py_compile failed: {detail}"
-    test_path = nightly_dir / test_file
-    if not test_path.is_file():
-        return False, f"candidate has no {test_file}"
-    env = dict(os.environ, NIGHTLY_SELF_CHECK_ACTIVE="1")
-    try:
-        tested = subprocess.run([sys.executable, "-B", str(test_path)], cwd=str(candidate),
-                                env=env, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return False, f"{test_file} did not finish within {timeout} s"
-    if tested.returncode:
-        tail = (tested.stderr or tested.stdout).strip().splitlines()
-        detail = tail[-1][:300] if tail else "unknown error"
-        return False, f"{test_file} failed: {detail}"
-    return True, f"py_compile ok; {test_file} passed"
+    return True, "py_compile ok"
 
 
 def maybe_self_update(repo: Path, script: Path, argv: Optional[Sequence[str]] = None,

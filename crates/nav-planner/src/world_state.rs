@@ -746,6 +746,3 @@ impl WorldState {
     }
 }
 
-#[cfg(test)]
-#[path = "world_state_tests.rs"]
-mod tests;

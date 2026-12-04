@@ -230,22 +230,6 @@ impl Session {
         self.persist_ui = false;
         self.draw.set_persist(false);
         self.core.live_runner().clear();
-        #[cfg(test)]
-        {
-            self.catalog_core_watch
-                .lock()
-                .expect("catalog_core_watch lock is never poisoned")
-                .take();
-            self.paired_core_watch
-                .lock()
-                .expect("paired_core_watch lock is never poisoned")
-                .take();
-            #[cfg(feature = "js")]
-            self.external_core_watch
-                .lock()
-                .expect("external_core_watch lock is never poisoned")
-                .take();
-        }
         if self.fixture_mode == frontend_core::live::FixtureMode::Prepare {
             return Err(
                 "FixtureMode::Prepare is offline-only; use panel --prepare-fixture (no live boot)"

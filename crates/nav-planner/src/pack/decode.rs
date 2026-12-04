@@ -248,36 +248,3 @@ fn required<T>(value: Option<T>, id: Id) -> Result<T, PackError> {
     value.ok_or(PackError::MissingSection { id })
 }
 
-/// Decode only graph owners for the allocation tripwire. Collision and all
-/// other world data stay outside the measurement.
-#[cfg(test)]
-pub(crate) fn decode_transport<R: Read + Seek>(
-    reader: &mut R,
-    file_len: u64,
-    collision: &WorldCollision,
-) -> Result<TransportGraph, PackError> {
-    let table = PackTable::read(reader, file_len)?;
-    table.check(&KNOWN_SECTIONS)?;
-    let mut sections = SectionReader::new(reader);
-    let mut keys = FactStrings::default();
-    let (mut requirements, mut edges) = (None, None);
-    let (mut stat, mut acts) = (None, None);
-    for entry in table.entries() {
-        match entry.id {
-            Id::REQS => {
-                requirements =
-                    Some(sections.read(entry, |body| read_requirements(body, &mut keys))?)
-            }
-            Id::EDGE => edges = Some(sections.read(entry, |body| read_edges(body))?),
-            Id::STAT => stat = Some(sections.read(entry, |body| state::read_stat(body))?),
-            Id::ACTS => acts = Some(sections.read(entry, |body| state::read_acts(body))?),
-            _ => {}
-        }
-    }
-    let state_tables = state::finish_state(stat, acts)?;
-    let mut graph =
-        required(edges, Id::EDGE)?.expand(required(requirements, Id::REQS)?, state_tables)?;
-    validate_sequences(collision, &graph)?;
-    validate_and_index(collision, &mut graph)?;
-    Ok(graph)
-}

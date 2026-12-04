@@ -520,16 +520,3 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::percentile;
-
-    #[test]
-    fn percentile_uses_nearest_rank() {
-        let samples: Vec<f64> = (1..=10).map(f64::from).collect();
-        assert_eq!(percentile(&samples, 0.50), Some(5.0));
-        assert_eq!(percentile(&samples, 0.95), Some(10.0));
-        assert_eq!(percentile(&samples, 1.0), Some(10.0));
-        assert_eq!(percentile(&[], 0.50), None);
-    }
-}

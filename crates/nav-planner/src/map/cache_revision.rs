@@ -295,6 +295,3 @@ fn decode_error(error: DecodeError377) -> MapError {
     MapError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
-#[cfg(test)]
-#[path = "cache_revision_tests.rs"]
-mod tests;

@@ -7,15 +7,13 @@ use bank::dispatch_observed_bank_op;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub use bank::harness::measures_captured_native_bank_pick_cpu;
 pub(crate) use bank::open_bank_at_here;
-#[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+#[cfg(any(all(feature = "live-harness", feature = "test-support")))]
 pub(crate) use bank::BankPickWorkObservation;
 #[path = "script_nav.rs"]
 mod script_nav;
 pub(crate) use script_nav::pump_route_work;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_nav::PostedWalkOutcome;
-#[cfg(test)]
-pub(super) use script_nav::ScriptRouteRequest;
 pub(super) use script_nav::{
     blocked_zone_detail, hold_script_nav, reset_script_nav, zone_witness_items, NavBot,
     ScriptRouteExclusions, ScriptWalkArm,
@@ -66,8 +64,6 @@ pub(super) use script_walk::{
 };
 #[cfg(not(test))]
 use script_walk::{apply_watchdog_nav_action, WatchdogNav};
-#[cfg(test)]
-pub(super) use script_walk::{apply_watchdog_nav_action, WatchdogNav};
 use script_walk::{recovery_walk_idle, resumed_walk};
 #[path = "script_snapshot.rs"]
 mod script_snapshot;
@@ -82,8 +78,6 @@ pub(super) use script_interact::{
     dispatch_script_interact_cached_scoped, dispatch_script_interact_outcome, BankDepositDispatch,
     InteractContext, OrderedDispatchContext,
 };
-#[cfg(test)]
-pub(super) use script_interact::{dispatch_script_interact_cached, CachedSlot};
 #[path = "script_paint.rs"]
 mod script_paint;
 pub(super) use script_paint::{
@@ -94,13 +88,6 @@ pub(super) use script_paint::{
 #[path = "route_inspect.rs"]
 mod route_inspect;
 
-#[cfg(test)]
-pub(super) fn poll_inspection_for_test(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    route_inspect::poll_inspection(navs, name);
-}
 
 #[path = "script_observe.rs"]
 mod script_observe;
@@ -118,8 +105,6 @@ pub(super) use script_observe::{
 };
 #[cfg(feature = "js")]
 pub(super) use script_observe::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
-#[cfg(test)]
-pub(super) use script_observe::{script_observe_cached, CachedObserve};
 /// Per-uid script cell on the wall. Encode/post/drain take the slot lock
 /// only — the wall map lock is held briefly for lookup/insert.
 pub(super) type ScriptSlot = Arc<Mutex<SlotScript>>;
@@ -197,7 +182,7 @@ pub(super) fn js_start_card(
 
 /// A test Start's raw origin through the common preparation. `shape` is the
 /// shape the test expects; a native origin without a manifest is refused.
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 pub(super) fn prepared_test_start_card(
     source: &str,
     shape: script_js::LoadShape,
@@ -219,7 +204,7 @@ pub(super) fn prepared_test_start_card(
     ))
 }
 
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 pub(super) fn js_surface_start(
     card: Arc<script_js::surface::JsStartCard>,
     settings_bag: Option<Arc<script::native::SettingsBag>>,
@@ -237,7 +222,7 @@ pub(super) fn js_surface_start(
     )
 }
 
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 pub(super) fn js_surface_start_with_wilderness_rules(
     card: Arc<script_js::surface::JsStartCard>,
     settings_bag: Option<Arc<script::native::SettingsBag>>,
@@ -356,9 +341,9 @@ fn log_start_outcome(name: &str, outcome: &script::StartOutcome, state: script::
 /// the public observe path. Start returns before V8 setup; fixtures that
 /// drive observes against a live script start from Ready, and a setup
 /// failure comes back as the `Err` Start used to return.
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 pub(super) trait SettledStart {
-    #[cfg(all(test, feature = "js", feature = "memory-profile"))]
+    #[cfg(all(feature = "js", feature = "memory-profile"))]
     fn start_load_settled(
         &mut self,
         source: String,
@@ -374,7 +359,7 @@ pub(super) trait SettledStart {
     ) -> Result<(), String>;
 }
 
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 fn settle_start(slot: &mut SlotScript) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -396,9 +381,9 @@ fn settle_start(slot: &mut SlotScript) -> Result<(), String> {
     }
 }
 
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 impl SettledStart for SlotScript {
-    #[cfg(all(test, feature = "js", feature = "memory-profile"))]
+    #[cfg(all(feature = "js", feature = "memory-profile"))]
     fn start_load_settled(
         &mut self,
         source: String,

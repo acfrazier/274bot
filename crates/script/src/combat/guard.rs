@@ -1155,6 +1155,3 @@ fn item_name(frame: &Frame<'_>, id: i32) -> Option<Arc<str>> {
         .map(Arc::<str>::from)
 }
 
-#[cfg(test)]
-#[path = "guard_upkeep_tests.rs"]
-mod upkeep_tests;

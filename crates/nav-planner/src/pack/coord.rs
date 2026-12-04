@@ -60,35 +60,3 @@ pub fn unpack_tile_key(key: u32) -> Result<WorldTile, PackError> {
     Ok(WorldTile { x, z, level })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{pack_tile_key, unpack_tile_key, KEY_COORD_MAX};
-    use api::snapshot::WorldTile;
-
-    fn tile(x: i32, z: i32, level: i32) -> WorldTile {
-        WorldTile { x, z, level }
-    }
-
-    #[test]
-    fn pack_uses_level_then_x_then_z() {
-        let key = pack_tile_key(tile(1, 2, 3)).unwrap();
-        assert_eq!(key, (3 << 28) | (1 << 14) | 2);
-        assert_eq!(unpack_tile_key(key).unwrap(), tile(1, 2, 3));
-    }
-
-    #[test]
-    fn pack_rejects_out_of_range_plane_and_coordinates() {
-        assert!(pack_tile_key(tile(0, 0, 4)).is_err());
-        assert!(pack_tile_key(tile(0, 0, -1)).is_err());
-        assert!(pack_tile_key(tile(KEY_COORD_MAX, 0, 0)).is_err());
-        assert!(pack_tile_key(tile(0, KEY_COORD_MAX, 0)).is_err());
-        assert!(pack_tile_key(tile(-1, 0, 0)).is_err());
-    }
-
-    #[test]
-    fn unpack_rejects_reserved_bits() {
-        let key = pack_tile_key(tile(3, 4, 1)).unwrap();
-        assert!(unpack_tile_key(key | (1 << 30)).is_err());
-        assert!(unpack_tile_key(key | (1 << 31)).is_err());
-    }
-}

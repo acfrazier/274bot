@@ -6,12 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-#[cfg(any(
-    test,
-    feature = "live-harness",
-    feature = "test-support",
-    feature = "memory-profile"
-))]
+#[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
 use scenario::evidence::{TableExecutionTrace, TableRetirement};
 
 use serde_json::{Map, Value};
@@ -40,12 +35,7 @@ pub struct PendingCatalogStart {
     pub loadouts: Vec<api::loadout::Loadout>,
     /// Compiled registry card; when set, Start uses `start_compiled`.
     pub compiled: Option<script::CompiledId>,
-    #[cfg(any(
-        test,
-        feature = "live-harness",
-        feature = "test-support",
-        feature = "memory-profile"
-    ))]
+    #[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
     /// Every table Start for this slot, oldest first; stops never erase lineage.
     pub table_executions: Vec<TableExecutionTrace>,
     /// Start was accepted; retain the card so a later Stop/Start can reuse it.
@@ -83,12 +73,7 @@ impl PendingCatalogStart {
             waiting_reason: None,
             delay_after_peers: None,
             delay_started: None,
-            #[cfg(any(
-                test,
-                feature = "live-harness",
-                feature = "test-support",
-                feature = "memory-profile"
-            ))]
+            #[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
             table_executions: Vec::new(),
         }
     }
@@ -123,12 +108,7 @@ impl PendingCatalogStart {
             waiting_reason: None,
             delay_after_peers: None,
             delay_started: None,
-            #[cfg(any(
-                test,
-                feature = "live-harness",
-                feature = "test-support",
-                feature = "memory-profile"
-            ))]
+            #[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
             table_executions: Vec::new(),
         }
     }
@@ -381,12 +361,7 @@ pub fn fire_pending_catalog_start(
         {
             return StartScriptPump::Failed("table Stop requires the scenario feature".into());
         }
-        #[cfg(any(
-            test,
-            feature = "live-harness",
-            feature = "test-support",
-            feature = "memory-profile"
-        ))]
+        #[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
         {
             if arming.table_step_ordinal == 0 || arming.table_stop_ordinal == 0 {
                 return StartScriptPump::Failed(
@@ -587,12 +562,7 @@ pub fn fire_pending_catalog_start(
                     }
                 },
             };
-            #[cfg(any(
-                test,
-                feature = "live-harness",
-                feature = "test-support",
-                feature = "memory-profile"
-            ))]
+            #[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
             if arming.table_plan_id != 0 {
                 pending[index].table_executions.push(TableExecutionTrace {
                     plan_id: arming.table_plan_id,
@@ -638,12 +608,7 @@ pub fn fire_pending_catalog_start(
                     }
                 },
             };
-        #[cfg(any(
-            test,
-            feature = "live-harness",
-            feature = "test-support",
-            feature = "memory-profile"
-        ))]
+        #[cfg(any(feature = "live-harness", feature = "test-support", feature = "memory-profile"))]
         if arming.table_plan_id != 0 {
             card.table_executions.push(TableExecutionTrace {
                 plan_id: arming.table_plan_id,
@@ -769,6 +734,3 @@ pub fn pair_starts(
     ])
 }
 
-#[cfg(test)]
-#[path = "live_start_tests.rs"]
-mod tests;

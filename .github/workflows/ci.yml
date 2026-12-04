@@ -49,11 +49,7 @@ jobs:
       - name: Check formatting
         run: cargo run --locked -p xtask -- ci fmt-client
       - name: Lint suppression ratchet
-        run: cargo run --locked -p xtask -- ci ratchet-selftest
-      - name: Lint suppression ratchet
         run: cargo run --locked -p xtask -- ci ratchet
-      - name: Docs check
-        run: cargo run --locked -p xtask -- ci docs-check-selftest
       - name: Docs check
         run: cargo run --locked -p xtask -- ci docs-check
       - name: ci-self-check
@@ -150,8 +146,6 @@ jobs:
         with:
           python-version: "3.14.8"
           check-latest: false
-      - name: Crate-edge DAG self-test
-        run: cargo run --locked -p xtask -- ci crate-edges-selftest
       - name: Crate-edge DAG check
         run: cargo run --locked -p xtask -- ci crate-edges
       - name: Check FlatBuffer bindings

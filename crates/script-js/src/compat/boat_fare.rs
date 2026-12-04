@@ -2060,6 +2060,3 @@ fn interrupt_cause(cx: &Cx<'_>) -> &'static str {
     }
 }
 
-#[cfg(test)]
-#[path = "boat_fare_tests.rs"]
-mod tests;

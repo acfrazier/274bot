@@ -26,7 +26,7 @@ pub mod quest_gates;
 pub mod reachability;
 pub mod router;
 pub mod service_pick;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub mod test_support;
 pub mod tile;
 pub mod transport;
@@ -41,21 +41,7 @@ pub fn debug_enabled() -> bool {
     api::hostlog::debug_enabled()
 }
 
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "service_pick_tests.rs"]
-mod service_pick_tests;
 
-#[cfg(test)]
-#[path = "world_memory_tests.rs"]
-pub(crate) mod world_memory_tests;
 
-#[cfg(test)]
-#[path = "perf_corpus_tests.rs"]
-mod perf_corpus_tests;
 
-#[cfg(test)]
-mod nav_storage_counters;

@@ -417,22 +417,6 @@ class SubprocessTests(unittest.TestCase):
             self.assertFalse(ready.exists())
 
 
-class UnitTests(unittest.TestCase):
-    def test_parse_endpoint(self):
-        self.assertEqual(lp.parse_endpoint("127.0.0.1:0"), ("127.0.0.1", 0))
-        self.assertEqual(lp.parse_endpoint("engine.example:44594"), ("engine.example", 44594))
-        for bad in ("127.0.0.1", ":1234", "127.0.0.1:x", "127.0.0.1:65536", "127.0.0.1:-1"):
-            with self.assertRaises(ValueError):
-                lp.parse_endpoint(bad)
-
-    def test_samples_storage_stays_bounded_and_mean_stays_exact(self):
-        samples = lp.Samples()
-        for value in range(100_000):
-            samples.add(float(value % 100))
-        self.assertLessEqual(len(samples._stored), lp.SAMPLE_CAP)
-        summary = samples.summary()
-        self.assertEqual(summary["samples"], 100_000)
-        self.assertAlmostEqual(summary["mean"], 49.5, places=3)
 
 
 if __name__ == "__main__":

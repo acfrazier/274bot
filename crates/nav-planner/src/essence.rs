@@ -156,6 +156,3 @@ fn essence_return_anchor(wizard_npc: i32) -> Option<WorldTile> {
     }
 }
 
-#[cfg(test)]
-#[path = "essence_tests.rs"]
-mod tests;

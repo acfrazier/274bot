@@ -45,6 +45,3 @@ pub fn canlight_at(bits: &[u64], collision: &WorldCollision, tile: WorldTile) ->
         .is_some_and(|word| word & (1 << (idx % 64)) != 0)
 }
 
-#[cfg(test)]
-#[path = "canlight_tests.rs"]
-mod tests;

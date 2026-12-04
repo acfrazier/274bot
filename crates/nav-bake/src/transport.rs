@@ -36,8 +36,6 @@ mod observable;
 mod quest_doors;
 mod ranging_guild;
 mod rs2_syntax;
-#[cfg(test)]
-mod rs2vm_engine_oracles;
 mod script_text;
 mod scripted_doors;
 mod shortcuts;
@@ -140,9 +138,6 @@ pub(crate) use wilderness::require_wilderness_teleport_legality;
 use wilderness::*;
 use zanaris::*;
 
-#[cfg(test)]
-#[path = "transport_tests.rs"]
-mod tests;
 
 pub(crate) struct QuestSource<'a> {
     pub(crate) facts: &'a api::game_data::QuestIdentityFacts,

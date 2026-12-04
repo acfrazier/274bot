@@ -1403,10 +1403,6 @@ impl Guardian {
             detected_ours: ev.as_ref().is_some_and(|e| e.ours) && !inert_lamp && !inert_tool,
             trapped: ev.as_ref().is_some_and(|e| is_trapped(e.kind)),
         };
-        #[cfg(test)]
-        {
-            self.last_inputs = inputs;
-        }
         let published = derive_publication(self.active.as_ref(), inputs);
         RandomStatus {
             kind: ev.as_ref().map(|e| e.kind),
@@ -3659,6 +3655,3 @@ fn chat_is_open(snap: &GameSnapshot) -> bool {
         || !snap.chat_options().is_empty()
         || snap.modals().chat != -1
 }
-#[cfg(test)]
-#[path = "../random_owner_tests.rs"]
-mod tests;

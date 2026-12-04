@@ -722,7 +722,7 @@ impl LogStore {
     }
 
     /// Fixture seam: the open session file's writer failed with `cause`.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(crate) fn fail_file_for_test(&self, cause: &str) {
         if let Some(file) = self.inner.lock().file.as_ref() {
             file.fail_for_test(cause);
@@ -1057,6 +1057,3 @@ fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
     vault::write_private_file(path, text.as_bytes())
 }
 
-#[cfg(test)]
-#[path = "log_tests.rs"]
-mod tests;

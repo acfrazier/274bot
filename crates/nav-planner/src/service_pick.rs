@@ -1,13 +1,9 @@
 //! Shared access geometry and air/routed selection for service footprints.
 
-#[cfg(test)]
-use api::service_pick::{ServiceCandidate, ServicePick};
 use api::snapshot::WorldTile;
 
 use crate::collision::{WorldCollision, WALL_EAST, WALL_NORTH, WALL_SOUTH, WALL_WEST};
 use crate::named_banks::{AccessReach, Footprint};
-#[cfg(test)]
-use crate::router::{find_first_with_avoid_budgets, FirstRouteSearch, SearchEnv};
 use crate::router::{AvoidRect, FindOptions};
 
 /// World sides permitted for a service access tile. Bits run north, east,
@@ -292,70 +288,7 @@ pub(crate) fn air_rank(
     )
 }
 
-/// Select the air-nearest access over borrowed, prevalidated candidates.
-/// Ties preserve the bank rule: same level, footprint Chebyshev distance,
-/// access Chebyshev distance, then access x and z.
-///
-/// Test-only ordering oracle: the host always routes the complete domain.
-#[cfg(test)]
-pub(crate) fn nearest_service_air<'a>(
-    candidates: impl Iterator<Item = ServiceCandidate<'a>>,
-    from: WorldTile,
-) -> Option<ServicePick> {
-    let mut best = None;
-    let mut best_key = None;
-    for candidate in candidates {
-        let tile = candidate.tile;
-        for &access_tile in candidate.access {
-            let key = air_rank(from, tile, candidate.width, candidate.length, access_tile);
-            if best_key.is_none_or(|current| key < current) {
-                best_key = Some(key);
-                best = Some(ServicePick {
-                    index: candidate.index,
-                    access_tile,
-                });
-            }
-        }
-    }
-    best
-}
 
-/// Run one first-goal search over the complete target set, with teleports and
-/// bank fetching disabled. The owner decides candidate eligibility before
-/// constructing `targets`.
-///
-/// Test-only: the host submits [`routed_request`] to the cooperative job.
-#[cfg(test)]
-pub(crate) fn nearest_service_routed(
-    env: SearchEnv<'_, '_>,
-    from: WorldTile,
-    targets: &[WorldTile],
-    mut opts: FindOptions,
-    budgets: (usize, usize),
-) -> FirstRouteSearch {
-    let SearchEnv {
-        collision,
-        graph,
-        state,
-        avoid,
-    } = env;
-    opts.allow_teleports = false;
-    opts.allow_bank_fetch = false;
-    opts.prefer_target_order = true;
-    find_first_with_avoid_budgets(
-        SearchEnv {
-            collision,
-            graph,
-            state,
-            avoid,
-        },
-        from,
-        targets,
-        opts,
-        budgets.0,
-        budgets.1,
-    )
-}
 
 /// Build the cooperative request used by the host route job. Targets are
 /// supplied as one complete owned set; this helper never pages or copies it.

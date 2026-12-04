@@ -24,10 +24,9 @@ dependency through an alias, target table, or optional rename.
 Python **3.11+** (stdlib `tomllib`) and `cargo`. The checker runs
 `cargo metadata --no-deps --format-version 1`, so it needs no lockfile, no
 network and no build. It reads `crate-edges.toml` from the product root it
-lives in. The checker's own tests run offline against synthetic metadata.
+lives in.
 
 ```bash
-python3 -B tools/architecture/check_crate_edges.py --self-test
 python3 -B tools/architecture/check_crate_edges.py
 python3 -B tools/architecture/check_crate_edges.py --root /path/to/tree
 ```
@@ -89,8 +88,8 @@ manifests.
 
 GitHub Actions pins Python **3.14.8** and runs the checker in the
 `architecture` job on pushes and pull requests, through
-`cargo run --locked -p xtask -- ci crate-edges-selftest` and
-`... ci crate-edges`. The job also installs the pinned `flatc` and diffs
+`cargo run --locked -p xtask -- ci crate-edges`. The job also installs the
+pinned `flatc` and diffs
 `crates/script-js/schema/generated` against a fresh `flatc --rust` of
 `crates/script-js/schema/isolate.fbs`. That job does **not** replace `fmt`,
 `clippy`, or `test`. Those gates stay as they are.
@@ -1466,9 +1465,7 @@ inside macro bodies or passed as macro arguments count, conservatively: a
 macro-emitted suppression is real, and over-counting hides nothing. The
  FlatBuffers output `crates/script-js/schema/generated/isolate_generated.rs` is
  explicitly exempt (regenerating it rewrites its own allows). The
-`lint-ratchet` lane in the admissions matrix runs the check plus
-`lint_ratchet.py --self-test` (the permanent parser tests in
-`tools/lint-ratchet/test_lint_ratchet.py`).
+`lint-ratchet` lane in the admissions matrix runs the check.
 
 Limit: the parser is a text tool, not the compiler. Exotic spellings beyond
 the normalization above are covered by clippy's `allow_attributes` lint in

@@ -9171,7 +9171,7 @@ fn find_bounded_impl(
 /// Count actual kernel invocations in a request, including endpoint and
 /// diagnostic passes. Thread-local scope follows the route worker, not a
 /// process-wide counter affected by other bots. Production has no counter.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub fn count_kernel_searches<T>(work: impl FnOnce() -> T) -> (T, usize) {
     struct Restore(Option<usize>);
     impl Drop for Restore {
@@ -9186,7 +9186,7 @@ pub fn count_kernel_searches<T>(work: impl FnOnce() -> T) -> (T, usize) {
     (result, searches)
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 thread_local! {
     static KERNEL_SEARCHES: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
@@ -9211,7 +9211,7 @@ async fn search_kernel(
         relax,
         ..
     } = policy;
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     KERNEL_SEARCHES.with(|count| {
         if let Some(value) = count.get() {
             count.set(Some(value + 1));
@@ -10100,6 +10100,3 @@ fn walk_ticks(tiles: &[WorldTile], model: CostModel) -> f64 {
 mod grid;
 pub use grid::{find_on_grid, GridLeg, GridRoute, NoPath};
 
-#[cfg(test)]
-#[path = "router_tests.rs"]
-mod tests;

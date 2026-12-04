@@ -994,7 +994,7 @@ fn state_rows(
 impl TransportGraphBuilder {
     /// Assemble an in-memory state graph. The on-disk pack path builds the
     /// same rows from requirement subjects and edge attributes.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn build_with_state(mut self, tables: StateTables) -> Option<TransportGraph> {
         state_rows(&self.edges, &tables)?;
         self.state = Some(tables);
@@ -1330,21 +1330,3 @@ impl GraphCounts for TransportGraphBuilder {
 // Tests build graphs through the mutable baker form and pass them straight to
 // planner entry points. Deref coercion keeps those call sites focused on the
 // behavior under test; the compact graph is rebuilt on demand.
-#[cfg(test)]
-impl std::ops::Deref for TransportGraphBuilder {
-    type Target = TransportGraph;
-
-    fn deref(&self) -> &Self::Target {
-        let mut graph = self.clone().build();
-        let entries = self
-            .at
-            .iter()
-            .flat_map(|(tile, rows)| {
-                rows.iter()
-                    .map(move |&index| (*tile, u32::try_from(index).unwrap_or(u32::MAX)))
-            })
-            .collect();
-        graph.at = TakeoffIndex::from_entries(entries);
-        Box::leak(Box::new(graph))
-    }
-}

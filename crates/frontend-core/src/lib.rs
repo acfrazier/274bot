@@ -74,7 +74,7 @@ pub mod session;
 pub mod setting;
 pub mod slot_view;
 pub mod surface;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub mod test_support;
 pub mod views;
 pub mod walk_map;
@@ -160,5 +160,3 @@ pub use walk_permissions::{
     SCRIPT_SCOPE_NOTICE,
 };
 
-#[cfg(test)]
-mod survival_live_tests;

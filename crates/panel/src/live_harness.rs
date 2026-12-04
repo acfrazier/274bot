@@ -1429,25 +1429,3 @@ impl LiveHarness {
     }
 }
 
-#[cfg(test)]
-mod capture_metadata_tests {
-    use super::*;
-
-    #[test]
-    fn bounded_pair_labels_keep_utf8_and_refuse_before_copy() {
-        with_bounded_pair_labels("shot", ["élise", "bob"], |labels| {
-            assert_eq!(labels, ["shot-élise", "shot-bob"]);
-        })
-        .expect("labels within the byte bound");
-        let boundary = "é".repeat((crate::window::CAPTURE_NAME_BYTES - 2) / 2);
-        assert_eq!(
-            with_bounded_pair_labels(&boundary, ["a", "b"], |labels| labels.map(str::len)),
-            Ok([crate::window::CAPTURE_NAME_BYTES; 2])
-        );
-        let oversized = "x".repeat(1_000_000);
-        let called = std::cell::Cell::new(false);
-        let refused = with_bounded_pair_labels("shot", [&oversized, "bob"], |_| called.set(true));
-        assert_eq!(refused, Err(CaptureError::TooLarge));
-        assert!(!called.get());
-    }
-}

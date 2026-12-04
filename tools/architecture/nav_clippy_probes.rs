@@ -57,5 +57,3 @@ pub fn external_associated_const_read() {
 pub use r#client::io::client_prot::ClientProt as RawPlannerClientProt;
 
 // probe: E5
-#[cfg(test)]
-pub extern crate client as c;

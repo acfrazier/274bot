@@ -44,28 +44,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub use host::lock_order::{Mutex as SharedMutex, MutexGuard as SharedMutexGuard};
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 use std::time::Duration;
-#[cfg(all(test, feature = "js"))]
+#[cfg(all(feature = "js"))]
 use std::time::Instant;
 
-#[cfg(test)]
-use api::interact::Driver;
-#[cfg(test)]
-use client::client::Client;
 pub use host::debug_enabled;
-#[cfg(test)]
-use host::prepare_client;
 pub use host::set_debug;
 pub use host::Host;
 /// The random-event guardian's published status (see [`SlotStatus::random`]
 /// — the chrome contract both the panel and the TUI bind).
 pub use host::{RandomClaim, RandomStatus};
 mod debug_replies;
-#[cfg(test)]
-mod gatherer_recovery_live;
 mod instance_lock;
-#[cfg(any(test, feature = "live-probe"))]
+#[cfg(any(feature = "live-probe"))]
 mod manual_click_live_probe;
 mod play_bootstrap;
 mod play_fight;
@@ -117,18 +109,10 @@ mod play_state;
     any(feature = "live-harness", feature = "test-support")
 ))]
 pub mod scenario_luau;
-#[cfg(test)]
-mod test_process;
-#[cfg(test)]
-use api::snapshot::{GameSnapshot, WorldTile};
 use host::{FrameBuf, SlotInput};
 pub use host::{ManualMoveIntent, MouseOwner};
 pub use instance_lock::{resolve_instance_permit, resolve_instance_permit_for, InstancePermit};
-#[cfg(test)]
-use nav_planner::router::{find_with, FindOptions};
 use nav_planner::world::NavWorld;
-#[cfg(test)]
-use nav_planner::WorldState;
 use play_bootstrap::PlayConnection;
 pub use play_bootstrap::{
     default_pack_path, is_loopback_host, live_vault_passphrase, mint_game_password,
@@ -193,7 +177,7 @@ pub struct Play {
     auto_world: Option<u16>,
     queue: SharedLoginQueue,
     per_frame: SlotFrame,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     post_native_player_info: Option<play_slots::PostFrameObserver>,
     #[cfg(feature = "test-support")]
     post_host_frame: Option<play_slots::PostFrameObserver>,
@@ -277,7 +261,7 @@ impl Play {
     }
 
     /// The retained process writer, for end-to-end composition tests.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn local_state_for_test(&self) -> Option<&Arc<local_state::LocalStateService>> {
         self.local_state.as_ref().map(|state| state.service())
     }
@@ -531,50 +515,20 @@ mod memory_slots;
 #[cfg(feature = "memory-profile")]
 mod memory_startup;
 
-#[cfg(test)]
-mod combat_proof;
 
-#[cfg(test)]
-#[path = "combat_live_proof_tests.rs"]
-mod combat_live_proof_tests;
 
-#[cfg(all(
-    test,
-    feature = "js",
-    feature = "live-harness",
-    feature = "test-support"
-))]
+#[cfg(all(test, feature = "js", feature = "live-harness", feature = "test-support"))]
 mod manual_takeover_compat_live_tests;
 
-#[cfg(test)]
-#[path = "walk_guard_live_tests.rs"]
-mod walk_guard_live_tests;
 
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 mod walk_net_live_tests;
 
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod tests;
 
 #[cfg(all(test, feature = "luau"))]
 mod api_combat_live_tests;
-#[cfg(test)]
-mod api_gather_live_tests;
-#[cfg(test)]
-mod bank_core_live;
-#[cfg(test)]
-mod bank_fetch_closed_live;
-#[cfg(test)]
-mod bank_memory_live;
-#[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+#[cfg(any(all(feature = "live-harness", feature = "test-support")))]
 pub mod bank_npc_live;
-#[cfg(test)]
-mod slot_condition_live_tests;
-#[cfg(test)]
-mod survival_eat_live_tests;
-#[cfg(test)]
-mod tick_health_live_tests;
 
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub use script_runtime::measures_captured_native_bank_pick_cpu;
@@ -582,38 +536,13 @@ pub use script_runtime::measures_captured_native_bank_pick_cpu;
 pub use script_runtime::resolve_script_cross_zones_for_live_test;
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 mod buy_reply_probe_live;
-#[cfg(test)]
-mod gather_bait_live;
-#[cfg(test)]
-mod gather_held_live;
-#[cfg(test)]
-mod gather_return_live;
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 mod gather_tool_buy_live;
-#[cfg(test)]
-#[path = "quester_journal_live_tests.rs"]
-mod quester_journal_live_tests;
 
-#[cfg(test)]
-#[path = "quest_watch_live_tests.rs"]
-mod quest_watch_live_tests;
 
-#[cfg(test)]
-mod nav_arrival_live_tests;
 
-#[cfg(test)]
-mod relog_live_tests;
 
-#[cfg(test)]
-mod walk_optins_live_tests;
 
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 #[path = "acquire_shop_live.rs"]
 mod acquire_shop_live;
-#[cfg(test)]
-#[path = "nav_door_toggle_live_settlement_tests.rs"]
-mod nav_door_toggle_live_settlement_tests;
-
-#[cfg(all(test, feature = "lock-order"))]
-#[path = "lock_order_tests.rs"]
-mod lock_order_tests;

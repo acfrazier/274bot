@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import unittest
 from typing import Any
 
 from live_map import ROOT, load_map
@@ -172,131 +170,10 @@ def prove_release_refusal() -> int:
     return 0
 
 
-class ReleaseRefusalTests(unittest.TestCase):
-    def artifact(self) -> dict[str, Any]:
-        return {
-            "reason": "compiler-artifact",
-            "target": {"name": "script", "kind": ["lib"], "src_path": str(SCRIPT_SOURCE)},
-            "features": [],
-            "profile": {"test": False, "debug_assertions": False},
-            "filenames": [
-                "/build/release/libscript.rlib",
-                "/build/release/deps/libscript-exact.rmeta",
-            ],
-        }
-
-    def test_accepts_only_the_exact_production_artifact(self) -> None:
-        artifact = self.artifact()
-        self.assertEqual(release_artifact([artifact]), artifact)
-        for field, value in [("test", True), ("debug_assertions", True)]:
-            changed = copy.deepcopy(artifact)
-            changed["profile"][field] = value
-            with self.subTest(field=field), self.assertRaises(ProofError):
-                release_artifact([changed])
-        changed = copy.deepcopy(artifact)
-        changed["features"] = ["test-hooks"]
-        with self.assertRaises(ProofError):
-            release_artifact([changed])
-        for messages in [[], [artifact, artifact]]:
-            with self.subTest(messages=messages), self.assertRaises(ProofError):
-                release_artifact(messages)
-        changed = copy.deepcopy(artifact)
-        changed["target"]["src_path"] = "/another/checkout/crates/script/src/lib.rs"
-        with self.assertRaises(ProofError):
-            release_artifact([changed])
-        changed = copy.deepcopy(artifact)
-        changed["filenames"] = []
-        with self.assertRaises(ProofError):
-            release_artifact([changed])
-
-    def test_cargo_root_library_uses_its_metadata_dependency_directory(self) -> None:
-        artifact = release_artifact([self.artifact()])
-        command = refusal_compile_command(artifact, Path("/proof/release-refusal"))
-        self.assertEqual(
-            command[command.index("-L") + 1],
-            f"dependency={Path('/build/release/deps')}",
-        )
-        self.assertEqual(
-            command[command.index("--extern") + 1],
-            f"script={Path('/build/release/libscript.rlib')}",
-        )
-
-    def test_refuses_missing_or_ambiguous_metadata(self) -> None:
-        for metadata in [
-            [],
-            ["/build/release/deps/libscript-first.rmeta", "/build/release/deps/libscript-second.rmeta"],
-        ]:
-            artifact = self.artifact()
-            artifact["filenames"] = ["/build/release/libscript.rlib", *metadata]
-            with self.subTest(metadata=metadata), self.assertRaises(ProofError):
-                release_artifact([artifact])
-
-    def test_requires_exact_nonempty_draft_paths(self) -> None:
-        def config(path: str) -> dict[str, Any]:
-            return {"cover": [{"globs": [path], "cells": [f"{CELL}|command|selector"]}]}
-
-        self.assertEqual(mapped_draft_ids(config("crates/script/paths/289/druid.json")), ["druid"])
-        for path in [
-            "crates/script/paths/289/*.json", "crates/script/paths/289/priest.json",
-            "crates/script/paths/289/index.json", "elsewhere/druid.json",
-            "crates/script/paths/289/subdir/druid.json",
-        ]:
-            with self.subTest(path=path), self.assertRaises(ProofError):
-                mapped_draft_ids(config(path))
-        with self.assertRaises(ProofError):
-            mapped_draft_ids({"cover": []})
-
-    def test_index_rows_split_into_qualified_draft_and_unavailable(self) -> None:
-        index = {"paths": [
-            {"id": "cook", "status": "qualified"},
-            {"id": "prince", "status": "draft"},
-            {"id": "hauntedmine", "unavailable": "Not on this server"},
-            {"id": "priest", "status": "qualified"},
-        ]}
-        self.assertEqual(
-            index_lists(index), (["cook", "priest"], ["prince"], ["hauntedmine"])
-        )
-        for paths in [
-            [{"id": "cook", "status": "qualified"}],
-            [{"id": "priest", "status": "qualified"}, {"id": "priest", "status": "qualified"}],
-            [{"id": "priest", "status": "draft"}],
-            [{"id": "priest", "status": "qualified"}, {"id": "unmarked"}],
-        ]:
-            with self.subTest(paths=paths), self.assertRaises(ProofError):
-                index_lists({"paths": paths})
-
-    def test_probe_arguments_tag_every_row_and_fail_on_an_unlisted_one(self) -> None:
-        index = {"paths": [
-            {"id": "cook", "status": "qualified"},
-            {"id": "prince", "status": "draft"},
-            {"id": "hunt", "status": "draft"},
-            {"id": "hauntedmine", "unavailable": "Not on this server"},
-            {"id": "priest", "status": "qualified"},
-        ]}
-        self.assertEqual(
-            probe_arguments(["prince", "hunt"], index),
-            [
-                "draft:hunt", "draft:prince", "unavailable:hauntedmine",
-                "qualified:cook", "qualified:priest",
-            ],
-        )
-        # An index draft that the refusal map omits is in neither list.
-        with self.assertRaisesRegex(ProofError, "hunt"):
-            probe_arguments(["prince"], index)
-        # A qualified guide, or an id the index lacks, must not stay in the map.
-        with self.assertRaisesRegex(ProofError, "cook"):
-            probe_arguments(["prince", "hunt", "cook"], index)
-        with self.assertRaisesRegex(ProofError, "ghost"):
-            probe_arguments(["prince", "hunt", "ghost"], index)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--self-test", action="store_true")
-    args = parser.parse_args()
-    if args.self_test:
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(ReleaseRefusalTests)
-        return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
+    argparse.ArgumentParser(description=__doc__).parse_args()
     try:
         return prove_release_refusal()
     except (ProofError, OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -339,12 +339,9 @@ wheels, answers, riddles and confirmation messages from the selected content.
 reveal range, placement radius and lifetime. Neither extractor substitutes
 another revision's facts when the selected content does not prove them.
 
-Run the extractor tests with the generation checks:
+To check combination locks against the selected content, set
+`GAME_DATA_274_CONTENT` or `GAME_DATA_289_CONTENT` and run:
 
 ```bash
-bun tools/game-data/server-ordered.test.ts
-bun tools/game-data/npc-transforms.test.ts
-bun tools/game-data/loc-names.test.ts
 bun tools/game-data/combination-locks.test.ts
-bun tools/game-data/extractors/direction-seek.test.ts
 ```

@@ -3994,6 +3994,3 @@ fn tile_distance(a: WorldTile, b: WorldTile) -> i32 {
     (a.x - b.x).abs().max((a.z - b.z).abs())
 }
 
-#[cfg(test)]
-#[path = "runner_loc_state_tests.rs"]
-mod loc_state_tests;

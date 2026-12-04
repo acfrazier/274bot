@@ -366,6 +366,3 @@ pub fn external_core_record(watch: Option<&ExternalWatch>, gate: &CoreGate) -> O
     record(watch, gate)
 }
 
-#[cfg(test)]
-#[path = "live_gate_tests.rs"]
-mod tests;

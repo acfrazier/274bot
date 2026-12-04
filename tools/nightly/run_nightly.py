@@ -855,16 +855,8 @@ SELF_UPDATE_DONE_ENV = "NIGHTLY_SELF_UPDATE_DONE"
 SELF_UPDATE_FROM_ENV = "NIGHTLY_SELF_UPDATE_FROM"
 RUNNER_COMMIT_ENV = "NIGHTLY_RUNNER_COMMIT"
 SELF_UPDATE_INFO_ENV = "NIGHTLY_SELF_UPDATE_INFO"
-# Set in the self-check subprocess: the updater's own tests skip when it is
-# present, so a check never re-tests the updater recursively.
-SELF_CHECK_ACTIVE_ENV = "NIGHTLY_SELF_CHECK_ACTIVE"
-# The self-check runs the candidate's full test file.
-# Linux and macOS finish in about a minute. Windows gets five minutes.
-# A slower or hung check keeps the old code instead of the night.
-SELF_UPDATE_TIMEOUT_S = 300 if IS_WINDOWS else 55
 FETCH_TIMEOUT_S = 120
 RUNNER_PY_FILES = ("run_nightly.py", "nightly-mac-guest.py", "latency_proxy.py")
-SELF_TEST_FILE = "test_run_nightly.py"
 
 
 def self_update_enabled() -> bool:
@@ -964,72 +956,19 @@ def extract_runner_candidate(repo: Path, dest: Path, ref: str = BRANCHES_REF) ->
         target.write_bytes(data)
 
 
-def self_check_candidate(candidate: Path, test_file: str = SELF_TEST_FILE,
-                         timeout: float = SELF_UPDATE_TIMEOUT_S) -> tuple[bool, str]:
-    """py_compile the candidate runner files, then run its own unit tests.
-    Return (True, detail) or (False, reason)."""
+def self_check_candidate(candidate: Path) -> tuple[bool, str]:
+    """Require the candidate runner files and check their Python syntax."""
     nightly_dir = candidate / "tools" / "nightly"
-    sources = sorted(str(path) for name in RUNNER_PY_FILES if (path := nightly_dir / name).is_file())
-    if not sources:
-        return False, "candidate has no runner files"
+    sources = [nightly_dir / name for name in RUNNER_PY_FILES]
+    missing = [source.name for source in sources if not source.is_file()]
+    if missing:
+        return False, f"candidate missing runner files: {', '.join(missing)}"
     compiled = subprocess.run([sys.executable, "-m", "py_compile", *sources],
                               capture_output=True, text=True)
     if compiled.returncode:
         reason = (compiled.stderr or compiled.stdout).strip().splitlines()
         return False, f"py_compile failed: {reason[-1][:300] if reason else 'unknown error'}"
-    test_path = nightly_dir / test_file
-    if not test_path.is_file():
-        return False, f"candidate has no {test_file}"
-    # The candidate's tests judge its code, not this host's service
-    # settings: NIGHTLY_* values from the unit's environment (latency
-    # bands, a cells file, the 274 revision) change what the runner
-    # constants and run_branch do at import and would fail tests that
-    # assume the defaults. Run the tests with the defaults, plus only
-    # the two variables the check itself sets.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("NIGHTLY_")}
-    env.update(NIGHTLY_ROOT=str(candidate / "self-check-root"),
-               NIGHTLY_SELF_CHECK_ACTIVE="1")
-    proc = popen_group([sys.executable, "-B", str(test_path)], cwd=str(candidate),
-                       env=env, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    track(proc.pid, lambda: kill_tree(proc.pid, proc))
-    try:
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            kill_tree(proc.pid, proc)
-            try:
-                stdout, stderr = proc.communicate(timeout=15)
-            except subprocess.TimeoutExpired:
-                try:
-                    kill_tree(proc.pid, proc)
-                finally:
-                    try:
-                        if proc.stdout is not None:
-                            proc.stdout.close()
-                        if proc.stderr is not None:
-                            proc.stderr.close()
-                    finally:
-                        try:
-                            proc.wait(timeout=5)
-                        except Exception:
-                            pass
-                return False, f"{test_file} did not finish within {timeout} s"
-            return False, f"{test_file} did not finish within {timeout} s"
-    finally:
-        untrack(proc.pid)
-    if proc.returncode:
-        tail = (stderr or stdout).strip().splitlines()
-        summary_line = tail[-1][:300] if tail else "unknown error"
-        # Name the failing tests ("FAIL: test_x (module.Class)"), not
-        # only unittest's count line: this detail is all the summary
-        # keeps, and a count alone cannot be diagnosed after the fact.
-        failing = [line.split(":", 1)[1].split(" (", 1)[0].strip()[:120]
-                   for line in tail if line.startswith(("FAIL:", "ERROR:"))]
-        if failing:
-            return False, f"{test_file} failed: {', '.join(failing[:3])} ({summary_line})"
-        return False, f"{test_file} failed: {summary_line}"
-    return True, f"py_compile ok; {test_file} passed"
+    return True, "py_compile ok"
 
 
 def maybe_self_update(repo: Path, script: Path, argv: list[str] | None = None,

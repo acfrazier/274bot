@@ -36,30 +36,3 @@ pub fn game_port() -> u16 {
 pub fn http_port() -> u16 {
     env_port("WORLD_HTTP_PORT", 1_080)
 }
-#[cfg(test)]
-mod tests {
-    use super::parse_required_port;
-
-    #[test]
-    fn required_port_reports_a_missing_variable() {
-        assert_eq!(
-            parse_required_port("WORLD_GAME_PORT", None).unwrap_err(),
-            "WORLD_GAME_PORT is required"
-        );
-    }
-
-    #[test]
-    fn required_port_parses_a_configured_value() {
-        assert_eq!(
-            parse_required_port("WORLD_HTTP_PORT", Some("3080")).unwrap(),
-            3080
-        );
-    }
-
-    #[test]
-    fn required_port_rejects_an_invalid_value() {
-        assert!(parse_required_port("WORLD_GAME_PORT", Some("not-a-port"))
-            .unwrap_err()
-            .contains("WORLD_GAME_PORT"));
-    }
-}

@@ -18,7 +18,7 @@ use api::snapshot::SnapshotView;
 use api::{DetectedRandom, RandomClaim, WorldTile};
 
 /// Minimal revision-289 data for synthetic slot tests that do not read game facts.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(any(feature = "test-hooks"))]
 pub fn minimal_selected_data_for_test() -> Arc<SelectedGameData> {
     static SELECTED: LazyLock<Arc<SelectedGameData>> = LazyLock::new(|| {
         let selected = serde_json::from_str(
@@ -31,7 +31,7 @@ pub fn minimal_selected_data_for_test() -> Arc<SelectedGameData> {
 }
 
 /// Check the generated source for a real revision-data test before loading it.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(any(feature = "test-hooks"))]
 pub fn has_local_game_data_for_test(revision: ClientRevision) -> bool {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../api/data/game-data")
@@ -55,7 +55,7 @@ pub fn has_local_game_data_for_test(revision: ClientRevision) -> bool {
     }
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(any(feature = "test-hooks"))]
 #[macro_export]
 macro_rules! require_local_game_data_for_test {
     ($revision:expr) => {
@@ -255,10 +255,10 @@ pub trait WalkDangerQuery {
 }
 
 /// Test fixtures with no host danger policy explicitly allow every access tile.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(any(feature = "test-hooks"))]
 pub struct AllowWalkDanger;
 
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(any(feature = "test-hooks"))]
 impl WalkDangerQuery for AllowWalkDanger {
     fn check(
         &self,
@@ -341,13 +341,13 @@ impl PreparedConfig {
     }
 
     /// Prepare settings for the fixed card installed by `SlotScript::start_test_script`.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn for_test_script(revision: u64, bag: Arc<SettingsBag>) -> Arc<Self> {
         Self::new(CompiledId("test"), 1, revision, bag, ())
     }
 
     /// Preserve card metadata while testing a factory's prepared-value type check.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn for_test_card<T: Send + Sync + 'static>(
         card: CompiledId,
         schema: u16,
@@ -744,7 +744,7 @@ pub struct HostFrame<'a> {
 
 impl<'a> HostFrame<'a> {
     /// Test-only constructor that borrows the fixture's existing host frame.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn for_test(
         here: Option<(i32, i32, i32)>,
         snapshot: Option<&'a api::snapshot::GameSnapshot>,
@@ -760,7 +760,7 @@ impl<'a> HostFrame<'a> {
     }
 
     /// Test-only replacement of the fixture's optional observed snapshot.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn set_test_snapshot(&mut self, snapshot: Option<&'a api::snapshot::GameSnapshot>) {
         self.snapshot = snapshot;
     }
@@ -787,7 +787,7 @@ impl<'a> HostFrame<'a> {
 }
 
 /// Test-only native tick over the fixture's existing frame, ledger and output.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(any(feature = "test-hooks"))]
 pub fn with_test_tick<R>(
     frame: HostFrame<'_>,
     evidence: EvidenceStamp,
@@ -1884,8 +1884,6 @@ mod walk_recovery {
     use std::sync::Arc;
     use std::task::Poll;
 
-    #[cfg(test)]
-    mod tests;
 
     /// One observation edge used to correlate a receipt or retry.
     #[derive(Clone, Copy)]

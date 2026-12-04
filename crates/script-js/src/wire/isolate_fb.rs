@@ -274,8 +274,6 @@ mod seat_decode;
 mod snapshot_decode;
 mod snapshot_encode;
 mod snapshot_offsets;
-#[cfg(test)]
-pub(crate) mod tests;
 
 use self::bank_wire_decode::*;
 pub use self::batch_encode::*;

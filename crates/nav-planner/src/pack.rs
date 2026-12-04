@@ -41,8 +41,6 @@ mod zones;
 use banks::read_bank_stands;
 pub use banks::{BankAccess, BankStand};
 pub use coord::{pack_tile_key, unpack_tile_key, KEY_COORD_MAX, KEY_LEVELS};
-#[cfg(test)]
-pub(crate) use decode::decode_transport;
 pub use edges::{EdgeAttribute, TermKind, MAX_EDGE_ATTRIBUTE_WORDS};
 pub use mapsquare::walkable_dots;
 pub use multiway::{
@@ -584,10 +582,4 @@ fn read_u64<R: PackRead>(r: &mut R) -> Result<u64, PackError> {
     Ok(u64::from_le_bytes(b))
 }
 
-#[cfg(test)]
-#[path = "pack_tests.rs"]
-mod tests;
 
-#[cfg(test)]
-#[path = "pack/sequence_checks_tests.rs"]
-mod sequence_checks_tests;

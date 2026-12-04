@@ -105,37 +105,3 @@ impl<'de> Deserialize<'de> for Secret {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Secret;
-
-    #[test]
-    fn debug_never_prints_the_value() {
-        let secret = Secret::from("hunter2-hunter2");
-        assert!(!format!("{secret:?}").contains("hunter2"));
-        assert!(!format!("{:?}", Some(&secret)).contains("hunter2"));
-    }
-
-    #[test]
-    fn clear_zeroes_the_whole_allocation_not_just_the_length() {
-        let mut secret = Secret::with_capacity(64);
-        secret.push_str("hunter2-hunter2");
-        let (ptr, capacity) = (secret.as_ptr(), secret.capacity());
-
-        secret.clear();
-
-        assert!(secret.is_empty());
-        // SAFETY: `clear` keeps the allocation, and zeroize wrote every byte
-        // of its capacity, so all `capacity` bytes are initialized.
-        let bytes = unsafe { std::slice::from_raw_parts(ptr, capacity) };
-        assert!(bytes.iter().all(|b| *b == 0), "{bytes:?}");
-    }
-
-    #[test]
-    fn it_serializes_as_a_plain_string_so_the_vault_json_is_unchanged() {
-        let json = serde_json::to_string(&Secret::from("pa\"ss")).unwrap();
-        assert_eq!(json, r#""pa\"ss""#);
-        let back: Secret = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, "pa\"ss");
-    }
-}

@@ -431,11 +431,8 @@ and `summary.md` has one `Branch list:` line. The Mac status file records
 At the start of a night, before it reads the branch list, the runner updates
 its own checkout of `tools/nightly/` to `origin/dev` and re-executes itself.
 Before switching, it extracts the candidate `tools/nightly/` to a temporary
-directory and runs a self-check: `python3 -m py_compile` of the runner files
-(`run_nightly.py`, `nightly-mac-guest.py`, `latency_proxy.py`) plus the
-runner's own unit tests (`test_run_nightly.py` on Linux and Windows,
-`test_nightly_mac_guest.py` on the Mac controller). The checks allow 55 seconds
-on Linux and macOS and five minutes on Windows.
+directory and checks the syntax of `run_nightly.py`, `nightly-mac-guest.py`
+and `latency_proxy.py` with `python3 -m py_compile`.
 When the self-check fails, or the fetch fails, the runner keeps running the
 old code and says so in the summary. Only the runner checkout is ever touched
 (`git -C <runner> ...` plus the temporary candidate); trees, engines,
@@ -459,14 +456,6 @@ Each run's `summary.json` records `self_update` (`status` one of
 the `from`/`to` commits, and a `detail`), and `summary.md` has one
 `Runner self-update:` line. The Mac status file records `self_update=` and
 `self_update_detail=`.
-
-The self-check runs the candidate's full unit-test file with the updater's own
-tests skipped (guard `NIGHTLY_SELF_CHECK_ACTIVE`), so a check never re-tests
-the updater recursively. It also runs it without the unit's `NIGHTLY_*`
-settings (latency bands, cells file, revision and the like): the tests judge
-the candidate's code under the runner defaults, not under one host's
-configuration. A failed check names the failing tests in its `detail`, not
-only the unittest count line.
 
 Manual refresh is only a fallback for a checkout without the opt-in:
 `git -C <runner> fetch origin && git -C <runner> checkout --force origin/dev`
@@ -1059,10 +1048,8 @@ Enable it on malbec (orchestrator only, never during a run):
    Read `measured` in each `latency.json`. The p50 values must sit within
    10 ms of 75 ms.
 
-Tests use Python 3.10+ (`/opt/homebrew/bin/python3` on Merlot):
-`python3 -B tools/nightly/test_latency_proxy.py` for the proxy,
-`python3 -B tools/nightly/test_run_nightly.py` for the runner and launcher,
-and `python3 -B tools/nightly/test_nightly_mac_guest.py` for the Tart controller.
+Run the proxy integration tests with
+`python3 -B tools/nightly/test_latency_proxy.py` (Python 3.10 or later).
 
 ## Windows nightly
 

@@ -251,92 +251,9 @@ pub struct TuiSession {
     _quester_paths_test_guard: seam::QuesterPathsTestGuard,
 }
 
-#[cfg(test)]
-pub(crate) mod seam {
-    static QUESTER_PATHS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    std::thread_local! {
-        static QUESTER_PATHS_TEST_LOCK_DEPTH: std::cell::Cell<usize> =
-            const { std::cell::Cell::new(0) };
-        static QUESTER_PATHS_TEST_MUTEX_GUARD: std::cell::RefCell<
-            Option<std::sync::MutexGuard<'static, ()>>,
-        > = const { std::cell::RefCell::new(None) };
-    }
-
-    pub(crate) struct QuesterPathsTestGuard {
-        _not_send: std::marker::PhantomData<std::rc::Rc<()>>,
-    }
-
-    impl Drop for QuesterPathsTestGuard {
-        fn drop(&mut self) {
-            let last_guard = QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| {
-                let next = depth
-                    .get()
-                    .checked_sub(1)
-                    .expect("the Quester test lock depth is positive");
-                depth.set(next);
-                next == 0
-            });
-            if last_guard {
-                QUESTER_PATHS_TEST_MUTEX_GUARD.with(|slot| {
-                    let guard = slot.borrow_mut().take();
-                    debug_assert!(guard.is_some());
-                    drop(guard);
-                });
-            }
-        }
-    }
-
-    /// Isolated stores do not isolate the process-global Quester registry, so
-    /// test sessions hold this lock for their lifetime. Helpers may acquire it
-    /// while a session owns it, so the per-thread guard is reentrant.
-    pub(crate) fn lock_quester_paths_test_state() -> QuesterPathsTestGuard {
-        let nested = QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| depth.get() != 0);
-        if !nested {
-            let guard = QUESTER_PATHS_TEST_LOCK
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            QUESTER_PATHS_TEST_MUTEX_GUARD.with(|slot| {
-                assert!(slot.borrow().is_none());
-                *slot.borrow_mut() = Some(guard);
-            });
-        }
-        QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| {
-            depth.set(
-                depth
-                    .get()
-                    .checked_add(1)
-                    .expect("the Quester test lock depth fits in usize"),
-            );
-        });
-        QuesterPathsTestGuard {
-            _not_send: std::marker::PhantomData,
-        }
-    }
-}
 
 impl TuiSession {
-    /// A session bound to the prepared host `template`.
-    #[cfg(test)]
-    fn new_bound(template: Arc<host_play::SharedClientTemplate>) -> Self {
-        let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
-        launcher.install_template(frontend_core::launch::ProfileTemplate::from_host(template));
-        Self::test_session(launcher)
-    }
 
-    #[cfg(test)]
-    fn test_session(launcher: frontend_core::launch::ProfileLauncher) -> Self {
-        let session = Self::with_launcher(launcher, frontend_core::launch::InstancePermit::skip());
-        #[cfg(feature = "js")]
-        session
-            .core
-            .local_state_for_test()
-            .unwrap()
-            .operator_script_settings()
-            .wait_ready(std::time::Duration::from_secs(5))
-            .unwrap();
-        session
-    }
 
     #[cfg(test)]
     fn with_launcher(
@@ -1180,10 +1097,4 @@ fn map_bundle(profile: &frontend_core::launch::ProfileArgs, out: &Path) -> ExitC
     }
 }
 
-#[cfg(test)]
-#[path = "manual_click_live_tests.rs"]
-mod manual_click_live_tests;
 
-#[cfg(test)]
-#[path = "tutorial_skip_live_tests.rs"]
-mod tutorial_skip_live_tests;

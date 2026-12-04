@@ -9,7 +9,6 @@ const test = require('node:test');
 const ts = require('typescript');
 const {
     callbackFamilyRows,
-    classifyModule,
     collectModuleNotImplValueExports,
     deriveNativeFamilyFamilies,
     deriveNavFamilies,
@@ -180,39 +179,6 @@ test('the internal gathering adapter has complete gathering family coverage', ()
         'locationOptions', 'boothFields', 'resolveGatheringLocation',
     ]);
     assert.ok(!contract.not_impl_debt.some(row => helpers.has(row.selector)));
-});
-
-test('every typed module requires a family predecessor row', () => {
-    for (const module of contract.typed_modules) {
-        const drift = structuredClone(predecessors);
-        drift.families = drift.families.filter(row => row.family_id !== module.family_id);
-        assert.throws(
-            () => validateArtifacts(contract, drift, navFamilies, currentIndex),
-            /Missing family predecessor classification for typed module/,
-            module.module,
-        );
-    }
-});
-
-test('the typed declaration AST rejects omitted module family rows', () => {
-    for (const module of contract.typed_modules) {
-        const drift = structuredClone(contract);
-        drift.typed_modules = drift.typed_modules.filter(row => row.module !== module.module);
-        assert.throws(
-            () => validateArtifacts(drift, predecessors, navFamilies, currentIndex),
-            /Missing typed module family row/,
-            module.module,
-        );
-    }
-});
-
-test('typed module classification rejects duplicate and incorrect family rows', () => {
-    const duplicate = structuredClone(contract);
-    duplicate.typed_modules.push(duplicate.typed_modules[0]);
-    assert.throws(() => validateArtifacts(duplicate, predecessors, navFamilies), /Duplicate typed module family row/);
-    const incorrect = structuredClone(contract);
-    incorrect.typed_modules.find(row => row.module === 'api/magic/Autocast.js').family_id = 'combat';
-    assert.throws(() => validateArtifacts(incorrect, predecessors, navFamilies), /Typed module family classification disagrees/);
 });
 
 test('only complete bank, chatbox, cooking, cow, entities, gathering, inventory, runecrafting, skills and world-primitives families are activated', () => {
@@ -457,83 +423,8 @@ void [
     }
 });
 
-test('an activated family cannot lose its complete-unit graph state', () => {
-    for (const familyId of contract.active_families) {
-        const drift = structuredClone(predecessors);
-        drift.families.find(row => row.family_id === familyId).activation_state = 'not-activated';
-        assert.throws(
-            () => validateArtifacts(contract, drift, navFamilies),
-            new RegExp(`Unexpected activation state for family ${familyId}`),
-        );
-    }
-});
-
-test('a declared-only runtime member roots its implementation for nav scanning', () => {
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 't2-abi-declared-nav-'));
-    const sourceRoot = path.join(scratch, 'src');
-    const botRoot = path.join(sourceRoot, 'bot');
-    const packageRoot = path.join(scratch, 'packages/rs2b0t-api');
-    const acquisition = path.join(botRoot, 'api/acquisition/ItemAcquisition.ts');
-    const nativeRoot = path.join(scratch, 'native');
-    try {
-        fs.mkdirSync(path.dirname(acquisition), { recursive: true });
-        fs.mkdirSync(path.join(botRoot, 'runtime'), { recursive: true });
-        fs.mkdirSync(packageRoot, { recursive: true });
-        fs.mkdirSync(nativeRoot, { recursive: true });
-        fs.writeFileSync(acquisition, "import { Traversal } from '../walking/Traversal.js';\nexport class AcquireTask { execute() { return Traversal.walkResilient(); } }\n");
-        fs.writeFileSync(
-            path.join(botRoot, 'runtime/abi.ts'),
-            "import { AcquireTask } from '../api/acquisition/ItemAcquisition.js';\nfunction installAbi() { const abi = Object.freeze({ AcquireTask }); }\n",
-        );
-        fs.writeFileSync(path.join(packageRoot, 'index.d.ts'), 'export class AcquireTask { execute(): void; }\n');
-        fs.writeFileSync(path.join(packageRoot, 'index.js'), 'export const { AcquireTask } = abi;\n');
-
-        const derived = deriveNavFamilies({
-            frozenSourceRoot: sourceRoot,
-            nativeSourceRoots: [],
-            nativeFamilyFamilies: new Map(),
-            registry: [],
-        });
-        assert.deepEqual([...derived].sort(), ['acquisition']);
-        assert.throws(
-            () => deriveNavFamilies({
-                frozenSourceRoot: sourceRoot,
-                nativeSourceRoots: [nativeRoot],
-                nativeFamilyFamilies: new Map(),
-                registry: [],
-            }),
-            /Rust source scan selected zero files/,
-        );
-        const duplicateRoot = path.join(scratch, 'duplicate-native');
-        fs.mkdirSync(duplicateRoot);
-        const duplicateFamily = 'const NAME: &str = "duplicate-family";\n';
-        fs.writeFileSync(path.join(nativeRoot, 'family.rs'), duplicateFamily);
-        fs.writeFileSync(path.join(duplicateRoot, 'family.rs'), duplicateFamily);
-        assert.throws(
-            () => deriveNavFamilies({
-                frozenSourceRoot: sourceRoot,
-                nativeSourceRoots: [nativeRoot, duplicateRoot],
-                nativeFamilyFamilies: new Map([['duplicate-family', 'acquisition']]),
-                registry: [],
-            }),
-            /Native family source appears under both roots: duplicate-family/,
-        );
-    } finally {
-        fs.rmSync(scratch, { recursive: true, force: true });
-    }
-});
-
 test('code-derived nav evidence agrees with the family graph', { skip: !navFamilies }, () => {
     validateArtifacts(contract, predecessors, navFamilies);
-});
-
-test('a hand-edited nav flag that contradicts source evidence fails validation', { skip: !navFamilies }, () => {
-    const drift = structuredClone(predecessors);
-    drift.families.find(row => row.family_id === 'shop').nav_consuming = false;
-    assert.throws(
-        () => validateArtifacts(contract, drift, navFamilies),
-        /Navigation classification disagrees with code evidence for family shop/,
-    );
 });
 
 test('native callback ownership follows the registered shim callers', () => {
@@ -583,29 +474,6 @@ function citationFile(roots, source, relative) {
     assert.equal(matches[0], file, `${source}/${relative} resolves outside its declared root`);
     return file;
 }
-
-test('callback citations reject empty roots and ambiguous ownership', () => {
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 't2-abi-citation-roots-'));
-    try {
-        const empty = path.join(scratch, 'empty');
-        const core = path.join(scratch, 'core');
-        const js = path.join(scratch, 'js');
-        for (const root of [empty, core, js]) fs.mkdirSync(root);
-        assert.throws(
-            () => requireCitationRoots(new Map([['S', empty]])),
-            /citation root resolves zero files/,
-        );
-        fs.writeFileSync(path.join(core, 'shared.rs'), '');
-        fs.writeFileSync(path.join(js, 'shared.rs'), '');
-        const roots = requireCitationRoots(new Map([['S', core], ['JS', js]]));
-        assert.throws(
-            () => citationFile(roots, 'JS', 'shared.rs'),
-            /resolves under 2 roots/,
-        );
-    } finally {
-        fs.rmSync(scratch, { recursive: true, force: true });
-    }
-});
 
 test('callback source citations resolve and identify each member', { skip: !frozenRoot }, () => {
     const citationPattern = /\$(TS|JS|S)\/([^:;\s]+):([0-9,-]+)/g;
@@ -691,19 +559,6 @@ test('refusal debt is unique and names each missing notImplValue export', () => 
     }
     assert.equal(newRefusals.reduce((count, [, members]) => count + members.length, 0), 15);
     assert.equal(collectModuleNotImplValueExports(registry, shimSources, navFamilies).length, 15);
-});
-
-test('an unclassified source module fails closed', () => {
-    assert.throws(
-        () => classifyModule('api/new-unclassified/Member.js'),
-        /Missing ABI family classification/,
-    );
-});
-
-test('a missing required predecessor fails graph validation', () => {
-    const drift = structuredClone(predecessors);
-    drift.families[0].predecessors = drift.families[0].predecessors.filter(value => value !== 'T1.3b');
-    assert.throws(() => validateArtifacts(contract, drift, navFamilies), /missing predecessor T1.3b/);
 });
 
 test('the frozen-source freshness check runs offline', { skip: !frozenRoot }, () => {

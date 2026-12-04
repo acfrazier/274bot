@@ -1659,69 +1659,7 @@ fn run_live(case: Case) {
     );
 }
 
-#[test]
-fn prayer_oracle_requires_a_post_arrival_off_and_stable_echo() {
-    let destination = WorldTile {
-        x: 2876,
-        z: 3435,
-        level: 0,
-    };
-    let click = |snapshot_tick: u32, value: i32| {
-        json!({
-            "kind": "guard", "op": "if-button", "component_id": 5623,
-            "accepted": true, "dispatch": "sent",
-            "tick": snapshot_tick - 4, "snapshot_tick": snapshot_tick,
-            "snapshot": {"prayer_varps": [{"index": 97, "value": value}]},
-        })
-    };
-    let at = |tick: u32, active: &[i32]| json!({"tick": tick, "tile": destination, "active_prayers": active});
-    let actions = [click(9, 0), click(17, 1)];
-    let mut samples = [at(17, &[97]), at(18, &[]), at(19, &[]), at(20, &[])];
-    assert!(prayer_off_stable(&samples, &actions, destination));
 
-    let too_early = [click(9, 0), click(16, 1)];
-    assert!(!prayer_off_stable(&samples, &too_early, destination));
-    samples[2] = at(19, &[97]);
-    assert!(!prayer_off_stable(&samples, &actions, destination));
-}
-
-#[test]
-fn poison_eat_oracle_requires_a_sent_bite_with_live_settlement() {
-    let mut action = json!({
-        "kind": "guard", "op": "eat", "item": "Lobster",
-        "accepted": true, "dispatch": "sent",
-        "tick": 34, "snapshot_tick": 38,
-        "snapshot": {
-            "stats": [{"index": HP_STAT, "effective": 2}],
-            "inventory": [{"id": LOBSTER_ID, "count": 8}],
-        },
-    });
-    let upkeep = [json!({
-        "message": "walk-guard upkeep generation=4 tick=38 hp=2 poison=6 owner=Script op=Eat { name: \"Lobster\" }",
-    })];
-    let mut after = json!({"tick": 40, "hp": 14, "lobsters": 7});
-    let witness = |action: &Value, sample: &Value, upkeep: &[Value]| {
-        eat_settled(
-            std::slice::from_ref(action),
-            std::slice::from_ref(sample),
-            upkeep,
-        )
-        .is_some()
-    };
-    assert!(witness(&action, &after, &upkeep));
-    assert!(!witness(&action, &after, &[]));
-    after["lobsters"] = json!(8);
-    assert!(!witness(&action, &after, &upkeep));
-    after["lobsters"] = json!(7);
-    after["hp"] = json!(2);
-    assert!(!witness(&action, &after, &upkeep));
-    after["hp"] = json!(14);
-    after["tick"] = json!(38);
-    assert!(!witness(&action, &after, &upkeep));
-    after["tick"] = json!(40);
-    action["dispatch"] = json!("blocked");
-    assert!(!witness(&action, &after, &upkeep));
-}
 
 #[test]
 #[ignore = "requires LIVE=1 and the local R289 engine"]

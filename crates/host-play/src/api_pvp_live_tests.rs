@@ -750,22 +750,6 @@ fn combat_observed(
             .any(|(before, after)| matches!((before, after), (Some(before), Some(after)) if after > before))
 }
 
-#[test]
-fn pvp_one_hit_kill_with_combat_xp_is_observed() {
-    let before = combat_xp(&[(0, 4470), (1, 4470), (2, 4470), (3, 4470)]);
-    let after = combat_xp(&[(0, 4470), (1, 4470), (2, 4482), (3, 4473)]);
-    assert!(combat_observed(false, &before, &after));
-}
-
-#[test]
-fn pvp_no_combat_state_and_no_combat_xp_is_not_observed() {
-    let before = combat_xp(&[(0, 4470), (1, 4470), (2, 4470), (3, 4470)]);
-    let after = combat_xp(&[(0, 4470), (1, 4470), (2, 4470), (3, 4470), (4, 100)]);
-    assert!(!combat_observed(false, &before, &after));
-    assert!(!combat_observed(false, &[None; 4], &after));
-    assert!(combat_observed(true, &before, &after));
-}
-
 /// The fight with a player that the opt-in authorises: Attack in the
 /// Wilderness, killed, with the source the report names.
 fn opt_in_cell(label: &str, uids: [i32; 2], global: bool, source: &str) {

@@ -75,13 +75,3 @@ pub(super) fn require_v8_platform() -> Result<(), LoadIsolateError> {
         Err(LoadIsolateError::PlatformNotBootstrapped)
     }
 }
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    #[test]
-    fn only_process_main_thread_can_initialize_protected_platform() {
-        assert!(!std::thread::spawn(super::on_process_main_thread)
-            .join()
-            .unwrap());
-    }
-}

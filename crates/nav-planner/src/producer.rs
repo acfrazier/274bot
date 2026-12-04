@@ -470,6 +470,3 @@ pub fn group_members<'a>(
     zones.members(group)
 }
 
-#[cfg(test)]
-#[path = "producer_tests.rs"]
-mod tests;

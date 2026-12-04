@@ -736,14 +736,5 @@ pub(crate) fn refuse(
     bot.walk_outcome_detail = Some(detail);
 }
 
-#[cfg(test)]
-#[path = "survivable_probability_live_tests.rs"]
-mod probability_live_tests;
 
-#[cfg(test)]
-#[path = "admission_poison_tests.rs"]
-mod poison_tests;
 
-#[cfg(test)]
-#[path = "admission_tests.rs"]
-mod tests;

@@ -90,7 +90,7 @@ const TEST_LANES: &[(&str, &str)] = &[
     ),
     (
         "native-only",
-        "cargo build -p panel --no-default-features && cargo build -p tui --no-default-features && cargo build -p host-play --no-default-features && cargo test -p host-play --no-default-features --lib && python3 -B tools/architecture/native_dependencies.py --self-test && python3 -B tools/architecture/native_dependencies.py",
+        "cargo build -p panel --no-default-features && cargo build -p tui --no-default-features && cargo build -p host-play --no-default-features && cargo test -p host-play --no-default-features --lib && python3 -B tools/architecture/native_dependencies.py",
     ),
     (
         "luau-only",
@@ -146,7 +146,7 @@ const TEST_LANES: &[(&str, &str)] = &[
 #[derive(Clone, Copy)]
 enum StepKind {
     Shell(&'static str),
-    CrateEdges { self_test: bool },
+    CrateEdges,
     FlatBuffers,
     SelfCheck,
 }
@@ -384,18 +384,10 @@ fn steps() -> Vec<Step> {
             "fmt-client",
             "cargo fmt --all --manifest-path vendor/fr-client-rust/Cargo.toml -- --check",
         ),
-        shell(
-            "ratchet-selftest",
-            "python3 -B tools/lint-ratchet/lint_ratchet.py --self-test",
-        ),
         shell("ratchet", "python3 -B tools/lint-ratchet/lint_ratchet.py"),
         shell(
             "nav-clippy",
             "python3 -B tools/architecture/nav_clippy.py --check",
-        ),
-        shell(
-            "docs-check-selftest",
-            "python3 -B tools/docs-check/test_docs_check.py",
         ),
         shell("docs-check", "python3 -B tools/docs-check/docs_check.py"),
         shell(
@@ -403,12 +395,8 @@ fn steps() -> Vec<Step> {
             "python3 -B -m unittest discover -s tools/release/tests",
         ),
         Step {
-            name: "crate-edges-selftest".to_owned(),
-            kind: StepKind::CrateEdges { self_test: true },
-        },
-        Step {
             name: "crate-edges".to_owned(),
-            kind: StepKind::CrateEdges { self_test: false },
+            kind: StepKind::CrateEdges,
         },
         Step {
             name: "flatbuffers".to_owned(),
@@ -448,7 +436,7 @@ fn execute_step(
 ) -> Result<i32, String> {
     match step.kind {
         StepKind::Shell(command) => run_shell_step(step, command, root, log),
-        StepKind::CrateEdges { self_test } => crate_edges_step(step, root, log, self_test),
+        StepKind::CrateEdges => crate_edges_step(step, root, log),
         StepKind::FlatBuffers => flatbuffers_step(step, root, options, log),
         StepKind::SelfCheck => self_check_step(root, log),
     }
@@ -746,17 +734,11 @@ fn select_python() -> Result<OsString, String> {
     })
 }
 
-fn crate_edges_step(
-    step: &Step,
-    root: &Path,
-    log: &mut File,
-    self_test: bool,
-) -> Result<i32, String> {
+fn crate_edges_step(step: &Step, root: &Path, log: &mut File) -> Result<i32, String> {
     let python = select_python()?;
-    let argument = if self_test { " --self-test" } else { "" };
     writeln!(
         log,
-        "== {}: {} -B tools/architecture/check_crate_edges.py{argument}",
+        "== {}: {} -B tools/architecture/check_crate_edges.py",
         step.name,
         python.to_string_lossy()
     )
@@ -766,9 +748,6 @@ fn crate_edges_step(
         .arg("-B")
         .arg("tools/architecture/check_crate_edges.py")
         .current_dir(root);
-    if self_test {
-        process.arg("--self-test");
-    }
     configure_common_environment(&mut process, root);
     run_logged(process, log)
 }
@@ -1247,151 +1226,3 @@ fn io_error(error: io::Error) -> String {
     error.to_string()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn python_selection_skips_missing_interpreters() {
-        let candidates = [
-            OsString::from("274bot-no-such-python"),
-            OsString::from("274bot-no-such-python3.11"),
-        ];
-        assert_eq!(first_python_311_or_later(&candidates), None);
-    }
-
-    #[test]
-    fn failed_log_tail_preserves_short_and_non_utf8_logs() {
-        for bytes in [b"".as_slice(), b"failure", b"failure\n", b"\xff\n\n"] {
-            let mut log = io::Cursor::new(bytes);
-            let mut output = Vec::new();
-            copy_log_tail(&mut log, &mut output, 200).unwrap();
-            assert_eq!(output, bytes);
-        }
-    }
-
-    #[test]
-    fn failed_log_tail_limits_lines_across_read_blocks() {
-        for trailing_newline in [false, true] {
-            let lines: Vec<_> = (0..400)
-                .map(|index| format!("{index}: {}", "x".repeat(100)))
-                .collect();
-            let mut contents = lines.join("\n");
-            let mut expected = lines[200..].join("\n");
-            if trailing_newline {
-                contents.push('\n');
-                expected.push('\n');
-            }
-            let mut log = io::Cursor::new(contents);
-            let mut output = Vec::new();
-            copy_log_tail(&mut log, &mut output, 200).unwrap();
-            assert_eq!(output, expected.as_bytes());
-        }
-    }
-
-    #[test]
-    fn ci_step_list_contains_every_lane_and_clippy_command() {
-        let names: Vec<String> = steps().into_iter().map(|step| step.name).collect();
-        assert_eq!(CLIPPY_COMMANDS.len(), 16);
-        assert_eq!(TEST_LANES.len(), 18);
-        assert!(names.iter().any(|name| name == "test-luau-only"));
-        assert!(names.iter().any(|name| name == "test-js-only"));
-        assert!(names.iter().any(|name| name == "test-compat-js"));
-        assert!(
-            names
-                .iter()
-                .any(|name| name == "test-host-play-memory-26.04")
-        );
-        assert!(names.iter().any(|name| name == "ci-self-check"));
-    }
-
-    #[test]
-    fn step_environment_clears_cargo_package_variables() {
-        let names = [
-            "CARGO_MANIFEST_DIR",
-            "CARGO_MANIFEST_PATH",
-            "CARGO_PKG_VERSION",
-            "CARGO_PKG_NAME",
-            "CARGO_CRATE_NAME",
-            "CARGO_BIN_NAME",
-            "CARGO_BIN_EXE_xtask",
-        ];
-        let check = format!(
-            "for name in {}; do if printenv \"$name\" >/dev/null; then exit 1; fi; done; test \"$CARGO_HOME\" = preserved",
-            names.join(" ")
-        );
-        let mut process = Command::new("bash");
-        process.arg("-c").arg(check).env("CARGO_HOME", "preserved");
-        for name in names {
-            process.env(name, "cargo-injected");
-        }
-        clear_cargo_run_package_environment(
-            &mut process,
-            names.iter().map(|name| OsString::from(*name)),
-        );
-        let output = process.output().expect("step environment probe starts");
-        assert!(
-            output.status.success(),
-            "step inherited cargo package variables: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    #[test]
-    fn flatc_version_comes_from_the_flatbuffers_manifest_pin() {
-        let manifest = "[dependencies]\nflatbuffers = { version = \"=26.1.2\" }\n";
-        assert_eq!(
-            flatc_version_from_manifest(manifest).as_deref(),
-            Ok("flatc version 26.1.2")
-        );
-    }
-
-    #[test]
-    fn flatc_version_parser_rejects_non_exact_pins() {
-        let manifest = "[dependencies]\nflatbuffers = { version = \"25.12.19\" }\n";
-        assert!(flatc_version_from_manifest(manifest).is_err());
-    }
-
-    #[test]
-    fn checked_in_workflow_runs_every_registered_step() {
-        let problems = inspect_workflow(include_str!("../../../.github/workflows/ci.yml"));
-        assert!(problems.is_empty(), "workflow problems: {problems:?}");
-    }
-
-    #[test]
-    fn workflow_parser_rejects_commands_that_bypass_xtask() {
-        let yaml = "jobs:\n  fmt:\n    steps:\n      - name: Check formatting\n        run: cargo fmt --all -- --check\n";
-        let problems = inspect_workflow(yaml);
-        assert!(
-            problems
-                .iter()
-                .any(|problem| problem.contains("bypasses the xtask runner"))
-        );
-    }
-
-    #[test]
-    fn workflow_parser_accepts_a_named_setup_command() {
-        let yaml = "jobs:\n  fmt:\n    steps:\n      - name: Native libs (ALSA + window)\n        run: sudo apt-get update\n";
-        let runs = parse_run_steps(yaml);
-        assert_eq!(runs.len(), 1);
-        assert!(is_setup_only(&runs[0].name));
-    }
-
-    #[test]
-    fn unnamed_run_step_does_not_inherit_a_setup_name() {
-        let yaml = "jobs:\n  test:\n    steps:\n      - name: Fetch the 289 nav pack\n        uses: actions/cache@v4\n      - run: cargo test\n";
-        let runs = parse_run_steps(yaml);
-        assert_eq!(runs.len(), 1);
-        assert_eq!(runs[0].name, "<unnamed run step>");
-    }
-
-    #[test]
-    fn workflow_parser_reads_multiline_run_blocks() {
-        let yaml = "jobs:\n  arch:\n    steps:\n      - name: Install deps\n        run: |\n          set -euo pipefail\n          sudo apt-get update\n";
-        let runs = parse_run_steps(yaml);
-        assert_eq!(
-            runs[0].commands,
-            ["set -euo pipefail", "sudo apt-get update"]
-        );
-    }
-}

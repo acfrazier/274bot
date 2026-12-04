@@ -330,67 +330,12 @@ pub(super) struct Truncated {
     pub(super) wal_bytes: u64,
 }
 
-/// A test's injected COMMIT outcome, applied to a real open transaction.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommitFault {
-    /// Commit for real, then report `SQLITE_IOERR` (the outcome is known
-    /// only by the recent-commit row).
-    IoErrAfterCommit,
-    /// Report `SQLITE_IOERR` without committing.
-    IoErrWithoutCommit,
-    /// Report `SQLITE_FULL` without committing.
-    Full,
-    /// Report `SQLITE_READONLY` without committing.
-    ReadOnly,
-    /// Report `SQLITE_BUSY` without committing.
-    Busy,
-}
 
-/// What a test sees of the worker connection after a save: `None` when it
-/// was closed, else (back in autocommit, every setting read back).
-#[cfg(test)]
-pub(crate) type ConnectionProbe = Arc<dyn Fn(Option<(bool, bool)>) + Send + Sync>;
 
-/// The test seams of one database: a stall run inside a real SQL statement
-/// on the writer (the first hydration, a refresh, a save), a COMMIT
-/// outcome, and a failing reconnect after an uncertain COMMIT.
-#[cfg(test)]
-#[derive(Default, Clone)]
-pub(crate) struct Seams {
-    pub(crate) stall_in_sql: Option<Arc<dyn Fn() + Send + Sync>>,
-    pub(crate) commit_fault: Option<Arc<dyn Fn() -> Option<CommitFault> + Send + Sync>>,
-    /// Asked when the connection is reopened to settle an uncertain COMMIT
-    /// ([`Db::resolve_uncertain`]): `Some` fails that reopening as given
-    /// (a busy database, a refused one).
-    pub(super) reconnect_fault: Option<Arc<dyn Fn() -> Option<SqlFailure> + Send + Sync>>,
-    /// Called at named points of the import and a save (a child process
-    /// aborts there, or a stall holds there), and as `"lease-rows"` inside
-    /// every lease-row build on the writer thread (`files::preference_rows`,
-    /// whoever calls it and whatever lock the caller holds).
-    pub(crate) point: Option<Arc<dyn Fn(&'static str) + Send + Sync>>,
-    /// Called at the end of every [`Db::commit`] with the worker
-    /// connection's state: `None` when it was closed, else whether it is
-    /// back in autocommit and whether every relied-on setting (page size
-    /// included) reads back on it.
-    pub(crate) after_commit: Option<ConnectionProbe>,
-}
 
 /// The writer thread's database: its connection (opened on first use), the
 /// process epoch drawn once, and the root-use lease.
 pub(super) struct Db {
-    pub(super) root: StateRoot,
-    pub(super) frontend: Frontend,
-    root_use: Option<RootUse>,
-    pub(super) conn: Option<Connection>,
-    pub(super) epoch: Option<u64>,
-    pub(super) data_version: Option<i64>,
-    #[cfg(test)]
-    pub(crate) seams: Seams,
-}
-
-impl Db {
-    pub(super) fn new(root: StateRoot, frontend: Frontend, root_use: Option<RootUse>) -> Self {
         Self {
             root,
             frontend,
@@ -946,38 +891,10 @@ impl Db {
         }
     }
 
-    /// A test's named point (no effect in product builds).
-    #[cfg(test)]
-    pub(super) fn point(&self, name: &'static str) {
-        if let Some(point) = &self.seams.point {
-            point(name);
-        }
-    }
 
     #[cfg(not(test))]
     pub(super) fn point(&self, _name: &'static str) {}
 
-    #[cfg(test)]
-    fn stall_in_sql(&self) -> Result<(), SqlFailure> {
-        let (Some(stall), Some(conn)) = (self.seams.stall_in_sql.clone(), self.conn.as_ref())
-        else {
-            return Ok(());
-        };
-        // The stall runs inside a real SQL statement on this connection.
-        conn.create_scalar_function(
-            "t53_hold",
-            0,
-            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            move |_| {
-                stall();
-                Ok(1_i64)
-            },
-        )
-        .map_err(|error| refused_by(error, "installing the test stall"))?;
-        conn.query_row("SELECT t53_hold()", [], |row| row.get::<_, i64>(0))
-            .map_err(|error| refused_by(error, "the test stall"))?;
-        Ok(())
-    }
 
     fn schema_pages(&self) -> Result<u64, SqlFailure> {
         let conn = self.conn.as_ref().ok_or_else(closed)?;
@@ -1366,19 +1283,7 @@ pub(super) fn open_connection(root: &StateRoot) -> Result<Connection, SqlFailure
     Ok(conn)
 }
 
-/// How many connections each state root has had opened in this process, for
-/// a test that counts them (one writer thread opens one).
-#[cfg(test)]
-static CONNECTIONS: std::sync::Mutex<Vec<(PathBuf, u64)>> = std::sync::Mutex::new(Vec::new());
 
-#[cfg(test)]
-fn note_connection(root: &StateRoot) {
-    let mut counts = CONNECTIONS.lock().unwrap();
-    match counts.iter_mut().find(|(path, _)| path == root.path()) {
-        Some((_, count)) => *count += 1,
-        None => counts.push((root.path().to_path_buf(), 1)),
-    }
-}
 
 /// The database, `-wal` and `-shm` paths.
 pub(super) fn database_set(root: &StateRoot) -> [PathBuf; 3] {
@@ -1449,55 +1354,10 @@ fn publish_names(conn: &Connection, root: &StateRoot, new_wal: bool) -> Result<(
     Ok(())
 }
 
-/// What a test sees of the connections the calling thread opened: the PRAGMA
-/// statements in the order they ran, and each directory flushed for a new
-/// name with the names it held at that moment.
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum OpenEvent {
-    Pragma(String),
-    SyncDir { dir: PathBuf, names: Vec<String> },
-}
 
-#[cfg(test)]
-thread_local! {
-    static OPEN_EVENTS: std::cell::RefCell<Vec<OpenEvent>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
 
-/// The events since the last call, oldest first.
-#[cfg(test)]
-pub(super) fn take_open_events() -> Vec<OpenEvent> {
-    OPEN_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
-}
 
-#[cfg(test)]
-fn note_pragma(statement: &str) {
-    OPEN_EVENTS.with(|events| {
-        events
-            .borrow_mut()
-            .push(OpenEvent::Pragma(statement.to_owned()));
-    });
-}
 
-#[cfg(test)]
-fn note_sync(dir: &Path) {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    OPEN_EVENTS.with(|events| {
-        events.borrow_mut().push(OpenEvent::SyncDir {
-            dir: dir.to_path_buf(),
-            names,
-        });
-    });
-}
 
 fn wal_len(root: &StateRoot) -> u64 {
     let [_, wal, _] = database_set(root);
@@ -2009,7 +1869,3 @@ pub(super) fn unresolved_detail(
     ))
 }
 
-#[cfg(test)]
-fn sqlite_error(code: std::os::raw::c_int) -> rusqlite::Error {
-    rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)
-}

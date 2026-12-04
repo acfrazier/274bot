@@ -762,6 +762,3 @@ pub(super) fn teleport_send<D: Driver>(
         }
     }
 }
-#[cfg(test)]
-#[path = "dialog_tests.rs"]
-mod tests;

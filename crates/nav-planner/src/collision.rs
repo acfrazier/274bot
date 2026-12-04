@@ -348,6 +348,3 @@ pub fn walk_word_from_parts(face: u8, blocked: bool) -> u32 {
     }
 }
 
-#[cfg(test)]
-#[path = "collision_tests.rs"]
-mod tests;

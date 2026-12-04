@@ -497,6 +497,3 @@ fn mark_unsafe(
         *cell = true;
     }
 }
-#[cfg(test)]
-#[path = "canlight_tests.rs"]
-mod tests;

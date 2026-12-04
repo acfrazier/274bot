@@ -116,9 +116,6 @@ const MODELLED_PROCS: [&str; 22] = [
     "open_hideout_door",
 ];
 
-/// The 289 engine door and ladder procs, used as synthetic content by tests.
-#[cfg(test)]
-pub(super) const ENGINE_DOOR_PROCS: &str = include_str!("engine_door_procs.rs2");
 
 const fn single(name: &'static str) -> OpenProc {
     OpenProc {

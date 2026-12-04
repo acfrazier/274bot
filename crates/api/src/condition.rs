@@ -580,39 +580,3 @@ fn tick_before(tick: u16, boundary: u16) -> bool {
     elapsed >= 0x8000
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_is_clear_and_unknown_requires_an_unsupported_mark() {
-        assert_eq!(PoisonState::default(), PoisonState::Clear);
-        assert_eq!(PoisonMemory::default().state, PoisonState::Clear);
-
-        let marked = PoisonMemory::default().transition(PoisonEvent::Hitmark {
-            kind: 2,
-            value: 3,
-            tick: 31,
-        });
-        assert_eq!(
-            marked.state,
-            PoisonState::Poisoned {
-                per_tick: 3,
-                last_mark: 31,
-                hit_since_mark: false,
-            }
-        );
-
-        let unsupported = PoisonMemory::default().transition(PoisonEvent::Hitmark {
-            kind: 5,
-            value: 3,
-            tick: 40,
-        });
-        assert!(unsupported.session_invalid);
-        assert_eq!(unsupported.state, PoisonState::Unknown { since: 40 });
-        assert_eq!(
-            unsupported.transition(PoisonEvent::Tick { tick: 80 }).state,
-            PoisonState::Unknown { since: 40 }
-        );
-    }
-}

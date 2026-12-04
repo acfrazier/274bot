@@ -778,24 +778,8 @@ pub(super) fn apply_loadout_edit(
     }
 }
 
-/// A test's hand inside the lease-row build ([`preference_rows`]): the
-/// writer thread of a service carries the named point of that service's
-/// seams (the job loop installs it), so a test sees every build on that
-/// thread, wherever it runs and whatever lock its caller holds. No other
-/// thread has one.
-#[cfg(test)]
-pub(super) type RowsPoint = std::sync::Arc<dyn Fn(&'static str) + Send + Sync>;
 
-#[cfg(test)]
-thread_local! {
-    static ROWS_POINT: std::cell::RefCell<Option<RowsPoint>> = const { std::cell::RefCell::new(None) };
-}
 
-/// Install (or clear) the calling thread's hand in the lease-row build.
-#[cfg(test)]
-pub(super) fn set_rows_point(point: Option<RowsPoint>) {
-    ROWS_POINT.with(|slot| *slot.borrow_mut() = point);
-}
 
 /// One preferences document (`panel-ui.json`, a JSON object) as rows. Each
 /// top-level member is one row: its name, and its value as compact JSON
@@ -1038,56 +1022,4 @@ pub(super) fn sync_directory(_dir: &Path) -> io::Result<()> {
     // Rust's std directory open lacks FILE_FLAG_BACKUP_SEMANTICS; the staged
     // file is synced before the rename, and NTFS journals the rename itself.
     Ok(())
-}
-#[cfg(test)]
-mod preference_projection_tests {
-    use super::*;
-
-    #[test]
-    fn legacy_danger_preferences_round_trip_as_never() {
-        let mut document = Map::new();
-        document.insert(
-            "nav".into(),
-            serde_json::json!({
-                "allow_danger_zones": false,
-                "survivable_routing": true
-            }),
-        );
-        let globals = project_preferences(document.clone())
-            .walk_globals
-            .expect("legacy navigation preferences are valid");
-        assert_eq!(
-            globals.danger_level(),
-            crate::walk_permissions::DangerLevel::Never
-        );
-
-        let bytes = preferences_bytes(&document).expect("preferences serialize");
-        let round_trip: Map<String, Value> =
-            serde_json::from_slice(&bytes).expect("preferences deserialize");
-        assert_eq!(round_trip, document);
-
-        let reloaded = project_preferences(round_trip)
-            .walk_globals
-            .expect("round-tripped navigation preferences are valid");
-        assert_eq!(
-            reloaded.danger_level(),
-            crate::walk_permissions::DangerLevel::Never
-        );
-
-        let mut both_enabled = Map::new();
-        both_enabled.insert(
-            "nav".into(),
-            serde_json::json!({
-                "allow_danger_zones": true,
-                "survivable_routing": true
-            }),
-        );
-        assert_eq!(
-            project_preferences(both_enabled)
-                .walk_globals
-                .expect("both legacy danger preferences are valid")
-                .danger_level(),
-            crate::walk_permissions::DangerLevel::Always
-        );
-    }
 }

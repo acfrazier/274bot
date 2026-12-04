@@ -200,10 +200,6 @@ impl Write {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn invalidating(&self) -> bool {
-        self.record.revocation().is_some()
-    }
 }
 
 pub(super) enum KnowledgeJob {

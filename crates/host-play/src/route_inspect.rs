@@ -1367,34 +1367,18 @@ impl InspectJob {
     }
 }
 
-#[cfg(test)]
-fn strict_budget(capture: &InspectCapture) -> usize {
-    capture
-        .search_budget_strict
-        .unwrap_or(capture.max_expansions)
-}
 
 #[cfg(not(test))]
 fn strict_budget(capture: &InspectCapture) -> usize {
     capture.max_expansions
 }
 
-#[cfg(test)]
-fn stand_budget(capture: &InspectCapture) -> usize {
-    capture
-        .search_budget_stand
-        .unwrap_or(capture.max_expansions)
-}
 
 #[cfg(not(test))]
 fn stand_budget(capture: &InspectCapture) -> usize {
     capture.max_expansions
 }
 
-#[cfg(test)]
-fn post_budget(capture: &InspectCapture) -> usize {
-    capture.search_budget_post.unwrap_or(capture.max_expansions)
-}
 
 #[cfg(not(test))]
 fn post_budget(capture: &InspectCapture) -> usize {
@@ -1980,34 +1964,6 @@ impl InspectTerminal {
 }
 
 pub(crate) struct InspectCapture {
-    pub request_id: u64,
-    pub generation: u64,
-    pub revision: api::work::InputRevision,
-    pub world: Arc<NavWorld>,
-    pub lease: nav_planner::contract::NavLease,
-    pub state: Arc<WorldState>,
-    /// The bank memory's origin beside its rows ([`BankRows`] flattened, so
-    /// the byte packs into this capture's own padding).
-    pub bank_origin: Origin,
-    pub bank: Vec<(i32, i32)>,
-    pub from: WorldTile,
-    pub to: WorldTile,
-    pub max_expansions: usize,
-    pub opts: FindOptions,
-    pub avoid: Vec<AvoidRect>,
-    pub cache: Option<Arc<Cache>>,
-    pub obj_names: Option<Arc<ObjNames>>,
-    /// Injectable node budgets for the cfg(test) reference calculation.
-    #[cfg(test)]
-    pub search_budget_strict: Option<usize>,
-    #[cfg(test)]
-    pub search_budget_stand: Option<usize>,
-    #[cfg(test)]
-    pub search_budget_post: Option<usize>,
-}
-
-impl InspectCapture {
-    fn input_bytes(&self) -> Option<usize> {
         let mut bytes = 0;
         add_bytes(
             &mut bytes,

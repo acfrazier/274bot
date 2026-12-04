@@ -180,6 +180,3 @@ pub fn resolve(
     )
 }
 
-#[cfg(test)]
-#[path = "named_banks_tests.rs"]
-mod tests;

@@ -230,7 +230,6 @@ to Grinch.
 Artifacts include per-variant typed traces and metadata, oracle receipts,
 scratch content-patch digests, world configuration, pack/capture/server logs,
 and actual process lifecycle receipts. A captured trace is not a passing
-qualification without its full cell oracle. `--self-test` checks synthetic
-patch, port and exact-test-cardinality inputs plus real owned-process cleanup.
-With `--engine-dir`, it also checks hook compatibility and TypeScript syntax
-on temporary source copies. These checks are not a live result.
+qualification without its full cell oracle. `--self-test --engine-dir <path>`
+checks hook compatibility and TypeScript syntax on temporary source copies.
+It does not run a live cell.

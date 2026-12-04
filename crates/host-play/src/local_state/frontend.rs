@@ -15,7 +15,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 use std::time::Instant;
 
 use api::identity::{RequestId, Settlement};
@@ -25,24 +25,24 @@ use api::local_state::{
     SubmitReceipt, ValidationReason, MAX_PREF_EDIT_BYTES, MAX_PREF_EDIT_CHANGES,
     MAX_PREF_KEY_CHARS, MAX_PREF_VALUE_BYTES,
 };
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 use api::local_state::{PreferenceChange, PreferencesEdit};
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 use parking_lot::Mutex;
 use script::{LoadoutsBacking, LoadoutsBaseline, LoadoutsSaveError};
 use serde_json::{Map, Value};
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 use super::{files, ReadbackTicket};
 use super::{LocalStateService, PreferenceWatchPoll, RequestState};
 
 /// Product bound for front-end operations. Test-support readbacks use a
 /// longer hang guard; writes retain the product timeout.
 pub const FRONTEND_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 const FRONTEND_READBACK_HANG_GUARD: Duration = FIXTURE_READBACK_TIMEOUT;
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 fn frontend_readback_wait_limit() -> Duration {
     FRONTEND_READBACK_HANG_GUARD
 }
@@ -60,12 +60,12 @@ pub const PREFERENCES_FRESHNESS: Duration = Duration::from_secs(1);
 /// How long the fixture-only [`Preferences::reload`] waits for the first
 /// readback, which opens the database. A bound against a hang, not a
 /// timing assertion: test and test-support only.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub const FIXTURE_READBACK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How many times an update reads and merges again after another writer
 /// changed the file under it.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 const UPDATE_ATTEMPTS: usize = 4;
 
 /// The identity a frontend reads and writes the operator stores under. The
@@ -601,12 +601,12 @@ pub struct Preferences {
 struct Shared {
     service: Arc<LocalStateService>,
     identity: DomainIdentity,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     held: Mutex<Held>,
 }
 
 /// A fixture-only cache for synchronous preference helpers.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 #[derive(Default)]
 struct Held {
     version: Option<StoreVersion>,
@@ -620,7 +620,7 @@ impl Preferences {
             shared: Arc::new(Shared {
                 service,
                 identity: operator_identity(LocalStateDomain::Preferences),
-                #[cfg(any(test, feature = "test-support"))]
+                #[cfg(any(feature = "test-support"))]
                 held: Mutex::default(),
             }),
         }
@@ -631,11 +631,6 @@ impl Preferences {
         &self.shared.service
     }
 
-    /// The operator identity these preferences read and write under.
-    #[cfg(test)]
-    pub(super) fn identity(&self) -> &DomainIdentity {
-        &self.shared.identity
-    }
 
     /// The state database behind the store, for messages.
     pub fn path(&self) -> PathBuf {
@@ -728,7 +723,7 @@ impl Preferences {
         self.project_watch(self.shared.service.poll_preference_watch(request))
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn wait_preference(
         &self,
         request: RequestId,
@@ -782,7 +777,7 @@ impl Preferences {
     /// test-support callers only. While the preferences are still cold the
     /// readback opens the database, which a loaded CI host can delay past
     /// [`FRONTEND_TIMEOUT`]; that first wait is [`FIXTURE_READBACK_TIMEOUT`].
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn reload(&self) -> io::Result<Arc<Map<String, Value>>> {
         let wait = match self.snapshot() {
             Err(error) if error.is_not_ready() => FIXTURE_READBACK_TIMEOUT,
@@ -804,7 +799,7 @@ impl Preferences {
     /// ([`LocalStateService::start_readback`]): a file whose content is
     /// malformed is moved aside and the update starts from fresh
     /// preferences, as the old shared writer did.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn update(
         &self,
         merge: impl FnMut(&mut Map<String, Value>) -> io::Result<()>,
@@ -817,7 +812,7 @@ impl Preferences {
     }
 
     /// Set one top-level preference.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set(&self, key: &str, value: Value) -> io::Result<()> {
         self.update(|document| {
             document.insert(key.to_string(), value.clone());
@@ -827,7 +822,7 @@ impl Preferences {
 
     /// Queue the update's first read (a save's read: see
     /// [`LocalStateService::start_readback`]).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn begin_run<F>(&self, merge: F) -> io::Result<UpdateRun<F>> {
         let ticket = self
             .shared
@@ -844,7 +839,7 @@ impl Preferences {
     /// Advance `run` until it ends, each wait for the writer thread
     /// bounded by `wait` (without one, nothing waits: a frame's check).
     /// `None` while its read or its write is still queued.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn drive<F: FnMut(&mut Map<String, Value>) -> io::Result<()>>(
         &self,
         run: &mut UpdateRun<F>,
@@ -916,7 +911,7 @@ impl Preferences {
 
     /// Adopt what the read found, merge, and submit the changed
     /// preferences as one edit; `None` when the merge changed nothing.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn start_edits<F: FnMut(&mut Map<String, Value>) -> io::Result<()>>(
         &self,
         merge: &mut F,
@@ -939,14 +934,14 @@ impl Preferences {
     }
 
     /// An update ended durable: what it read is fresh.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn finished(&self) -> io::Result<()> {
         self.shared.held.lock().read_at = Some(Instant::now());
         Ok(())
     }
 
     /// Why a bounded [`Self::update`] gave up on `run`.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn waited_out<F>(&self, run: &UpdateRun<F>) -> io::Error {
         match run.stage {
             Stage::Reading(_) => self.error(ErrorCode::NotReady {
@@ -963,7 +958,7 @@ impl Preferences {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn adopt(&self, lease: &DomainLease) -> io::Result<Arc<Map<String, Value>>> {
         let rows = lease.snapshot().as_preferences().unwrap_or(&[]);
         let document = Arc::new(files::preference_document(rows).ok_or_else(|| {
@@ -978,7 +973,7 @@ impl Preferences {
         Ok(document)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn error(&self, code: ErrorCode) -> io::Error {
         io::Error::new(
             error_kind(code),
@@ -989,7 +984,7 @@ impl Preferences {
         )
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn wrap(&self, error: io::Error) -> io::Error {
         io::Error::new(
             error.kind(),
@@ -1002,7 +997,7 @@ impl Preferences {
 /// top-level member, or, for an object too long for one row, one per
 /// changed or removed member of it (`<member>.<nested>`). A value too long
 /// for one row that is not an object cannot be written.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 fn preference_changes(
     before: &Map<String, Value>,
     after: &Map<String, Value>,
@@ -1054,14 +1049,14 @@ fn preference_changes(
 }
 
 /// One fixture-only preferences update in progress: its read, then write.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 struct UpdateRun<F> {
     merge: F,
     stage: Stage,
     reads: usize,
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 enum Stage {
     Reading(ReadbackTicket),
     Writing(RequestId),
@@ -1110,14 +1105,14 @@ impl QueuedUpdate {
     }
 
     /// Test-only bounded wait for a request terminal.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn wait(&mut self, wait: Duration) -> Option<Result<(), PreferenceError>> {
         self.preferences.wait_preference(self.request, wait)
     }
 
     /// Wait for the writer without consuming its terminal result.
     /// Return `false` only when the request remains pending at the timeout.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn wait_for_completion(&self, wait: Duration) -> bool {
         !matches!(
             self.preferences
@@ -1266,7 +1261,7 @@ fn settle(service: &LocalStateService, edit: DomainEdit) -> io::Result<Settled> 
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 fn error_kind(code: ErrorCode) -> io::ErrorKind {
     match code {
         ErrorCode::Validation { .. } => io::ErrorKind::InvalidInput,
@@ -1280,7 +1275,7 @@ fn error_kind(code: ErrorCode) -> io::ErrorKind {
 
 /// A bounded wait that ended a fixture-only synchronous preference call:
 /// either a transient outcome a test retries, or a terminal verdict.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaitOutcome {
     /// Typed [`ErrorCode::NotReady`]: the store was still hydrating when
@@ -1298,7 +1293,7 @@ pub enum WaitOutcome {
 /// message and the error kind the helpers report are unchanged; this reads
 /// the typed outcome a test needs to retry `NotReady` like the write bound
 /// and to keep its fast verdict for every other failure.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub fn wait_outcome(error: &io::Error) -> WaitOutcome {
     let Some(failure) = error
         .get_ref()
@@ -1319,7 +1314,7 @@ pub fn wait_outcome(error: &io::Error) -> WaitOutcome {
 /// transient wait this suite retries: [`WaitOutcome::NotReady`] (the typed
 /// Reading-phase outcome) or [`WaitOutcome::WriteExpired`] (the Writing
 /// phase outlasting the frontend's bound). Both settle later.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub fn transient_wait(error: &io::Error) -> bool {
     matches!(
         wait_outcome(error),
@@ -1330,7 +1325,7 @@ pub fn transient_wait(error: &io::Error) -> bool {
 /// A fixture-only synchronous failure: the message the helpers always
 /// reported, the store's typed code when the failure came from one, and
 /// whether the fixture's own bound, not a store outcome, ended the call.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 #[derive(Debug)]
 struct PreferenceFailure {
     message: String,
@@ -1338,7 +1333,7 @@ struct PreferenceFailure {
     wait_expired: bool,
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl PreferenceFailure {
     fn store(message: String, code: ErrorCode) -> Self {
         Self {
@@ -1365,12 +1360,12 @@ impl PreferenceFailure {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl std::fmt::Display for PreferenceFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.message)
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl std::error::Error for PreferenceFailure {}

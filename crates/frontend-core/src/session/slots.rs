@@ -101,7 +101,7 @@ impl<Io> OperatorSession<Io> {
             self.slots.insert(name.to_string(), io);
             return Ok(());
         }
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         if let (true, Some(arm)) = (self.bypass_asset_startup, arm.as_ref()) {
             arm.bypass_asset_startup_for_test();
         }
@@ -180,19 +180,6 @@ impl<Io> OperatorSession<Io> {
         Ok(())
     }
 
-    /// Add `name` to the fleet and bring its worker up; login intent follows auto-login
-    /// unless the logout latch blocks it. Returns whether the name was newly added.
-    /// Tests; operators submit [`OperatorCommand::Load`].
-    #[cfg(test)]
-    pub(crate) fn load<S: SlotSurface<Io = Io>>(
-        &mut self,
-        name: &str,
-        surface: &mut S,
-    ) -> (OperationId, bool) {
-        let op = self.operations.open(ActionKind::Load);
-        let added = self.load_member(op, name, surface);
-        (op, added)
-    }
 
     pub(super) fn load_member<S: SlotSurface<Io = Io>>(
         &mut self,

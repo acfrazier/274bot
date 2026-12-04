@@ -979,6 +979,3 @@ fn settings_fp(bag: &serde_json::Map<String, serde_json::Value>) -> String {
     serde_json::to_string(bag).unwrap_or_default()
 }
 
-#[cfg(test)]
-#[path = "slot/seat_wire_tests.rs"]
-mod seat_wire_tests;

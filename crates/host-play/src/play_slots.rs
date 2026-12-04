@@ -249,7 +249,7 @@ pub(crate) fn dispatch_client_frame(slot: &Arc<Mutex<script::SlotScript>>, _name
 
 pub(super) type SlotFrame = Arc<dyn Fn(&mut Client, &str, SlotFrameInput) + Send + Sync>;
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub(super) type PostFrameObserver = Arc<dyn Fn(&Client, &str) + Send + Sync>;
 
 pub(super) fn take_slot_frame_input(
@@ -840,7 +840,7 @@ impl Play {
                 slot_catalog_core: self.harness.catalog_core.clone(),
                 slot_paired_core: self.harness.paired_core.clone(),
                 slot_frame: Arc::clone(&self.per_frame),
-                #[cfg(any(test, feature = "test-support"))]
+                #[cfg(any(feature = "test-support"))]
                 post_native_player_info: self.post_native_player_info.clone(),
                 #[cfg(feature = "test-support")]
                 post_host_frame: self.post_host_frame.clone(),
@@ -1207,7 +1207,7 @@ struct SlotThreadArgs {
     slot_catalog_core: catalog_core::CoreWatch,
     slot_paired_core: paired_core::PairWatch,
     slot_frame: SlotFrame,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     post_native_player_info: Option<PostFrameObserver>,
     #[cfg(feature = "test-support")]
     post_host_frame: Option<PostFrameObserver>,
@@ -1531,7 +1531,7 @@ fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> 
     // reach scene_state 2 until the loc models are in). `maininit` is
     // renderer-free now: progress recording lives on the Client, and no
     // `Renderer` is constructed for a headless slot.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     let bypass_asset_startup = args.arm.bypass_asset_startup.load(Ordering::Relaxed);
     #[cfg(not(any(test, feature = "test-support")))]
     let bypass_asset_startup = false;
@@ -2993,7 +2993,7 @@ impl<'a> SlotObserveCtx<'a> {
                 c.set_journal_paint_hidden(c.ingame && completion.journal_paint_hidden);
             }
         }
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         if tick_edge {
             if let Some(observer) = &self.args.post_native_player_info {
                 observer(c, name);

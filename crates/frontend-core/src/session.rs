@@ -113,7 +113,7 @@ pub struct OperatorSession<Io> {
     /// Last committed value of each profile with a queued write (`None`: no durable
     /// row yet). Spawns and arms read this, never the staged vault.
     durable: HashMap<String, Option<Profile>>,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     write_gate: Arc<std::sync::Mutex<()>>,
     /// The newest write per profile: only its failure restores the durable
     /// value, so an older failure cannot undo a newer staged edit.
@@ -138,7 +138,7 @@ pub struct OperatorSession<Io> {
     starts: HashMap<String, OperationId>,
     settled_starts: Vec<StartSettled>,
     spawn_workers: bool,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     bypass_asset_startup: bool,
     /// Fleet rows and the selected slot's detail, refreshed by each poll.
     views: Views,
@@ -280,7 +280,7 @@ impl<Io> OperatorSession<Io> {
             writer: None,
             writes: HashMap::new(),
             durable: HashMap::new(),
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(any(feature = "test-support"))]
             write_gate: Arc::default(),
             latest_write: HashMap::new(),
             profile_edits: HashMap::new(),
@@ -296,7 +296,7 @@ impl<Io> OperatorSession<Io> {
             starts: HashMap::new(),
             settled_starts: Vec::new(),
             spawn_workers: true,
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(any(feature = "test-support"))]
             bypass_asset_startup: false,
             views: Views::default(),
             start_places: HashMap::new(),
@@ -367,13 +367,13 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// [`Self::start`] for front-end and integration test fixtures.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn start_for_test(&mut self, vault: Vault, play: Play) {
         self.start(vault, play);
         self.adopt_fixture_state();
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(crate) fn adopt_fixture_state(&mut self) {
         self.vault_state = self
             .vault
@@ -514,7 +514,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Read `name`'s walk arm (tests and the live probe proofs).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn with_walk_arm<R>(
         &self,
         name: &str,
@@ -737,7 +737,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// [`Self::local_state`] for front-end tests.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn local_state_for_test(&self) -> Option<&Arc<host_play::local_state::LocalStateService>> {
         self.local_state.as_ref()
     }
@@ -780,19 +780,15 @@ impl<Io> OperatorSession<Io> {
         self.play.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn play_mut(&mut self) -> Option<&mut Play> {
-        self.play.as_mut()
-    }
 
     /// The play session, for front-end test fixtures.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn play_for_test(&self) -> Option<&Play> {
         self.play.as_ref()
     }
 
     /// The play session, for front-end test fixtures (writes).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn play_mut_for_test(&mut self) -> Option<&mut Play> {
         self.play.as_mut()
     }
@@ -808,7 +804,7 @@ impl<Io> OperatorSession<Io> {
 
     /// Offer `numbers` as this server's public worlds (a direct test play
     /// has none).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_public_worlds_for_test(&mut self, numbers: &[u16]) {
         self.public_worlds = Some(Arc::new(host_play::public_worlds::PublicWorlds {
             schema_version: 1,
@@ -851,7 +847,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Rows from the last [`Self::poll`] (or [`Self::start`]).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn statuses_for_test(&self) -> &[SlotStatus] {
         &self.statuses
     }
@@ -878,7 +874,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// The raw status row of `name`, for front-end test fixtures.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn status_for_test(&self, name: &str) -> Option<&SlotStatus> {
         self.status(name)
     }
@@ -923,7 +919,7 @@ impl<Io> OperatorSession<Io> {
         self.capacity_render = render;
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn inject_capacity_warning(&mut self, warning: CapacityWarning) {
         self.apply_capacity(CapacityEval::Warn(warning.to_host()));
     }
@@ -935,7 +931,7 @@ impl<Io> OperatorSession<Io> {
 
     /// Hand over the front end's walk arms (the map its WalkTo arms and
     /// its slot hook follows) so the rows show those walks too.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_walk_arms(&mut self, arms: WalkArms) {
         let shared =
             Arc::get_mut(&mut self.frames).expect("walk arms are replaced before any play starts");
@@ -943,7 +939,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Publish a retained snapshot and navigation state for frontend tests.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn publish_test_snapshot(
         &mut self,
         name: &str,
@@ -955,7 +951,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Complete a retained walk arm and raise the next-frame clear signal.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn finish_walk_for_test(&mut self, name: &str) {
         let arm = self
             .frames
@@ -1177,7 +1173,7 @@ impl<Io> OperatorSession<Io> {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl<Io> OperatorSession<Io> {
     /// Fixture seam: spawn attaches the arm to the play without a worker
     /// thread, so lifecycle tests never contact a server.
@@ -1209,7 +1205,7 @@ impl<Io> OperatorSession<Io> {
     /// Direct vault access for fixture setup. Settles queued writes first
     /// and lets the next write snapshot whatever the fixture persisted. A
     /// joined vault's fixture writes go through both stores.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn vault_mut(&mut self) -> Option<&mut Vault> {
         self.flush_writes();
         self.writer = None;
@@ -1224,12 +1220,12 @@ impl<Io> OperatorSession<Io> {
 
     /// Held by the writer while it gathers and commits a batch; holding it
     /// queues several writes into one batch.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn write_gate(&self) -> Arc<std::sync::Mutex<()>> {
         Arc::clone(&self.write_gate)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(crate) fn set_vault(&mut self, vault: Option<Vault>) {
         self.flush_writes();
         self.vault = vault;

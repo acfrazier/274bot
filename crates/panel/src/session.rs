@@ -41,8 +41,6 @@ use frontend_core::walk_map::{
 };
 use frontend_core::MapBakeChoice;
 use frontend_core::{CurePoison, SurvivalEdit};
-#[cfg(test)]
-use host_play::SlotStatus;
 use nav_planner::contract::{LegView, RouteView};
 use nav_planner::paint::{collision_at_with, reached, MAX_DRAW_TILES, NEAR_FULL_DENSITY};
 use nav_planner::router::{FindOptions, Route};
@@ -458,7 +456,7 @@ pub struct Session {
     catalog_core_watch: Arc<Mutex<Option<host_play::catalog_core::CoreWatch>>>,
     #[cfg(test)]
     paired_core_watch: Arc<Mutex<Option<host_play::paired_core::PairWatch>>>,
-    #[cfg(all(test, feature = "js"))]
+    #[cfg(all(feature = "js"))]
     external_core_watch: Arc<Mutex<Option<host_play::external_loader::ExternalWatch>>>,
     #[cfg(feature = "js")]
     external_core_enabled: bool,
@@ -494,12 +492,6 @@ fn process_log(level: Level, message: &str) {
     frontend_core::log::global().process_line(Source::Host, level, message);
 }
 
-#[cfg(test)]
-impl Default for Session {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum SessionStartupError {
@@ -508,12 +500,6 @@ pub enum SessionStartupError {
 }
 
 impl Session {
-    /// Empty session for tests. Product startup uses [`Self::with_instance`].
-    #[cfg(test)]
-    pub fn new() -> Self {
-        Self::with_instance(frontend_core::launch::InstancePermit::skip())
-            .expect("isolated saved data is readable")
-    }
 
     /// Product startup passes the exclusive root permit before loading saved
     /// state. Isolated library tests can pass `InstancePermit::skip()`.
@@ -748,7 +734,7 @@ impl Session {
             catalog_core_watch: Arc::new(Mutex::new(None)),
             #[cfg(test)]
             paired_core_watch: Arc::new(Mutex::new(None)),
-            #[cfg(all(test, feature = "js"))]
+            #[cfg(all(feature = "js"))]
             external_core_watch: Arc::new(Mutex::new(None)),
             #[cfg(feature = "js")]
             external_core_enabled: false,

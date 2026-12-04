@@ -307,7 +307,7 @@ impl<R> GameplaySeat<R> {
         self.dropped += count as u64;
     }
 
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn reserved_releases(&self) -> usize {
         self.walk_releases.iter().flatten().count()
             + self.gather_release as usize
@@ -335,7 +335,7 @@ impl<R> GameplaySeat<R> {
     }
 
     /// How many answers wait for their owner runtime.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn untaken_answer_count(&self) -> usize {
         self.answers.len()
     }
@@ -360,7 +360,7 @@ impl<R> GameplaySeat<R> {
     }
 
     /// The `answer_seq` that the last accepted seat answer dispatch carried.
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(feature = "test-hooks"))]
     pub fn answer_dispatched(&self) -> u64 {
         self.answer_dispatched
     }
@@ -1008,16 +1008,6 @@ impl<R> GameplaySeat<R> {
         SeatDecisionStatus::Consumed
     }
 
-    /// Direct model-style producer for seat unit tests. Product prompts
-    /// require family-owned point/arguments through `prompt_with_details`.
-    #[cfg(test)]
-    pub fn decide(&mut self, id: RequestId, seq: u32) {
-        let _ = self.decide_with_answer(
-            id,
-            DecisionSequence::from_raw(seq).expect("test decision sequence"),
-            Vec::new(),
-        );
-    }
 
     /// Mint a level-triggered prompt from a real native family, retaining its
     /// bounded binary arguments until the matching decision or terminal.
@@ -1072,24 +1062,6 @@ impl<R> GameplaySeat<R> {
         Some(self.answers.remove(at))
     }
 
-    #[cfg(test)]
-    pub fn prompt(&mut self, id: RequestId) -> Result<Option<u32>, SeatError> {
-        if self.held {
-            return Err(SeatError::Held);
-        }
-        let Some(entry) = self.live.iter_mut().find(|entry| entry.id == id) else {
-            return Ok(None);
-        };
-        if entry.prompt.is_none() {
-            entry.prompt = Some(
-                entry
-                    .decisions_consumed
-                    .checked_add(1)
-                    .ok_or(SeatError::SequenceExhausted)?,
-            );
-        }
-        Ok(entry.prompt)
-    }
 
     fn clear_request_state(&mut self, id: RequestId) {
         self.prompts.retain(|prompt| prompt.id != id);

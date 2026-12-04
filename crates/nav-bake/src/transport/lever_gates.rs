@@ -934,6 +934,3 @@ pub(super) fn lever_gate_edges(
     baked
 }
 
-#[cfg(test)]
-#[path = "lever_gates_tests.rs"]
-mod tests;

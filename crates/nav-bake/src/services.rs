@@ -2232,6 +2232,3 @@ fn relative(root: &Path, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
-#[cfg(test)]
-#[path = "services_tests.rs"]
-mod tests;

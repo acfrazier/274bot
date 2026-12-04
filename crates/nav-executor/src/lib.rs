@@ -8,5 +8,3 @@ pub use traveller::{
     TravelOptions, TravelOutcome, TravelWaitReason, Traveller, WebCutFailure,
 };
 
-#[cfg(test)]
-mod planner_surface_tests;

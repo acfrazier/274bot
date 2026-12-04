@@ -8,21 +8,7 @@ impl Session {
         self.catalog_core_enabled = enabled;
     }
 
-    #[cfg(test)]
-    pub fn install_catalog_core_watch(&self, watch: Option<host_play::catalog_core::CoreWatch>) {
-        *self
-            .catalog_core_watch
-            .lock()
-            .expect("catalog_core_watch lock is never poisoned") = watch.clone();
-        self.core
-            .live_runner()
-            .install_catalog_watch_for_test(watch);
-    }
 
-    #[cfg(test)]
-    pub fn install_paired_core_watch(&self, watch: Option<host_play::paired_core::PairWatch>) {
-        self.core.live_runner().install_pair_watch_for_test(watch);
-    }
 
     /// Apply a session-only memory choice to every slot, including companions.
     pub fn set_memory_override(&mut self, memory_override: Option<bool>) {
@@ -66,7 +52,7 @@ impl Session {
             .unwrap_or_else(|| frontend_core::live::default_fixture_path(scenario))
     }
 
-    #[cfg(all(test, feature = "js"))]
+    #[cfg(all(feature = "js"))]
     pub fn external_core_watch(&self) -> Option<host_play::external_loader::ExternalWatch> {
         self.external_core_watch
             .lock()
@@ -74,7 +60,7 @@ impl Session {
             .clone()
     }
 
-    #[cfg(all(test, feature = "js"))]
+    #[cfg(all(feature = "js"))]
     pub fn pump_external_loader(&mut self) {
         self.core.pump_live_external_loader(
             &mut self.scripts,

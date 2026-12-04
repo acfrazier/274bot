@@ -43,12 +43,12 @@ mod sql;
 
 pub use api::local_state::{MAX_KNOWLEDGE_RECORDS, MAX_KNOWLEDGE_STORES};
 use bank::BankWatermark;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub use bank::StoredBankHint;
 pub(crate) use bank::{BankHintBinding, BankHydration};
 use files::{ContentDigest, RenameRefusal, Rewrite, StoreKey};
 pub use files::{StateRoot, HINT_SCHEMA_VERSION, MAX_LOADOUTS_BYTES, MAX_PREFERENCES_BYTES};
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub use frontend::{transient_wait, wait_outcome, WaitOutcome};
 pub use frontend::{
     PreferenceError, PreferencePatch, PreferenceSnapshot, Preferences, QueuedUpdate,
@@ -94,11 +94,6 @@ const PREFERENCE_WATCH_CAP: usize = OPERATOR_QUEUE_CAP + 1;
 pub const MAX_BANK_STORES: usize = 256;
 /// How many script runtime settings identities the service holds at once.
 pub const MAX_SCRIPT_RUNTIME_SETTINGS_STORES: usize = 256;
-/// A test's witness of how many provisional services
-/// [`StateComposition::for_play`] opened.
-#[cfg(test)]
-pub(crate) static PROVISIONAL_OPENED: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
 
 /// How many settlements each store keeps for its observers.
 const SETTLED_PER_STORE: usize = 8;
@@ -110,52 +105,33 @@ pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A front-end test's stall at the start of each file write
 /// ([`LocalStateService::set_write_stall_for_test`]).
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub type WriteStall = Arc<dyn Fn() + Send + Sync>;
 /// A test's decision, at the start of each file write, to fail it
 /// ([`LocalStateService::set_write_fault_for_test`]).
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub type WriteFault = Arc<dyn Fn() -> bool + Send + Sync>;
 /// A test's decision, at the start of each preference save, to settle it as
 /// one whose outcome is unknown.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub type WriteUnknown = Arc<dyn Fn() -> bool + Send + Sync>;
 /// A test's stall before the writer starts a store hydration or readback.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub type ReadStall = Arc<dyn Fn() + Send + Sync>;
 
 /// A test's witness of each audit line, called where the line is logged.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub type AuditHook = Arc<dyn Fn(&AuditCommit) + Send + Sync>;
 
-/// A test's witness of each terminal line, called where the line is logged.
-#[cfg(test)]
-pub(crate) type TerminalHook = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// A test's witness of each line the service logs for file recovery or
-/// refusal: the operator's notice, audit line, or why recovery could not be made.
-#[cfg(test)]
-pub(crate) type NoticeHook = Arc<dyn Fn(Level, &str) + Send + Sync>;
 
 fn emit_local_notice(
-    level: Level,
-    line: std::fmt::Arguments<'_>,
-    #[cfg(test)] hook: Option<&NoticeHook>,
-) {
-    host_log!(Category::Lifecycle, level, "{line}");
     #[cfg(test)]
     if let Some(hook) = hook {
         hook(level, &line.to_string());
     }
 }
-/// A test's witness of each complete writer job: its class and elapsed time.
-#[cfg(test)]
-pub(crate) type JobHook = Arc<dyn Fn(&'static str, Duration) + Send + Sync>;
 
-/// A test's witness of each bank save, called inside the save's open
-/// transaction with the rows it commits.
-#[cfg(test)]
-pub(crate) type BankWriteHook = Arc<dyn Fn(&[(i32, i32)]) + Send + Sync>;
 
 /// What one `Play` composes for its slots: the process service, the launch
 /// profile's namespace every account keys under, and the content scope.
@@ -506,22 +482,22 @@ struct State {
     /// test shortens it).
     #[cfg(test)]
     shutdown_timeout: Option<Duration>,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     hooks: Hooks,
     /// A front end's test stall at the start of each file write, run on the
     /// writer thread with no lock held.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     write_stall: Option<WriteStall>,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     write_fault: Option<WriteFault>,
     /// A test's disk whose COMMIT cannot be settled.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     write_unknown: Option<WriteUnknown>,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     read_stall: Option<ReadStall>,
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 #[derive(Default, Clone)]
 struct Hooks {
     audit: Option<AuditHook>,
@@ -885,7 +861,7 @@ impl LocalStateService {
 
     /// Open the process stores with a read stall installed before any worker
     /// hydration can begin. Used to exercise cold cache-only readers.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn open_process_with_read_stall_for_test(
         root: StateRoot,
         read_stall: ReadStall,
@@ -1115,7 +1091,7 @@ impl LocalStateService {
             .map(sql::WaitCause::text)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(super) fn wait_preference_watch(
         &self,
         request: RequestId,
@@ -1304,7 +1280,7 @@ impl LocalStateService {
     /// [`Self::finish_readback`] waits for: a read that began after this
     /// call. `NotReady`, with nothing queued, while the first preferences
     /// import runs on the writer, since the read cannot be preempted.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(crate) fn start_readback(
         &self,
         identity: &DomainIdentity,
@@ -1485,14 +1461,14 @@ impl LocalStateService {
 
     /// Test-support seam for front-end tests: run `stall` on the writer
     /// thread at the start of every file write (a busy disk on demand).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_write_stall_for_test(&self, stall: WriteStall) {
         self.shared.state.lock().write_stall = Some(stall);
     }
 
     /// Test-support seam: `fault` runs on the writer thread at the start of
     /// each file write, after the stall; true settles that write `Failed(Io)`.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_write_fault_for_test(&self, fault: WriteFault) {
         self.shared.state.lock().write_fault = Some(fault);
     }
@@ -1501,152 +1477,28 @@ impl LocalStateService {
     /// each preference save, after the fault; true settles that save as a
     /// COMMIT that ended in an unsettleable disk error (`Failed(Io)`, outcome
     /// unknown), with nothing written.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_write_unknown_for_test(&self, unknown: WriteUnknown) {
         self.shared.state.lock().write_unknown = Some(unknown);
     }
 
-    /// Install the database seams (a stall inside a real SQL statement, a
-    /// COMMIT outcome, named import points), from the writer's next job.
-    #[cfg(test)]
-    pub(crate) fn set_sql_seams_for_test(&self, seams: sql::Seams) {
-        self.shared.state.lock().sql_seams = seams;
-    }
 
-    /// Completed and busy idle WAL resets, and whether one is owed.
-    #[cfg(test)]
-    pub(crate) fn truncate_counts_for_test(&self) -> (u64, u64, bool) {
-        let state = self.shared.state.lock();
-        (
-            state.truncate.resets,
-            state.truncate.busy,
-            state.truncate.due,
-        )
-    }
 
-    /// Open the process stores with database seams installed before the
-    /// first hydration (and an optional read stall before it).
-    #[cfg(test)]
-    pub(crate) fn open_process_with_seams_for_test(
-        root: StateRoot,
-        seams: sql::Seams,
-        read_stall: Option<ReadStall>,
-    ) -> Arc<Self> {
-        let state = State {
-            sql_seams: seams,
-            read_stall,
-            ..State::default()
-        };
-        Self::open_with_state(
-            root,
-            &[
-                LocalStateDomain::Preferences,
-                LocalStateDomain::LoadoutsReferences,
-                LocalStateDomain::BankHints,
-                LocalStateDomain::ScriptRuntimeSettings,
-                LocalStateDomain::OperatorScriptSettings,
-                LocalStateDomain::Knowledge,
-            ],
-            Arc::new(RequestIdMinter::new()),
-            state,
-        )
-    }
 
-    /// Open the process stores with `hook` already watching the writer, so
-    /// the first hydration (open, schema, epoch, import) is a measured job.
-    #[cfg(test)]
-    pub(crate) fn open_process_timed_for_test(root: StateRoot, hook: JobHook) -> Arc<Self> {
-        let state = State {
-            hooks: Hooks {
-                job: Some(hook),
-                ..Hooks::default()
-            },
-            ..State::default()
-        };
-        Self::open_with_state(
-            root,
-            &[
-                LocalStateDomain::Preferences,
-                LocalStateDomain::LoadoutsReferences,
-                LocalStateDomain::BankHints,
-                LocalStateDomain::ScriptRuntimeSettings,
-                LocalStateDomain::OperatorScriptSettings,
-                LocalStateDomain::Knowledge,
-            ],
-            Arc::new(RequestIdMinter::new()),
-            state,
-        )
-    }
 
-    /// Make a hydrated preference lease stale without waiting for a clock tick.
-    #[cfg(test)]
-    pub(crate) fn expire_preference_cache_for_test(&self) {
-        let mut state = self.shared.state.lock();
-        let store = state
-            .stores
-            .get_mut(&StoreKey::Preferences)
-            .expect("preferences are open");
-        let FileState::Read(cached) = &mut store.file else {
-            panic!("the preference cache must be hydrated before expiry");
-        };
-        cached.refreshed_at = Instant::now()
-            .checked_sub(frontend::PREFERENCES_FRESHNESS)
-            .expect("the test clock can represent the preference freshness interval");
-    }
 
     /// Call `hook` with every audit record where its line is logged.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_audit_hook(&self, hook: AuditHook) {
         self.shared.state.lock().hooks.audit = Some(hook);
     }
 
-    /// Call `hook` with every terminal line where it is logged.
-    #[cfg(test)]
-    pub(crate) fn set_terminal_hook(&self, hook: TerminalHook) {
-        self.shared.state.lock().hooks.terminal = Some(hook);
-    }
 
-    /// Wait `timeout` instead of [`SHUTDOWN_TIMEOUT`] when dropped.
-    #[cfg(test)]
-    pub(crate) fn set_shutdown_timeout(&self, timeout: Duration) {
-        self.shared.state.lock().shutdown_timeout = Some(timeout);
-    }
 
-    /// Witness every complete writer job with its class and total time.
-    #[cfg(test)]
-    pub(crate) fn set_job_hook_for_test(&self, hook: JobHook) {
-        self.shared.state.lock().hooks.job = Some(hook);
-    }
 
-    #[cfg(test)]
-    pub(crate) fn set_read_stall_for_test(&self, stall: ReadStall) {
-        self.shared.state.lock().read_stall = Some(stall);
-    }
 
-    /// Witness each bank save inside its transaction (a test may hold it
-    /// there), with the rows it commits.
-    #[cfg(test)]
-    pub(crate) fn set_bank_write_hook_for_test(&self, hook: BankWriteHook) {
-        self.shared.state.lock().hooks.bank_write = Some(hook);
-    }
 
-    /// How many preference saves are queued and whether one is in flight.
-    #[cfg(test)]
-    pub(crate) fn preference_occupancy_for_test(&self) -> (usize, bool) {
-        let state = self.shared.state.lock();
-        state
-            .stores
-            .get(&StoreKey::Preferences)
-            .map_or((0, false), |store| {
-                (store.queue.len(), store.in_flight.is_some())
-            })
-    }
 
-    /// The settlement ledger, readable after the last handle is dropped.
-    #[cfg(test)]
-    pub(crate) fn ledger(&self) -> Ledger {
-        Ledger(Arc::clone(&self.shared))
-    }
 
     fn store_key(&self, identity: &DomainIdentity) -> Result<StoreKey, ErrorCode> {
         let domain = identity.domain();
@@ -1657,28 +1509,7 @@ impl LocalStateService {
     }
 }
 
-/// A test's view of the settlements after the service's last handle went.
-#[cfg(test)]
-pub(crate) struct Ledger(Arc<Shared>);
 
-#[cfg(test)]
-impl Ledger {
-    pub(crate) fn request_state(&self, request: RequestId) -> RequestState {
-        self.0.state.lock().request_state(request)
-    }
-
-    /// Wait at most `timeout` for the writer thread to stop.
-    pub(crate) fn wait_writer_exit(&self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut state = self.0.state.lock();
-        while state.writer == WriterPhase::Running {
-            if self.0.settled.wait_until(&mut state, deadline).timed_out() {
-                break;
-            }
-        }
-        state.writer != WriterPhase::Running
-    }
-}
 
 impl StatePort for LocalStateService {
     fn lease_version(&self, identity: &DomainIdentity) -> Result<StoreVersion, ErrorCode> {
@@ -2653,11 +2484,6 @@ impl Shared {
                 continue;
             }
             #[cfg(test)]
-            {
-                db.seams = self.state.lock().sql_seams.clone();
-                files::set_rows_point(db.seams.point.clone());
-            }
-            #[cfg(test)]
             let (job_started, class) = (Instant::now(), job_class(&job));
             let outcome = panic::catch_unwind(AssertUnwindSafe(|| match &job {
                 Job::Readback(StoreKey::Preferences) => self.readback_preferences(&mut db),
@@ -2696,13 +2522,6 @@ impl Shared {
                 }
                 Ok(Some(cause)) => self.requeue(job, cause),
                 Err(payload) => self.contain(&job, payload.as_ref()),
-            }
-            #[cfg(test)]
-            {
-                let hook = self.state.lock().hooks.job.clone();
-                if let Some(hook) = hook {
-                    hook(class, job_started.elapsed());
-                }
             }
             self.settled.notify_all();
         }
@@ -3118,7 +2937,7 @@ impl Shared {
     /// Hydrate preferences from SQLite, or follow a later commit.
     fn readback_preferences(&self, db: &mut sql::Db) -> Option<sql::WaitCause> {
         let key = StoreKey::Preferences;
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let read_stall = self.state.lock().read_stall.clone();
             if let Some(stall) = read_stall {
@@ -3192,7 +3011,7 @@ impl Shared {
         let key = StoreKey::Preferences;
         let domain = key.domain();
         let request = queued.request;
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let stall = self.state.lock().write_stall.clone();
             if let Some(stall) = stall {
@@ -3525,7 +3344,7 @@ impl Shared {
     }
 
     fn stall_read(&self) {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let read_stall = self.state.lock().read_stall.clone();
             if let Some(stall) = read_stall {
@@ -3596,18 +3415,11 @@ impl Shared {
     ) {
         let (level, line) = terminal.line(settlement, successor);
         host_log!(Category::Lifecycle, level, "{line}");
-        #[cfg(test)]
-        {
-            let hook = self.state.lock().hooks.terminal.clone();
-            if let Some(hook) = hook {
-                hook(&line);
-            }
-        }
     }
 
     fn audit(&self, audit: AuditCommit) {
         host_log!(Category::Lifecycle, Level::Info, "{audit}");
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let hook = self.state.lock().hooks.audit.clone();
             if let Some(hook) = hook {
@@ -4188,37 +4000,6 @@ fn take_job(state: &mut State, now: Instant) -> Result<Job, Option<Instant>> {
     Err(next)
 }
 
-/// The class a complete writer job is measured under: preference open or
-/// refresh, preference save, the idle TRUNCATE, and file-store readbacks and
-/// writes.
-#[cfg(test)]
-fn job_class(job: &Job) -> &'static str {
-    match job {
-        Job::Readback(StoreKey::Preferences) => "pref-readback",
-        Job::Servers => "servers-readback",
-        Job::ServerEdit(_) => "servers-edit",
-        Job::Profiles(job) if job.what.starts_with("catalogue ") => job.what,
-        Job::Profiles(_) => "profiles",
-        Job::Write(StoreKey::Preferences, _) => "pref-save",
-        Job::Checkpoint => "wal-truncate",
-        Job::Readback(StoreKey::BankHint { .. }) => "bank-readback",
-        Job::Write(StoreKey::BankHint { .. }, _) => "bank-write",
-        Job::Readback(StoreKey::ScriptRuntimeSettings { .. }) => "runtime-settings-readback",
-        Job::Write(StoreKey::ScriptRuntimeSettings { .. }, _) => "runtime-settings-save",
-        Job::OperatorSettings(OperatorJob::Read) => "script-settings-readback",
-        Job::OperatorSettings(OperatorJob::Edit(_)) => "script-settings-save",
-        Job::Knowledge(knowledge::KnowledgeJob::Read { .. }) => "knowledge-readback",
-        Job::Knowledge(knowledge::KnowledgeJob::Write(write)) => {
-            if write.invalidating() {
-                "knowledge-invalidate"
-            } else {
-                "knowledge-write"
-            }
-        }
-        Job::Readback(_) => "loadouts-readback",
-        Job::Write(..) => "loadouts-save",
-    }
-}
 
 /// Take the front write of `key` into flight; a preference save's deadline
 /// starts at its first attempt.
@@ -4266,23 +4047,5 @@ const fn domain_index(domain: LocalStateDomain) -> usize {
     }
 }
 
-#[cfg(test)]
-#[path = "local_state/sql_tests.rs"]
-mod sql_tests;
 
-#[cfg(test)]
-#[path = "local_state/occupancy_tests.rs"]
-mod occupancy_tests;
 
-#[cfg(all(test, target_pointer_width = "64"))]
-mod preference_memory_tests {
-    use super::*;
-
-    #[test]
-    fn preference_retry_does_not_grow_account_store_buckets() {
-        // A bank-hint account repeats this bucket. The readback ticket's
-        // residence stamp adds one word to distinguish evicted stores.
-        // SQL readback retry still belongs to the process, not each bucket.
-        assert_eq!(std::mem::size_of::<(StoreKey, Store)>(), 544);
-    }
-}

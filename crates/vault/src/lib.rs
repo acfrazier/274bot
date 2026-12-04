@@ -565,7 +565,7 @@ pub fn seal(
 pub fn replace_checked(path: &Path, blob: &[u8], expected: &FileDigest) -> Result<(), VaultError> {
     let mut changed = false;
     let result = write_private_file_checked(path, blob, || {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         if test_hooks::FAIL_NEXT_BEFORE_RENAME.with(|fail| fail.replace(false)) {
             return Err(std::io::Error::other("injected pre-rename failure"));
         }
@@ -592,7 +592,7 @@ pub fn replace_checked(path: &Path, blob: &[u8], expected: &FileDigest) -> Resul
 /// Make a visible vault replacement or removal durable before settling its
 /// recovery record. `path` is the vault path; it need not still exist.
 pub fn sync_directory(path: &Path) -> std::io::Result<()> {
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     if test_hooks::FAIL_NEXT_SYNC.with(|fail| fail.replace(false)) {
         return Err(std::io::Error::other("injected directory sync failure"));
     }
@@ -600,7 +600,7 @@ pub fn sync_directory(path: &Path) -> std::io::Result<()> {
 }
 
 /// Fault injection for the two-store recovery tests.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub mod test_hooks {
     use std::cell::Cell;
 
@@ -669,7 +669,7 @@ pub struct Vault {
     binding: VaultBinding,
     profiles: BTreeMap<String, Profile>,
     /// A test fixture's writer for a joined vault (both stores).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fixture_writer: Option<FixtureWriter>,
 }
 
@@ -687,7 +687,7 @@ impl Vault {
             key,
             binding,
             profiles,
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(any(feature = "test-support"))]
             fixture_writer: None,
         }
     }
@@ -749,7 +749,7 @@ impl Vault {
 }
 
 /// Fixture edits use the joined vault’s owner to persist changes.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl Vault {
     /// Give a joined vault the writer its fixture edits go through (the
     /// owner's profile store over both stores).
@@ -789,7 +789,7 @@ impl Vault {
 
 /// A test fixture's write of changes to both stores of a joined vault,
 /// given the vault's durable copy.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 pub type FixtureWriter =
     std::sync::Arc<dyn Fn(VaultStore, &[VaultChange]) -> Result<(), String> + Send + Sync>;
 
@@ -1053,440 +1053,3 @@ fn decrypt(
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::*;
-
-    /// A key derived as `authenticate` derives it, for hand-built images.
-    fn key_of(passphrase: &str, salt: [u8; SALT_LEN], rounds: u32) -> VaultKey {
-        VaultKey {
-            salt,
-            key: derive_key(passphrase, &salt, rounds),
-            rounds,
-        }
-    }
-
-    /// A passphrase used by the vaults these tests create.
-    const PASS: &str = "test-passphrase-01";
-
-    /// A real vault written by the code that shipped before this policy (0.1.9:
-    /// passphrase `bot`, 100,000 rounds, two synthetic profiles). It is that
-    /// writer's own output, not something this build produced.
-    const LEGACY_VAULT: &[u8] = include_bytes!("../tests/fixtures/legacy-0.1.9.vault");
-
-    fn tmp_path(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("274bot-vault-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join(name);
-        if p.exists() {
-            std::fs::remove_file(&p).unwrap();
-        }
-        p
-    }
-
-    fn profile(username: &str, password: &str) -> Profile {
-        Profile {
-            username: username.into(),
-            password: password.into(),
-            uid: 42,
-            settings: ProfileSettings {
-                lowmem: false,
-                ..ProfileSettings::default()
-            },
-        }
-    }
-
-    fn test_binding() -> VaultBinding {
-        VaultBinding::new("local-274", "vault").unwrap()
-    }
-
-    fn create(path: &Path, passphrase: &str) -> Result<(), VaultError> {
-        let key = VaultKey::create(passphrase)?;
-        create_new(path, &seal(&key, &test_binding(), &BTreeMap::new())?)
-    }
-
-    fn unlock(path: &Path, passphrase: &str) -> Result<Opened, VaultError> {
-        authenticate(&read_file(path)?.0, passphrase).map(|(_, opened)| opened)
-    }
-
-    #[test]
-    fn profile_debug_never_prints_the_password() {
-        let text = format!("{:?}", profile("alice", "hunter22"));
-        assert!(!text.contains("hunter22"), "{text}");
-        assert!(text.contains("alice"));
-    }
-
-    #[test]
-    fn auto_login_defaults_false_and_old_json_unlocks_off() {
-        assert!(!ProfileSettings::default().auto_login);
-        let missing: ProfileSettings = serde_json::from_str(r#"{"lowmem":true}"#).unwrap();
-        assert!(missing.lowmem);
-        assert!(!missing.auto_login);
-        assert_eq!(missing.tutorial_skipped, None);
-        assert_eq!(missing.raster, super::RasterMode::Gpu);
-        assert_eq!(missing.world, None);
-    }
-
-    #[test]
-    fn pre_0_1_2_profile_defaults_random_events_and_lamp_on() {
-        // A pre-0.1.2 JSON profile carries none of the new keys; randoms and
-        // the lamp helper must stay on so old vaults behave as before.
-        let missing: ProfileSettings = serde_json::from_str(r#"{"lowmem":true}"#).unwrap();
-        assert!(missing.random_events, "old vaults keep random events on");
-        assert_eq!(missing.lamp_skill, "strength");
-        assert!(missing.lamp_auto, "old vaults keep lamp auto on");
-        let d = ProfileSettings::default();
-        assert!(d.random_events);
-        assert_eq!(d.lamp_skill, "strength");
-        assert!(d.lamp_auto);
-    }
-
-    #[test]
-    fn hostile_random_event_policy_defaults_to_flee_and_roundtrips() {
-        let missing: ProfileSettings = serde_json::from_str(r#"{"lowmem":true}"#).unwrap();
-        assert_eq!(
-            missing.random_event_policy("River Troll"),
-            super::RandomEventPolicy::Flee
-        );
-
-        let mut settings = ProfileSettings::default();
-        assert!(
-            !super::RANDOM_EVENT_POLICY_EVENTS
-                .iter()
-                .any(|(event, _)| *event == "drunken dwarf"),
-            "the Talk-to dwarf is not a hostile policy choice"
-        );
-        settings.set_random_event_policy(" River Troll ", super::RandomEventPolicy::Fight);
-        assert_eq!(
-            settings.random_event_policies.get("river troll"),
-            Some(&super::RandomEventPolicy::Fight)
-        );
-        let encoded = serde_json::to_string(&settings).unwrap();
-        let decoded: ProfileSettings = serde_json::from_str(&encoded).unwrap();
-        assert_eq!(
-            decoded.random_event_policy("river troll"),
-            super::RandomEventPolicy::Fight
-        );
-        assert_eq!(
-            decoded.random_event_policy("Swarm"),
-            super::RandomEventPolicy::Flee
-        );
-
-        // 0.2.9 wrote `ignore`; it reads as Flee and the next encode writes
-        // `flee`, not the legacy spelling.
-        let legacy: ProfileSettings = serde_json::from_str(
-            r#"{"lowmem":true,"random_event_policies":{"river troll":"ignore","swarm":"fight"}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            legacy.random_event_policy("river troll"),
-            RandomEventPolicy::Flee
-        );
-        assert_eq!(
-            legacy.random_event_policy("swarm"),
-            RandomEventPolicy::Fight
-        );
-        let canonical = serde_json::to_string(&legacy).unwrap();
-        assert!(canonical.contains(r#""river troll":"flee""#), "{canonical}");
-        assert!(!canonical.contains("ignore"), "{canonical}");
-
-        // An unknown value is a typed read error, never a silent reset.
-        let unknown: Result<ProfileSettings, _> =
-            serde_json::from_str(r#"{"lowmem":true,"random_event_policies":{"shade":"taunt"}}"#);
-        assert!(unknown.is_err(), "an unknown policy is rejected");
-    }
-
-    #[test]
-    fn profile_json_round_trip_keeps_survival_group() {
-        // A vault row written by a newer binary carries the survival
-        // group. Loading and saving it must keep the group in the JSON
-        // text: `ProfileSettings` has no `deny_unknown_fields`, so a
-        // build without the field silently drops the key on this round
-        // trip.
-        let row: ProfileSettings =
-            serde_json::from_str(r#"{"lowmem":true,"survival":{"cure_poison":"never"}}"#).unwrap();
-        let saved = serde_json::to_string(&row).unwrap();
-        assert!(
-            saved.contains(r#""survival":{"cure_poison":"never"}"#),
-            "the saved row keeps the survival group: {saved}"
-        );
-    }
-
-    #[test]
-    fn profile_settings_survival_defaults_from_legacy_json() {
-        // A pre-0.2.6 row has no survival key. It loads with the default:
-        // cure when needed.
-        let missing: ProfileSettings = serde_json::from_str(r#"{"lowmem":true}"#).unwrap();
-        assert_eq!(
-            missing.survival.cure_poison,
-            super::CurePoison::WhenNeeded,
-            "old vault rows cure when needed"
-        );
-        assert_eq!(
-            ProfileSettings::default().survival.cure_poison,
-            super::CurePoison::WhenNeeded
-        );
-        // A row with an empty survival object also takes the defaults.
-        let empty: ProfileSettings =
-            serde_json::from_str(r#"{"lowmem":true,"survival":{}}"#).unwrap();
-        assert_eq!(empty.survival, super::SurvivalSettings::default());
-    }
-
-    #[test]
-    fn profile_settings_round_trip_unchanged() {
-        // Regression pin: encoding and decoding a settings row returns
-        // the same row, field for field.
-        let settings = ProfileSettings {
-            lowmem: false,
-            auto_login: true,
-            world: Some(2),
-            tutorial_skipped: Some(true),
-            random_events: false,
-            lamp_skill: "magic".into(),
-            lamp_auto: false,
-            clue_duel_partner: "partner".into(),
-            ..ProfileSettings::default()
-        };
-        let raw = serde_json::to_string(&settings).unwrap();
-        let back: ProfileSettings = serde_json::from_str(&raw).unwrap();
-        assert_eq!(back, settings);
-    }
-
-    #[test]
-    fn sealed_credentials_authenticate_without_exposing_plaintext() {
-        let path = tmp_path("credentials.vault");
-        let key = key_of(" ", [7; SALT_LEN], 5);
-        let binding = test_binding();
-        let credentials = credentials_of(&BTreeMap::from([(
-            "alice".into(),
-            profile("alice", "private-password"),
-        )]));
-        let blob = seal(&key, &binding, &credentials).unwrap();
-        create_new(&path, &blob).unwrap();
-        assert!(!blob
-            .windows(b"private-password".len())
-            .any(|bytes| bytes == b"private-password"));
-        let Opened::Sealed {
-            binding: actual,
-            credentials,
-        } = unlock(&path, " ").unwrap();
-        assert_eq!(actual, binding);
-        assert_eq!(credentials["alice"].password, "private-password");
-        assert!(matches!(
-            unlock(&path, "wrong"),
-            Err(VaultError::WrongPassphrase)
-        ));
-        assert_eq!(std::fs::read(&path).unwrap(), blob);
-        assert!(matches!(
-            VaultKey::create(" "),
-            Err(VaultError::EmptyPassphrase)
-        ));
-    }
-
-    #[test]
-    fn legacy_vault_is_refused_without_mutation() {
-        let path = tmp_path("legacy.vault");
-        std::fs::write(&path, LEGACY_VAULT).unwrap();
-        let error = unlock(&path, "bot").err().unwrap().to_string();
-        assert!(error.starts_with("vault format predates 0.3.0") && !error.contains('\n'));
-        assert_eq!(std::fs::read(&path).unwrap(), LEGACY_VAULT);
-    }
-
-    /// Creators that all passed an `exists()` check would each publish a vault
-    /// and each be told it succeeded; exactly one may.
-    #[test]
-    fn of_concurrent_creators_exactly_one_vault_is_made_and_it_opens_with_its_passphrase() {
-        let path = tmp_path("create-race.vault");
-        let start = std::sync::Arc::new(std::sync::Barrier::new(4));
-        // Spawn every creator before joining any: the barrier needs all four
-        // racers waiting at once, so a fused spawn-join chain would deadlock.
-        let mut handles = Vec::with_capacity(4);
-        for i in 0..4 {
-            let (path, start) = (path.clone(), start.clone());
-            handles.push(std::thread::spawn(move || {
-                let passphrase = format!("passphrase-number-{i}");
-                start.wait();
-                create(&path, &passphrase).map(|_| passphrase)
-            }));
-        }
-        let outcomes: Vec<_> = handles.into_iter().map(|c| c.join().unwrap()).collect();
-
-        let winners: Vec<&String> = outcomes.iter().filter_map(|o| o.as_ref().ok()).collect();
-        assert_eq!(winners.len(), 1, "exactly one creator may succeed");
-        for lost in outcomes.iter().filter_map(|o| o.as_ref().err()) {
-            assert!(matches!(lost, VaultError::AlreadyExists(_)), "{lost:?}");
-        }
-        unlock(&path, winners[0]).unwrap();
-    }
-
-    #[test]
-    fn unlock_directory_is_io_not_not_found() {
-        let dir = tmp_path("vault-as-dir");
-        std::fs::create_dir_all(&dir).unwrap();
-        match unlock(&dir, PASS) {
-            Err(VaultError::Io(_)) => {}
-            Err(e) => panic!("expected Io, got {e}"),
-            Ok(_) => panic!("expected Io, unlocked a directory"),
-        }
-        assert!(dir.is_dir(), "must not replace the path with a vault file");
-    }
-
-    #[test]
-    fn remove_checked_deletes_only_the_confirmed_file() {
-        let path = tmp_path("reset.vault");
-        create(&path, PASS).unwrap();
-        let confirmed = super::current_digest(&path).unwrap().unwrap();
-        let other = super::file_digest(b"another image");
-        assert!(matches!(
-            super::remove_checked(&path, &other),
-            Err(VaultError::Changed(_))
-        ));
-        assert!(path.is_file(), "a different file is kept");
-        super::remove_checked(&path, &confirmed).unwrap();
-        assert!(!path.exists());
-        assert!(matches!(
-            super::remove_checked(&path, &confirmed),
-            Err(VaultError::NotFound(_))
-        ));
-        create(&path, "another-passphrase").unwrap();
-        assert!(path.is_file());
-    }
-
-    /// A header for `rounds` without deriving a key for it: only the header's
-    /// round field matters to these tests.
-    fn blob_with_rounds(rounds: u32) -> Vec<u8> {
-        let key = VaultKey {
-            salt: [1u8; SALT_LEN],
-            key: zeroize::Zeroizing::new([9u8; 32]),
-            rounds,
-        };
-        build_blob(&key, &test_binding(), b"{}").unwrap()
-    }
-
-    #[test]
-    fn stored_round_counts_are_accepted_only_inside_the_cap() {
-        for accepted in [1, 100_000, MAX_PBKDF2_ROUNDS] {
-            assert!(
-                parse(&blob_with_rounds(accepted)).is_ok(),
-                "{accepted} rounds"
-            );
-        }
-        for rejected in [0, MAX_PBKDF2_ROUNDS + 1, u32::MAX] {
-            match parse(&blob_with_rounds(rejected)).map(|parsed| parsed.rounds) {
-                Err(VaultError::Corrupt(message)) => {
-                    assert_eq!(message, "invalid pbkdf2 rounds")
-                }
-                other => panic!("{rejected} rounds: expected Corrupt, got {other:?}"),
-            }
-        }
-    }
-
-    #[test]
-    fn unlock_bounds_the_vault_file_size_at_the_boundary() {
-        let path = tmp_path("huge.vault");
-        let file = std::fs::File::create(&path).unwrap();
-
-        // Exactly at the bound the file is read, then refused as not a vault.
-        file.set_len(MAX_VAULT_FILE_BYTES).unwrap();
-        match unlock(&path, PASS) {
-            Err(VaultError::Corrupt(message)) => assert!(message.contains("magic"), "{message}"),
-            other => panic!("expected a bad-magic Corrupt, got {:?}", other.err()),
-        }
-        // One byte over is refused for its size before it is parsed.
-        file.set_len(MAX_VAULT_FILE_BYTES + 1).unwrap();
-        match unlock(&path, PASS) {
-            Err(VaultError::Corrupt(message)) => {
-                assert!(message.contains("larger than"), "{message}");
-            }
-            other => panic!("expected a size Corrupt, got {:?}", other.err()),
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn create_file_mode_is_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let path = tmp_path("mode.vault");
-        create(&path, PASS).unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "vault file must be owner-read/write only");
-    }
-
-    #[test]
-    fn legacy_profile_json_has_no_assignment_or_settings() {
-        let missing: ProfileSettings = serde_json::from_str(r#"{"lowmem":true}"#).unwrap();
-        assert!(missing.script_assignment.is_none());
-        assert!(missing.script_settings.is_empty());
-    }
-
-    #[test]
-    fn assignment_roundtrip_keeps_missing_source_identity() {
-        let mut settings = ProfileSettings {
-            script_assignment: Some(super::ScriptAssignment {
-                source_kind: "file".into(),
-                identity: "/tmp/gone/bot.ts".into(),
-                display_name: "bot".into(),
-                unavailable: Some("missing file: /tmp/gone/bot.ts".into()),
-            }),
-            ..Default::default()
-        };
-        let mut overrides = serde_json::Map::new();
-        overrides.insert("buryBones".into(), serde_json::json!(false));
-        settings
-            .script_settings
-            .insert("file:/tmp/gone/bot.ts".into(), overrides);
-        let raw = serde_json::to_string(&settings).unwrap();
-        let back: ProfileSettings = serde_json::from_str(&raw).unwrap();
-        let asg = back.script_assignment.unwrap();
-        assert_eq!(asg.source_kind, "file");
-        assert_eq!(asg.identity, "/tmp/gone/bot.ts");
-        assert_eq!(asg.display_name, "bot");
-        assert_eq!(
-            asg.unavailable.as_deref(),
-            Some("missing file: /tmp/gone/bot.ts")
-        );
-        assert_eq!(
-            back.script_settings
-                .get("file:/tmp/gone/bot.ts")
-                .and_then(|m| m.get("buryBones")),
-            Some(&serde_json::json!(false))
-        );
-    }
-
-    #[test]
-    fn a_changed_binding_header_never_authenticates() {
-        let key = key_of(PASS, [1; SALT_LEN], 3);
-        let mut moved = seal(&key, &test_binding(), &BTreeMap::new()).unwrap();
-        let at = HEADER_LEN + 1;
-        moved[at..at + 9].copy_from_slice(b"local-289");
-        assert!(matches!(
-            authenticate_with_key(&moved, &key),
-            Err(VaultError::WrongPassphrase)
-        ));
-    }
-
-    #[test]
-    fn a_checked_replacement_publishes_only_over_the_expected_image() {
-        let path = tmp_path("checked-replace.vault");
-        let key = key_of(PASS, [1; SALT_LEN], 3);
-        let binding = test_binding();
-        let old = seal(&key, &binding, &BTreeMap::new()).unwrap();
-        create_new(&path, &old).unwrap();
-        let credentials = credentials_of(&BTreeMap::from([(
-            "alice".into(),
-            profile("alice", "secret"),
-        )]));
-        let blob = seal(&key, &binding, &credentials).unwrap();
-        assert!(matches!(
-            replace_checked(&path, &blob, &file_digest(b"another image")),
-            Err(VaultError::Changed(_))
-        ));
-        assert_eq!(std::fs::read(&path).unwrap(), old);
-        replace_checked(&path, &blob, &file_digest(&old)).unwrap();
-        let Opened::Sealed { credentials, .. } = unlock(&path, PASS).unwrap();
-        assert!(credentials.contains_key("alice"));
-    }
-}

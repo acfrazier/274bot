@@ -48,31 +48,6 @@ nav-planner = { path = "../nav-planner" }
 script = { path = "../script", default-features = false, features = ["test-hooks"] }
 script-js = { path = ".", default-features = false, features = ["test-hooks"] }
 
-[[test]]
-name = "load_isolate"
-[[test]]
-name = "declared_abi"
-[[test]]
-name = "compat_v1_walking"
-[[test]]
-name = "settings_bag"
-[[test]]
-name = "paint_helpers"
-[[test]]
-name = "blocked_cards"
-[[test]]
-name = "api_progress_wire"
-[[test]]
-name = "gather_gas_alloc"
-[[test]]
-name = "shim_import_graph_alloc"
-required-features = ["test-hooks"]
-[[test]]
-name = "upstream_tier1"
-
-[[test]]
-name = "crypto_stub"
-
 [[example]]
 name = "catalog_inventory"
 

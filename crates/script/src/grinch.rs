@@ -1099,6 +1099,3 @@ fn item_label(id: i32) -> &'static str {
         .map_or("Selected item", |(_, label)| *label)
 }
 
-#[cfg(test)]
-#[path = "grinch_tests.rs"]
-mod tests;

@@ -263,121 +263,15 @@ impl SlotLifecycle {
     }
 }
 
-#[cfg(test)]
-type WorkerStartGate = (
-    std::sync::mpsc::Sender<()>,
-    std::sync::mpsc::Receiver<()>,
-    std::sync::mpsc::Sender<()>,
-);
-#[cfg(test)]
-type RetryRaceGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
-#[cfg(test)]
-type WorkerQueuePanicGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
-/// Watches an explicitly armed test's token from K4 entry until unlock.
-/// Drop catches even a second, direct `cancel()` inserted inside the lock.
-#[cfg(test)]
-struct K4CancelGuard<'a> {
-    lifecycle: parking_lot::MutexGuard<'a, SlotLifecycle>,
-    pending: Option<LoginCancel>,
-}
 
-#[cfg(test)]
-impl<'a> K4CancelGuard<'a> {
-    fn new(lifecycle: parking_lot::MutexGuard<'a, SlotLifecycle>, enabled: bool) -> Self {
-        let pending = enabled
-            .then(|| lifecycle.attempt.as_ref())
-            .flatten()
-            .filter(|cancel| !cancel.is_cancelled())
-            .cloned();
-        Self { lifecycle, pending }
-    }
-}
 
-#[cfg(test)]
-impl std::ops::Deref for K4CancelGuard<'_> {
-    type Target = SlotLifecycle;
 
-    fn deref(&self) -> &Self::Target {
-        &self.lifecycle
-    }
-}
 
-#[cfg(test)]
-impl std::ops::DerefMut for K4CancelGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.lifecycle
-    }
-}
 
-#[cfg(test)]
-impl Drop for K4CancelGuard<'_> {
-    fn drop(&mut self) {
-        if let Some(cancel) = &self.pending {
-            assert!(
-                !cancel.is_cancelled(),
-                "login token fired while K4 was held"
-            );
-        }
-    }
-}
-/// Watches an armed test's queue cancellation effects until K1 unlocks.
-#[cfg(test)]
-struct K1CancelGuard<'a> {
-    queue: parking_lot::MutexGuard<'a, LoginQueue>,
-    pending: Vec<LoginCancel>,
-    enabled: bool,
-}
 
-#[cfg(test)]
-impl<'a> K1CancelGuard<'a> {
-    fn new(queue: parking_lot::MutexGuard<'a, LoginQueue>, enabled: bool) -> Self {
-        Self {
-            queue,
-            pending: Vec::new(),
-            enabled,
-        }
-    }
 
-    fn watch(&mut self, cancels: &[LoginCancel]) {
-        if self.enabled {
-            self.pending.extend(
-                cancels
-                    .iter()
-                    .filter(|cancel| !cancel.is_cancelled())
-                    .cloned(),
-            );
-        }
-    }
-}
 
-#[cfg(test)]
-impl std::ops::Deref for K1CancelGuard<'_> {
-    type Target = LoginQueue;
-
-    fn deref(&self) -> &Self::Target {
-        &self.queue
-    }
-}
-
-#[cfg(test)]
-impl std::ops::DerefMut for K1CancelGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.queue
-    }
-}
-
-#[cfg(test)]
-impl Drop for K1CancelGuard<'_> {
-    fn drop(&mut self) {
-        for cancel in &self.pending {
-            assert!(
-                !cancel.is_cancelled(),
-                "login token fired while K1 was held"
-            );
-        }
-    }
-}
 
 /// Per-slot control arm. The panel flips these to make a slot sit on the
 /// title screen (no handshake) until login is armed, request a clean IF
@@ -427,7 +321,7 @@ pub struct SlotArm {
     retry_wake: parking_lot::Condvar,
     /// Test seam for worker lifecycle cases whose subject starts at the
     /// login queue, after unrelated asset initialization.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(crate) bypass_asset_startup: AtomicBool,
     /// Deterministic worker-entry gate for lifecycle race regressions.
     #[cfg(test)]
@@ -490,7 +384,7 @@ impl SlotArm {
             fight: crate::play_fight::FightPort::default(),
             password: parking_lot::Mutex::new(Arc::from("")),
             retry_wake: parking_lot::Condvar::new(),
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(any(feature = "test-support"))]
             bypass_asset_startup: AtomicBool::new(false),
             #[cfg(test)]
             worker_start_gate: parking_lot::Mutex::new(None),
@@ -506,45 +400,14 @@ impl SlotArm {
     }
     /// Enter the spawned worker at the queue/login seam. Production slots
     /// always run the complete asset startup.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn bypass_asset_startup_for_test(&self) {
         self.bypass_asset_startup.store(true, Ordering::Relaxed);
     }
 
-    #[cfg(test)]
-    pub(crate) fn wait_worker_start_for_test(&self) -> Option<std::sync::mpsc::Sender<()>> {
-        let (entered, release, published) = self.worker_start_gate.lock().take()?;
-        entered.send(()).unwrap();
-        release.recv().unwrap();
-        Some(published)
-    }
 
-    #[cfg(test)]
-    pub(crate) fn panic_after_queue_for_test(&self) {
-        let gate = self.worker_queue_panic_gate.lock().take();
-        if let Some((entered, release)) = gate {
-            entered.send(()).unwrap();
-            release.recv().unwrap();
-            panic!("synthetic queued worker panic");
-        }
-    }
 
-    #[cfg(test)]
-    pub(crate) fn signal_stop_cleanup_for_test(&self) {
-        let signal = self.stop_cleanup_signal.lock().take();
-        if let Some(signal) = signal {
-            signal.send(()).unwrap();
-        }
-    }
 
-    #[cfg(test)]
-    fn wait_at_retry_race_gate(gate: &parking_lot::Mutex<Option<RetryRaceGate>>) {
-        let taken = gate.lock().take();
-        if let Some((entered, release)) = taken {
-            entered.send(()).unwrap();
-            release.recv().unwrap();
-        }
-    }
 
     /// Apply one frozen row and fire its cancellation effect outside K4.
     pub fn post_intent(&self, row: Intent) -> Option<PostReceipt> {
@@ -816,7 +679,7 @@ impl SlotArm {
             .collect()
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub(super) fn observe_session_exit(&self, cause: SessionEndCause, resumable: bool) {
         self.lifecycle.lock().observe_exit(cause, resumable);
     }
@@ -983,12 +846,12 @@ impl SlotArm {
         applied
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn hold_login_on_error_for_test(&self) {
         self.hold_login_on_error();
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn hold_login_on_server_refusal_for_test(&self, refusal: LoginRefusal) -> bool {
         let Some((command, world_generation)) = capture_login_authorization(self, false) else {
             return false;
@@ -1032,10 +895,6 @@ impl SlotArm {
         attempt: Option<(IntentCommand, u64)>,
         frames: &mut WaitFrames<'_>,
     ) -> bool {
-        #[cfg(test)]
-        {
-            *self.retry_wait_timeout.lock() = Some(timeout);
-        }
         self.wait_for_retry_inner(timeout, true, attempt, frames)
     }
 
@@ -1675,7 +1534,7 @@ impl SlotLogin<'_> {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl SlotArm {
     /// Configure the next login's public world, as the slot does before its
     /// handshake.

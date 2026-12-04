@@ -158,7 +158,7 @@ impl BankPickState {
         }
     }
 
-    #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+    #[cfg(any(all(feature = "live-harness", feature = "test-support")))]
     pub(crate) fn work_observation_for_test(&self) -> Option<BankPickWorkObservation> {
         let active = self.current.as_ref()?;
         if let Some(ticket) = active.ticket {
@@ -178,7 +178,7 @@ impl BankPickState {
         })
     }
 
-    #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+    #[cfg(any(all(feature = "live-harness", feature = "test-support")))]
     pub(crate) fn query_inputs_match_for_test(&self, other: &Self) -> bool {
         let (Some(left), Some(right)) = (&self.current, &other.current) else {
             return false;
@@ -206,7 +206,7 @@ impl BankPickState {
     }
 }
 
-#[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+#[cfg(any(all(feature = "live-harness", feature = "test-support")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BankPickWorkObservation {
     Accepted {
@@ -230,7 +230,7 @@ struct ActivePick {
     submitting: bool,
     capacity_sequence: Option<PublishSequence>,
     owner_result_full: bool,
-    #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+    #[cfg(any(all(feature = "live-harness", feature = "test-support")))]
     last_submission_refusal: Option<SubmissionRefusal>,
 }
 
@@ -1724,10 +1724,6 @@ impl CooperativeJob for CooperativeBankPickJob {
                         .future
                         .as_mut()
                         .poll(&mut Context::from_waker(Waker::noop()));
-                    #[cfg(test)]
-                    {
-                        self.assessment_elapsed += started.elapsed();
-                    }
                     match poll {
                         Poll::Ready((assessment, refusal)) => {
                             self.finish_assessment(assessment, refusal)
@@ -1895,11 +1891,6 @@ impl<J> BankPickWorkerJob<J> {
     }
 }
 
-#[cfg(test)]
-struct BankPickStepGate {
-    entered: std::sync::mpsc::SyncSender<()>,
-    release: std::sync::mpsc::Receiver<()>,
-}
 
 impl<J> CooperativeJob for BankPickWorkerJob<J>
 where
@@ -3708,7 +3699,7 @@ fn queue_bank(
         submitting: false,
         capacity_sequence: None,
         owner_result_full: false,
-        #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+        #[cfg(any(all(feature = "live-harness", feature = "test-support")))]
         last_submission_refusal: None,
     });
     drop(all);
@@ -3837,7 +3828,7 @@ fn submit_pending_bank_pick_with_service(
                         active.cancellation = Some(cancellation);
                         active.submitting = false;
                         active.capacity_sequence = None;
-                        #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+                        #[cfg(any(all(feature = "live-harness", feature = "test-support")))]
                         {
                             active.last_submission_refusal = None;
                         }
@@ -3852,10 +3843,7 @@ fn submit_pending_bank_pick_with_service(
                             active.pending_job = Some(job);
                             active.submitting = false;
                             active.capacity_sequence = Some(before);
-                            #[cfg(any(
-                                test,
-                                all(feature = "live-harness", feature = "test-support")
-                            ))]
+                            #[cfg(any(all(feature = "live-harness", feature = "test-support")))]
                             {
                                 active.last_submission_refusal = Some(reason);
                             }
@@ -5003,10 +4991,7 @@ fn teller_pick<'a>(
         .min_by_key(|npc| key(npc))
 }
 
-#[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
+#[cfg(any(all(target_os = "linux", feature = "test-support")))]
 #[path = "script_bank_harness.rs"]
 pub(crate) mod harness;
 
-#[cfg(test)]
-#[path = "script_bank_admission_tests.rs"]
-mod script_bank_admission_tests;

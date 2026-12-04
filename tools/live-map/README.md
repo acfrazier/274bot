@@ -18,16 +18,6 @@ code 1 means a live path has no cell or a path is unclassified. Exit code 2
 means the input or Git diff is invalid.
 Do not use a broad live glob to hide an uncovered path.
 
-The self-test does not need caller-provided `LIVE_EVIDENCE_DIR` or
-`LIVE_MAP_TEST_TMPDIR`. It creates a temporary evidence root and test
-directory under the repository, then removes them. The real-submodule test
-checks that the test directory is inside the evidence root and outside the
-system temporary directory.
-
-```sh
-python3 -B tools/live-map/live_map.py --self-test
-```
-
 
 ## Engine directory binding
 
@@ -448,9 +438,8 @@ fails if a qualified row remains in the refusal map. A Priest pass does not
 substitute for that quest's live qualification, and one guide's admission does not
 substitute for another's.
 
-`python3 -B tools/live-map/release_refusal.py --self-test` checks exact-path and
-artifact selection. `--verify-cells` lists only this cell's picker-test selector;
-it does not run or validate the external production-library proof.
+`--verify-cells` lists only this cell's picker-test selector. It does not run
+or validate the external production-library proof.
 
 
 ## Gatherer Shop lab routing

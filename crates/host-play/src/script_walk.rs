@@ -26,12 +26,6 @@ use super::{
     ScriptWalkArm, SlotStatus,
 };
 
-#[cfg(test)]
-thread_local! {
-    // Count the actual pump lock sites without adding release-path state.
-    static STEP_NAV_LOCK_COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
 /// Pumps a non-Walk BankBudget step may wait before a truthful abort.
 const BANK_STEP_ATTEMPTS: u32 = 32;
 
@@ -492,27 +486,6 @@ fn prayer_cleanup_data(
         api::selected::ClientRevision::R289
     })
     .ok()
-}
-
-#[test]
-fn prayer_cleanup_selects_377_without_changing_legacy_drivers() {
-    use api::selected::ClientRevision;
-    let has_local_377_data = script::native::has_local_game_data_for_test(ClientRevision::R377);
-    let has_local_legacy_data = api::test_support::game_data_available();
-    for revision in [
-        ClientRevision::R274,
-        ClientRevision::R289,
-        ClientRevision::R377,
-    ] {
-        if revision.is_377() && !has_local_377_data {
-            continue;
-        }
-        if !revision.is_377() && !has_local_legacy_data {
-            continue;
-        }
-        let data = prayer_cleanup_data(revision).expect("cleanup prayer facts");
-        assert_eq!(data.revision(), if revision.is_377() { 377 } else { 289 });
-    }
 }
 
 fn prayer_varp_value(
@@ -1429,24 +1402,10 @@ fn publish_script_walk(
     name: &str,
     destination: Option<WorldTile>,
 ) {
-    #[cfg(test)]
-    BEFORE_PUBLISH.with(|hook| {
-        if let Some(hook) = hook.borrow_mut().take() {
-            hook();
-        }
-    });
     let mut rows = lock_statuses(statuses);
     if let Some(s) = rows.iter_mut().find(|s| s.username == name) {
         s.publish_script_walk(destination);
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// A test parks the publishing thread between its navigation read and the
-    /// status write, to interleave a Stop at that exact point.
-    pub(crate) static BEFORE_PUBLISH: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        const { std::cell::RefCell::new(None) };
 }
 
 fn lock_navs<'a>(

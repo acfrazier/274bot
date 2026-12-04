@@ -162,7 +162,7 @@ impl LocalStateService {
         self.finish_loadout_readback(key, ticket, None)
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     /// Wait on a startup/control thread only, never on a slot or frame thread.
     pub fn wait_loadout_readback(
         &self,
@@ -803,7 +803,7 @@ impl Shared {
         key: &StoreKey,
         queued: &Queued,
     ) -> Option<WaitCause> {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let stall = self.state.lock().write_stall.clone();
             if let Some(stall) = stall {

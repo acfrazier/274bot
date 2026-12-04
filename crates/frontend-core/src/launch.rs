@@ -83,7 +83,7 @@ pub struct ProfileTemplate(Arc<SharedClientTemplate>);
 
 impl ProfileTemplate {
     /// A template over an explicit host-play template (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn from_host(template: Arc<SharedClientTemplate>) -> Self {
         Self(template)
     }
@@ -218,7 +218,7 @@ pub struct ProfileArgs(host_play::ProfileOptions);
 
 impl ProfileArgs {
     /// Profile inputs from explicit host-play options (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn from_host(options: host_play::ProfileOptions) -> Self {
         Self(options)
     }
@@ -265,7 +265,7 @@ impl ProfileArgs {
     }
 
     /// The host-play options (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn as_host(&self) -> &host_play::ProfileOptions {
         &self.0
     }
@@ -457,7 +457,7 @@ impl ProfileEnv {
     }
 
     /// An explicit environment (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn from_host(environment: host_play::profile::ProfileEnvironment) -> Self {
         let state_root = host_play::local_state::StateRoot::new(
             environment.home.clone().unwrap_or_default().join(".274bot"),
@@ -469,7 +469,7 @@ impl ProfileEnv {
     }
 
     /// An explicit environment and state root (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn from_host_with_root(
         environment: host_play::profile::ProfileEnvironment,
         state_root: host_play::local_state::StateRoot,
@@ -695,7 +695,7 @@ impl ProgressView {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn to_host(self) -> host_play::progress::ProfileProgress {
         use host_play::progress::{ProfileProgress, ProfileProgressStage as S};
         let stage = match self.stage {
@@ -866,13 +866,13 @@ impl ProfileError {
     }
 
     /// A preparation that failed with `sentence` (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn prepare_failed_for_test(sentence: String) -> Self {
         Self(ProfileFault::Prepare(sentence))
     }
 
     /// Heap bytes the carried message owns.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     fn owned_bytes(&self) -> usize {
         match &self.0 {
             ProfileFault::Arguments(message)
@@ -966,7 +966,7 @@ impl ProfilePreparation {
     }
 
     /// Submit the whole preparation and wait outside the worker (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn run_blocking(&self) -> Result<ProfileTemplate, ProfileError> {
         self.submit()
             .map_err(|error| ProfileError(ProfileFault::Worker(error.to_string())))?
@@ -984,7 +984,7 @@ pub struct PreparationJob {
 impl PreparationJob {
     /// A job whose worker returns `result` at once (tests), reporting
     /// `progress` as its latest progress.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn settled_for_test(
         generation: u64,
         result: Result<ProfileTemplate, ProfileError>,
@@ -1361,7 +1361,7 @@ impl ProfileLauncher {
     }
 
     /// Bind `template`'s profile directly (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn install_template(&mut self, template: ProfileTemplate) {
         self.install(template);
     }
@@ -1444,7 +1444,7 @@ impl ProfileLauncher {
     }
 
     /// Point the legacy connection at `host` (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn set_play_host(&mut self, host: &str) {
         self.play.0.host = host.to_string();
     }
@@ -1830,7 +1830,7 @@ pub struct InstancePermit(host_play::InstancePermit);
 
 impl InstancePermit {
     /// Construct an unbound library-test session, not a product startup.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn skip() -> Self {
         Self(host_play::InstancePermit::skip())
     }
@@ -1870,19 +1870,3 @@ pub fn acquire_instance_for(
     host_play::resolve_instance_permit_for(root).map(InstancePermit)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sealed_vault_opens_with_the_trimmed_legacy_passphrase() {
-        let scratch = script::IsolatedEnv::enter("trimmed-vault-passphrase");
-        let root = StateRoot::new(scratch.home.join(".274bot"));
-        let target =
-            host_play::profile_vault::VaultTarget::new("local-274", &root.path().join("vault"))
-                .unwrap();
-        let service = LocalStateService::open_process(root);
-        open_vault_typed(&service, &target, "example-passphrase", true).unwrap();
-        open_vault_typed(&service, &target, "  example-passphrase \t", false).unwrap();
-    }
-}

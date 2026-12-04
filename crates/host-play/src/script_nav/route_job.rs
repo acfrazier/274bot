@@ -96,91 +96,6 @@ pub(crate) struct RouteJob {
     pub(super) thread_name: String,
     pub(super) kind: Option<RouteDemandKind>,
     // Minted under the service lock that also covers submission.
-    pub(super) identity: Option<WorkIdentity>,
-    pub(super) revision: InputRevision,
-    pub(super) admission_capacity: Option<PublishSequence>,
-    lease: NavLease,
-    state: Arc<WorldState>,
-    basis_avoid: Arc<[AvoidRect]>,
-    submission: RouteSubmission,
-    preflights: RoutePreflights,
-    bank_rows_limit: usize,
-    pub(super) gap_custody: Option<OwnerResultReservation>,
-    pub(super) boundary_ready: bool,
-    stage: RouteJobStage,
-    target_cursor: Option<RouteTargetCursor>,
-    target_sort_started: bool,
-    target_priority: Option<RouteTargetPriority>,
-    arrival_future: Option<RouteArrivalFuture>,
-    pub(super) targets: Vec<WorldTile>,
-    first_preferred: Vec<WorldTile>,
-    first_fallback_enabled: bool,
-    goal_copy: Vec<WorldTile>,
-    fallback_copy: Vec<WorldTile>,
-    goal_copy_index: usize,
-    fallback_copy_index: usize,
-    goal_copy_kind: RouteGoalCopy,
-    pub(super) search_cursor: Option<SearchCursor>,
-    search_purpose: RouteSearchPurpose,
-    search_avoid: Vec<AvoidRect>,
-    search_avoid_index: usize,
-    search_avoid_started: bool,
-    search_mode: RouteSearchMode,
-    target_index: usize,
-    excluded_targets: std::collections::HashSet<WorldTile>,
-    strict_fallback: Option<CompactRoute>,
-    selected_route: Option<CompactRoute>,
-    selected_target: Option<WorldTile>,
-    missing_requirements: Option<MissingRequirements>,
-    planning_cursor: Option<PlanningRowsCursor>,
-    planned_rows: Option<Vec<(i32, i32)>>,
-    bank_cursor: Option<BankFetchCursor>,
-    bank_plan: Option<BankFetchPlan>,
-    bank_plan_capture_step: usize,
-    bank_apply_reserved: bool,
-    bank_undo_reserved: bool,
-    bank_plan_apply_step: usize,
-    bank_undo: Vec<RouteBankUndo>,
-    bank_rollback_index: usize,
-    bank_access_route: Option<CompactRoute>,
-    fetchable_cursor: Option<FetchableStateCursor>,
-    fetchable_edges: Option<FetchableEdgeCursor>,
-    fetchable_rows: Option<Vec<(i32, i32)>>,
-    fetchable_overlay_ready: bool,
-    fetchable_rows_planned: bool,
-    restore_next: Option<RouteRestoreNext>,
-    bank_avoid_copy: Vec<AvoidRect>,
-    bank_avoid_index: usize,
-    diagnostics_started: bool,
-    diagnostic_checked: DiagnosisChecks,
-    search_settle_cap: usize,
-    diagnostic_settled: usize,
-    #[cfg(test)]
-    pub(super) diagnostic_budget: usize,
-    budget_settled: Option<usize>,
-    outcome: Option<RouteJobOutcome>,
-    assessment_future: Option<RouteAssessmentFuture>,
-    assessment: Option<Arc<script::combat::risk::RouteAssessment>>,
-    refusal: Option<script::native::WalkRefusal>,
-    blocked: Box<[ZoneKey]>,
-    /// A route that ignores these zones crosses them, but strict failure was
-    /// not proved; this is message text only.
-    zone_hint: Box<[ZoneKey]>,
-    native_failure: Option<script::native::WalkEnd>,
-    detail: Option<String>,
-    missing: Vec<MissingCarry>,
-    missing_diag_index: usize,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct RouteBankUndo {
-    id: i32,
-    inventory: Option<i32>,
-    worn: bool,
-}
-
-impl RouteJob {
-    pub(super) fn prepare(
         name: &str,
         mut request: Box<ScriptRouteRequest>,
         kind: RouteDemandKind,
@@ -1001,10 +916,6 @@ impl RouteJob {
     fn diagnostic_budget(&self) -> usize {
         // Diagnosis cannot change the failed strict route. Share one finite
         // allowance across all post-failure searches.
-        #[cfg(test)]
-        {
-            self.diagnostic_budget
-        }
         #[cfg(not(test))]
         {
             DIAGNOSTIC_BUDGET

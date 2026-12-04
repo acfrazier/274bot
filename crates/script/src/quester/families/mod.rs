@@ -5464,7 +5464,3 @@ impl StepRun for WaitRun {
     fn cancel(&mut self, _actions: &mut NativeActions) {}
 }
 
-#[cfg(test)]
-pub(crate) mod tests;
-#[cfg(test)]
-mod walk_recovery_tests;

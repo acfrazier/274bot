@@ -4,16 +4,12 @@
 
 use super::callback_v8::{self as cb, JsResult};
 use crate::runtime::v8_runtime::Runtime;
-#[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::{cell::RefCell, rc::Rc};
 
 type Value<'s> = v8::Local<'s, v8::Value>;
 type Shared = Rc<RefCell<Catalog>>;
 
-#[cfg(test)]
-static CALLBACK_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Default)]
 struct Catalog {

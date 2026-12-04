@@ -33,15 +33,11 @@ use frontend_core::walk_map::{
 };
 use frontend_core::WalkMapDecodeController;
 
-#[cfg(test)]
-use nav_planner::map::MapError;
 
 use crate::game_view::FrameGpu;
 use crate::nav_settings::{parse_html_color, NavSettings};
 use crate::theme::{ACCENT, TEXT, TEXT_DIM};
 
-#[cfg(test)]
-pub use fixtures::{decode_tile, encode_tile, Store as FixtureStore};
 pub(crate) use labels::{
     content_priority, dist2_to_centre, kind_rank, place_map_labels, LabelRect, MapLabelCandidate,
     LABEL_OFFSET,
@@ -58,8 +54,6 @@ pub const MAX_IDX_LAYERS: i32 = 24_000;
 pub const MAX_UPLOADS_PER_FRAME: usize = 2;
 pub const MAX_SYMBOLS: usize = 256;
 pub const MAX_LABELS: usize = 32;
-#[cfg(test)]
-const DECODE_LIMIT_BYTES: usize = 512 * 1024;
 const MAX_ROUTE_SEGMENTS: usize = 512;
 pub const CACHE_UNBOUND: &str = "map imagery unavailable — cache not bound";
 pub const REACH_UNAVAILABLE: &str = "reach unavailable";
@@ -73,92 +67,6 @@ pub enum MapPhase {
 
 #[derive(Debug, Clone)]
 pub struct LiveCounters {
-    pub generation: u64,
-    pub phase: MapPhase,
-    pub terrain_slots: usize,
-    pub terrain_gpu_bytes: usize,
-    pub terrain_cpu_bytes: usize,
-    pub overlay_cpu_bytes: usize,
-    pub overlay_gpu_bytes: usize,
-    pub decode_staging_bytes: usize,
-    pub in_flight: usize,
-    pub pending_upload: usize,
-    pub vtx: i32,
-    pub idx: i32,
-    #[cfg(test)]
-    pub work: MapWork,
-}
-
-/// Map chunk work since the renderer was created (test builds only); each
-/// field counts one rebuild. A frame whose view, layers, colours, catalogue
-/// and terrain are unchanged adds nothing: hover, the player marker and the
-/// route path are vector marks drawn over the cached chunks.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct MapWork {
-    /// Terrain tile files read (each one is decoded next).
-    pub tile_reads: u64,
-    /// Terrain tiles given a slot (a GPU texture when a GPU is bound).
-    pub tile_uploads: u64,
-    /// Overlay rasterizations (each one uploads when a GPU is bound).
-    pub overlay_rasters: u64,
-    /// Map label layouts (text measuring and overlap placement).
-    pub label_layouts: u64,
-}
-
-#[cfg(test)]
-impl MapWork {
-    pub fn since(self, before: Self) -> Self {
-        Self {
-            tile_reads: self.tile_reads - before.tile_reads,
-            tile_uploads: self.tile_uploads - before.tile_uploads,
-            overlay_rasters: self.overlay_rasters - before.overlay_rasters,
-            label_layouts: self.label_layouts - before.label_layouts,
-        }
-    }
-
-    pub fn plus(self, other: Self) -> Self {
-        Self {
-            tile_reads: self.tile_reads + other.tile_reads,
-            tile_uploads: self.tile_uploads + other.tile_uploads,
-            overlay_rasters: self.overlay_rasters + other.overlay_rasters,
-            label_layouts: self.label_layouts + other.label_layouts,
-        }
-    }
-}
-
-struct GpuTex {
-    texture: wgpu::Texture,
-    tex_id: ExternalTextureId,
-}
-
-struct TerrainSlot {
-    key: TileKey,
-    identity: ImageIdentity,
-    last_visible: Option<u64>,
-    no_art: bool,
-    gpu: Option<GpuTex>,
-}
-
-struct OverlayGpu {
-    texture: wgpu::Texture,
-    tex_id: ExternalTextureId,
-    w: u32,
-    h: u32,
-}
-
-/// One map renderer owned by the panel app, shared across every bot slot.
-pub struct WalkMapRenderer {
-    generation: u64,
-    open: bool,
-    fixtures: fixtures::Store,
-    ready: Option<Arc<WalkReadyImages>>,
-    catalogue: Option<Arc<WalkCatalogue>>,
-    observed: Vec<WalkObservedService>,
-    slots: Vec<TerrainSlot>,
-    overlay_gpu: Option<OverlayGpu>,
-    overlay_cpu: Option<Vec<u8>>,
-    overlay_size: (u32, u32),
     overlay_key: Option<OverlayKey>,
     last_vis: Option<VisibleTiles>,
     pending_upload: Option<(u64, ImageIdentity, TileKey, Vec<u8>)>,
@@ -352,11 +260,6 @@ impl WalkMapRenderer {
         self.open
     }
 
-    #[cfg(test)]
-    pub fn bind_fixtures(&mut self, store: fixtures::Store) {
-        self.fixtures = store;
-        self.label_key = None;
-    }
 
     /// Profile rebind / nav-world replacement. Frame owner calls this outside
     /// the Game pane window closure.
@@ -696,10 +599,6 @@ impl WalkMapRenderer {
             return;
         }
         self.label_key = Some(key);
-        #[cfg(test)]
-        {
-            self.work.label_layouts += 1;
-        }
         self.label_names.clear();
         self.label_candidates.clear();
         self.placed_label_ids.clear();
@@ -1096,10 +995,6 @@ impl WalkMapRenderer {
         &mut self,
         key: TileKey,
     ) -> Result<Option<Arc<[u8]>>, frontend_core::walk_map::WalkMapCacheError> {
-        #[cfg(test)]
-        {
-            self.work.tile_reads += 1;
-        }
         if let Some(ready) = self.ready.as_deref() {
             ready.read_tile_arc(key)
         } else {
@@ -1159,10 +1054,6 @@ impl WalkMapRenderer {
                 key.x,
                 key.z
             );
-            #[cfg(test)]
-            {
-                self.tile_warn_count += 1;
-            }
         }
         self.remember_no_art(identity, key, visible, vis, gpu);
     }
@@ -1250,10 +1141,6 @@ impl WalkMapRenderer {
                             gpu: Some(gpu_tex),
                         });
                         uploaded += 1;
-                        #[cfg(test)]
-                        {
-                            self.work.tile_uploads += 1;
-                        }
                     }
                 }
                 None => {
@@ -1265,10 +1152,6 @@ impl WalkMapRenderer {
                         gpu: None,
                     });
                     uploaded += 1;
-                    #[cfg(test)]
-                    {
-                        self.work.tile_uploads += 1;
-                    }
                 }
             }
         }
@@ -1330,10 +1213,6 @@ impl WalkMapRenderer {
             .min(overlay::OVERLAY_BYTE_CAP);
         let mut cpu = self.overlay_cpu.take().unwrap_or_default();
         cpu.resize(bytes, 0);
-        #[cfg(test)]
-        {
-            self.work.overlay_rasters += 1;
-        }
         overlay::rasterize(&mut cpu, w, h, view, paint);
         if let Some(g) = gpu.as_mut() {
             upload_overlay(*g, &mut self.overlay_gpu, &cpu, w, h);
@@ -1347,25 +1226,9 @@ impl WalkMapRenderer {
         self.overlay_key = Some(key);
     }
 
-    #[cfg(test)]
-    pub fn overlay_cpu(&self) -> Option<&[u8]> {
-        self.overlay_cpu.as_deref()
-    }
 
-    #[cfg(test)]
-    pub fn overlay_size(&self) -> (u32, u32) {
-        self.overlay_size
-    }
 
-    #[cfg(test)]
-    pub fn slot_keys(&self) -> Vec<TileKey> {
-        self.slots.iter().map(|s| s.key).collect()
-    }
 
-    #[cfg(test)]
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
 }
 
 fn vis_contains(vis: VisibleTiles, key: TileKey) -> bool {
@@ -1479,13 +1342,6 @@ fn flood_ident(set: Option<&HashSet<WorldTile>>) -> usize {
     set.len().wrapping_shl(24) ^ sample
 }
 
-#[cfg(test)]
-fn decode_checked(png: &[u8]) -> Result<Vec<u8>, MapError> {
-    if png.len() > DECODE_LIMIT_BYTES {
-        return Err(MapError::Limit("png bytes"));
-    }
-    fixtures::decode_tile(png)
-}
 
 fn upload_tile(gpu: &mut dyn FrameGpu, pool: &mut Vec<GpuTex>, rgba: &[u8]) -> Option<GpuTex> {
     if rgba.len() != TILE_RGBA_BYTES {

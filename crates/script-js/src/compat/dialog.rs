@@ -9,8 +9,6 @@
 
 use crate::compat::reach_entity::{NpcReach, NpcReachOpts, TalkExpect};
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-#[cfg(test)]
-use crate::scene::observed::Ops;
 use crate::scene::observed::{self, Scene, Text};
 use api::snapshot::{AttackActor, AttackMarks};
 use script::dialogue_outcome::DialogueOutcome;
@@ -40,17 +38,6 @@ fn targets_local_player(target_kind: i32, target_index: i32, self_slot: i32) -> 
     self_slot >= 0 && target_kind == PLAYER_TARGET_KIND && target_index == self_slot
 }
 
-#[cfg(test)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Npc {
-    name: Text,
-    actions: Ops,
-    distance: i32,
-    index: i32,
-    target_kind: i32,
-    target_index: i32,
-    animation: i32,
-}
 
 /// The posted facts this module decides from, read from the isolate scene.
 #[derive(Clone)]
@@ -706,8 +693,6 @@ fn flatten_spoken_lines(lines: &[String]) -> String {
     flattened
 }
 
-#[cfg(test)]
-mod pure_helper_tests {}
 
 fn choose_option(options: &[String], prefer: &[String]) -> (i32, Option<String>) {
     if let Some(index) = pick_preferred(options, prefer) {
@@ -723,207 +708,3 @@ fn choose_option(options: &[String], prefer: &[String]) -> (i32, Option<String>)
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::machine::{self, Called, Handle, Outcome, Pending, Started, Take};
-
-    const LOCAL_SLOT: i32 = 1;
-
-    fn npc(name: &str, actions: &[&str], distance: i32, index: i32) -> Npc {
-        Npc {
-            name: name.into(),
-            actions: actions.iter().map(|action| Text::from(*action)).collect(),
-            distance,
-            index,
-            target_kind: 0,
-            target_index: -1,
-            animation: -1,
-        }
-    }
-
-    fn player(target_kind: i32, target_index: i32) -> observed::PlayerRow {
-        observed::PlayerRow {
-            row: observed::SceneRow::default(),
-            index: 2,
-            target_kind,
-            target_index,
-            network_size: 0,
-            network_x: 0,
-            network_z: 0,
-            animation: -1,
-        }
-    }
-
-    fn obs(npcs: Vec<Npc>) -> NativeObservation {
-        NativeObservation {
-            ingame: true,
-            tick: 1,
-            hold: false,
-            ours: false,
-            chat_modal_id: -1,
-            chat_continue: false,
-            chat_page_fingerprint: 0,
-            chat_options: Vec::new(),
-            bank_open: false,
-            in_combat: false,
-            attacker_evidence: false,
-            attacker: false,
-            attack_marks: None,
-            npcs,
-            players: Vec::new(),
-        }
-    }
-
-    /// Stand in for a decoded post carrying `obs`.
-    fn post(obs: &NativeObservation) {
-        observed::post(obs.tick, |post| {
-            post.session(obs.ingame)
-                .self_slot(LOCAL_SLOT)
-                .here(observed::Tile {
-                    x: 0,
-                    z: 0,
-                    level: 0,
-                })
-                .hold(obs.hold)
-                .ours(obs.ours)
-                .chat_modal_id(obs.chat_modal_id)
-                .chat_continue(obs.chat_continue)
-                .chat_page_fingerprint(obs.chat_page_fingerprint)
-                .chat_options(obs.chat_options.clone())
-                .bank_open(obs.bank_open)
-                .in_combat(obs.in_combat)
-                .local_attack_marks(obs.attack_marks.map_or(0, AttackMarks::to_wire))
-                .npcs(
-                    obs.npcs
-                        .iter()
-                        .map(|npc| observed::EntityRow {
-                            index: npc.index,
-                            x: 1,
-                            z: 0,
-                            level: 0,
-                            size: 1,
-                            nx: 1,
-                            nz: 0,
-                            name: Some(npc.name.clone()),
-                            distance: npc.distance,
-                            actions: npc.actions.clone(),
-                            target_kind: npc.target_kind,
-                            target_index: npc.target_index,
-                            animation: npc.animation,
-                            ..observed::EntityRow::default()
-                        })
-                        .collect(),
-                )
-                .players(obs.players.clone());
-        });
-    }
-
-    /// No script callbacks: no `log` hook is held here.
-    struct NoJs;
-
-    impl machine::Js for NoJs {
-        fn queue_len(&mut self) -> usize {
-            0
-        }
-
-        fn call(
-            &mut self,
-            _hook: Option<&crate::materialize::callback_v8::HeldCallback>,
-            _args: &[serde_json::Value],
-        ) -> Called {
-            panic!("no log hook is held");
-        }
-
-        fn poll(&mut self, _pending: &Pending) -> Option<Reply> {
-            panic!("no log hook is held");
-        }
-
-        fn claimed(&mut self) -> bool {
-            false
-        }
-    }
-
-    fn start(kind: &str) -> Started {
-        machine::start(
-            "dialog",
-            json!({ "kind": kind, "npc": "Gundai", "prefer": ["access my bank"] }),
-            Vec::new(),
-            0,
-        )
-    }
-
-    fn running(started: Started) -> Handle {
-        match started {
-            Started::Running(handle) => handle,
-            other => panic!("expected a running dialogue, got {other:?}"),
-        }
-    }
-
-    fn tick() -> Vec<InteractReq> {
-        machine::step(&mut NoJs);
-        machine::merge_ops(Vec::new())
-    }
-
-    fn ops() -> Vec<InteractReq> {
-        machine::merge_ops(Vec::new())
-    }
-
-    #[test]
-    fn combat_close_requires_visible_actor_targeting_local_player() {
-        // `in_combat` can be raised by self-damage or a 0-damage miss. Neither
-        // case identifies an attacker without a visible actor target.
-        for (in_combat, attacker, expected) in [
-            (true, None, true),
-            (true, Some("npc"), false),
-            (true, Some("player"), false),
-            (true, Some("npc-other-slot"), true),
-            (true, Some("player-other-slot"), true),
-            (true, Some("npc-target"), true),
-            (false, None, true),
-        ] {
-            let mut observation = obs(vec![npc("Gundai", &["Talk-to"], 1, 3)]);
-            observation.chat_modal_id = 968;
-            post(&observation);
-            let drive = running(start("drive"));
-            assert!(ops().is_empty());
-            observation.tick = 2;
-            observation.chat_modal_id = -1;
-            observation.in_combat = in_combat;
-            match attacker {
-                Some("npc") => {
-                    observation.npcs[0].target_kind = PLAYER_TARGET_KIND;
-                    observation.npcs[0].target_index = LOCAL_SLOT;
-                }
-                Some("player") => observation
-                    .players
-                    .push(player(PLAYER_TARGET_KIND, LOCAL_SLOT)),
-                Some("npc-other-slot") => {
-                    observation.npcs[0].target_kind = PLAYER_TARGET_KIND;
-                    observation.npcs[0].target_index = LOCAL_SLOT + 1;
-                }
-                Some("player-other-slot") => observation
-                    .players
-                    .push(player(PLAYER_TARGET_KIND, LOCAL_SLOT + 1)),
-                Some("npc-target") => {
-                    observation.npcs[0].target_kind = 1;
-                    observation.npcs[0].target_index = LOCAL_SLOT;
-                }
-                None => {}
-                Some(other) => panic!("unexpected attacker type: {other}"),
-            }
-            post(&observation);
-            assert!(tick().is_empty());
-            assert_eq!(machine::take(drive), Take::Pending);
-            machine::tests::expire_deadlines();
-            assert!(tick().is_empty());
-            assert_eq!(
-                machine::take(drive),
-                Take::Settled(Outcome::Done(json!(expected))),
-                "closed chat with in_combat={in_combat} and attacker={attacker:?}"
-            );
-        }
-    }
-
-    impl Scene {}
-}

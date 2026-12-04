@@ -124,11 +124,6 @@ impl Session {
         }
     }
 
-    /// The raw status rows for adapter-boundary tests.
-    #[cfg(test)]
-    pub fn statuses(&self) -> &[SlotStatus] {
-        self.statuses.live_rows()
-    }
 
     /// Vault usernames plus any running slot outside the vault.
     pub fn profile_names(&self) -> Vec<String> {

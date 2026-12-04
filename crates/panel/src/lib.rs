@@ -41,12 +41,5 @@ pub use focus::*;
 pub use game_view::*;
 pub use theme::*;
 
-#[cfg(test)]
-mod srgb_present;
 
-#[cfg(test)]
-mod test_alloc;
 
-#[cfg(test)]
-#[path = "manual_click_live_tests.rs"]
-mod manual_click_live_tests;

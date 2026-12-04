@@ -508,7 +508,7 @@ impl ProfileSelection {
     }
 
     /// Start at Load with this revision's embedded game data (tests).
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(feature = "test-support"))]
     pub fn begin_template_load_for_test(&self) -> Result<TemplatePreparation, String> {
         let mut profile = self.bind()?;
         Arc::get_mut(&mut profile)
@@ -950,6 +950,3 @@ fn bind_nav_reader(
     })
 }
 
-#[cfg(test)]
-#[path = "profile_nav_tests.rs"]
-mod nav_tests;

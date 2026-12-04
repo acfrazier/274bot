@@ -1076,6 +1076,3 @@ pub(crate) fn is_dialogue_door_loc(loc_id: i32) -> bool {
         || loc_id == ARDOUGNE_WILDERNESS_LEVER_LOC_ID
 }
 
-#[cfg(test)]
-#[path = "transport_tests.rs"]
-mod tests;

@@ -7,13 +7,6 @@ use client::client::{Client, LoginError};
 
 use super::RandomStatus;
 
-#[cfg(test)]
-thread_local! {
-    /// Every [`SlotStatus::retire_script_run`] on this thread, as (bot, had
-    /// paint, had walk), so a test can count the retirements a path makes.
-    pub(crate) static RETIRED_RUNS: std::cell::RefCell<Vec<(String, bool, bool)>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
 
 /// Pollable per-slot view; the slot threads update it after each frame.
 /// `clone_from` reuses the destination's string buffers, so a poll that
@@ -324,14 +317,6 @@ impl SlotStatus {
     /// A logout or relog resets the walk only ([`Self::retire_script_walk`]):
     /// a paused script keeps its paint frame.
     pub(crate) fn retire_script_run(&mut self) {
-        #[cfg(test)]
-        RETIRED_RUNS.with(|runs| {
-            runs.borrow_mut().push((
-                self.username.clone(),
-                self.script_paint.is_some(),
-                self.script_walk().is_some(),
-            ));
-        });
         self.script_paint = None;
         self.retire_script_walk();
     }

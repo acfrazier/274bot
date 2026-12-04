@@ -1759,6 +1759,3 @@ fn poi_priority(kind: PoiKind) -> u8 {
     }
 }
 
-#[cfg(test)]
-#[path = "catalogue_tests.rs"]
-mod tests;

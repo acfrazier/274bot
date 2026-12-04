@@ -43,15 +43,6 @@ impl<'a> TransportView<'a> {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn from_ref(edge: crate::transport::EdgeRef<'a>) -> Self {
-        Self {
-            source: TransportSource::Edge {
-                edge: EdgeFactsRef::Compact(edge),
-                landing: None,
-            },
-        }
-    }
 
     pub(super) fn from_compact_step(step: crate::router::CompactTransportStep<'a>) -> Self {
         match step.source() {

@@ -250,10 +250,6 @@ impl CacheReader {
             i32::from(entry.square_z),
             &self.buffer,
         )?;
-        #[cfg(test)]
-        {
-            self.land_decode_calls += 1;
-        }
         Ok(land)
     }
 
@@ -277,10 +273,6 @@ impl CacheReader {
     ) -> Result<Vec<LocPlacement>, MapError> {
         let mut placements = Vec::new();
         self.visit_locs(entry, |placement| placements.push(placement))?;
-        #[cfg(test)]
-        {
-            self.loc_read_calls += 1;
-        }
         Ok(placements)
     }
 
@@ -289,10 +281,6 @@ impl CacheReader {
         self.records.read_record(&mut maps, id, &mut self.buffer)
     }
 
-    #[cfg(test)]
-    pub(crate) fn decoded_read_counts(&self) -> (usize, usize) {
-        (self.land_decode_calls, self.loc_read_calls)
-    }
 
     pub(crate) fn max_buffer_bytes(&self) -> u32 {
         self.buffer.capacity().min(u32::MAX as usize) as u32

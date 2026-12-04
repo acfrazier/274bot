@@ -18,8 +18,6 @@ use super::sql::{
     be, closed, decode_u64, refused_by, wait_of, Commit, Db, Loaded, SqlFailure, Staging,
     WaitCause, BANK_ROWS_MAX, MAX_BANK_HINTS,
 };
-#[cfg(test)]
-use super::WriteIntent;
 use super::{
     decide, dirty, io_failure, Cached, CachedDecision, FileState, LocalStateService, Queued,
     ReadbackTicket, Rejection, Shared, Staged, State,
@@ -125,20 +123,6 @@ impl LocalStateService {
         .map(|result| result.map(|(lease, exists)| exists.then_some(lease)))
     }
 
-    #[cfg(test)]
-    pub(crate) fn wait_bank_hydration_for_test(
-        &self,
-        hydration: &BankHydration,
-        timeout: std::time::Duration,
-    ) -> bool {
-        self.finish_readback_key(
-            &hydration.binding.identity,
-            &hydration.binding.key,
-            hydration.ticket,
-            Some(Instant::now() + timeout),
-        )
-        .is_some()
-    }
 
     /// Called under the bank memory's write guard, at observation rather
     /// than at save. Relog and retry keep this stamp with the same rows.
@@ -748,7 +732,7 @@ impl State {
 impl Shared {
     /// Refresh the cached hint from SQLite, requeuing if the database is busy.
     pub(super) fn readback_bank(&self, db: &mut Db, key: &StoreKey) -> Option<WaitCause> {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let read_stall = self.state.lock().read_stall.clone();
             if let Some(stall) = read_stall {
@@ -783,7 +767,7 @@ impl Shared {
     ) -> Option<WaitCause> {
         let domain = key.domain();
         let request = queued.request;
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(feature = "test-support"))]
         {
             let stall = self.state.lock().write_stall.clone();
             if let Some(stall) = stall {
@@ -1055,14 +1039,14 @@ impl Shared {
 }
 /// One bank hint as the state database holds it, for live-cell evidence and
 /// seeding (test builds only).
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredBankHint {
     pub observed_at_unix: u64,
     pub rows: Vec<(i32, i32)>,
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(feature = "test-support"))]
 impl super::files::StateRoot {
     /// The most recently saved hint of `account` under `profile`, whatever
     /// content it was observed under, read through a connection of its own.

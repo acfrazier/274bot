@@ -7,10 +7,6 @@ publish = false
 [lints]
 workspace = true
 
-[[test]]
-name = "scenario_file"
-required-features = ["scenario-luau"]
-
 [dev-dependencies]
 host = { path = "../host" }
 # JS-enabled tests inherit script-js's unprotected V8 test platform.

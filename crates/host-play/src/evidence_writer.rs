@@ -181,29 +181,7 @@ pub struct WriterStats {
     pub written: u64,
 }
 
-#[cfg(test)]
-#[derive(Default)]
-struct WriteGate {
-    entered: std::sync::Mutex<std::collections::HashSet<u64>>,
-    entered_cv: std::sync::Condvar,
-    released: std::sync::Mutex<std::collections::HashSet<u64>>,
-    released_cv: std::sync::Condvar,
-}
 
-#[cfg(test)]
-impl WriteGate {
-    fn wait_before_write(&self, id: u64) {
-        {
-            let mut entered = self.entered.lock().expect("entered");
-            entered.insert(id);
-            self.entered_cv.notify_all();
-        }
-        let mut released = self.released.lock().expect("released");
-        while !released.contains(&id) {
-            released = self.released_cv.wait(released).expect("wait release");
-        }
-    }
-}
 
 /// Writer tuning. `bound == 0` drops every submit after `submit_wait`.
 pub struct WriterConfig {
