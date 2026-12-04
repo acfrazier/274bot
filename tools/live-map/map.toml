@@ -3489,3 +3489,70 @@ globs = ["crates/nav-planner/src/executor_adapter.rs"]
 cells = [
   "nav.executor-adapter-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib executor_adapter::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --lib executor_adapter::tests:: --",
 ]
+
+# rs2b0t main's catalog imports run natively in these modules; the adopted upstream
+# corpus starts the catalog cards that import them against the selected engine.
+[[cover]]
+globs = [
+  "crates/script-js/src/compat/arm_autocast.rs",
+  "crates/script-js/src/compat/bank_magic.rs",
+  "crates/script-js/src/compat/climb_ladder.rs",
+  "crates/script-js/src/compat/clue.rs",
+  "crates/script-js/src/compat/cross_teleport_door.rs",
+  "crates/script-js/src/compat/eating.rs",
+  "crates/script-js/src/compat/entrana.rs",
+  "crates/script-js/src/compat/flax_pocket.rs",
+  "crates/script-js/src/compat/nearest_bank.rs",
+  "crates/script-js/src/compat/ride_spinning_wheel.rs",
+  "crates/script-js/src/compat/tool_vendor_walk.rs",
+]
+cells = [
+  "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
+]
+
+# The shim side of the same imports: the runtime contract test resolves every host
+# global an embedded shim reads, and the adopted corpus runs the cards that load them.
+[[cover]]
+globs = [
+  "crates/script-js/src/shim/agility_course_bot.js",
+  "crates/script-js/src/shim/alchemy.js",
+  "crates/script-js/src/shim/arm_autocast.js",
+  "crates/script-js/src/shim/climb_ladder.js",
+  "crates/script-js/src/shim/clue_requirements.js",
+  "crates/script-js/src/shim/data/amulets.js",
+  "crates/script-js/src/shim/data/bows.js",
+  "crates/script-js/src/shim/data/eligible_items.js",
+  "crates/script-js/src/shim/data/herblore_secondary_sources.js",
+  "crates/script-js/src/shim/data/herbs.js",
+  "crates/script-js/src/shim/data/potion_secondaries.js",
+  "crates/script-js/src/shim/data/smelting.js",
+  "crates/script-js/src/shim/data/tanned_leather.js",
+  "crates/script-js/src/shim/dragon_style.js",
+  "crates/script-js/src/shim/eating.js",
+  "crates/script-js/src/shim/equipment.js",
+  "crates/script-js/src/shim/fire_staves.js",
+  "crates/script-js/src/shim/flax_pocket.js",
+  "crates/script-js/src/shim/hunting_bot.js",
+  "crates/script-js/src/shim/light_fire.js",
+  "crates/script-js/src/shim/mining_rocks.js",
+  "crates/script-js/src/shim/quest_prompts.js",
+  "crates/script-js/src/shim/reach.js",
+  "crates/script-js/src/shim/ride_spinning_wheel.js",
+  "crates/script-js/src/shim/special_crossing.js",
+  "crates/script-js/src/shim/superheat.js",
+  "crates/script-js/src/shim/tool_acquire.js",
+  "crates/script-js/src/shim/withdraw_to.js",
+]
+cells = [
+  "script-js.compat-runtime-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_runtime",
+  "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
+]
+
+# BankTeleport's native depart and arrival steps: the headless isolate proof and the
+# adopted corpus.
+[[cover]]
+globs = ["crates/script-js/src/compat/bank_teleport.rs"]
+cells = [
+  "compat.bank-teleport-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_bank_teleport",
+  "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
+]
