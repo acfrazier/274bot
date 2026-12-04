@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installAdapters, rpc, UnsupportedCapabilityError } from './adapter.ts';
 
-const PIN = '2de6bb2397ceb9ffd05f2354f67dde328e324531';
+const PIN = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
 const ABI_PIN = 'ae56ccc95ba5681b12f1f66ec2adea14427fe497';
 const repository = resolve(import.meta.dir, '../../../../');
 const metadataPath = join(repository, 'tools/live-map/upstream-cases.json');

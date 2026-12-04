@@ -1,5 +1,5 @@
 {
-  "pin": "2de6bb2397ceb9ffd05f2354f67dde328e324531",
+  "pin": "2fb49e8a2a6f40878d7d68e4567eab09fe24a640",
   "abi_pin": "ae56ccc95ba5681b12f1f66ec2adea14427fe497",
   "cases": [
     {
@@ -252,7 +252,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/combat/fire_giant.rs"
       ],
-      "sha256": "23a6e4e208f492454b1b650573df32b7071c1c238125feece2aee0b7cc7f3739"
+      "sha256": "7b31bce4298e6049c88d21957d43ba00eb9f6fe108f1d37e5d7b351684fd6fd9"
     },
     {
       "id": "brimhaven-agility-test",
@@ -430,7 +430,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/navigation.rs"
       ],
-      "sha256": "42521d9b0ad42ea80576b5d78dbd8dc2b0d13263885e034c70dde5028c548f5d"
+      "sha256": "1a455a731b1b5fafe4e8f0302fdd807341d09657f176b2b01d20890fbdaeda3d"
     },
     {
       "id": "dartfletcher-test",
@@ -476,7 +476,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/navigation.rs"
       ],
-      "sha256": "dfcda36c85ecd70259112eb0a038760c8b1ee05228a1708ec8335880fee4c53e"
+      "sha256": "a2bc9ad5a58424cc3622d97f90c2881da2156104f20c6cfdc883799ddd6b4551"
     },
     {
       "id": "firegiant-test",
@@ -652,7 +652,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/navigation.rs"
       ],
-      "sha256": "f0e547fa1b6b836da6eecdef9be748b45e290bd7ce0c749eca98144bd3d274d1"
+      "sha256": "78fc48013dae7b99e204c505956f2fd318f9fcfa1706e4c01c54c9ba42f8e78b"
     },
     {
       "id": "herbcleaner-empty-bank-live",
@@ -718,7 +718,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/herblore_secondaries.rs"
       ],
-      "sha256": "0f443446a67636c969e0039acb4173c62e867976866be364f03368824093b76a"
+      "sha256": "10dccb45d61fb7daed72881318f6a8067dd88cfda5e70a5fda3df8a3f81661d4"
     },
     {
       "id": "hillgiant-bank-428-live",
@@ -779,7 +779,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/chickens.rs"
       ],
-      "sha256": "f269cf766c1cf65cc2bc9efe33384db7c231a9101d7b76f51d58258f0a10e428"
+      "sha256": "35d0ac3730a6f820c3b87f30575da52de052cc388c5337bff09ecb59ca8bcbe8"
     },
     {
       "id": "hostile-random-damage-live",
@@ -1029,7 +1029,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/jive.rs"
       ],
-      "sha256": "e655f5a0c876425d7424463b822aad9189ae9b6a07848d9840f1326ffddfa1db"
+      "sha256": "e86ce46ed990fc39bed903fc1d967dea790e55b982d86a51c25f112b5f3e5fc2"
     },
     {
       "id": "leather-thread-279-live",
@@ -1248,7 +1248,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/runecrafting.rs"
       ],
-      "sha256": "6ef4e6a7cf41c755cdd8541c3d12a22849996abaff16b22bf37312a3d870e534"
+      "sha256": "3b2250378a8ea8169692f1b63958604f79c839581ada96adbac4baadd55f3fc0"
     },
     {
       "id": "nature-runner-coins-739-live",
@@ -1269,7 +1269,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/runecrafting.rs"
       ],
-      "sha256": "6974d5895098d38a6228d4ca9d49f965505e6813aa7b6bbe4677b724384fc6a9"
+      "sha256": "b295d19fedd2c22234b139c1c9f35aea36d6c0d7d94779747ed77c237b9ebbf7"
     },
     {
       "id": "naturecrafter-soak-test",
@@ -1292,7 +1292,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/runecrafting.rs"
       ],
-      "sha256": "d120d69de60f8af2a892c9d25d9a7f9bf084e06fd233ef189b952cac52de377a"
+      "sha256": "52c5d6e6b60d4e7d2e2517fb48ddb323345458d363e74c4021441bc64b0b8160"
     },
     {
       "id": "nav-script-routes-live",
@@ -1466,7 +1466,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/navigation.rs"
       ],
-      "sha256": "e4987f6150aecbf71b4410f151f4c001b37c3276b2e0bca04b8cf53f06498045"
+      "sha256": "4fc9960ac1acd61e642a055109171bff25e23c9a81e2c7521439ad3edf78f28c"
     },
     {
       "id": "potionmaker-empty-secondary-live",
@@ -1869,7 +1869,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/thiever.rs"
       ],
-      "sha256": "f1797ac81aeee3099d641e4df686d55609804bd23507eb4a55d603f945d99b15"
+      "sha256": "0bf9cc2999bd25f70870d32a35d1eb1919ec2d7112fdae06f30c577c8d1e3611"
     },
     {
       "id": "trapdoor-mines-live",
@@ -1891,7 +1891,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/navigation.rs"
       ],
-      "sha256": "0cb1bf1564ca8e6a499d30a207e86cf860a02cebb73a47d3414187c9cb4495e7"
+      "sha256": "4e2d9462052dd40fe8fca7b27e4aff30d424e6bc21c481ecd927d45847b64e9b"
     },
     {
       "id": "varrock-sewer-web-370-live",
@@ -1915,7 +1915,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/navigation.rs"
       ],
-      "sha256": "f7306b18807d60ecf762ecde4db59064505c45ec847cec98d6c2bc3b9a067e55"
+      "sha256": "3f203a70975f892d1089e2be01b104506473ba417f659298614ff1615c323779"
     },
     {
       "id": "vialfiller-test",
