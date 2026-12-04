@@ -5,7 +5,7 @@
 //! produce within an observed game-tick budget), and a proof predicate over the
 //! `GameSnapshot` — the same observable state scripts and the host read.
 //! The headed runners (`panel-play` and `tui-play --live script_<name>`) and
-//! the headless runner (`crates/e2e` under `LIVE=1`) drive the same
+//! the headless runner (`crates/scenario/tests` under `LIVE=1`) drive the same
 //! [`ScenarioRunner`] and share pass/fail behavior: a scenario proves real
 //! game state, not that a poll loop ran.
 //!

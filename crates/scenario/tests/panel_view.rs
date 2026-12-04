@@ -6,7 +6,7 @@
 //! live proof: a missing walk is a default FAIL, not a SOFT skip).
 //!
 //! Run with the engine up:
-//! `LIVE=1 cargo test -p e2e --test panel_view -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test panel_view -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 

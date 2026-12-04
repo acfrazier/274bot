@@ -399,6 +399,14 @@ fn steps() -> Vec<Step> {
         ),
         shell("docs-check", "python3 -B tools/docs-check/docs_check.py"),
         shell(
+            "release-refusal-selftest",
+            "python3 -B tools/live-map/release_refusal.py --self-test",
+        ),
+        shell(
+            "release-refusal",
+            "LIVE_EVIDENCE_DIR=target/release-refusal python3 -B tools/live-map/release_refusal.py",
+        ),
+        shell(
             "release-tool-tests",
             "python3 -B -m unittest discover -s tools/release/tests",
         ),

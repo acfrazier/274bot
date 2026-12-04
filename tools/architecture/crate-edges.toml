@@ -20,7 +20,6 @@ schema_version = 1
 members = [
     "api",
     "client",
-    "e2e",
     "frontend-core",
     "host",
     "host-play",
@@ -131,7 +130,7 @@ to = "rs2vm"
 kinds = ["normal"]
 reason = "nav-bake evaluates RuneScript transport/reach rules offline."
 
-# --- Scripting (keeps nav-executor, nav-bake, scenario, e2e, and cross-runtime edges out) ---
+# --- Scripting (keeps nav-executor, nav-bake, scenario, and cross-runtime edges out) ---
 
 [[allow]]
 from = "script"
@@ -205,12 +204,12 @@ to = "vault"
 kinds = ["normal"]
 reason = "script-luau resolves bounded script files via vault."
 
-# --- Orchestration & Scenario (scenario optional/dev in products; e2e never a dep) ---
+# --- Orchestration & Scenario (scenario optional/dev in products; never a normal dep of them) ---
 
 [[allow]]
 from = "scenario"
 to = "api"
-kinds = ["normal"]
+kinds = ["normal", "dev"]
 reason = "scenario drives host-facing api types."
 
 [[allow]]
@@ -222,7 +221,7 @@ reason = "scenario observes client state for live/offline gates."
 [[allow]]
 from = "scenario"
 to = "nav-planner"
-kinds = ["normal"]
+kinds = ["normal", "dev"]
 reason = "scenario plans routes for nav scenarios."
 
 [[allow]]
@@ -294,6 +293,26 @@ to = "script-luau"
 kinds = ["optional", "dev"]
 default_activated = true
 reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
+
+[[allow]]
+from = "scenario"
+to = "host"
+kinds = ["dev"]
+reason = "scenario's engine-backed integration tests poll host slot state."
+
+[[allow]]
+from = "scenario"
+to = "host-play"
+kinds = ["dev"]
+no_default_features_for = ["dev"]
+allowed_features = { dev = ["test-support"] }
+reason = "scenario's integration tests run Play twins without host-play defaults; they enable test-support."
+
+[[allow]]
+from = "scenario"
+to = "vault"
+kinds = ["dev"]
+reason = "scenario's live integration tests unlock vaulted profiles."
 
 [[allow]]
 from = "host-play"
@@ -476,47 +495,3 @@ from = "seed-calc"
 to = "script"
 kinds = ["normal"]
 reason = "seed-calc inspects quest path schemas."
-
-[[allow]]
-from = "e2e"
-to = "api"
-kinds = ["dev"]
-reason = "e2e live tests drive api types."
-
-[[allow]]
-from = "e2e"
-to = "client"
-kinds = ["dev"]
-reason = "e2e headless twins observe client state."
-
-[[allow]]
-from = "e2e"
-to = "host"
-kinds = ["dev"]
-reason = "e2e polls host slot state."
-
-[[allow]]
-from = "e2e"
-to = "host-play"
-kinds = ["dev"]
-no_default_features_for = ["dev"]
-allowed_features = { dev = ["test-support"] }
-reason = "e2e runs Play twins without host-play defaults; its integration tests enable test-support."
-
-[[allow]]
-from = "e2e"
-to = "nav-planner"
-kinds = ["dev"]
-reason = "e2e nav twins share packed world/router."
-
-[[allow]]
-from = "e2e"
-to = "scenario"
-kinds = ["dev"]
-reason = "e2e runs shared scenario twins."
-
-[[allow]]
-from = "e2e"
-to = "vault"
-kinds = ["dev"]
-reason = "e2e live twins unlock vaulted profiles."

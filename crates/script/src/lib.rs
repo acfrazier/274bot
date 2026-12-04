@@ -2,6 +2,7 @@
 //!
 //! The slot owns compiled scripts and drives external runtimes through
 //! the `surface` contract.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 /// Inventory-first acquisition shared by native consumers.
 pub mod acquire;

@@ -8,7 +8,7 @@
 //! list and that no list names a row the index lacks, so a new row that nobody
 //! classified fails here.
 use script::quester::queue::{
-    Queue, QueueConfigErrorKind, QueueSettings, ReleasePathStatus, UNQUALIFIED_PATH_REASON,
+    ALLOW_UNQUALIFIED_LABEL, Queue, QueueConfigErrorKind, QueueSettings, ReleasePathStatus,
 };
 use script::quester::registry::PathRegistry;
 use std::collections::BTreeSet;
@@ -133,14 +133,10 @@ fn admit_qualified(registry: &PathRegistry, expected: &[String]) -> usize {
         }
     }
 
-    let queue = Queue::from_registry(
-        registry.clone(),
-        QueueSettings {
-            include_draft_guides: true,
-            ..QueueSettings::default()
-        },
-    )
-    .expect("the default release queue must build");
+    // "Allow unqualified guides" is an opt-in (`include_draft_guides`); the
+    // default release queue leaves it off and must pick only qualified guides.
+    let queue = Queue::from_registry(registry.clone(), QueueSettings::default())
+        .expect("the default release queue must build");
     let picked: BTreeSet<&str> = queue
         .rows()
         .iter()
@@ -154,8 +150,8 @@ fn admit_qualified(registry: &PathRegistry, expected: &[String]) -> usize {
     expected.len()
 }
 
-/// Every mapped draft is refused with the typed reason, even when saved
-/// settings request draft inclusion.
+/// Every mapped draft is refused with the typed reason while "Allow unqualified
+/// guides" (`include_draft_guides`) is off, which is the release default.
 fn refuse_drafts(registry: &PathRegistry, drafts: &[String]) -> usize {
     let mut checked = 0;
     for id in drafts {
@@ -176,10 +172,7 @@ fn refuse_drafts(registry: &PathRegistry, drafts: &[String]) -> usize {
         );
 
         for field in ["quests", "order_override"] {
-            let mut settings = QueueSettings {
-                include_draft_guides: true,
-                ..QueueSettings::default()
-            };
+            let mut settings = QueueSettings::default();
             if field == "quests" {
                 settings.quests.push(id.clone());
             } else {
@@ -189,7 +182,10 @@ fn refuse_drafts(registry: &PathRegistry, drafts: &[String]) -> usize {
                 .expect_err("the production entry point must refuse a draft");
             assert_eq!(error.kind, QueueConfigErrorKind::UnqualifiedPath, "{id}");
             assert_eq!(error.field, field, "{id}");
-            assert_eq!(error.message.as_ref(), UNQUALIFIED_PATH_REASON, "{id}");
+            let reason = format!(
+                "Guides not qualified by live testing: {id}. They run only when you turn on \"{ALLOW_UNQUALIFIED_LABEL}\" in the Quester settings."
+            );
+            assert_eq!(error.message.as_ref(), reason.as_str(), "{id}");
             println!(
                 "release-refusal id={id} field={field} kind={:?}: {error}",
                 error.kind

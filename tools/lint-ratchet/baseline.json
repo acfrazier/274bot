@@ -2,15 +2,13 @@
   "version": 1,
   "counts": {
     "api": {
+      "clippy::disallowed_macros": {
+        "non_test": 1,
+        "test": 0
+      },
       "clippy::too_many_arguments": {
         "non_test": 2,
         "test": 0
-      }
-    },
-    "e2e": {
-      "dead_code": {
-        "non_test": 0,
-        "test": 1
       }
     },
     "frontend-core": {
@@ -75,7 +73,17 @@
         "test": 1
       }
     },
+    "scenario": {
+      "dead_code": {
+        "non_test": 0,
+        "test": 1
+      }
+    },
     "script": {
+      "clippy::disallowed_macros": {
+        "non_test": 1,
+        "test": 0
+      },
       "clippy::large_enum_variant": {
         "non_test": 7,
         "test": 0
@@ -95,6 +103,10 @@
         "test": 0
       },
       "clippy::allow_attributes_without_reason": {
+        "non_test": 1,
+        "test": 0
+      },
+      "clippy::disallowed_macros": {
         "non_test": 1,
         "test": 0
       },

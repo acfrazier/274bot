@@ -10,7 +10,7 @@
 //! Run on Engine A at the normal 600ms tick with the rebaked pack and isolated
 //! cache paths: `LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=<prefix> ENGINE_DIR=<engine>
 //! BOT_NAV_SNAPSHOT_ROOT=<evidence-cache> NAV_PACK=<rebaked-pack> isohome cargo
-//! test -p e2e --test nav_toll -- --ignored --test-threads=1 --nocapture`
+//! test -p scenario --test nav_toll -- --ignored --test-threads=1 --nocapture`
 //!
 //! `nav_shantay_follow` is the execute twin of `script_nav_shantay`: an exact
 //! WalkTo from Irena to the bank chest uses the free exit, then an exact

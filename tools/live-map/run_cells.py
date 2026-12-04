@@ -2430,7 +2430,7 @@ class RunCellsTests(unittest.TestCase):
                 "cover": [
                     {
                         "globs": ["src/**"],
-                        "cells": ["a|cargo test --locked -p a --lib"],
+                        "cells": ["a|LIVE=1 cargo test --locked -p a --lib -- --ignored"],
                     }
                 ],
             }

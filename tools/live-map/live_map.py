@@ -285,6 +285,65 @@ def verify_cells(config: dict[str, Any]) -> int:
     return 1 if failures else 0
 
 
+# Shipped binaries whose `cargo run` is a real end-to-end run without LIVE=1.
+LIVE_BINARIES = frozenset({"panel-play", "tui-play"})
+
+
+def _not_live_reason(cell: Cell) -> str | None:
+    """Why `cell` is not a real engine-backed or shipped-binary run, else None.
+
+    The map selects only cells that drive a real game engine (`LIVE=1`) or run
+    a shipped front-end binary. Offline, allocation, ABI, thinness, vendor and
+    other headless proofs run in `xtask ci`; they never belong in this map.
+    """
+    if cell.name.endswith("-headless"):
+        return "headless cells run in xtask ci, not in the live map"
+    try:
+        tokens = shlex.split(cell.command)
+    except ValueError as error:
+        return f"unparseable command: {error}"
+    for index, token in enumerate(tokens):
+        following = tokens[index + 1] if index + 1 < len(tokens) else ""
+        unsets = (
+            (token in ("-u", "--unset") and following.split("=", 1)[0] == "LIVE")
+            or token.startswith("--unset=")
+            and token.removeprefix("--unset=").split("=", 1)[0] == "LIVE"
+            or token.startswith("-u")
+            and not token.startswith("--")
+            and token.removeprefix("-u").split("=", 1)[0] == "LIVE"
+        )
+        if unsets:
+            return "the command unsets LIVE"
+    cargo_test = any(
+        tokens[index : index + 2] == ["cargo", "test"] for index in range(len(tokens) - 1)
+    )
+    if cargo_test:
+        if "--list" in tokens:
+            return "a cargo test cell must run its tests, not list them with --list"
+        # A `harness = false` headed runner has no `--ignored`; it takes the
+        # engine tree it drives as `--engine`, which an offline test never has.
+        runs_ignored = "--ignored" in tokens or "--include-ignored" in tokens
+        if not runs_ignored and "--engine" not in tokens:
+            return (
+                "a live cargo test cell must run ignored tests "
+                "(--ignored or --include-ignored) or name its engine with --engine; "
+                "a plain run is an offline test"
+            )
+    if "LIVE=1" in tokens:
+        return None
+    binary_run = any(
+        tokens[index : index + 2] == ["cargo", "run"]
+        and any(
+            tokens[position] == "--bin" and tokens[position + 1] in LIVE_BINARIES
+            for position in range(index + 2, len(tokens) - 1)
+        )
+        for index in range(len(tokens) - 1)
+    )
+    if binary_run:
+        return None
+    return "the command neither sets LIVE=1 nor runs --bin panel-play or --bin tui-play"
+
+
 def validate_map(raw: dict[str, Any]) -> dict[str, Any]:
     if set(raw) != {"live", "not_live", "cover"}:
         raise MapError("map.toml must contain only live, not_live, and cover")
@@ -307,7 +366,12 @@ def validate_map(raw: dict[str, Any]) -> dict[str, Any]:
         for cell_spec in row["cells"]:
             if not isinstance(cell_spec, str):
                 raise MapError(f"cover row {index + 1} has a cell that is not a string")
-            _cell_fields(cell_spec, f"cover row {index + 1}")
+            cell = _cell_fields(cell_spec, f"cover row {index + 1}")
+            reason = _not_live_reason(cell)
+            if reason is not None:
+                raise MapError(
+                    f"cover row {index + 1}: cell {cell.name!r} is not a live run: {reason}"
+                )
     _cell_registry(raw)
     return raw
 
@@ -752,7 +816,7 @@ class LiveMapTests(unittest.TestCase):
                 "live": {"globs": ["crates/nav/src/**"]},
                 "not_live": {"globs": ["**/*_tests.rs", "docs/**", "tools/**"]},
                 "cover": [
-                    {"globs": ["crates/nav/src/router.rs"], "cells": ["nav.routes|cargo test --locked -p nav --lib router::tests::"]},
+                    {"globs": ["crates/nav/src/router.rs"], "cells": ["nav.routes|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]},
                 ],
             }
         )
@@ -832,7 +896,7 @@ class LiveMapTests(unittest.TestCase):
                     {
                         "globs": ["tools/live-map/upstream-cases.json"],
                         "cells": [
-                            "host.upstream-e2e-adopted|${ISOHOME:?} cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture"
+                            "host.upstream-e2e-adopted|LIVE=1 ${ISOHOME:?} cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture"
                         ],
                     }
                 ],
@@ -913,7 +977,7 @@ class LiveMapTests(unittest.TestCase):
                     {
                         "globs": [path],
                         "cells": [
-                            "host.menu-377-trade-duel-loc-live|cargo test --locked -p host-play --test revision_377_live -- --ignored --exact menu::trade_duel_loc_menu_377"
+                            "host.menu-377-trade-duel-loc-live|LIVE=1 cargo test --locked -p host-play --test revision_377_live -- --ignored --exact menu::trade_duel_loc_menu_377"
                         ],
                     }
                 ],
@@ -982,8 +1046,8 @@ class LiveMapTests(unittest.TestCase):
                 "live": {"globs": ["src/**"]},
                 "not_live": {"globs": ["docs/**"]},
                 "cover": [
-                    {"globs": ["src/a.rs"], "cells": ["nav.z-route|cargo test --locked -p nav --lib router::tests::"]},
-                    {"globs": ["src/b.rs"], "cells": ["nav.a-route|cargo test --locked -p nav --lib router::tests::"]},
+                    {"globs": ["src/a.rs"], "cells": ["nav.z-route|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]},
+                    {"globs": ["src/b.rs"], "cells": ["nav.a-route|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]},
                 ],
             }
         )
@@ -995,8 +1059,8 @@ class LiveMapTests(unittest.TestCase):
             "live": {"globs": ["src/**"]},
             "not_live": {"globs": ["docs/**"]},
             "cover": [
-                {"globs": ["src/a.rs"], "cells": ["nav.a|panel-play --live nav_a|--locked -p nav --lib router::tests::route"]},
-                {"globs": ["src/b.rs"], "cells": ["nav.b|panel-play --live nav_a|--locked -p nav --lib router::tests::search"]},
+                {"globs": ["src/a.rs"], "cells": ["nav.a|LIVE=1 panel-play --live nav_a|--locked -p nav --lib router::tests::route"]},
+                {"globs": ["src/b.rs"], "cells": ["nav.b|LIVE=1 panel-play --live nav_a|--locked -p nav --lib router::tests::search"]},
             ],
         }
         with self.assertRaises(MapError):
@@ -1018,7 +1082,7 @@ class LiveMapTests(unittest.TestCase):
         raw = {
             "live": {"globs": ["src/**"]},
             "not_live": {"globs": ["docs/**"]},
-            "cover": [{"globs": ["src/**"], "cells": ["panel.nav|panel-play --live nav_full"]}],
+            "cover": [{"globs": ["src/**"], "cells": ["panel.nav|LIVE=1 panel-play --live nav_full"]}],
         }
         with self.assertRaises(MapError):
             validate_map(raw)
@@ -1033,8 +1097,8 @@ class LiveMapTests(unittest.TestCase):
             "live": {"globs": ["src/**"]},
             "not_live": {"globs": ["docs/**"]},
             "cover": [
-                {"globs": ["src/**"], "cells": ["one|cargo test --locked -p nav --lib router::tests::route"]},
-                {"globs": ["src/**"], "cells": ["one|cargo test --locked -p nav --lib router::tests::other"]},
+                {"globs": ["src/**"], "cells": ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::route -- --ignored"]},
+                {"globs": ["src/**"], "cells": ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::other -- --ignored"]},
             ],
         }
         with self.assertRaises(MapError):
@@ -1053,7 +1117,7 @@ class LiveMapTests(unittest.TestCase):
                 "live": {"globs": ["src/**"]},
                 "not_live": {"globs": ["docs/**"]},
                 "cover": [
-                    {"globs": ["src/**"], "cells": ["nav.routes|cargo test --locked -p nav --lib router::tests::"]}
+                    {"globs": ["src/**"], "cells": ["nav.routes|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]}
                 ],
             }
         )
@@ -1097,7 +1161,7 @@ class LiveMapTests(unittest.TestCase):
             self.assertEqual(plan.uncovered, ())
             self.assertEqual(plan.unclassified, ("mystery/file.rs",))
 
-    def test_shared_protocol_paths_select_headless_without_377_live_cells(self) -> None:
+    def test_shared_protocol_paths_select_no_377_cells(self) -> None:
         config = load_map()
         for path in (
             "vendor/fr-client-rust/crates/client/src/client/client.rs",
@@ -1106,10 +1170,7 @@ class LiveMapTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 plan = make_plan([path], config)
-                self.assertEqual(
-                    {cell.name for cell in plan.cells if "377" in cell.name},
-                    {"client.protocol-377-wire-headless"},
-                )
+                self.assertEqual({cell.name for cell in plan.cells if "377" in cell.name}, set())
                 self.assertEqual(plan.uncovered, ())
                 self.assertEqual(plan.unclassified, ())
 
@@ -1120,7 +1181,7 @@ class LiveMapTests(unittest.TestCase):
         )
         self.assertEqual(
             {cell.name for cell in plan.cells if "377" in cell.name},
-            {"client.protocol-377-wire-headless", "host.receipt-377-client-live"},
+            {"host.receipt-377-client-live"},
         )
         self.assertEqual(plan.uncovered, ())
         self.assertEqual(plan.unclassified, ())
@@ -1138,14 +1199,48 @@ class LiveMapTests(unittest.TestCase):
                 self.assertEqual(plan.uncovered, ())
                 self.assertEqual(plan.unclassified, ())
 
-    def test_377_outbound_login_path_selects_headless_wire_fixture(self) -> None:
-        config = load_map()
-        plan = make_plan(
-            ["vendor/fr-client-rust/crates/client/src/client/outbound_377.rs"], config
+    def test_every_map_cell_is_a_real_live_run(self) -> None:
+        for index, row in enumerate(load_map()["cover"]):
+            for cell_spec in row["cells"]:
+                cell = _cell_fields(cell_spec, f"cover row {index + 1}")
+                with self.subTest(cell=cell.name):
+                    self.assertIsNone(_not_live_reason(cell))
+
+    def test_non_live_cells_are_refused(self) -> None:
+        offline = "ISOHOME nice -n 10 cargo test --locked -p script-js --test compat_v1_bank"
+        refused = (
+            ("offline cargo test", "compat.bank|" + offline),
+            ("LIVE=1 plain test", "compat.bank|LIVE=1 " + offline),
+            ("LIVE=1 listing", "compat.bank|LIVE=1 " + offline + " -- --ignored --list"),
+            ("GNU unset=", "compat.bank|env --unset=LIVE LIVE=1 " + offline + " -- --ignored"),
+            ("GNU unset word", "compat.bank|env --unset LIVE LIVE=1 " + offline + " -- --ignored"),
+            ("short unset", "compat.bank|env -uLIVE LIVE=1 " + offline + " -- --ignored"),
+            ("headless name", "compat.bank-headless|LIVE=1 " + offline),
+            ("LIVE unset", "compat.bank|env -u LIVE " + offline),
+            ("python tool", "script.release|python3 -B tools/live-map/release_refusal.py|--locked -p script --lib"),
+            ("other binary", "tool.run|cargo run --locked -p seed-calc --bin seed-calc|--locked -p seed-calc --lib"),
+            ("binary test only", "panel.test|cargo test --locked -p panel --bin panel-play"),
         )
-        self.assertIn("client.protocol-377-wire-headless", {cell.name for cell in plan.cells})
-        self.assertEqual(plan.uncovered, ())
-        self.assertEqual(plan.unclassified, ())
+        for label, spec in refused:
+            with self.subTest(label=label):
+                raw = {
+                    "live": {"globs": ["src/**"]},
+                    "not_live": {"globs": ["docs/**"]},
+                    "cover": [{"globs": ["src/a.rs"], "cells": [spec]}],
+                }
+                with self.assertRaisesRegex(MapError, "not a live run"):
+                    validate_map(raw)
+
+    def test_live_engine_and_shipped_binary_cells_are_accepted(self) -> None:
+        accepted = (
+            "nav.door|LIVE=1 ISOHOME nice -n 10 cargo test --locked -p scenario --test nav_door -- --ignored",
+            "tui.recover|ISOHOME nice -n 10 cargo run --locked -p tui --bin tui-play -- state recover|--locked -p tui --lib",
+            "nav.include|LIVE=1 cargo test --locked -p scenario --test nav_door -- --include-ignored",
+            "panel.recover|cargo run --locked -p panel --bin panel-play -- state recover|--locked -p panel --lib",
+        )
+        for spec in accepted:
+            with self.subTest(spec=spec):
+                self.assertIsNone(_not_live_reason(_cell_fields(spec, "fixture")))
 
     def test_diff_expands_real_submodule_paths_and_requires_missing_commit_fetch(self) -> None:
         raw_evidence = os.environ.get("LIVE_MAP_TEST_TMPDIR")
@@ -1216,8 +1311,6 @@ class LiveMapTests(unittest.TestCase):
             self.assertEqual(
                 {cell.name for cell in login_plan.cells},
                 {
-                    "client.protocol-377-wire-headless",
-                    "client.update-server-readers-headless",
                     "host.cache-cold-fill-live",
                     "host.login-key-live",
                     "host.public-update-w1-live",
@@ -1271,8 +1364,6 @@ class LiveMapTests(unittest.TestCase):
             self.assertEqual(
                 {cell.name for cell in moved_plan.cells},
                 {
-                    "client.protocol-377-wire-headless",
-                    "client.update-server-readers-headless",
                     "host.cache-cold-fill-live",
                     "host.login-key-live",
                     "host.public-update-w1-live",
@@ -1342,13 +1433,13 @@ class LiveMapTests(unittest.TestCase):
                 '[live]\nglobs = ["src/**"]\n'
                 '[not_live]\nglobs = ["docs/**"]\n'
                 '[[cover]]\nglobs = ["src/**"]\n'
-                'cells = [\n "one|cargo test --locked -p nav --lib router::tests::",\n]\n',
+                'cells = [\n "one|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored",\n]\n',
                 encoding="utf-8",
             )
             parsed = validate_map(_load_toml_310(path))
             self.assertEqual(
                 parsed["cover"][0]["cells"],
-                ["one|cargo test --locked -p nav --lib router::tests::"],
+                ["one|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"],
             )
 
 

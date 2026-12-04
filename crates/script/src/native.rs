@@ -32,6 +32,13 @@ pub fn minimal_selected_data_for_test() -> Arc<SelectedGameData> {
 
 /// Check the generated source for a real revision-data test before loading it.
 #[cfg(any(test, feature = "test-hooks"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::disallowed_macros,
+        reason = "the hosted-skip notice of a test-hook helper goes to stderr, as libtest output does"
+    )
+)]
 pub fn has_local_game_data_for_test(revision: ClientRevision) -> bool {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../api/data/game-data")

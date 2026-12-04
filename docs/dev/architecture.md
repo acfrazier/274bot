@@ -112,10 +112,9 @@ review requirements, not this checker.
  | `script-luau` | Luau script surface: sandboxed `mlua` Luau VM, per-slot run lifecycle, typed bindings, and `LuauSurfaceFactory` | A native card owner; a machine; a dependant of `script-js`, `host-play`, `frontend-core` or `client` |
 | `host-play` | Shared `Play` lifecycle over host/script/nav/vault; stages locally generated navigation payloads during product builds | A second panel or client renderer |
 | `frontend-core` | Operator lifecycle shared by panel and TUI: vault, fleet membership and logout latch, selected bot, Load/Log in/Log out/Remove, non-blocking removal, script Start/Stop settlement, operation results, the structured operator log; script coordination (catalog, per-profile assignment and parameters, Start all/Stop all, reload, Apply to all); fleet marks and the commands on marked bots (Assign, log in/out, group walk); the fleet/detail projections (phase, queue place, retained errors, newest operation) and the one process resource sampler both front ends render | A second `Play`, login queue, world or script runtime; a dependant of panel/tui or of window/terminal libraries; a per-row or per-bot sampler |
-| `scenario` | Shared headed/headless live scenario runner and Quester fixtures | Panel/TUI chrome |
+| `scenario` | Shared headed/headless live scenario runner, Quester fixtures, and the engine-backed integration tests under `tests/` | Panel/TUI chrome; production UI or script-kernel ownership |
 | `panel` | Native ImGui UI, winit/wgpu window, game blit | The client 3D renderer or isolate runtime |
 | `tui` | Headless operator view over the same `frontend-core` session | A second kernel or GPU loop |
-| `e2e` | Engine-backed integration tests | Production UI or script-kernel ownership |
 | `client` (external) | 274/289 client lib, GPU/CPU raster, last-FBO | Bot action API or 274bot crates in its repo |
 
 Authoritative edges and reasons live in the policy file. The current
@@ -130,15 +129,14 @@ graph, derived from the manifests:
  - `script-js` → `script`, `api`, `vault` (runtime); `client` **dev-only**; `nav-planner` **dev-only** (test fixtures only; production JS code uses the Core `script` nav facade)
  - `script-luau` → `script`, `api`, `vault` (runtime); no `client`, `nav-planner`, `script-js` or front-end edge
  - `host-play` → `api`, `client`, `host`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `nav` runtime; `nav-bake` **dev-only** for fixtures; `nav-executor` runtime; `scenario` **optional** (and **dev**); `script` and `vault` also **dev**
- - `scenario` → `api`, `client`, `nav`, `nav-executor`, `script`
+ - `scenario` → `api`, `client`, `nav`, `nav-executor`, `script`; `host`, `host-play`, `vault` **dev-only** (integration tests)
  - `frontend-core` → `api`, `host`, `host-play`, `nav`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `client`, `host-play`, `nav-bake`, `scenario` **dev-only**
  - `panel` → `api`, `client`, `frontend-core`, `host`, `host-play`, `nav`, `scenario`, `script`, `vault`; `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
  - `tui` → `api`, `client`, `frontend-core`, `host-play`, `nav`, `scenario`, `script`, `vault`; `host`, `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
- - `e2e` → `api`, `client`, `host`, `host-play`, `nav`, `nav-bake`, `scenario`, `vault`; `host-play` also **dev**
-
- `e2e` does **not** Cargo-depend on `script`, `script-js`, `panel`, or `tui`. The suite
+ 
+ The `scenario` integration tests do **not** Cargo-depend on `script-js`, `panel`, or `tui`. The suite
  launches product binaries as child processes. That is orchestration, not a
- claim that `e2e` owns those crates' production behavior. Sherlock is available
+ claim that the scenario tests own those crates' production behavior. Sherlock is available
  only in builds with the JS runtime. Sherlock was meant to be native. In practice
  it became a port of the compatibility clue machine, so it needs the JS runtime
  build until the native clue rewrite replaces that machine. Sherlock itself never
@@ -179,7 +177,7 @@ graph, derived from the manifests:
    stages local nav payloads; it neither builds nor invokes the bake tool.
  - **`script-js` → `client` and `script-js` → `nav-planner` are `[dev-dependencies]` only.** Production JS code uses the Core `script` nav facade. Promoting either to a normal dependency fails the checker.
  - **`host-play` → `script-js` and `frontend-core` → `script-js` are optional production edges enabled by `js`.** Both consumers also declare dev edges for test fixtures. With `js`, the slot binds the JS surface factory and hosts install its cards with `script_js::install_cards()`. Native-only builds do not construct a JS library or bind that factory.
- - **`host-play` → `script-luau` and `frontend-core` → `script-luau` are optional production edges enabled by `luau`.** With `luau`, `host-play` binds `shared_luau_surface_factory()` (`LuauSurfaceFactory`) so slots run Luau cards natively; builds without `luau` refuse Luau cards with `SurfaceError::NoFactory(SurfaceKind::Luau)`. `script-luau` has no edge to `script-js`, `host-play`, `frontend-core`, `client` or `nav-planner`, and no front end or `e2e` depends on it directly.
+ - **`host-play` → `script-luau` and `frontend-core` → `script-luau` are optional production edges enabled by `luau`.** With `luau`, `host-play` binds `shared_luau_surface_factory()` (`LuauSurfaceFactory`) so slots run Luau cards natively; builds without `luau` refuse Luau cards with `SurfaceError::NoFactory(SurfaceKind::Luau)`. `script-luau` has no edge to `script-js`, `host-play`, `frontend-core`, `client` or `nav-planner`, and no front end or `scenario` test depends on it directly.
 
 For a new edge, kind, migration, optional-dependency activation, vendored path
 package, or checker change, follow [Changing a boundary](#changing-a-boundary).
@@ -203,7 +201,7 @@ product data; candidate inventory exceptions are not. Do not add a hidden graph.
 | `panel` | `js` and `luau` (default, forwarded to `frontend-core`), `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
 | `tui` | `js` and `luau` (default, forwarded to `frontend-core`), `memory-profile`, `memory-profile-no-alloc` |
 | `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
-| `e2e` | `js` and `luau` (default, forwarded to `host-play`) |
+| `scenario` | `js` and `luau` (default, forwarded to the `host-play` dev-dependency of its integration tests), `scenario-luau` |
 
 ## Per-crate module ownership
 
@@ -647,8 +645,8 @@ disabled. Runtime planning does not depend on this tool.
 host has no build dependency on `nav-bake` and does not run it.
 It stages only `274bot.navpack` and `274bot.navflags` from
 `target/local-data/nav/<revision>/`; the other payloads are optional pack
-sections. The `host-play` fixture edge remains dev-only, and `e2e` retains its
-normal tooling edge.
+sections. The `host-play` fixture edge remains dev-only, and `scenario` carries no
+`nav-bake` edge.
 
 
 The planner's and baker's `clippy.toml` files deny action types, functions,
@@ -1254,9 +1252,9 @@ has released it.
 | `stderr_capture.rs` | fd-2 redirect while the alternate screen is up | client worker `eprintln!` must not corrupt the display |
 | `manual_click_live_tests.rs`, `test_support.rs` | live regressions and fixtures | grouped, not owners |
 
-### e2e
+### scenario integration tests
 
-The crate's `tests/` hold the engine-backed live cells, including `nav_*`,
+The `scenario` crate's `tests/` hold the engine-backed live cells, including `nav_*`,
 `scenario_walk`, `scenario_file`, `panel_view`, and `booth_capture`.
 
 ## Native script machines
@@ -1338,7 +1336,7 @@ These are product boundaries. The crate-edge checker (`tools/architecture/check_
 | Operator window, ImGui chrome, MultiBox, game blit, input into slots | `panel` | client applet UI, script isolate |
 | Headless operator view (raster Off) | `tui` | GPU renderer, a second `Play` |
 | Operator lifecycle: vault, fleet membership and latch, selected bot, marked-bot commands, Load/Log in/Log out/Remove intent, removal settlement, operation results, script assignment/parameters/reload/bulk coordination; fleet/detail projections and the process resource meter | `frontend-core` | panel/tui chrome, a second login queue or script runtime, per-row samplers |
-| Slot workers: spawn/stop/reap, connection and readiness, login FIFO, tick pump, script start/pause/stop/load execution | `host-play` (`Play`) | panel/tui chrome, `frontend-core`, `e2e` |
+| Slot workers: spawn/stop/reap, connection and readiness, login FIFO, tick pump, script start/pause/stop/load execution | `host-play` (`Play`) | panel/tui chrome, `frontend-core`, `scenario` tests |
 | Native per-slot host APIs, snapshot/think, random-event guardian | `host` | nav internals, JS |
  | Script kernel: native card machines and slot lifecycle | `script` | JS policy/routers, a foreign runtime, the V8 isolate |
  | JS runtime: V8 isolate, compat machines, catalog and library, isolate wire schema | `script-js` | native card ownership, native slot lifecycle |
@@ -1408,7 +1406,7 @@ Every crate except `vault` is split into the modules listed above; `host-play`,
 directories (`walk_map/`, `map_cache/`, `session/`). This checker does not
 gate on sibling paths.
 
-`e2e` and ignored live tests in `host-play` are wide orchestration. Linking
+The `scenario` integration tests and ignored live tests in `host-play` are wide orchestration. Linking
 those crates for tests is not a claim that test code is the product owner of
 nav, rendering, or the isolate.
 

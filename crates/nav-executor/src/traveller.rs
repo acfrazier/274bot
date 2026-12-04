@@ -704,6 +704,10 @@ pub struct Traveller {
     clock_progress: u32,
 }
 
+// Size tripwire: measured 1136 B, plus 64 B headroom. A larger value means a
+// field was added or widened; justify it or box the new state.
+const _: () = assert!(std::mem::size_of::<Traveller>() <= 1200);
+
 impl Traveller {
     /// An idle traveller with no active follow run.
     pub fn new() -> Self {

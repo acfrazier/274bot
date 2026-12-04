@@ -4,6 +4,7 @@
 //! separate isolate only on Start, through the native slot's surface factory.
 //! Nothing here embeds a catalog script tree; catalog sources come from the
 //! operator's rs2b0t checkout.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 pub mod compat;
 pub mod library;

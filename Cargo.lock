@@ -1334,20 +1334,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
-name = "e2e"
-version = "0.3.0"
-dependencies = [
- "api",
- "client",
- "host",
- "host-play",
- "nav-planner",
- "scenario",
- "serde_json",
- "vault",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4111,14 +4097,16 @@ version = "0.3.0"
 dependencies = [
  "api",
  "client",
+ "host",
+ "host-play",
  "image",
  "nav-executor",
  "nav-planner",
- "scenario",
  "script",
  "serde",
  "serde_json",
  "sha2",
+ "vault",
 ]
 
 [[package]]

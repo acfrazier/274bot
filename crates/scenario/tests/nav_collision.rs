@@ -21,7 +21,7 @@
 //! Requires a **v5** pack (four collision planes, the v4 wire plus the
 //! `worn_req` list): the stale v3 file
 //! fails the load with a "rebake" hint. Run with the engine up:
-//! `LIVE=1 cargo test -p e2e --test nav_collision -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test nav_collision -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 

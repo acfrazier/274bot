@@ -1,5 +1,5 @@
 //! `host-play`: run vaulted profiles through the host kernel. The binary
-//! unlocks a vault and runs the named profiles; the `e2e` harness links
+//! unlocks a vault and runs the named profiles; the `scenario` crate's integration tests link
 //! this library so it can poll per-slot state instead of scraping logs.
 
 #![recursion_limit = "256"]
@@ -189,6 +189,10 @@ pub struct Play {
     /// connection, which has no launch profile.
     local_state: Option<Arc<local_state::StateComposition>>,
 }
+
+// Size tripwire: measured 656 B, plus 64 B headroom. A larger value means a
+// field was added or widened; justify it or box the new state.
+const _: () = assert!(std::mem::size_of::<Play>() <= 720);
 
 impl Play {
     /// Host-capacity registry the operator session evaluates at UI cadence.

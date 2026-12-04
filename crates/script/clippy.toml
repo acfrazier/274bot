@@ -1,0 +1,12 @@
+allow-unwrap-in-tests = true
+
+# Library code reports through return values and structured logs, not the
+# process's stdout and stderr. The library root denies these macros outside
+# `cfg(test)`; binaries, build scripts, examples and test targets are separate
+# crate roots and keep printing.
+disallowed-macros = [
+    { path = "std::println", reason = "library code must not write to stdout; return the text or log it" },
+    { path = "std::eprintln", reason = "library code must not write to stderr; return the error or log it" },
+    { path = "std::print", reason = "library code must not write to stdout; return the text or log it" },
+    { path = "std::eprint", reason = "library code must not write to stderr; return the error or log it" },
+]

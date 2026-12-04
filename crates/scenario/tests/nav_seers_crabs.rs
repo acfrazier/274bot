@@ -9,7 +9,7 @@
 //! the walk spans the north gap, transports are road doors only).
 //!
 //! Run with the engine up and a v5 pack baked:
-//! `LIVE=1 cargo test -p e2e --test nav_seers_crabs -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test nav_seers_crabs -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 

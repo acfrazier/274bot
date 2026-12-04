@@ -1,4 +1,5 @@
 //! Pollable route execution over the planner's navigation data.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 mod traveller;
 

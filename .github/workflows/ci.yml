@@ -156,6 +156,10 @@ jobs:
         run: cargo run --locked -p xtask -- ci crate-edges
       - name: Check FlatBuffer bindings
         run: cargo run --locked -p xtask -- ci flatbuffers
+      - name: Draft release refusal self-test
+        run: cargo run --locked -p xtask -- ci release-refusal-selftest
+      - name: Draft release refusal
+        run: cargo run --locked -p xtask -- ci release-refusal
 
   release_tool_tests:
     name: release-tool-tests

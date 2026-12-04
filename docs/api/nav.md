@@ -1969,7 +1969,7 @@ the paired measurement, and the adapter does not authorize a Mac window.
 The headless navigation test remains:
 
 ```bash
-LIVE=1 cargo test -p e2e --test nav_door -- --ignored --test-threads=1
+LIVE=1 cargo test -p scenario --test nav_door -- --ignored --test-threads=1
 ```
 
 `nav_door` opens the Catherby range-house door (1530) during a follow. The
@@ -1987,7 +1987,7 @@ engine, nav-pack, nav-flags and catalog options. Leave `BOT_CPU` unset because
 these scenarios require the GPU nav-paint view. Use `--evidence PATH` to save
 the scenario receipt and captures.
 
-Additional live tests under `crates/e2e/tests`: `nav_gates`, `nav_cart`,
+Additional live tests under `crates/scenario/tests`: `nav_gates`, `nav_cart`,
 `nav_spirit`, `nav_wildy`, `nav_toll`, `nav_essence`, `nav_elkoy`,
 `nav_zanaris`, `nav_collision`, `nav_seers_crabs`. Headed corpus:
 `cargo run --release -p panel --bin panel-play -- --live script_nav_routes`.

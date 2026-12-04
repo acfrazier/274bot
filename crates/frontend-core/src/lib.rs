@@ -15,6 +15,7 @@
 //! Slot, connection, login-queue, script-execution and navigation ownership
 //! stay in `host-play`; this crate adds no second world or script runtime
 //! and never copies a `GameSnapshot`.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 #[cfg(feature = "memory-profile")]
 pub mod bench;

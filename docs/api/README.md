@@ -48,8 +48,7 @@ tested nor claimed.
 | `vault` | Encrypted profile store (AES-256-GCM), per-profile script assignment/settings |
 | `host-play` | CLI + shared `Play`: resolve server profile, unlock vault, run slots |
 | `script` | Compiled `Script` trait + Load isolate; catalog/file cards; content-addressed JS cache |
-| `scenario` | Shared headed/headless live scenario runner (`panel-play --live` and `crates/e2e`) |
-| `e2e` | Headless live integration tests (`LIVE=1`) |
+| `scenario` | Shared headed/headless live scenario runner (`panel-play --live`) and the headless live integration tests under `crates/scenario/tests` (`LIVE=1`) |
 | `frontend-core` | Shared panel/TUI scripts, nav prefs, resource meter |
 | `panel` | Native UI (`panel-play`): profiles, Log in/Log out, WalkTo, scripts, MultiBox |
 | `tui` | Headless operator panel (`tui-play`): ratatui + crossterm, same `host_play::Play`, raster Off |
@@ -74,17 +73,17 @@ the tick edge:
 
 ## Live harnesses
 
-`crates/e2e` lives here (nav / panel / scenario twins + suite runner). Login,
+`crates/scenario/tests` lives here (nav / panel / scenario twins + suite runner). Login,
 RSS, and null-raster twins live in `crates/host-play`.
 
 ```bash
-LIVE=1 cargo test -p e2e -- --ignored --test-threads=1
+LIVE=1 cargo test -p scenario -- --ignored --test-threads=1
 LIVE=1 cargo test -p host-play -- --ignored --test-threads=1
 ```
 
 `panel-play` is the first-class **headed** harness (`--smoke` whole-window
 capture, and the `crates/scenario` engine via `--live <scenario>` with
-screenshots); `crates/e2e` is the headless twin. Failures print `FAIL:` and
+screenshots); `crates/scenario/tests` is the headless twin. Failures print `FAIL:` and
 `exit(1)`. Wait until `ingame && scene_state == 2`. See [live tests](../dev/build-from-source.md#live-tests).
 `--live script_<file-id>` accepts File scenarios only in builds with
 `--features scenario-luau`; `--smoke` and `--qualify` require the same
