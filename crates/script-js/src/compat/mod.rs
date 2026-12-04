@@ -47,6 +47,7 @@ pub mod sherlock;
 pub(crate) mod shop;
 pub(crate) mod special;
 pub(crate) mod spell_check;
+pub(crate) mod task_host;
 pub(crate) mod teleport;
 pub(crate) mod tool_vendor_walk;
 pub(crate) mod trade;

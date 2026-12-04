@@ -19,6 +19,7 @@ use script::interact::InteractReq;
 
 use api::snapshot::WorldTile;
 use script::reach_rules::{self, Target};
+use script::task::ladder::CLIMB_MS;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -38,9 +39,6 @@ const DOOR_WALK_MS: u64 = 30_000;
 const DOOR_WALK_ATTEMPTS: u32 = 3;
 /// Frozen `Traversal.walkResilient` default baked timeout (`Traversal.ts:107`).
 const WALK_MS: u64 = BAKED_TIMEOUT_MS;
-
-/// Frozen `hopLadder` arrival wait.
-pub(crate) const CLIMB_MS: u64 = 8_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 struct Tile {
@@ -819,16 +817,9 @@ pub(crate) struct LocOp {
 /// row with this name, this op among its actions, within reach, and the
 /// exact id when one was given.
 pub(crate) fn find_loc(name: &str, op: &str, within: f64, id: Option<i32>) -> Option<SceneRow> {
-    let want_name = name.trim().to_lowercase();
-    let want_op = op.to_lowercase();
-    nearest(|loc| {
-        f64::from(loc.distance) <= within
-            && id.is_none_or(|id| loc.id == id)
-            && loc
-                .name
-                .as_deref()
-                .is_some_and(|have| have.trim().to_lowercase() == want_name)
-            && ops(loc).any(|have| have.to_lowercase() == want_op)
+    observed::with(|scene| {
+        let locs = scene.since_login().locs().map(Vec::as_slice);
+        script::task::find_loc(locs.unwrap_or_default(), name, op, within, id)
     })
 }
 

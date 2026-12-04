@@ -24,12 +24,9 @@ pub const DIALOG_GAP_MS: u64 = 1_500;
 pub const DIALOGUE_OPEN_MS: u64 = 8_000;
 /// Frozen drive loop bound (`for (let i = 0; i < 120; i++)`).
 pub const DRIVE_STEPS: u32 = 120;
-/// Bound for a dialogue page acknowledgement.
-pub const PAGE_ACK_MS: u64 = 3_000;
-/// Frozen `delayTicks(1)` after a continue ack.
-pub const CONTINUE_TICKS: u64 = 1;
-/// Frozen `delayTicks(2)` after a choice ack.
-pub const CHOICE_TICKS: u64 = 2;
+pub use script::task::dialog::{CHOICE_TICKS, CONTINUE_TICKS, PAGE_ACK_MS};
+
+pub(crate) use script::task::dialog::pick_preferred;
 
 /// The posted scene wire value for a player target.
 const PLAYER_TARGET_KIND: i32 = 2;
@@ -600,17 +597,6 @@ pub(crate) fn talk_op(actions: &[Text]) -> Option<&str> {
     })
 }
 
-/// Frozen `pickPreferred`: the first fragment (in order) that some option
-/// contains, case-insensitively; a matched empty option is no pick.
-pub(crate) fn pick_preferred(options: &[String], prefer: &[String]) -> Option<usize> {
-    prefer.iter().find_map(|fragment| {
-        let want = fragment.to_lowercase();
-        options
-            .iter()
-            .position(|option| option.to_lowercase().contains(&want))
-            .filter(|&index| !options[index].is_empty())
-    })
-}
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LineRule {

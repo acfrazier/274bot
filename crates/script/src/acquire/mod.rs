@@ -4,9 +4,13 @@
 //! target. Bank hints require a visit before they can refuse a request.
 
 pub mod buy;
+/// The flax-pocket search and carve (`api/acquisition/flaxPocket.ts`).
+pub mod flax_pocket;
 pub mod plan;
 pub mod run;
 mod shop_run;
+/// The gathering-tool vendors, prices and planners of `ToolAcquire.ts`.
+pub mod tool;
 pub mod vendor;
 
 use crate::bank::ops::{KeepRule, MAX_MEMO};

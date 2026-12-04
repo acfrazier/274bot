@@ -433,7 +433,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Awaited,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/death_recovery.rs:200-205,244-256 (frozen result ignored at :255)",
+        "$S/native/death.rs:208-209,287-297 (frozen result ignored at :296)",
     ),
     // Call-sync / used.
     hook(

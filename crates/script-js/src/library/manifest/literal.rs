@@ -8,28 +8,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct SpannedValue {
-    pub value: LiteralValue,
-    pub span: Range<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) enum LiteralValue {
-    String(String),
-    Number(f64),
-    Boolean(bool),
-    Array(Vec<SpannedValue>),
-    Object(Vec<SpannedProperty>),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct SpannedProperty {
-    pub key: String,
-    pub key_span: Range<usize>,
-    pub value: SpannedValue,
-    pub span: Range<usize>,
-}
+use script::manifest::literal::{LiteralValue, SpannedLiteral as SpannedValue, SpannedProperty};
 
 pub(super) fn parse_literal(
     expr: &Expr,

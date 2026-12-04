@@ -4222,6 +4222,7 @@ dependencies = [
  "api",
  "mlua",
  "script",
+ "script-luau",
  "serde_json",
  "syn 2.0.119",
  "toml_edit",

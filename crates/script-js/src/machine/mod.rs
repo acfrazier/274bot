@@ -1167,6 +1167,11 @@ impl Cx<'_> {
         self.clock
     }
 
+    /// This row's deadline clock, read only.
+    pub(crate) fn clock_ref(&self) -> &InstantTaskClock {
+        self.clock
+    }
+
     /// The settlement of the callback the previous step asked for; `None`
     /// on any other step.
     pub(crate) fn reply(&mut self) -> Option<Reply> {
