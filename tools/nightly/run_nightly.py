@@ -366,7 +366,7 @@ def runs_root() -> Path:
 QUIET_LOCK = Path(os.environ["NIGHTLY_QUIET_LOCK"]) if os.environ.get("NIGHTLY_QUIET_LOCK") else None
 ISOHOME = os.environ.get("NIGHTLY_ISOHOME")
 CATALOG_RS = Path("crates/scenario/src/catalog.rs")
-RECEIPT_START = re.compile(r'\{"scenario":"')
+RECEIPT_START = re.compile(r'\{"(?:scenario|format)":"')
 ANSI = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78DEHMc])")
 FAILURE_HINT = re.compile(r"(FAIL|panicked|error|Error|refus|timed out|deadline)")
 PAIR_GATE_REFUSAL = "only qualifies under the pair core gate"
@@ -1596,11 +1596,17 @@ def frontend_bins() -> list[str]:
 
 
 def cargo_frontends(tree: Path, env: dict, build_log: Path, bins: list[str], timeout: float | None) -> None:
+    pkgs = ["tui" if name == "tui-play" else "panel" for name in bins]
     cmd = ["cargo", "build", "--locked", "--release"]
-    for name in bins:
-        cmd += ["-p", "tui" if name == "tui-play" else "panel", "--bin", name]
+    if pkgs and all(
+        (tree / "crates" / pkg / "Cargo.toml").is_file()
+        and "scenario-luau =" in rtext(tree / "crates" / pkg / "Cargo.toml")
+        for pkg in pkgs
+    ):
+        cmd += ["--features", "scenario-luau"]
+    for pkg, name in zip(pkgs, bins):
+        cmd += ["-p", pkg, "--bin", name]
     run(cmd, cwd=tree, env=env, log_to=build_log, timeout=timeout)
-
 
 def snapshot_ready() -> bool:
     return any(NAV_SNAPSHOT.glob("*/versionlist"))
@@ -2300,9 +2306,13 @@ def record_receipt(result: CellResult, receipt: dict) -> None:
     result.result = receipt["outcome"]
     result.ticks = receipt.get("ticks")
     if result.result == "FAIL":
-        result.first_failure = (receipt.get("message") or receipt.get("predicate") or "")[:400]
+        result.first_failure = (
+            receipt.get("message") or receipt.get("failure") or receipt.get("predicate") or ""
+        )[:400]
     elif result.result == "UNAVAILABLE":
-        result.reason = (receipt.get("message") or receipt.get("predicate") or "")[:400]
+        result.reason = (
+            receipt.get("message") or receipt.get("failure") or receipt.get("predicate") or ""
+        )[:400]
 
 
 # A frontend with an UNAVAILABLE outcome still prints its plain FAIL line.
@@ -2318,7 +2328,10 @@ def verdict_line(text: str, cell: str) -> re.Match | None:
     The panel prints the live name with its `script_` prefix. The TUI
     prints the bare cell name. Accept each form.
     """
-    return re.search(rf"\b(PASS|FAIL): live (?:script_)?{re.escape(cell)}\b", text)
+    return re.search(
+        rf"\b(PASS|FAIL): (?:live (?:script_)?|file scenario ){re.escape(cell)}\b",
+        text,
+    )
 
 
 def apply_cell_outcome(result: CellResult, cell: str, frontend: str, combined: str, stderr_text: str,
@@ -2397,64 +2410,18 @@ def base_env() -> dict:
     return env
 
 
-def write_server_profile(home: Path, *, name: str, host: str, game_port: int, vault: str) -> None:
-    """Write one private `servers.json` server into a cell HOME.
-
-    The world names `host` and `game_port` for the game connection. The
-    asset host and port stay on the real engine, so the HTTP cache path
-    stays direct.
-    """
-    revision = int(REVISION)
-    server = {
-        "name": name,
-        "revision": revision,
-        "transport": "tcp",
-        "worlds": [{
-            "number": revision,
-            "host": host,
-            "port": game_port,
-            "node_id": revision,
-            "asset_host": ENGINE_HOST,
-            "asset_port": HTTP_PORT,
-        }],
-        "login_key": {"engine_dir": None},
-        "vault": vault,
-        "members": None,
-        "allow_plaintext_offhost": False,
-    }
-    servers = home / ".274bot" / "servers.json"
-    servers.parent.mkdir(parents=True, exist_ok=True)
-    wtext(servers, json.dumps({"schema_version": 1, "servers": [server]}, indent=1) + "\n")
-
-
-def write_quest_server_profile(home: Path) -> None:
-    if IS_WINDOWS or JOB != "quest" or PROFILE != "local-289q":
-        return
-    write_server_profile(home, name=PROFILE, host=ENGINE_HOST, game_port=GAME_PORT,
-                         vault="vault-289q")
-
-
-def write_latency_server_profile(home: Path, game_port: int) -> None:
-    """Local engine mode: point this HOME's profile at the latency proxy.
-
-    The proxy listens on loopback on this host, so the world host is
-    `127.0.0.1` and the world port is the proxy port. The vault matches
-    the built-in profile for the revision (`servers.rs`, `builtins()`):
-    `vault-289` for 289, `vault` for 274.
-    """
-    vault = "vault-289" if REVISION == "289" else "vault"
-    write_server_profile(home, name=PROFILE, host="127.0.0.1", game_port=game_port, vault=vault)
+def launch_profile() -> str:
+    """Built-in profile name passed to --profile (avoids legacy servers.json)."""
+    if not IS_WINDOWS and JOB == "quest" and PROFILE == "local-289q":
+        return f"local-{REVISION}"
+    return PROFILE
 
 
 def cell_env(home: Path, tmp: Path, evidence: Path, cell: str, prefix: str,
              game_port: int | None = None) -> dict:
+    del game_port  # Endpoint overrides travel on the CLI via engine_flags().
     env = base_env()
     env.update(private_dirs(home, tmp))
-    write_quest_server_profile(home)
-    if game_port is not None and ENGINE_MODE != "remote":
-        # Local mode passes no endpoint flags, so the cell HOME's
-        # servers.json carries the proxy endpoint instead.
-        write_latency_server_profile(home, game_port)
     env.update({
         "TERM": "xterm-256color",
         "LANG": "C.UTF-8",
@@ -2477,21 +2444,22 @@ def cell_env(home: Path, tmp: Path, evidence: Path, cell: str, prefix: str,
 
 
 def engine_flags(game_port: int | None = None) -> list[str]:
-    if ENGINE_MODE != "remote":
-        return []
     if game_port is not None:
         # The latency proxy listens on loopback on this host. The asset
         # endpoint stays on the real engine, so the HTTP cache path and
-        # the OnDemand HTTP fetch stay direct.
+        # the OnDemand HTTP fetch stay direct. Pass endpoint flags directly
+        # instead of writing legacy servers.json (refused by 0.3.1+ SQLite).
         return ["--host", "127.0.0.1", "--port", str(game_port), "--asset-host", ENGINE_HOST,
                 "--http-port", str(HTTP_PORT)]
-    return ["--host", ENGINE_HOST, "--port", str(GAME_PORT), "--asset-host", ENGINE_HOST,
-            "--http-port", str(HTTP_PORT)]
+    if ENGINE_MODE == "remote" or (not IS_WINDOWS and JOB == "quest" and PROFILE == "local-289q"):
+        return ["--host", ENGINE_HOST, "--port", str(GAME_PORT), "--asset-host", ENGINE_HOST,
+                "--http-port", str(HTTP_PORT)]
+    return []
 
 
 def tui_cmd(binary: Path, cell: str, gate: str | None = None,
             game_port: int | None = None) -> list[str]:
-    cmd = [str(binary), "--profile", PROFILE, *engine_flags(game_port),
+    cmd = [str(binary), "--profile", launch_profile(), *engine_flags(game_port),
            "--engine", str(ENGINE_RUN / "engine"),
            "--catalog", str(CATALOG), "--live", f"script_{cell}"]
     return cmd + [gate] if gate else cmd
@@ -2611,7 +2579,7 @@ def run_tui_conpty(cmd: list[str], env: dict, cwd: Path, stderr_path: Path, cap_
 
 
 def panel_cmd(binary: Path, cell: str, game_port: int | None = None) -> list[str]:
-    return [str(binary), "--profile", PROFILE, *engine_flags(game_port),
+    return [str(binary), "--profile", launch_profile(), *engine_flags(game_port),
             "--engine", str(ENGINE_RUN / "engine"),
             "--catalog", str(CATALOG), "--live", f"script_{cell}"]
 
