@@ -146,11 +146,10 @@ const ROCK_CRAB_BANK_RET_TICKS: u32 = 2 * 146 + 3 * ROCK_CRAB_BANK_CONTENT_FOOD 
 /// at the default four-tick rate (`combat.param:76-79`, `scimitars.obj:146-170`;
 /// `NAV-S2C-PLAN-1026/plan-r3.md:206`).
 const ROCK_CRAB_BANK_XP_TICKS: u32 = 38 + 2 + 5 * 4;
-/// After deposit, `BankNearest` waits one `Job::Settle` tick before starting
-/// the async return walk (`PrereqWalk::begin`), whose first move closes the
-/// bank; allow 10 ticks for settle + async route compute + first move close.
-const ROCK_CRAB_BANK_CLOSE_TICKS: u32 = 10;
-/// (317 out + 10 deposit-to-close + 295 return + 60 XP) × 600 ms = 409.2 s.
+/// Deposit to close took two ticks (`UPSTREAM-ROCKCRAB-1026/report.md:41-43`).
+const ROCK_CRAB_BANK_CLOSE_TICKS: u32 = 2;
+/// (317 out + 2 deposit-to-close + 295 return + 60 XP) × 600 ms = 404.4 s
+/// (`NAV-S2C-PLAN-1026/plan-r3.md:207`).
 const ROCK_CRAB_BANK_CONTENT_DEADLINE: Duration = Duration::from_millis(
     600 * (ROCK_CRAB_BANK_OUT_TICKS
         + ROCK_CRAB_BANK_CLOSE_TICKS
@@ -356,10 +355,10 @@ mod tests {
         assert_eq!(ROCK_CRAB_BANK_XP_TICKS, 38 + 2 + 5 * 4);
         assert_eq!(
             ROCK_CRAB_BANK_CONTENT_DEADLINE,
-            Duration::from_millis(600 * (317 + 10 + 295 + 60)),
+            Duration::from_millis(600 * (317 + 2 + 295 + 60)),
         );
         let cell = rock_crab_bank_content_scenario();
-        assert_eq!(cell.settings.deadline, Duration::from_millis(409_200));
+        assert_eq!(cell.settings.deadline, Duration::from_millis(404_400));
         assert_eq!(
             cell.steps
                 .iter()
@@ -367,7 +366,7 @@ mod tests {
                 .take(6)
                 .map(|step| step.wait.budget_ticks)
                 .collect::<Vec<_>>(),
-            [60, 295, 10, 10, 10, 317],
+            [60, 295, 2, 2, 2, 317],
         );
         assert_eq!(
             rock_crab_scenario().settings.deadline,
