@@ -18,7 +18,7 @@ script = { path = "../script" }
 script-js = { path = "../script-js", optional = true }
 script-luau = { path = "../script-luau", optional = true }
 # The live harness's scenario runner (ruling D2(a)); only with `live-harness`.
-scenario = { path = "../scenario", optional = true }
+scenario = { path = "../scenario", default-features = false, optional = true }
 parking_lot = "0.12"
 serde = "1.0.219"
 serde_json = "1.0.140"
@@ -36,7 +36,7 @@ frontend-core = { path = ".", default-features = false, features = ["test-suppor
 # The capacity smoke forces the macOS/Windows measure and reads receipts.
 host-play = { path = "../host-play", default-features = false, features = ["test-support"] }
 png = "0.18.1"
-scenario = { path = "../scenario" }
+scenario = { path = "../scenario", default-features = false }
 
 [features]
 canvas-raster = ["script/canvas-raster"]

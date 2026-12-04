@@ -13,7 +13,7 @@ client = { workspace = true }
 host = { path = "../host" }
 nav-planner = { path = "../nav-planner" }
 nav-executor = { path = "../nav-executor" }
-scenario = { path = "../scenario", optional = true }
+scenario = { path = "../scenario", default-features = false, optional = true }
 script = { path = "../script" }
 script-js = { path = "../script-js", optional = true }
 script-luau = { path = "../script-luau", optional = true }
@@ -50,7 +50,7 @@ script-js = { path = "../script-js", features = ["test-hooks"] }
 # Test-only SurfaceRun hooks must match script's dev feature even when
 # host-play/test-support is not selected. Product Luau remains optional.
 script-luau = { path = "../script-luau", features = ["test-hooks"] }
-scenario = { path = "../scenario" }
+scenario = { path = "../scenario", default-features = false }
 # Test-only: a scalar SQL function lets a test hold the writer inside a
 # real SQL statement (T5.3 §9.5); product builds keep the function API off.
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled", "limits", "functions"] }

@@ -709,7 +709,6 @@ globs = [
   "crates/api/src/quest_junk.rs",
   "crates/frontend-core/src/login_notice.rs",
   "crates/frontend-core/src/rs2b0t_import.rs",
-  "crates/frontend-core/src/slot_view.rs",
   "crates/frontend-core/src/walk_map.rs",
   "crates/host-play/src/local_state/knowledge.rs",
   "crates/host-play/src/local_state/loadouts.rs",
@@ -732,17 +731,12 @@ globs = [
   "crates/script/paths/377/squire.json",
   "crates/script/paths/377/vampire.json",
   "crates/script/src/api_progress.rs",
-  "crates/script/src/cast.rs",
   "crates/script/src/fishing_gear.rs",
   "crates/script/src/identity.rs",
-  "crates/tui/src/app.rs",
-  "crates/tui/src/script_shape.rs",
-  "crates/tui/src/status.rs",
   "vendor/fr-client-rust/crates/client/src/client/packet_377.rs",
   "vendor/fr-client-rust/crates/client/src/lib.rs",
   "vendor/fr-client-rust/crates/client/src/sound/midi.rs",
   "vendor/fr-client-rust/crates/client/src/test_allocator.rs",
-  "vendor/fr-client-rust/crates/client/src/wordfilter/word_pack.rs",
 ]
 
 exceptions = [
@@ -813,7 +807,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/frontend-core/src/live/mod.rs", "crates/tui/src/bin.rs", "crates/tui/src/bin/**"]
+globs = ["crates/frontend-core/src/live/mod.rs", "crates/frontend-core/src/slot_view.rs", "crates/tui/src/app.rs", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/script_shape.rs", "crates/tui/src/status.rs"]
 cells = [
   "tui.live-jive-kq|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_jive_kq_four|--locked -p tui --lib",
 ]
@@ -1883,7 +1877,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script-js/src/compat/autocast.rs"]
+globs = ["crates/script-js/src/compat/autocast.rs", "crates/script/src/cast.rs"]
 cells = [
   "scenario.auto-fighter-mage-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_auto_fighter_mage|--locked -p tui --lib",
 ]
@@ -2704,6 +2698,7 @@ globs = [
   "crates/host-play/tests/revision_377_live.rs",
   "crates/host-play/tests/revision_377_live/menu.rs",
   "crates/host-play/tests/revision_377_live/actor.rs",
+  "vendor/fr-client-rust/crates/client/src/wordfilter/word_pack.rs",
 ]
 cells = [
   "host.actor-377-public-chat-lifetime-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip ENGINE_DIR=${ENGINE_377_DIR:?} CLIENT_377_CACHE_DIR=${CLIENT_377_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_377_UNPACK_DIR:?} NAV_PACK=${NAV_PACK_377:?} NAV_FLAGS=${NAV_FLAGS_377:?} WORLD_GAME_PORT=${LIVE_377_GAME_PORT:-43595} WORLD_HTTP_PORT=${LIVE_377_HTTP_PORT:-81} PARITY_2A_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} PARITY_2A_SERVED_IDENTITY=${PARITY_2A_SERVED_IDENTITY:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features test-support --test revision_377_live -- --ignored --exact actor::public_chat_style_and_lifetime_377 --nocapture --test-threads=1",

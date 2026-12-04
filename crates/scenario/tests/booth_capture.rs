@@ -1,7 +1,7 @@
 //! Live capture: log in test/test near the bank, rotate the camera, and
 //! save a 360-degree sweep of the 3D viewport as PPMs for inspection.
 //!
-//! `LIVE=1 cargo test -p e2e --test booth_capture -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test booth_capture -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 
@@ -137,7 +137,7 @@ fn shape_name(s: i32) -> &'static str {
 /// Live: dump loc 1602 / bank-booth tiles around the player, then IF-logout
 /// so the engine does not 60s-lock the account.
 ///
-/// `LIVE=1 cargo test -p e2e --test booth_capture dump_bank_locs -- --ignored --test-threads=1 --nocapture`
+/// `LIVE=1 cargo test -p scenario --test booth_capture dump_bank_locs -- --ignored --test-threads=1 --nocapture`
 #[test]
 #[ignore = "requires a local 274 engine and LIVE=1"]
 fn dump_bank_locs() {

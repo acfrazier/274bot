@@ -6,7 +6,7 @@
 //! panel and this test both drive the shared [`ScenarioRunner`].
 //!
 //! Run with the engine up:
-//! `LIVE=1 cargo test -p e2e --test nav_door -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test nav_door -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 

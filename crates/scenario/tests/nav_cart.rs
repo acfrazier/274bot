@@ -15,7 +15,7 @@
 //!   driver's fare dialog, and PASSes on `TravelOutcome::Arrived`.
 //!
 //! Run with the engine up and the rebaked v6 pack at the standard path:
-//! `LIVE=1 cargo test -p e2e --test nav_cart -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test nav_cart -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 

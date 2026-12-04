@@ -302,12 +302,33 @@ def _not_live_reason(cell: Cell) -> str | None:
         tokens = shlex.split(cell.command)
     except ValueError as error:
         return f"unparseable command: {error}"
-    unset_live = any(
-        first == "-u" and second.split("=", 1)[0] == "LIVE"
-        for first, second in zip(tokens, tokens[1:])
+    for index, token in enumerate(tokens):
+        following = tokens[index + 1] if index + 1 < len(tokens) else ""
+        unsets = (
+            (token in ("-u", "--unset") and following.split("=", 1)[0] == "LIVE")
+            or token.startswith("--unset=")
+            and token.removeprefix("--unset=").split("=", 1)[0] == "LIVE"
+            or token.startswith("-u")
+            and not token.startswith("--")
+            and token.removeprefix("-u").split("=", 1)[0] == "LIVE"
+        )
+        if unsets:
+            return "the command unsets LIVE"
+    cargo_test = any(
+        tokens[index : index + 2] == ["cargo", "test"] for index in range(len(tokens) - 1)
     )
-    if unset_live:
-        return "the command unsets LIVE"
+    if cargo_test:
+        if "--list" in tokens:
+            return "a cargo test cell must run its tests, not list them with --list"
+        # A `harness = false` headed runner has no `--ignored`; it takes the
+        # engine tree it drives as `--engine`, which an offline test never has.
+        runs_ignored = "--ignored" in tokens or "--include-ignored" in tokens
+        if not runs_ignored and "--engine" not in tokens:
+            return (
+                "a live cargo test cell must run ignored tests "
+                "(--ignored or --include-ignored) or name its engine with --engine; "
+                "a plain run is an offline test"
+            )
     if "LIVE=1" in tokens:
         return None
     binary_run = any(
@@ -795,7 +816,7 @@ class LiveMapTests(unittest.TestCase):
                 "live": {"globs": ["crates/nav/src/**"]},
                 "not_live": {"globs": ["**/*_tests.rs", "docs/**", "tools/**"]},
                 "cover": [
-                    {"globs": ["crates/nav/src/router.rs"], "cells": ["nav.routes|LIVE=1 cargo test --locked -p nav --lib router::tests::"]},
+                    {"globs": ["crates/nav/src/router.rs"], "cells": ["nav.routes|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]},
                 ],
             }
         )
@@ -1025,8 +1046,8 @@ class LiveMapTests(unittest.TestCase):
                 "live": {"globs": ["src/**"]},
                 "not_live": {"globs": ["docs/**"]},
                 "cover": [
-                    {"globs": ["src/a.rs"], "cells": ["nav.z-route|LIVE=1 cargo test --locked -p nav --lib router::tests::"]},
-                    {"globs": ["src/b.rs"], "cells": ["nav.a-route|LIVE=1 cargo test --locked -p nav --lib router::tests::"]},
+                    {"globs": ["src/a.rs"], "cells": ["nav.z-route|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]},
+                    {"globs": ["src/b.rs"], "cells": ["nav.a-route|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]},
                 ],
             }
         )
@@ -1076,8 +1097,8 @@ class LiveMapTests(unittest.TestCase):
             "live": {"globs": ["src/**"]},
             "not_live": {"globs": ["docs/**"]},
             "cover": [
-                {"globs": ["src/**"], "cells": ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::route"]},
-                {"globs": ["src/**"], "cells": ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::other"]},
+                {"globs": ["src/**"], "cells": ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::route -- --ignored"]},
+                {"globs": ["src/**"], "cells": ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::other -- --ignored"]},
             ],
         }
         with self.assertRaises(MapError):
@@ -1096,7 +1117,7 @@ class LiveMapTests(unittest.TestCase):
                 "live": {"globs": ["src/**"]},
                 "not_live": {"globs": ["docs/**"]},
                 "cover": [
-                    {"globs": ["src/**"], "cells": ["nav.routes|LIVE=1 cargo test --locked -p nav --lib router::tests::"]}
+                    {"globs": ["src/**"], "cells": ["nav.routes|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"]}
                 ],
             }
         )
@@ -1189,6 +1210,11 @@ class LiveMapTests(unittest.TestCase):
         offline = "ISOHOME nice -n 10 cargo test --locked -p script-js --test compat_v1_bank"
         refused = (
             ("offline cargo test", "compat.bank|" + offline),
+            ("LIVE=1 plain test", "compat.bank|LIVE=1 " + offline),
+            ("LIVE=1 listing", "compat.bank|LIVE=1 " + offline + " -- --ignored --list"),
+            ("GNU unset=", "compat.bank|env --unset=LIVE LIVE=1 " + offline + " -- --ignored"),
+            ("GNU unset word", "compat.bank|env --unset LIVE LIVE=1 " + offline + " -- --ignored"),
+            ("short unset", "compat.bank|env -uLIVE LIVE=1 " + offline + " -- --ignored"),
             ("headless name", "compat.bank-headless|LIVE=1 " + offline),
             ("LIVE unset", "compat.bank|env -u LIVE " + offline),
             ("python tool", "script.release|python3 -B tools/live-map/release_refusal.py|--locked -p script --lib"),
@@ -1209,6 +1235,7 @@ class LiveMapTests(unittest.TestCase):
         accepted = (
             "nav.door|LIVE=1 ISOHOME nice -n 10 cargo test --locked -p scenario --test nav_door -- --ignored",
             "tui.recover|ISOHOME nice -n 10 cargo run --locked -p tui --bin tui-play -- state recover|--locked -p tui --lib",
+            "nav.include|LIVE=1 cargo test --locked -p scenario --test nav_door -- --include-ignored",
             "panel.recover|cargo run --locked -p panel --bin panel-play -- state recover|--locked -p panel --lib",
         )
         for spec in accepted:
@@ -1406,13 +1433,13 @@ class LiveMapTests(unittest.TestCase):
                 '[live]\nglobs = ["src/**"]\n'
                 '[not_live]\nglobs = ["docs/**"]\n'
                 '[[cover]]\nglobs = ["src/**"]\n'
-                'cells = [\n "one|LIVE=1 cargo test --locked -p nav --lib router::tests::",\n]\n',
+                'cells = [\n "one|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored",\n]\n',
                 encoding="utf-8",
             )
             parsed = validate_map(_load_toml_310(path))
             self.assertEqual(
                 parsed["cover"][0]["cells"],
-                ["one|LIVE=1 cargo test --locked -p nav --lib router::tests::"],
+                ["one|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"],
             )
 
 

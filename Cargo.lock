@@ -4102,7 +4102,6 @@ dependencies = [
  "image",
  "nav-executor",
  "nav-planner",
- "scenario",
  "script",
  "serde",
  "serde_json",

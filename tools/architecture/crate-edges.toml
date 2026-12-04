@@ -209,7 +209,7 @@ reason = "script-luau resolves bounded script files via vault."
 [[allow]]
 from = "scenario"
 to = "api"
-kinds = ["normal"]
+kinds = ["normal", "dev"]
 reason = "scenario drives host-facing api types."
 
 [[allow]]
@@ -221,7 +221,7 @@ reason = "scenario observes client state for live/offline gates."
 [[allow]]
 from = "scenario"
 to = "nav-planner"
-kinds = ["normal"]
+kinds = ["normal", "dev"]
 reason = "scenario plans routes for nav scenarios."
 
 [[allow]]

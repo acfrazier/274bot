@@ -201,7 +201,7 @@ product data; candidate inventory exceptions are not. Do not add a hidden graph.
 | `panel` | `js` and `luau` (default, forwarded to `frontend-core`), `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
 | `tui` | `js` and `luau` (default, forwarded to `frontend-core`), `memory-profile`, `memory-profile-no-alloc` |
 | `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
-| `scenario` | `js` and `luau` (default, forwarded to the `host-play` dev-dependency of its integration tests), `scenario-luau`, `test-support` |
+| `scenario` | `js` and `luau` (default, forwarded to the `host-play` dev-dependency of its integration tests), `scenario-luau` |
 
 ## Per-crate module ownership
 

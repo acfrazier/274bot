@@ -12,9 +12,6 @@ name = "scenario_file"
 required-features = ["scenario-luau"]
 
 [features]
-# Offline route fixtures for this crate's tests: seeded snapshots and
-# nav-planner's state-route worlds. Product builds never select it.
-test-support = ["api/test-support", "nav-planner/test-support"]
 # Engine-backed integration tests (`tests/`) run the product's Play twins with
 # or without the JS and Luau runtimes; these forward to the host-play dev-dep.
 default = ["js", "luau"]
@@ -35,7 +32,10 @@ sha2 = "0.10.9"
 script = { path = "../script", default-features = false }
 
 [dev-dependencies]
-scenario = { path = ".", features = ["test-support"] }
+# Offline route fixtures for this crate's tests: seeded snapshots and
+# nav-planner's state-route worlds. Product builds never select them.
+api = { path = "../api", features = ["test-support"] }
+nav-planner = { path = "../nav-planner", features = ["test-support"] }
 host = { path = "../host" }
 # JS-enabled tests inherit script-js's unprotected V8 test platform.
 host-play = { path = "../host-play", default-features = false, features = ["test-support"] }

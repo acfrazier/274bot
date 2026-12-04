@@ -20,7 +20,7 @@
 //! the WalkTo `::tele` cheat.
 //!
 //! Run with the engine up and the rebaked nav pack at the standard path:
-//! `LIVE=1 cargo test -p e2e --test nav_tele -- --ignored --test-threads=1 --nocapture`
+//! `LIVE=1 cargo test -p scenario --test nav_tele -- --ignored --test-threads=1 --nocapture`
 
 mod common;
 
