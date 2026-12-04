@@ -2207,11 +2207,12 @@ class QuestJobTests(unittest.TestCase):
             self.assertEqual(quest_env["QUESTER_TICK_MS"], "300")
 
 
-    def test_quest_cell_env_writes_its_private_custom_profile(self):
+    def test_quest_cell_uses_cli_endpoint_flags_without_legacy_servers_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             home = root / "home"
             with mock.patch.object(rn, "IS_WINDOWS", False), \
+                    mock.patch.object(rn, "ENGINE_MODE", "local"), \
                     mock.patch.object(rn, "JOB", "quest"), \
                     mock.patch.object(rn, "PROFILE", "local-289q"), \
                     mock.patch.object(rn, "REVISION", "289"), \
@@ -2220,32 +2221,16 @@ class QuestJobTests(unittest.TestCase):
                     mock.patch.object(rn, "HTTP_PORT", 1180), \
                     mock.patch.object(rn, "JOB_DEFAULTS", {"tick_ms": 300}):
                 env = rn.cell_env(home, root / "tmp", root / "evidence", "quester_path", "nq")
+                cmd = rn.tui_cmd(Path("tui-play"), "quester_path")
 
             self.assertEqual(env["QUESTER_TICK_MS"], "300")
             self.assertEqual(env["HOME"], str(home))
             self.assertEqual(env["TMPDIR"], str(root / "tmp"))
-            profile = json.loads((home / ".274bot" / "servers.json").read_text(encoding="utf-8"))
-            self.assertEqual(profile, {
-                "schema_version": 1,
-                "servers": [{
-                    "name": "local-289q",
-                    "revision": 289,
-                    "transport": "tcp",
-                    "worlds": [{
-                        "number": 289,
-                        "host": "127.0.0.1",
-                        "port": 44694,
-                        "node_id": 289,
-                        "asset_host": "127.0.0.1",
-                        "asset_port": 1180,
-                    }],
-                    "login_key": {"engine_dir": None},
-                    "vault": "vault-289q",
-                    "members": None,
-                    "allow_plaintext_offhost": False,
-                }],
-            })
-
+            self.assertFalse((home / ".274bot" / "servers.json").exists())
+            self.assertIn("--profile", cmd)
+            self.assertEqual(cmd[cmd.index("--profile") + 1], "local-289")
+            self.assertEqual(cmd[cmd.index("--port") + 1], "44694")
+            self.assertEqual(cmd[cmd.index("--http-port") + 1], "1180")
     def test_windows_quest_cell_env_uses_engine_b_without_custom_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2819,7 +2804,7 @@ class LatencySettingsTests(unittest.TestCase):
         self.assertIsNone(empty["client_to_server"]["p50_ms"])
         self.assertEqual(empty["records"], 0)
 
-    def test_remote_flags_point_the_game_port_at_the_proxy_only(self):
+    def test_latency_flags_point_the_game_port_at_the_proxy_in_local_and_remote_modes(self):
         with mock.patch.object(rn, "ENGINE_MODE", "remote"), \
                 mock.patch.object(rn, "ENGINE_HOST", "127.0.0.1"), \
                 mock.patch.object(rn, "GAME_PORT", 44594), \
@@ -2833,10 +2818,15 @@ class LatencySettingsTests(unittest.TestCase):
             cmd = rn.tui_cmd(Path("tui-play"), "walk", game_port=49999)
             self.assertIn("49999", cmd)
             self.assertNotIn("44594", cmd)
-        with mock.patch.object(rn, "ENGINE_MODE", "local"):
-            self.assertEqual(rn.engine_flags(49999), [])
+        with mock.patch.object(rn, "ENGINE_MODE", "local"), \
+                mock.patch.object(rn, "ENGINE_HOST", "127.0.0.1"), \
+                mock.patch.object(rn, "HTTP_PORT", 1080):
+            self.assertEqual(rn.engine_flags(), [])
+            self.assertEqual(rn.engine_flags(49999),
+                             ["--host", "127.0.0.1", "--port", "49999",
+                              "--asset-host", "127.0.0.1", "--http-port", "1080"])
 
-    def test_local_mode_latency_profile_points_the_world_at_the_proxy(self):
+    def test_local_mode_latency_writes_no_legacy_servers_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             home = root / "home"
@@ -2849,14 +2839,40 @@ class LatencySettingsTests(unittest.TestCase):
                     mock.patch.object(rn, "GAME_PORT", 44594), \
                     mock.patch.object(rn, "HTTP_PORT", 1080):
                 rn.cell_env(home, root / "tmp", root / "evidence", "walk", "nt50", game_port=49999)
-            profile = json.loads((home / ".274bot" / "servers.json").read_text(encoding="utf-8"))
-            server = profile["servers"][0]
-            self.assertEqual(server["name"], "local-289")
-            self.assertEqual(server["vault"], "vault-289")
-            self.assertEqual(server["worlds"], [{
-                "number": 289, "host": "127.0.0.1", "port": 49999, "node_id": 289,
-                "asset_host": "127.0.0.1", "asset_port": 1080}])
+            self.assertFalse((home / ".274bot" / "servers.json").exists())
 
+    def test_luau_file_scenario_receipt_and_verdict_parse_cleanly(self):
+        pass_line = (
+            'PASS: file scenario receipt={"format":"luau-file-scenario/v1",'
+            '"plan_id":1,"scenario":"walk","case":"courtyard","outcome":"PASS","failure":null}\n'
+        )
+        res = rn.CellResult(cell="walk", result="ERROR", branch="dev", commit="c", platform="p")
+        receipt = rn.apply_cell_outcome(res, "walk", "tui", pass_line, pass_line, "", False, False, 600)
+        self.assertIsNotNone(receipt)
+        self.assertEqual(res.result, "PASS")
+
+        fail_line = "FAIL: file scenario walk: step 2 timed out\n"
+        res_fail = rn.CellResult(cell="walk", result="ERROR", branch="dev", commit="c", platform="p")
+        rn.apply_cell_outcome(res_fail, "walk", "tui", fail_line, fail_line, "", False, False, 600)
+        self.assertEqual(res_fail.result, "FAIL")
+        self.assertIn("step 2 timed out", res_fail.first_failure or "")
+
+    def test_cargo_frontends_enables_scenario_luau_when_declared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            (tree / "crates" / "tui").mkdir(parents=True)
+            (tree / "crates" / "tui" / "Cargo.toml").write_text(
+                '[features]\nscenario-luau = ["frontend-core/scenario-luau"]\n',
+                encoding="utf-8",
+            )
+            seen = []
+            with mock.patch.object(rn, "run", side_effect=lambda cmd, **kw: seen.append(cmd)):
+                rn.cargo_frontends(tree, {}, tree / "build.log", ["tui-play"], 60)
+            self.assertEqual(
+                seen,
+                [["cargo", "build", "--locked", "--release", "--features", "scenario-luau",
+                  "-p", "tui", "--bin", "tui-play"]],
+            )
     def test_local_mode_without_a_latency_port_writes_no_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
