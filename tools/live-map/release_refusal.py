@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove mapped drafts are refused and every qualified guide is admitted by a production release library."""
+"""Prove every draft guide in the release index is refused and every qualified guide admitted by a production release library."""
 from __future__ import annotations
 
 import argparse
@@ -13,9 +13,8 @@ import tempfile
 import unittest
 from typing import Any
 
-from live_map import ROOT, load_map
+from live_map import ROOT
 
-CELL = "script.release-path-refusal"
 SOURCE = Path(__file__).with_name("release_path_refusal.rs")
 INDEX = ROOT / "crates/script/paths/289/index.json"
 SCRIPT_SOURCE = ROOT / "crates/script/src/lib.rs"
@@ -23,28 +22,6 @@ SCRIPT_SOURCE = ROOT / "crates/script/src/lib.rs"
 
 class ProofError(ValueError):
     """The cell cannot establish production release admission."""
-
-
-def mapped_draft_ids(config: dict[str, Any]) -> list[str]:
-    paths = {
-        path
-        for row in config["cover"]
-        if any(spec.split("|", 1)[0] == CELL for spec in row["cells"])
-        for path in row["globs"]
-    }
-    if not paths:
-        raise ProofError(f"{CELL} has no exact draft paths")
-    prefix = "crates/script/paths/289/"
-    for path in paths:
-        if (
-            not path.startswith(prefix)
-            or not path.endswith(".json")
-            or "/" in path.removeprefix(prefix)
-            or any(char in path for char in "*?[]")
-            or Path(path).stem in {"index", "priest"}
-        ):
-            raise ProofError(f"refusal coverage must name an exact draft guide: {path}")
-    return sorted(Path(path).stem for path in paths)
 
 
 def index_lists(index: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
@@ -71,25 +48,13 @@ def index_lists(index: dict[str, Any]) -> tuple[list[str], list[str], list[str]]
     return sorted(qualified), sorted(drafts), sorted(unavailable)
 
 
-def probe_arguments(mapped: list[str], index: dict[str, Any]) -> list[str]:
+def probe_arguments(index: dict[str, Any]) -> list[str]:
     """Arguments of the external consumer: one `draft:`, `unavailable:` or `qualified:` per row.
 
-    Refused plus admitted must be the whole index: every index draft is in the
-    refusal map and the map names nothing else.
+    Refused plus admitted is the whole index: every draft row is refused and
+    every qualified row is admitted.
     """
     qualified, drafts, unavailable = index_lists(index)
-    unmapped = sorted(set(drafts) - set(mapped))
-    if unmapped:
-        raise ProofError(
-            "index drafts missing from the refusal map (neither refused nor admitted): "
-            + ", ".join(unmapped)
-        )
-    stale = sorted(set(mapped) - set(drafts))
-    if stale:
-        raise ProofError(
-            "the refusal map names rows that are not index drafts; a qualified guide must "
-            "leave refusal coverage and gain its own real cell: " + ", ".join(stale)
-        )
     return [
         *(f"draft:{id}" for id in drafts),
         *(f"unavailable:{id}" for id in unavailable),
@@ -138,8 +103,7 @@ def refusal_compile_command(artifact: dict[str, Any], executable: Path) -> list[
 
 
 def prove_release_refusal() -> int:
-    ids = mapped_draft_ids(load_map())
-    arguments = probe_arguments(ids, json.loads(INDEX.read_text()))
+    arguments = probe_arguments(json.loads(INDEX.read_text()))
     evidence = os.environ.get("LIVE_EVIDENCE_DIR")
     if not evidence:
         raise ProofError("LIVE_EVIDENCE_DIR must name the cell's evidence directory")
@@ -231,21 +195,6 @@ class ReleaseRefusalTests(unittest.TestCase):
             with self.subTest(metadata=metadata), self.assertRaises(ProofError):
                 release_artifact([artifact])
 
-    def test_requires_exact_nonempty_draft_paths(self) -> None:
-        def config(path: str) -> dict[str, Any]:
-            return {"cover": [{"globs": [path], "cells": [f"{CELL}|command|selector"]}]}
-
-        self.assertEqual(mapped_draft_ids(config("crates/script/paths/289/druid.json")), ["druid"])
-        for path in [
-            "crates/script/paths/289/*.json", "crates/script/paths/289/priest.json",
-            "crates/script/paths/289/index.json", "elsewhere/druid.json",
-            "crates/script/paths/289/subdir/druid.json",
-        ]:
-            with self.subTest(path=path), self.assertRaises(ProofError):
-                mapped_draft_ids(config(path))
-        with self.assertRaises(ProofError):
-            mapped_draft_ids({"cover": []})
-
     def test_index_rows_split_into_qualified_draft_and_unavailable(self) -> None:
         index = {"paths": [
             {"id": "cook", "status": "qualified"},
@@ -265,7 +214,7 @@ class ReleaseRefusalTests(unittest.TestCase):
             with self.subTest(paths=paths), self.assertRaises(ProofError):
                 index_lists({"paths": paths})
 
-    def test_probe_arguments_tag_every_row_and_fail_on_an_unlisted_one(self) -> None:
+    def test_probe_arguments_tag_every_row(self) -> None:
         index = {"paths": [
             {"id": "cook", "status": "qualified"},
             {"id": "prince", "status": "draft"},
@@ -274,20 +223,12 @@ class ReleaseRefusalTests(unittest.TestCase):
             {"id": "priest", "status": "qualified"},
         ]}
         self.assertEqual(
-            probe_arguments(["prince", "hunt"], index),
+            probe_arguments(index),
             [
                 "draft:hunt", "draft:prince", "unavailable:hauntedmine",
                 "qualified:cook", "qualified:priest",
             ],
         )
-        # An index draft that the refusal map omits is in neither list.
-        with self.assertRaisesRegex(ProofError, "hunt"):
-            probe_arguments(["prince"], index)
-        # A qualified guide, or an id the index lacks, must not stay in the map.
-        with self.assertRaisesRegex(ProofError, "cook"):
-            probe_arguments(["prince", "hunt", "cook"], index)
-        with self.assertRaisesRegex(ProofError, "ghost"):
-            probe_arguments(["prince", "hunt", "ghost"], index)
 
 
 def main() -> int:

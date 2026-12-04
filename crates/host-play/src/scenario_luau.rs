@@ -261,7 +261,7 @@ impl Play {
 }
 
 /// One prepared File run and the accounts its role slots log in as. The
-/// headless e2e runner, panel-play and tui-play build it the same way.
+/// headless scenario test runner, panel-play and tui-play build it the same way.
 pub struct FileLaunch {
     pub run: FileRun,
     pub accounts: Vec<String>,

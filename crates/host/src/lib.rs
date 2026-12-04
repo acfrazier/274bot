@@ -1,4 +1,5 @@
 //! 274 bot host: one OS thread per client slot.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 mod auto_run;
 pub mod capacity;

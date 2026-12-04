@@ -114,7 +114,7 @@ and run only with `LIVE=1`:
 
 ```bash
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-HOME="$(mktemp -d)" LIVE=1 cargo test -p e2e -- --ignored --test-threads=1
+HOME="$(mktemp -d)" LIVE=1 cargo test -p scenario -- --ignored --test-threads=1
 HOME="$(mktemp -d)" LIVE=1 cargo test -p host-play -- --ignored --test-threads=1
 ```
 

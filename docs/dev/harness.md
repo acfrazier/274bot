@@ -65,7 +65,7 @@ Live cells need a local engine and cache, run one at a time
 # Native script cells (Gatherer, combat, Quester families, bank, WalkGuard).
 LIVE=1 cargo test -p host-play -- --ignored
 # Navigation and door cells against engine-backed endpoints.
-LIVE=1 cargo test -p e2e -- --ignored
+LIVE=1 cargo test -p scenario -- --ignored
 ```
 
 Cells behind Cargo features do not build without them. `quester_dev_paths_live`,
@@ -569,7 +569,7 @@ its closer then stays active while the driven player must reach the exact
 destination:
 
 ```sh
-BOT_NAV_REVISION=274 ENGINE_DIR=/absolute/path/to/274-engine LIVE=1 cargo test --locked --release -p e2e --test nav_door -- --ignored --test-threads=1
+BOT_NAV_REVISION=274 ENGINE_DIR=/absolute/path/to/274-engine LIVE=1 cargo test --locked --release -p scenario --test nav_door -- --ignored --test-threads=1
 ```
 
 Direct integration-test helpers that use engine cache data require

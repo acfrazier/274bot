@@ -1835,13 +1835,13 @@ fn exception_cell_error(
         })
         .ok_or_else(|| format!("cell `{cell_id}` has no `--exact <name>` argument"))?;
 
-    let e2e_package = arguments
+    let scenario_package = arguments
         .windows(2)
-        .any(|pair| pair[0] == "-p" && pair[1] == "e2e");
+        .any(|pair| pair[0] == "-p" && pair[1] == "scenario");
     let scenario_test = test_name == "scenario_file";
-    if e2e_package != scenario_test {
+    if scenario_package != scenario_test {
         return Err(format!(
-            "cell `{cell_id}` must use `-p e2e --test scenario_file` for a File scenario"
+            "cell `{cell_id}` must use `-p scenario --test scenario_file` for a File scenario"
         ));
     }
 
@@ -1964,7 +1964,7 @@ fn every_request_has_a_row_exception_or_explicit_t6_open_state() {
         parse_native_rows_luau_paths(&read(&crate_dir().join("tests/native_rows/rows.txt")));
     let live_map = read(&crate_dir().join("../../tools/live-map/map.toml"));
     let host_play_tests = crate_dir().join("../host-play/tests");
-    let e2e_tests = crate_dir().join("../e2e");
+    let scenario_tests = crate_dir().join("../scenario");
     for row in &census.rows {
         if row.kind != "Request" && row.kind != "Await" {
             continue;
@@ -2005,7 +2005,7 @@ fn every_request_has_a_row_exception_or_explicit_t6_open_state() {
         );
         exception_cell_error(path, cell_id, &live_map, |source_path| {
             if source_path.ends_with(".luau") {
-                std::fs::read_to_string(e2e_tests.join(source_path)).ok()
+                std::fs::read_to_string(scenario_tests.join(source_path)).ok()
             } else {
                 std::fs::read_to_string(host_play_tests.join(source_path)).ok()
             }
@@ -2020,7 +2020,7 @@ fn live_map_fixture(command: &str, glob: &str) -> String {
     format!("[[cover]]\nglobs = [\"{glob}\"]\ncells = [\"host.luau-lifecycle|{command}\"]\n")
 }
 
-fn e2e_live_map_fixture(command: &str) -> String {
+fn scenario_live_map_fixture(command: &str) -> String {
     format!(
         "[[cover]]\nglobs = [\"crates/script-luau/src/**\"]\ncells = [\"scenario.file-light-sources-r377-live|{command}\"]\n"
     )
@@ -2071,9 +2071,9 @@ fn every_t6_cell_requirement_fails_closed_in_negative_fixtures() {
 }
 
 #[test]
-fn t6_e2e_scenario_cell_requires_the_action_call() {
-    let command = "LIVE=1 BOT_REVISION=377 SCENARIO_FILE=tests/scenarios/file_light_sources_r377.luau cargo test --locked -p e2e --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file";
-    let map = e2e_live_map_fixture(command);
+fn t6_scenario_cell_requires_the_action_call() {
+    let command = "LIVE=1 BOT_REVISION=377 SCENARIO_FILE=tests/scenarios/file_light_sources_r377.luau cargo test --locked -p scenario --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file";
+    let map = scenario_live_map_fixture(command);
     let mut loaded = None;
     let error = exception_cell_error(
         "inventory.useOn",
@@ -2096,24 +2096,24 @@ fn t6_e2e_scenario_cell_requires_the_action_call() {
 }
 
 #[test]
-fn t6_e2e_scenario_cell_requires_the_e2e_target() {
+fn t6_scenario_cell_requires_the_scenario_target() {
     let command = "LIVE=1 SCENARIO_FILE=tests/scenarios/file_light_sources_r377.luau cargo test --locked --test scenario_file -- --ignored --exact scenario_file";
     let error = exception_cell_error(
         "inventory.useOn",
         "scenario.file-light-sources-r377-live",
-        &e2e_live_map_fixture(command),
-        |_| unreachable!("a non-e2e target cannot load a scenario"),
+        &scenario_live_map_fixture(command),
+        |_| unreachable!("a non-scenario target cannot load a scenario"),
     )
-    .expect_err("the e2e target must be explicit");
+    .expect_err("the scenario target must be explicit");
     assert!(
-        error.contains("must use `-p e2e --test scenario_file`"),
+        error.contains("must use `-p scenario --test scenario_file`"),
         "{error}"
     );
 }
 
 #[test]
-fn t6_e2e_scenario_cell_requires_one_confined_scenario_file() {
-    let base = "LIVE=1 BOT_REVISION=377 cargo test --locked -p e2e --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file";
+fn t6_scenario_cell_requires_one_confined_scenario_file() {
+    let base = "LIVE=1 BOT_REVISION=377 cargo test --locked -p scenario --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file";
     for (suffix, expected) in [
         ("", "requires exactly one `SCENARIO_FILE=`"),
         (
@@ -2129,7 +2129,7 @@ fn t6_e2e_scenario_cell_requires_one_confined_scenario_file() {
         let error = exception_cell_error(
             "inventory.useOn",
             "scenario.file-light-sources-r377-live",
-            &e2e_live_map_fixture(&command),
+            &scenario_live_map_fixture(&command),
             |_| unreachable!("an invalid scenario path cannot be loaded"),
         )
         .expect_err("invalid scenario file selection must be refused");
@@ -2138,12 +2138,12 @@ fn t6_e2e_scenario_cell_requires_one_confined_scenario_file() {
 }
 
 #[test]
-fn t6_e2e_scenario_cell_requires_the_selected_file() {
-    let command = "LIVE=1 BOT_REVISION=377 SCENARIO_FILE=tests/scenarios/missing.luau cargo test --locked -p e2e --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file";
+fn t6_scenario_cell_requires_the_selected_file() {
+    let command = "LIVE=1 BOT_REVISION=377 SCENARIO_FILE=tests/scenarios/missing.luau cargo test --locked -p scenario --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file";
     let error = exception_cell_error(
         "inventory.useOn",
         "scenario.file-light-sources-r377-live",
-        &e2e_live_map_fixture(command),
+        &scenario_live_map_fixture(command),
         |_| None,
     )
     .expect_err("the selected scenario file must exist");

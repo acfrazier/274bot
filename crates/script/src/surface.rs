@@ -298,6 +298,10 @@ pub struct ScriptRuntimeContext {
     native_input: OnceLock<Arc<NativeInputAuthority>>,
 }
 
+// Size tripwire: measured 232 B, plus 64 B headroom. A larger value means a
+// field was added or widened; justify it or box the new state.
+const _: () = assert!(std::mem::size_of::<ScriptRuntimeContext>() <= 296);
+
 impl ScriptRuntimeContext {
     /// Create context for one runtime generation.
     pub fn new(generation: u64) -> Self {
@@ -579,6 +583,10 @@ pub struct PostedSnapshotFacts {
     /// Route-inspection identities from the accepted snapshot.
     pub route_inspect: RouteInspectIdentities,
 }
+
+// Size tripwire: measured 136 B, plus 64 B headroom. A larger value means a
+// field was added or widened; justify it or box the new state.
+const _: () = assert!(std::mem::size_of::<PostedSnapshotFacts>() <= 200);
 
 /// A surface startup or operation failure.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

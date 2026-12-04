@@ -1,7 +1,7 @@
 //! Whole-window shot files (the 377 harness pattern): per-run dir under
 //! `~/.274bot/smoke/<runId>/`, files `<stamp>_<safeLabel>.png` +
 //! `<stamp>_<safeLabel>.json`. Pure and shared so both runners (headed
-//! panel, headless e2e) and the unit tests use the same naming.
+//! panel, headless integration tests) and the unit tests use the same naming.
 
 use std::io;
 use std::path::{Path, PathBuf};

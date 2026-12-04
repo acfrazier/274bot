@@ -11,13 +11,13 @@ builds cannot load them.
 
 ## Run a scenario file
 
-Headless, through the e2e runner:
+Headless, through the scenario crate's integration tests:
 
 ```sh
 LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=me01 \
 SCENARIO_FILE=tests/scenarios/file_ground_walk.luau SCENARIO_CASE=ground-walk \
 SCENARIO_EVIDENCE=/path/to/evidence \
-cargo test -p e2e --no-default-features --features scenario-luau \
+cargo test -p scenario --no-default-features --features scenario-luau \
   --test scenario_file -- --ignored --exact scenario_file --nocapture
 ```
 

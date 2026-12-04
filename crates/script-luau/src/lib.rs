@@ -6,6 +6,7 @@
 //! run exists only after the spawn of an admitted Start of a Luau card.
 //! `tests/startup_state.rs` keeps it so.
 #![deny(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 mod bindings;
 mod canvas;

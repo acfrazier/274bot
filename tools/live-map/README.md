@@ -29,6 +29,24 @@ python3 -B tools/live-map/live_map.py --self-test
 ```
 
 
+## What a map cell is
+
+Every cell in `map.toml` is a real live run. Either its command sets `LIVE=1`
+and drives a real game engine, or it runs a shipped front-end binary with
+`cargo run --bin panel-play` or `--bin tui-play`. `live_map.py` rejects any
+other cell when it loads the map: a cell whose name ends in `-headless`, a
+command that unsets `LIVE`, and a command with neither marker. Offline proofs
+(allocation, ABI, thinness, path schema, vendor client and compatibility
+contract tests) run in `cargo run --locked -p xtask -- ci`, not here. A path
+that only those proofs guard is listed under `[not_live]`.
+
+`tools/live-map/release_refusal.py` is a standalone check, not a map cell. It
+builds the production `script` library and proves that every draft row of
+`crates/script/paths/289/index.json` is refused and every qualified row is
+admitted. Run it with `python3 -B tools/live-map/release_refusal.py` on a lab
+host with `LIVE_EVIDENCE_DIR` set; `--self-test` checks its argument and
+artifact selection.
+
 ## Engine directory binding
 
 For cells whose commands read `WORLD_ENGINE_DIR` through a shell variable
@@ -344,7 +362,6 @@ All cells not listed below normally run on merlot. Engine A uses game port
 | `host.bank-npc-pick-burst`, `host.grinch-cross-region-return` | Run on aubaine with the Engine L endpoint at `127.0.0.1:44594` and HTTP port `1080`. The bank-pick burst requires ten disposable accounts; Grinch uses real cross-region bank returns. |
 | `host.quester-path-engine-q`, `host.quester-sheep-spin-engine-q`, `host.quester-prince-smelt-wig-spin-engine-q`, `host.quester-qualified-priest-engine-q`, `host.quester-jonny-stand-engine-q`, `host.quester-jonny-small-hp-planner-engine-q`, `host.quester-mordred-continuation-engine-q`, `host.quester-digsite-thieve-engine-q`, `host.quester-cook-full-engine-q`, `host.quester-sheep-full-engine-q`, `host.quester-runemysteries-full-engine-q`, `host.quester-romeojuliet-full-engine-q`, `host.quester-imp-full-engine-q`, `host.quester-vampire-full-engine-q`, `host.quester-doric-full-engine-q`, `host.quester-gobdip-full-engine-q`, `host.quester-hetty-full-engine-q`, `host.quester-demon-full-engine-q`, `host.quester-hazeelcult-full-engine-q`, `host.quester-priestperil-full-engine-q`, `host.quester-drunkmonk-full-engine-q`, `scenario.quester-engine-q` | Run on the Engine Q host at game port `44694` and HTTP port `1180`. Engine Q uses fixed 300 ms ticks. Leave `QUESTER_TICK_MS` unset. Do not send `::speed`. |
 | `host.quester-bank-teller-engine-q`, `host.quester-bank-player-open-engine-q`, `host.quester-bank-chest-engine-q` | Use the Engine Q endpoint and tick rules in the row above. |
-| `script.release-path-refusal` | Run on a build-enabled lab host with an isolated HOME and `LIVE_EVIDENCE_DIR`. It builds production release libraries but opens no game session. |
 | `host.walk-no-route-live` | Run on aubaine against the 600 ms Engine L at `127.0.0.1:47594` and `127.0.0.1:3080`, using its assigned lab scope and the per-cell I/O admission gate. The release command maps the read-only Engine L tree from `BOT_ENGINE_DIR` and uses the `NAV_PACK_289`, `NAV_FLAGS_289`, `BOT_CACHE_DIR`, and `CATALOG_ROOT` inputs for the local R289 client profile. It writes the test receipts under `LIVE_EVIDENCE_DIR`. |
 | `host.quester-partner-trade` | Run on a build-enabled lab host against a shared 289 engine with two free accounts. It needs the Sherlock inputs and also `BOT_LIVE_PARTNER_NAME_PREFIX` (1 to 4 bytes, different from `BOT_LIVE_NAME_PREFIX`). The command names Engine A's ports. On chardonnay set `WORLD_GAME_PORT=47594` and `WORLD_HTTP_PORT=3080` to run it on Engine L. Leave `QUESTER_TICK_MS` unset. The cell passes only when the Phoenix key moves between the two accounts and both log out. |
 | `nav.essence-follow` | The orchestrator must start a 274 engine on the cell host at `127.0.0.1:43594`. The orchestrator supplies `ENGINE_274_DIR` and `NAV_PACK_274`. Do not run this cell until the orchestrator provides both inputs and starts the engine. |
@@ -353,7 +370,6 @@ All cells not listed below normally run on merlot. Engine A uses game port
 | `host.sherlock-entrana-walk-arrive`, `host.sherlock-entrana-content-categories` | Run on aubaine through Engine L's relay at `127.0.0.1:44594` and `127.0.0.1:1080`. Set the standard Engine A, pack, cache, catalog, and evidence variables. |
 | `host.gatherer-fly-tick`, `host.gatherer-net-tick`, `host.gatherer-mine-iron-tick`, `host.gatherer-oak-tick`, `host.gatherer-tick-refused-rune` | Run on aubaine against the 600 ms Engine L relay at game port `47594` and HTTP port `3080`. Set `GATHERER_ENGINE_DIR` to the read-only local Engine L client tree. Each cell uses a fresh account prefix and evidence path. Do not start, stop, or change Engine L. |
 | `tui.live-duel-arena-pair-core` | Run on merlot or chardonnay against Engine A at `44594/1080`. The registered `duel_arena` scenario drives two real accounts through TUI's `--pair-core` gate; both names use the unique `BOT_LIVE_NAME_PREFIX`. This cell does not use `BOT_LIVE_PARTNER_NAME_PREFIX`. |
-| `vendor.midi-pcm-differential` | Run on a build-enabled lab with the DEPS-BATCH-025 corpus and frozen PCM fixtures. It needs no game service and writes captures to a fresh per-cell/pass evidence directory. |
 
 **Focused Quester content**
 
@@ -401,57 +417,6 @@ Each cell is one full quest run of a guide whose `index.json` status is `qualifi
 | `host.quester-hazeelcult-full-engine-q` | `hazeelcult-clean.json`: Hazeel Cult runs from a fresh account to the quest-tab completion (`785 game ticks at a fixed 300 ms`). |
 | `host.quester-priestperil-full-engine-q` | `priestperil-clean.json`: Priest in Peril runs from a fresh account to the quest-tab completion (`6130 game ticks at a fixed 300 ms`). |
 | `host.quester-drunkmonk-full-engine-q` | `drunkmonk-clean.json`: Monk's Friend runs from a fresh account to the quest-tab completion (`643 game ticks at a fixed 300 ms`). |
-
-**Draft release refusal**
-
-The exact draft files in the `script.release-path-refusal` row do not ship as
-runnable guides. This cell proves refusal of those drafts and admission of every
-guide whose `index.json` status is `qualified`. It does not execute any quest
-body or qualify a guide for release. Each qualified guide's own live cell is
-listed above.
-
-The cell first builds `script` with `cargo build --release --locked --lib`.
-It selects the exact rlib and one rmeta from that invocation's Cargo artifact
-record. The rmeta's parent supplies the dependency search directory: Cargo can
-publish the rlib in `target/release` and its rmeta in `target/release/deps`.
-Missing or ambiguous metadata is refused, with no directory search or fallback.
-The test-artifact, debug-assertion, `test-hooks` and ambiguous-rlib checks remain.
-The external Rust consumer calls the public production queue entry point for
-each mapped draft, with both an explicit pick and an explicit priority. It
-requires the typed `UnqualifiedPath` reason and its complete display text, even
-when saved settings request draft inclusion. It then calls the same entry point
-for every qualified guide, with an explicit pick and an explicit priority, and
-requires success and that the guide is the next candidate. The default queue must
-pick exactly the qualified guides. The caller reads the qualified ids from
-`index.json` and the consumer requires that the production library's bundled
-index names the same set, so a guide that is qualified in one and not the other
-fails the cell. A row the index marks unavailable (it has no status and no
-guide file) is refused with its own reason by an explicit pick and is never
-picked by the default queue. Refused plus admitted is the whole index: the
-caller requires every index draft to be in the refusal map and the map to name
-nothing else, and the consumer requires every row of the bundled index to be in
-exactly one of the draft, unavailable and qualified lists. A new index row that
-nobody classified fails the cell. This uses the external-library proof pattern in
-`tools/architecture/nav_clippy.py`; no probe crate or product API is added.
-
-The second part runs the real shared picker model against every bundled draft.
-It requires a non-selectable saved row with the full refusal reason in both the
-quest and priority pickers. These labels are the panel/TUI presentation source.
-The production-library part is separate because the script and frontend test
-targets deliberately enable test hooks through their self dev-dependencies.
-Running a release-mode unit test alone would not prove release admission.
-
-Each draft's own run stays with the quest campaign. Before changing its status
-to qualified, that campaign must qualify it. The same diff must remove the exact
-file from refusal coverage and add its real quest cell. The production probe
-fails if a qualified row remains in the refusal map. A Priest pass does not
-substitute for that quest's live qualification, and one guide's admission does not
-substitute for another's.
-
-`python3 -B tools/live-map/release_refusal.py --self-test` checks exact-path and
-artifact selection. `--verify-cells` lists only this cell's picker-test selector;
-it does not run or validate the external production-library proof.
-
 
 ## Gatherer Shop lab routing
 
@@ -624,7 +589,6 @@ The added rows map changed paths to real-content commands and focused headless a
 | Listed `vendor/fr-client-rust/crates/client/src/{client,config,core,dash3d,datastruct,graphics}` files | `host.render-fair-drawing-n1`, `host.render-fair-drawing-n10`, `host.render-fair-progress-gpu`, and `panel.render-calibration-live` compile and exercise the client drawing, scene and presentation paths. The n1 and n10 cells use CPU drawing; GPU progress uses the hook-free timing executable. |
 | `crates/host/src/draw_memory_case.rs` | The drawing n1, n10, and region-crossing cells build `draw-memory-profile` and apply its render-memory case controls. |
 | `crates/panel/src/window_diagnostics.rs` | `panel.render-calibration-live` and `panel.render-focus-wake-live` build `render-diagnostics` and exercise the window observations. |
-| `vendor/fr-client-rust/crates/client/src/{lib,test_allocator}.rs` | `client.packet-allocation-headless` and `client.render-allocation-headless` exercise both users of the unit-test-only allocator. These are allocation checks, not live timing observations. |
 
 The drawing rows do not measure GPU timing. The progress GPU row does not
 exercise panel capture. The panel calibration row uses the hook-free panel
@@ -729,53 +693,6 @@ These drivers do not prove the visual appearance of the disabled Debug and
 Loadouts controls. A visible panel change still needs the operator's headed
 check before push. The state-gap cell tests its real game behavior separately.
 
-## Login notice
-
-`frontend-core.login-notice-refused` runs
-`a_refused_login_notice_outlives_log_out_and_renews_on_real_retries` in
-`crates/frontend-core/tests/login_notice_refused.rs`. Real slot workers log in
-to the refused endpoint `127.0.0.1:1` through `HeadlessDriver`; only client
-asset startup is bypassed. After the first refusal the test logs the bot out.
-The notice must stay in every poll while the bot is logged out and clear at
-15 seconds. A second Log in lets the host retry after its backoff, and each
-refusal must renew the notice so that it never lapses. The cell takes about
-40 seconds of wall clock and needs no game engine.
-
-The headless cells drive controlled host rows through the real poll and the
-real front-end widgets. They check the parts a refused endpoint cannot
-produce on demand: a queue wait, a successful login, the exact 15-second
-boundary on an injected clock, and the drawn panel and terminal text.
-
-| Changed paths | Proof |
-|---|---|
-| `frontend-core/src/login_notice.rs`, `frontend-core/src/session.rs` | `frontend-core.login-notice-refused` (above). `frontend-core.login-notice-headless` runs the notice clock tests (`login_notice_tests.rs`) and the poll-driven `views::tests::login_notice_*`: Error, Connecting, Queued and Logged out before the timeout keep the notice; a same-text failure renews it; a login clears it. |
-| `tui/src/status.rs` | `tui.login-notice-headless` runs the status pane test and the 120x40 and 80x24 capture test `bin::tests::a_login_notice_stands_through_retry_states_and_expires_at_both_sizes`. Set `TUI_CAPTURE_DIR` to retain text and JSON captures. |
-| (panel top line) | `panel.login-notice-headless` draws the panel banner and status rows through the sequence above. The `panel/src/app.rs` change also selects the panel cells of its own cover entries. |
-
-## Log out of a retrying login
-
-`frontend-core.logout-retry-refused` runs
-`log_out_stops_a_login_that_keeps_retrying_for_the_single_command_and_the_fleet_plan`
-in `crates/frontend-core/tests/logout_retry_refused.rs`. A real slot worker
-logs in through `HeadlessDriver` to a local listener that accepts each
-connection and closes it, so the login fails and is retried with the host's
-backoff, and every attempt is counted on the wire. After two attempts the
-cell checks that Log out is eligible in every state the retry loop passes
-through, then logs the bot out, first with the single command that the panel
-button and the TUI key submit, then with the Fleet Log out plan. A bot that
-never logged in is skipped. Accepts are counted from the moment Log out is
-sent, with no settling period. The requirement is that no new login attempt
-starts after Log out, so at most one accept is allowed (an attempt that had
-already passed the host's pre-connect check may still open one socket inside
-the client connect, `vendor/fr-client-rust/crates/client/src/io/client_stream.rs:760-768,810-811`,
-which the client closes at once) and none after it for 20 seconds, longer than
-the next backoff step. The cell takes about 65 seconds of wall clock and needs
-no game engine.
-
-| Changed paths | Proof |
-|---|---|
-| `frontend-core/src/bot_projection.rs` (`LogoutEligibility`), `frontend-core/src/slot_view.rs`, `panel/src/app.rs`, `tui/src/app.rs` | `frontend-core.logout-retry-refused` (above). `frontend-core.logout-retry-headless` runs the projection table, the Fleet and Log out marked plans, the poll test and the repeat-guard tests (guard trip, operator Log out then Log in, a worker that ends, a reaped worker). `panel.logout-retry-headless` runs the button gate, the drawn side-panel Log out button, the focused-slot projection and the Fleet window's Log out all. `tui.logout-retry-headless` runs the `u` key, the dim and lit `[Log out u]` button and Fleet Log out at 120x40 and 80x24 (set `LIVE_EVIDENCE_DIR` to retain captures). |
-
 ## Saved settings
 
 A saved setting (draw switches, walk and danger permissions, the map-bake
@@ -811,14 +728,14 @@ essence session, and follows out through the exit portal
 It passed once on chardonnay Engine A. The receipt is
 `LIVE-MAP-1023/fix-r4/nav-essence-engine-a.log`.
 
-The e2e `nav.essence-follow` cell still needs a local 274 engine and a rebaked
-274 navigation pack (`crates/e2e/tests/nav_essence.rs:233-255,271-298`). It
+The `nav.essence-follow` cell still needs a local 274 engine and a rebaked
+274 navigation pack (`crates/scenario/tests/nav_essence.rs:233-255,271-298`). It
 does not replace or gate the 289 cell.
 
 | Cell | Router call path |
 |---|---|
 | `nav.essence-289-engine-a` | `tui-play --live script_nav_essence` runs the registered scenario. It follows Aubury's wizard entry into the mine, sets an `EssenceSession`, then routes back through the exit portal (`crates/scenario/src/catalog.rs:81`, `crates/scenario/src/scenarios/navigation.rs:616-714`). |
-| `nav.essence-follow` | The e2e test runs the same scenario in `nav_essence_follow` and needs a local 274 engine (`crates/e2e/tests/nav_essence.rs:233-255,271-298`). |
+| `nav.essence-follow` | The scenario-crate test runs the same scenario in `nav_essence_follow` and needs a local 274 engine (`crates/scenario/tests/nav_essence.rs:233-255,271-298`). |
 
 ## Navigation generator inputs
 
@@ -883,10 +800,6 @@ The caller must not replace the gather tile, Path, seeds file, or Engine L ports
 | `BOT_UNPACK_DIR` | Use a fresh writable unpack directory at `<LIVE_EVIDENCE_DIR>/client-unpack`. This can be the same path as `CLIENT_UNPACK_DIR`. |
 | `GATHERER_ENGINE_DIR` | Use the caller-provided read-only client tree for the 600 ms Engine L service at `47594/3080`. |
 | `GATHERER_TICK_EVIDENCE` | Each of the five native tick cells writes to a fresh, nonexistent absolute path below its `LIVE_EVIDENCE_DIR`; the map assigns a distinct subdirectory per cell and pass. |
-| `DEPS_BATCH_025_PCM_CORPUS` | Required pinned corpus supplied by the approved parent runner. Do not substitute synthetic or alternate inputs. |
-| `DEPS_BATCH_025_PCM_FIXTURE_DIR` | Required frozen fixtures supplied by the parent runner, which hashes them before the version matrix. |
-| `DEPS_BATCH_025_PCM_CAPTURE_DIR` | Derived output `<LIVE_EVIDENCE_DIR>/midi-pcm-capture`, fresh for each cell/pass; the map sets it inline. |
-| `DEPS_BATCH_025_PCM_BASELINE_DIR` | Optional earlier capture directory. Leave unset unless an approved baseline is supplied; comparison is bit-exact and applies no tolerance or normalization. |
 
 
 The ignored frozen-catalog identity and schema checks require
@@ -950,12 +863,10 @@ real bank, Gatherer, Quest, GPU or navigation cells.
 | `host.nav-assets-headless`, `host.nav-bundle-274`, `host.nav-bundle-289` | The module test covers resource-layout rules. The two ignored integration tests stage canonical final-head local-data outputs for each revision into a per-pass `BOT_NAV_RESOURCE_DIR`, decode pack, flags, reach, canlight and POI resources, then bind through the ordinary `Profile` path. These are staging/decoder proofs, not gameplay evidence. |
 | `host.map-bind-headless`, `host.map-cache-headless`, `host.profile-config-headless`, `host.session-profile-headless`, `host.public-worlds-headless` | Run the changed map binding/cache and profile selection/public-world tests. These controlled tests do not create game state. |
 | `nav.planner-canlight-headless`, `nav.map-contract-headless`, `nav.planner-producer-headless`, `nav.planner-pack-sidecars-headless` | Exercise the planner's map contracts, format/identity/POI producers, sidecars, canlight and producer modules. These are controlled Rust tests, not navigation runtime witnesses. |
-| `panel.walk-map-headless`, `frontend-core.map-walk-headless` | The panel cell exercises its walk-map module; the existing frontend-core cell remains the controlled real `Play`/map-arm flow. Keep the existing headed GPU and navigation runtime cells separate. |
 | `script.native-services-headless`, `script.native-equipment-headless`, `host.quester-qualified-priest-engine-q` | The service test borrows real native actions and checks owner authority; it is not synthetic JavaScript coverage. The equipment state-machine tests are paired with the real Priest Path, which executes its amulet equip step. |
 | `host.gatherer-fly-tick`, `host.gatherer-net-tick`, `host.gatherer-mine-iron-tick`, `host.gatherer-oak-tick`, `host.gatherer-tick-refused-rune` | Each ignored cell uses Engine L and the native tick-cycle driver. The four positive cases require observed gathering cycles; Rune is the explicit no-gain refusal. Use a distinct fresh evidence path per cell/pass. |
 | `scenario.gatherer-live` | The existing registered Gatherer scenario remains a separate real script/runtime witness and compiles the scenario manifest; the native tick cells do not replace it. |
-| `host.paired-core-watch-headless`, `tui.live-duel-arena-pair-core` | The watch suite is controlled evidence only. The TUI cell runs the registered two-account Duel Arena scenario with `--pair-core` and is a real paired runtime witness; it is distinct from the one-account `host.api-pvp-duel` cell. |
-| `vendor.midi-pcm-differential` | Runs the ignored production PCM capture against the pinned DEPS-BATCH-025 corpus and frozen fixtures, with an optional approved baseline. It records raw PCM and compares bits without tolerance, normalization or clipping. |
+| `tui.live-duel-arena-pair-core` | The TUI cell runs the registered two-account Duel Arena scenario with `--pair-core` and is a real paired runtime witness; it is distinct from the one-account `host.api-pvp-duel` cell. |
 
 The staged bundle cells require canonical `target/local-data/nav` assets for
 both revisions, generated from the final composed head with the local-data
@@ -1169,17 +1080,6 @@ selected pack, the fare map row calls the existing CLI directly. This is a
 validation-tool limit, not a change to the product's route behavior.
 
 ### Map and snapshot coverage boundaries
-
-`frontend-core.map-walk-headless` runs the full frontend library with the
-selected pack, navflags and engine paths, with `LIVE` unset. Its real-seam
-test is `group_walk::tests::frontend_owned_map_staging_arms_the_real_profile_bound_play`:
-`OperatorSession::walk_map_context` creates the frontend context;
-`WalkMap::confirm_walk_plan` stages its selection; then
-`OperatorSession::confirm_marked_walk` calls `Play::map_walk_group`.
-The test uses a real profile-bound `Play` and verifies its actual walk arms.
-Only the game client is absent. The same suite checks typed incomplete-search
-details and retention of a failed walk's destination. This is controlled
-contract proof, not a real budget-exhausted live walk or an arrival witness.
 
 The snapshot, optional FlatBuffer field and native observation paths share
 the existing wire-shadow, runtime and dialog-close-adapter cells. Those

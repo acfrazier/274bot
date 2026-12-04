@@ -248,7 +248,7 @@ pub(super) fn smoke_settled(saw_scene2_at: Option<Instant>, now: Instant, ingame
 
 /// Headed watch: wait until both slots are scene 2, print RSS/counters, PASS.
 /// Does **not** freeze-assert (operator may click the rail). Null freeze is
-/// the headless `e2e` twin.
+/// the headless `scenario` integration-test twin.
 pub(super) fn live_null_tick(
     live: &mut LiveNull,
     statuses: &frontend_core::StatusBuf,

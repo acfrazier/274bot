@@ -314,6 +314,13 @@ fn other_accepted(scene: &observed::Lens<'_>, component_id: i32) -> bool {
 }
 
 /// Frozen: log, then `Duel.cancel()` on the open offer or confirm screen.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::disallowed_macros,
+        reason = "the BOT_DEBUG switch prints this rejection diagnostic to stderr"
+    )
+)]
 fn reject(
     line: &'static str,
     detail: &str,

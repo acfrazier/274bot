@@ -1,4 +1,5 @@
 //! Kernel API: snapshot families, queries, interact/settle, ClientProt.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 pub use obj_names::{ItemDefView, LocDefView, LocDefs, ObjNames};
 pub use random::{DetectedRandom, RandomClaim, RandomKind};
@@ -60,6 +61,13 @@ pub mod snapshot;
 pub mod spell_requirements;
 pub mod stock;
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::disallowed_macros,
+        reason = "hosted-skip notices from test fixtures go to stderr, as libtest output does"
+    )
+)]
 pub mod test_support;
 pub mod tick_health;
 pub mod work;

@@ -3,6 +3,7 @@
 //! Bounded, symbolic execution of the Lost City RuneScript bytecode.
 //!
 //! This offline library has no bot state and no runtime host dependencies.
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 pub mod commands;
 pub mod machine;

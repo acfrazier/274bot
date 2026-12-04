@@ -1,4 +1,4 @@
-//! Shared live-harness helpers for the `e2e` tests.
+//! Shared live-harness helpers for the scenario integration tests.
 //!
 //! Every test is `#[ignore]` and prints a skip reason unless `LIVE=1`.
 //! This keeps default tests safe without an engine.

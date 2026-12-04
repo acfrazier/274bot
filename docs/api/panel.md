@@ -472,7 +472,7 @@ engine required.
 
 ### `--live null_raster`
 
-Two-slot headed twin of the headless e2e test. Waits until both slots are
+Two-slot headed twin of the headless scenario integration test. Waits until both slots are
 `ingame && scene_state==2`, prints RSS/counters, PASS. The 3 s
 unfocused-`game_draw` freeze is the **headless** twin only.
 
@@ -843,8 +843,8 @@ Status `walk` mirrors the armed dest.
 ## Headless proof
 
 The same wiring is exercised live without a window in
-`crates/e2e/tests/panel_view.rs` (renderer pixel proof + capture walk):
+`crates/scenario/tests/panel_view.rs` (renderer pixel proof + capture walk):
 
 ```bash
-LIVE=1 cargo test -p e2e --test panel_view -- --ignored --test-threads=1
+LIVE=1 cargo test -p scenario --test panel_view -- --ignored --test-threads=1
 ```

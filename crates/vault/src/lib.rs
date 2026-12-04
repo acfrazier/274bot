@@ -23,6 +23,7 @@
 //! Secrets are held in [`Secret`] (zeroed on drop) and the derived key and the
 //! serialized profiles in `zeroize` buffers, so a copy does not outlive its
 //! use in freed memory. That is best effort: see [`Secret`].
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 mod private_file;
 mod secret;

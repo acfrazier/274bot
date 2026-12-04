@@ -500,6 +500,10 @@ pub struct ScenarioRunner {
     actor_observer: Option<Box<crate::actor::ActorObserver>>,
 }
 
+// Size tripwire: measured 6384 B, plus 64 B headroom. A larger value means a
+// field was added or widened; justify it or box the new state.
+const _: () = assert!(std::mem::size_of::<ScenarioRunner>() <= 6448);
+
 impl ScenarioRunner {
     /// A runner for `scenario`; the whole-world router surface (collision
     /// and transport graph) loads from the standard pack path (`None` when
