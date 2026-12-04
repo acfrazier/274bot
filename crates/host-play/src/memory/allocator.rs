@@ -95,7 +95,7 @@ pub fn native_allocator_sample() -> Option<serde_json::Value> {
     }
 }
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct GlibcAllocatorStats {
     pub(super) arena_count: u64,
@@ -109,13 +109,13 @@ pub(super) struct GlibcAllocatorStats {
     pub(super) mmap_regions: u64,
 }
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(super) const GLIBC_ALLOCATOR_SOURCE: &str = "glibc malloc_info(3)";
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 const GLIBC_ALLOCATOR_COVERAGE: &str = "All glibc arenas plus direct glibc mmap allocations. Arena in-use is system-current minus the reported free totals (rest and fast, when present) and can include thread-cache-held chunks and allocator bookkeeping; it is not application-requested live bytes. Rust System and some V8 allocations overlap. Direct VM mappings outside glibc malloc and GPU/driver allocations are excluded. Do not add these values to RSS or other allocator counters.";
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 impl GlibcAllocatorStats {
     pub(super) fn to_json(self) -> serde_json::Value {
         serde_json::json!({
@@ -134,7 +134,7 @@ impl GlibcAllocatorStats {
     }
 }
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[derive(Default)]
 struct GlibcHeapFields {
     fast: bool,
@@ -144,14 +144,14 @@ struct GlibcHeapFields {
     aspace_mprotect: bool,
 }
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 impl GlibcHeapFields {
     fn complete(&self) -> bool {
         self.rest && self.system_current && self.aspace_total && self.aspace_mprotect
     }
 }
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn xml_attribute<'a>(element: &'a str, name: &str) -> Option<&'a str> {
     for attribute in element.strip_prefix('<')?.split_ascii_whitespace().skip(1) {
         let attribute = attribute.trim_end_matches('>').trim_end_matches('/');
@@ -163,7 +163,7 @@ fn xml_attribute<'a>(element: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn set_once(slot: &mut Option<u64>, value: u64) -> Option<()> {
     if slot.replace(value).is_some() {
         None
@@ -176,7 +176,7 @@ fn set_once(slot: &mut Option<u64>, value: u64) -> Option<()> {
 /// complete, consistent summaries, so a changed schema cannot look like a
 /// plausible zero; glibc without fastbins omits `fast` totals everywhere, and
 /// mixed forms are rejected.
-#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(super) fn parse_glibc_malloc_info(xml: &str) -> Option<GlibcAllocatorStats> {
     let mut root_started = false;
     let mut root_closed = false;
@@ -360,20 +360,20 @@ fn glibc_native_allocator_sample() -> Option<serde_json::Value> {
     parsed
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct MacosAllocatorStats {
     pub(super) in_use_bytes: u64,
     pub(super) allocated_bytes: u64,
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 pub(super) const MACOS_ALLOCATOR_SOURCE: &str = "macOS malloc_zone_statistics";
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 const MACOS_ALLOCATOR_COVERAGE: &str = "malloc_zone_statistics with a null zone reports all registered malloc zones. Rust System and some V8 allocations can overlap. Allocations outside malloc zones, including direct VM and GPU/driver allocations, are excluded. Do not add these values to RSS or other allocator counters.";
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 impl MacosAllocatorStats {
     pub(super) fn to_json(self) -> serde_json::Value {
         serde_json::json!({

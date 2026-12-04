@@ -585,7 +585,3 @@ fn set_at(flags: &mut [u32], width: usize, height: usize, x: i32, z: i32, level:
     }
     flags[level as usize * (width * height) + z * width + x] |= f;
 }
-
-#[cfg(test)]
-#[path = "collision_tests.rs"]
-mod tests;

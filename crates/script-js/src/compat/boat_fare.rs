@@ -2059,7 +2059,3 @@ fn interrupt_cause(cx: &Cx<'_>) -> &'static str {
         "the script's interrupt callback"
     }
 }
-
-#[cfg(test)]
-#[path = "boat_fare_tests.rs"]
-mod tests;

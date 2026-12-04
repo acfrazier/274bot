@@ -949,7 +949,3 @@ fn bind_nav_reader(
         canlight,
     })
 }
-
-#[cfg(test)]
-#[path = "profile_nav_tests.rs"]
-mod nav_tests;

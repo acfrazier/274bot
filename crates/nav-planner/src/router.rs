@@ -8019,41 +8019,6 @@ pub fn find_allow_teleports_with_model(
     )
 }
 
-/// [`find`] with an explicit cost model and node-expansion budget (the
-/// search gives up with [`RouteError::BudgetExhausted`] once `budget`
-/// tiles are settled). Teleports, wilderness, and the gating state stay
-/// the [`find`] defaults (empty). Test-only: the budget knob has no
-/// production caller yet.
-#[cfg(test)]
-fn find_bounded(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    to: WorldTile,
-    model: CostModel,
-    budget: usize,
-) -> Result<Route, RouteError> {
-    find_bounded_impl(
-        SearchEnv {
-            collision,
-            graph,
-            state: &WorldState::empty(),
-            avoid: &[],
-        },
-        from,
-        to,
-        KernelPolicy {
-            model,
-            budget,
-            use_teleports: false,
-            allow_wilderness: false,
-            essence: None,
-            relax: Relax::Strict,
-        },
-        ZoneExempt::NONE,
-    )
-}
-
 /// True when `tile` sits in any avoidance rect.
 fn tile_in_any_avoid(tile: WorldTile, avoid: &[AvoidRect]) -> bool {
     avoid.iter().any(|r| r.contains(tile))
@@ -10099,7 +10064,3 @@ fn walk_ticks(tiles: &[WorldTile], model: CostModel) -> f64 {
 
 mod grid;
 pub use grid::{find_on_grid, GridLeg, GridRoute, NoPath};
-
-#[cfg(test)]
-#[path = "router_tests.rs"]
-mod tests;

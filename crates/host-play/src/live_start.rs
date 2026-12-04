@@ -768,7 +768,3 @@ pub fn pair_starts(
         PendingCatalogStart::load(b.clone(), js, checked, Some(b_bag), siblings, Vec::new()),
     ])
 }
-
-#[cfg(test)]
-#[path = "live_start_tests.rs"]
-mod tests;

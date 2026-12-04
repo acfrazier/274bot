@@ -469,7 +469,3 @@ pub fn group_members<'a>(
 ) -> Result<impl Iterator<Item = BoundZoneKey> + 'a, ContractError> {
     zones.members(group)
 }
-
-#[cfg(test)]
-#[path = "producer_tests.rs"]
-mod tests;

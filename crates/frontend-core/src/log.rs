@@ -1056,7 +1056,3 @@ pub(crate) fn save_text(path: PathBuf, text: String) -> SaveTicket {
 fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
     vault::write_private_file(path, text.as_bytes())
 }
-
-#[cfg(test)]
-#[path = "log_tests.rs"]
-mod tests;

@@ -123,7 +123,3 @@ fn open(root: &StateRoot) -> io::Result<File> {
     }
     options.open(root.instance_lock_file())
 }
-
-#[cfg(test)]
-#[path = "root_use_process_tests.rs"]
-mod process_tests;

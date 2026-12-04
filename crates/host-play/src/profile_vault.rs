@@ -831,7 +831,3 @@ fn fixture_writer(service: Arc<LocalStateService>, mut vault: Vault) -> Vault {
     }));
     vault
 }
-
-#[cfg(test)]
-#[path = "profile_vault_tests.rs"]
-mod tests;

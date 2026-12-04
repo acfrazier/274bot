@@ -1146,30 +1146,6 @@ pub(crate) struct Cx<'a> {
     ending: Option<Ending>,
     callback_path: Option<native::abi::HookPath>,
 }
-impl<'a> Cx<'a> {
-    /// A bare context for a family's own unit tests: no hooks held.
-    #[cfg(test)]
-    pub(crate) fn test(
-        ops: &'a mut Vec<InteractReq>,
-        clock: &'a mut InstantTaskClock,
-        reply: Option<Reply>,
-    ) -> Self {
-        Self {
-            ops,
-            clock,
-            reply,
-            hooks: &[],
-            handle: 0,
-            context: StartContext::default(),
-            intent_baseline: observed_user_move_intent_seq(),
-            js: None,
-            asks: 0,
-            ending: None,
-            callback_path: None,
-        }
-    }
-}
-
 impl Cx<'_> {
     /// Append one game op to this tick's InteractReq batch.
     pub(crate) fn emit(&mut self, op: InteractReq) {
@@ -3744,11 +3720,6 @@ fn start_native_seat_row(start: NativeSeatRowStart) -> Started {
     })
 }
 
-#[cfg(test)]
-pub(crate) fn start(family: &str, args: Value, hooks: Vec<Hook>, at: usize) -> Started {
-    start_with_parent(family, args, hooks, at, None)
-}
-
 fn start_shop_family(value: Value, hooks: Vec<Hook>, at: usize, parent: Option<Handle>) -> Started {
     if IN_BEGIN.with(Cell::get) {
         return Started::Refused("a machine begin may not start a machine".into());
@@ -4692,7 +4663,6 @@ pub(crate) mod tests {
     use super::*;
     use serde::Deserialize;
     use serde_json::json;
-    use std::time::Duration;
 
     /// Test family: emits `if-button {button}` at begin, one `if-button`
     /// per step for `steps` steps, then completes with the step count.
@@ -5197,20 +5167,5 @@ pub(crate) mod tests {
             }
             Step::Done(Value::Array(self.replies.clone()))
         }
-    }
-
-    /// Every live row's armed deadline has passed (family unit tests).
-    pub(crate) fn expire_deadlines() {
-        HOST.with(|host| {
-            for row in &mut host.borrow_mut().rows {
-                if row.clock.deadline.is_some() {
-                    row.clock.deadline = Some(
-                        std::time::Instant::now()
-                            .checked_sub(Duration::from_millis(1))
-                            .expect("test clock deadline is in the past"),
-                    );
-                }
-            }
-        });
     }
 }

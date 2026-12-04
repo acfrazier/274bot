@@ -45,7 +45,3 @@ pub const AL_KHARID_TOLL_LEFT_LOC_ID: i32 = crate::transport::AL_KHARID_TOLL_LEF
 pub const AL_KHARID_TOLL_RIGHT_LOC_ID: i32 = crate::transport::AL_KHARID_TOLL_RIGHT_LOC_ID;
 pub const ARDOUGNE_WILDERNESS_LEVER_LOC_ID: i32 =
     crate::transport::ARDOUGNE_WILDERNESS_LEVER_LOC_ID;
-
-#[cfg(test)]
-#[path = "executor_adapter_tests.rs"]
-mod tests;

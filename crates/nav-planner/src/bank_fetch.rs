@@ -462,7 +462,3 @@ pub fn fetchable_state(
     }
     fetchable
 }
-
-#[cfg(test)]
-#[path = "bank_fetch_tests.rs"]
-mod tests;

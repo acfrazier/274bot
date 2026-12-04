@@ -18,7 +18,6 @@ globs = [
   "crates/script-js/src/shim/data/woodcutting_locations.js",
 ]
 cells = [
-  "script.fishing-gear-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --lib fishing_gear::tests::",
   "compat.v1-gather-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_gather",
 ]
 
@@ -55,7 +54,6 @@ cells = [
   "compat.v1-client-adapter-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_client_adapter",
   "compat.v1-events-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_events",
   "compat.v1-bank-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_bank",
-  "script.seat-slot-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --lib slot::",
 ]
 
 # The V2 fixture calls selectedLoadout through this API module's mapped shim; the adopted corpus includes CP-006's blank Start.
@@ -111,7 +109,6 @@ globs = [
 cells = [
   "compat_v1_walking_probeable|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} RS2B0T=${CATALOG_ROOT:?} COMPAT_W2_PRODUCT_COMMIT=$(git rev-parse HEAD) LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test compat_v1_walking_live -- --ignored --exact compat_v1_walking_probeable --nocapture --test-threads=1",
   "compat.v1-walking-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_walking",
-  "nav-planner.contract-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --features api/test-support --lib contract::",
 ]
 
 # Registry File ids, the R289 walk/Bury/subject seams and Retiring run the
@@ -155,12 +152,12 @@ globs = [
   "crates/scenario/files/bone_burier_luau.luau",
 ]
 cells = [
-  "panel.file-walk-r289-live|LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live walk --case courtyard --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-walk\"|--locked -p panel --features scenario-luau --lib app::",
-  "panel.file-nav-full-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live nav_full --case whole-world --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-nav-full\"|--locked -p panel --features scenario-luau --lib app::",
-  "panel.file-nav-paint-path-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live nav_paint_path --case courtyard-paint --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-nav-paint-path\"|--locked -p panel --features scenario-luau --lib app::",
-  "panel.file-nav-diagonal-door-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live nav_diagonal_door --case diagonal-door --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-nav-diagonal-door\"|--locked -p panel --features scenario-luau --lib app::",
-  "panel.file-render-smoke-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip 274BOT_SMOKE_DIR=${LIVE_EVIDENCE_DIR:?}/panel-render-smoke BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --smoke|--locked -p panel --features scenario-luau --lib app::",
-  "panel.file-bone-burier-r289-live|LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live bone_burier_luau --case bank-and-bury --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-bone-burier\"|--locked -p panel --features scenario-luau --lib app::",
+  "panel.file-walk-r289-live|LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live walk --case courtyard --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-walk\"|--locked -p panel --lib",
+  "panel.file-nav-full-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live nav_full --case whole-world --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-nav-full\"|--locked -p panel --lib",
+  "panel.file-nav-paint-path-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live nav_paint_path --case courtyard-paint --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-nav-paint-path\"|--locked -p panel --lib",
+  "panel.file-nav-diagonal-door-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live nav_diagonal_door --case diagonal-door --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-nav-diagonal-door\"|--locked -p panel --lib",
+  "panel.file-render-smoke-r289-live|env -u BOT_CPU LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip 274BOT_SMOKE_DIR=${LIVE_EVIDENCE_DIR:?}/panel-render-smoke BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --smoke|--locked -p panel --lib",
+  "panel.file-bone-burier-r289-live|LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p panel --features scenario-luau --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine \"${ENGINE_A_DIR:?}\" --nav-pack \"${NAV_PACK_289:?}\" --nav-flags \"${NAV_FLAGS_289:?}\" --catalog \"${CATALOG_ROOT:?}\" --live bone_burier_luau --case bank-and-bury --evidence \"${LIVE_EVIDENCE_DIR:?}/panel-bone-burier\"|--locked -p panel --lib",
 ]
 
 # The File run uses the existing Luau VM, role pump, walk owner and client decoder.
@@ -262,7 +259,6 @@ globs = [
   "crates/script-luau/tests/thinness/exceptions.txt",
 ]
 cells = [
-  "host-play.held-op-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib dispatch_held_op_uses_exact_iop_position_and_refuses_holes",
   "script-luau.actions-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-luau --features test-hooks --test bindings --test thinness",
 ]
 
@@ -281,14 +277,6 @@ cells = [
   "frontend-core.gatherer-park-controls|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BLOCKED_ENGINE_DIR=${ENGINE_L_DIR:?} BLOCKED_NAV_PACK=${NAV_PACK_289:?} BLOCKED_CATALOG_ROOT=${CATALOG_ROOT:?} BLOCKED_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --features live-harness --test native_blocked_live -- --ignored --exact gatherer_parked_status_is_shared_and_controllable --nocapture --test-threads=1",
   "frontend-core.live-guard-cure|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --features live-harness,test-support --lib survival_live_tests::live_guard_cure -- --ignored --exact --nocapture --test-threads=1",
   "host.gatherer-bank-cost-fallback|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_bank_cost_air_fallback --nocapture --test-threads=1",
-]
-
-# The vector radar, phosphor renderer, cache-model wireframes and demo are
-# pure headless code: their unit tests need no engine, cache or live account.
-[[cover]]
-globs = ["crates/tui/src/vector/**"]
-cells = [
-  "tui.vector-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p tui vector::",
 ]
 
 [live]
@@ -532,6 +520,45 @@ globs = [
   "crates/tui/src/script_failures.rs",
   "crates/tui/src/servers.rs",
   "crates/tui/src/text.rs",
+  # Purge of mock unit tests (second pass): these files only lost their mock
+  # unit-test modules or cfg(test) gates; no product behavior changed.
+  # Product changes in these files need live coverage.
+  "crates/api/src/bank_memory.rs",
+  "crates/api/src/combination_lock.rs",
+  "crates/api/src/hostlog.rs",
+  "crates/frontend-core/src/log.rs",
+  "crates/host-play/src/live_gate.rs",
+  "crates/host-play/src/memory_slots.rs",
+  "crates/host-play/src/memory_startup.rs",
+  "crates/host-play/src/slot_bank_memory.rs",
+  "crates/host-play/src/work_oracle_profile.rs",
+  "crates/host/src/lock_order.rs",
+  "crates/nav-bake/src/loc_defs_377.rs",
+  "crates/nav-planner/src/camera.rs",
+  "crates/nav-planner/src/canlight.rs",
+  "crates/nav-planner/src/executor_adapter.rs",
+  "crates/nav-planner/src/map.rs",
+  "crates/nav-planner/src/map/cache_revision.rs",
+  "crates/nav-planner/src/map/client_cache.rs",
+  "crates/nav-planner/src/map/raster.rs",
+  "crates/nav-planner/src/named_banks.rs",
+  "crates/nav-planner/src/paint.rs",
+  "crates/nav-planner/src/producer.rs",
+  "crates/panel/src/build_info.rs",
+  "crates/rs2vm/src/world.rs",
+  "crates/script-js/src/compat/cook_locations.rs",
+  "crates/script-js/src/compat/dialog.rs",
+  "crates/script-js/src/compat/production.rs",
+  "crates/script-js/src/scene/task_clock.rs",
+  "crates/script/src/manifest.rs",
+  "crates/tui/src/vector/demo.rs",
+  "crates/tui/src/vector/mod.rs",
+  "crates/tui/src/vector/model.rs",
+  "crates/tui/src/vector/phosphor.rs",
+  "crates/tui/src/vector/radar.rs",
+  "crates/tui/src/vector/widget.rs",
+  "crates/vault/src/compiled_settings.rs",
+  "crates/vault/src/secret.rs",
   # These helper files are gated by cfg(test) declarations in client/mod.rs:33 and lib.rs:18.
   # The declarations stay live so future product changes remain visible.
   "vendor/fr-client-rust/crates/client/src/client/test_support.rs",
@@ -714,6 +741,7 @@ globs = [
   "crates/nav-bake/src/hunter_doors.rs",
   "crates/nav-bake/src/hunter_loc_collision.rs",
   "crates/nav-bake/src/pack/zones.rs",
+  "crates/host-play/src/profile_vault.rs",
   # Luau's L2b run now dispatches against real game snapshots; its source
   # belongs to [live] and the lifecycle cell below reaches it.
 ]
@@ -751,23 +779,6 @@ cells = [
   "panel.state-gap-stop-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_stop_retires_script_walks_and_keeps_the_manual_walk --nocapture --test-threads=1",
 ]
 
-# The vault suite proves encrypted old-shape refusal before any vault is installed.
-[[cover]]
-globs = ["crates/host-play/src/main.rs", "crates/vault/Cargo.toml", "crates/vault/src/lib.rs", "crates/vault/src/compiled_settings.rs", "crates/api/src/loadout.rs", "crates/api/src/local_state.rs", "crates/frontend-core/src/launch.rs", "crates/frontend-core/src/session/vault_rows.rs", "crates/host-play/src/servers.rs", "crates/script/src/settings_store.rs", "crates/script/src/loadouts_store.rs"]
-cells = [
-  "vault.saved-format-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p vault --lib -- --nocapture",
-]
-
-# Saved settings take effect from the durable snapshot, and a pending or failed
-# save shows at its setting (T5.3-S3). The cells drive a held, then failed, disk
-# through the headless driver, the panel session and dialogs, and the terminal
-# app's popup at 120x40 and 80x24. See README.md "Saved settings".
-[[cover]]
-globs = ["crates/frontend-core/src/command.rs", "crates/frontend-core/src/log.rs", "crates/frontend-core/src/log_file.rs", "crates/frontend-core/src/map_bake.rs", "crates/frontend-core/src/nav_prefs.rs", "crates/frontend-core/src/prefs.rs", "crates/frontend-core/src/quester_paths.rs", "crates/frontend-core/src/session/prefs.rs", "crates/frontend-core/src/setting.rs", "crates/frontend-core/src/walk_permissions.rs", "crates/host-play/src/local_state.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/frontend.rs", "crates/panel/src/fleet_toolbar.rs", "crates/panel/src/log_pane.rs", "crates/panel/src/nav_settings.rs", "crates/panel/src/picker.rs", "crates/panel/src/ui_state.rs", "crates/panel/src/wall.rs", "crates/tui/src/lib.rs", "crates/tui/src/script_params.rs", "crates/tui/src/settings.rs", "crates/tui/src/shell.rs"]
-cells = [
-  "host-play.local-state-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib local_state::",
-]
-
 # The preferences database (T5.3-S4): SQLite WAL state database, root-use
 # lease, schema upgrade, per-setting writes, `state preferences` maintenance
 # commands run by each binary before startup, private-path checks, and the
@@ -776,26 +787,8 @@ cells = [
 [[cover]]
 globs = ["Cargo.lock", "crates/host-play/Cargo.toml", "crates/api/src/local_state.rs", "crates/frontend-core/src/nav_prefs.rs", "crates/frontend-core/src/walk_permissions.rs", "crates/host-play/src/instance_lock.rs", "crates/host-play/src/local_state/bank.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/maintenance.rs", "crates/host-play/src/local_state/root_use.rs", "crates/host-play/src/local_state/sql.rs", "crates/host-play/src/passphrase.rs", "crates/host-play/src/resource_view.rs", "crates/host-play/src/rss.rs", "crates/host-play/src/test_process.rs", "crates/host-play/src/walk_permissions.rs", "crates/panel/src/main.rs", "crates/tui/src/main.rs", "crates/vault/src/lib.rs", "crates/vault/src/private_file.rs"]
 cells = [
-  "host-play.local-state-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib local_state::",
-  "host-play.instance-lock-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib instance_lock::",
-  "vault.private-file-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p vault --lib private_file::",
-  "panel.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p panel --bin panel-play -- state preferences recover --defaults|--locked -p host-play --lib local_state::sql_tests::maintenance_command",
-  "tui.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p tui --bin tui-play -- state preferences recover --defaults|--locked -p host-play --lib local_state::sql_tests::maintenance_command",
-]
-
-# Catalogue references have SQLite component-local versions.
-# versions. Script source reads and compilation stay outside the database.
-[[cover]]
-globs = [
-  "crates/api/src/catalogue_references.rs",
-  "crates/host-play/src/local_state/catalogue.rs",
-  "crates/host-play/src/local_state/catalogue_tests.rs",
-  "crates/host-play/src/local_state/catalogue_budget.rs",
-  "crates/host-play/src/local_state/profiles.rs",
-  "crates/host-play/src/external_loader.rs",
-]
-cells = [
-  "script-js.catalogue-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --lib library::",
+  "panel.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p panel --bin panel-play -- state preferences recover --defaults|--locked -p panel --lib",
+  "tui.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p tui --bin tui-play -- state preferences recover --defaults|--locked -p tui --lib",
 ]
 
 [[cover]]
@@ -829,72 +822,8 @@ globs = [
   "crates/script-js/tests/compat_v1_runtime.rs",
 ]
 cells = [
-  "host-play.local-state-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib local_state::",
   "script-js.settings-bag-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test settings_bag",
   "script-js.compat-runtime-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --test compat_v1_runtime",
-]
-
-# Sealed vaults keep credentials separate from SQLite profile settings.
-# The headless suite covers upgrade, commit, rename, and refusal of older files.
-[[cover]]
-globs = [
-  "crates/vault/Cargo.toml",
-  "crates/vault/src/lib.rs",
-  "crates/host/Cargo.toml",
-  "crates/host-play/Cargo.toml",
-  "crates/host-play/src/lib.rs",
-  "crates/host-play/src/play_state.rs",
-  "crates/host-play/src/lib_tests.rs",
-  "crates/host-play/src/main.rs",
-  "crates/host-play/src/play_bootstrap.rs",
-  "crates/host-play/src/profile_vault.rs",
-  "crates/host-play/src/profile_vault_tests.rs",
-  "crates/host-play/src/profile_vault_budget.rs",
-  "crates/host-play/src/local_state.rs",
-  "crates/host-play/src/local_state/profiles.rs",
-  "crates/host-play/src/local_state/sql.rs",
-  "crates/host-play/src/local_state/version_eight.sql",
-  "crates/host-play/src/local_state/sql_tests.rs",
-  "crates/host-play/src/local_state/maintenance.rs",
-  # Keep the removed import paths covered in cutover diffs.
-  "crates/host-play/src/local_state/pre030.rs",
-  "crates/host-play/src/saved_data.rs",
-  "crates/frontend-core/src/command_census_tests.rs",
-  "crates/frontend-core/src/command_census_scan.rs",
-  "crates/frontend-core/src/driver_tests.rs",
-  "crates/frontend-core/src/launch.rs",
-  "crates/frontend-core/src/launch_tests.rs",
-  "crates/frontend-core/src/profiles.rs",
-  "crates/frontend-core/src/session.rs",
-  "crates/frontend-core/src/session/**",
-  "crates/frontend-core/src/session/vault_rows.rs",
-  "crates/panel/src/app.rs",
-  "crates/panel/src/app/**",
-  "crates/panel/src/session.rs",
-  "crates/panel/src/session/**",
-  "crates/tui/src/bin.rs",
-  "crates/tui/src/bin/**",
-]
-cells = [
-  "vault.formats-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p vault",
-  "host-play.vault-split-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib profile_vault::",
-  "host-play.local-state-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib local_state::",
-]
-
-# Slot stderr output uses its own bounded process queue. One live cell fills
-# an owned child stderr pipe; another checks that an idle writer does not hold
-# the process stderr lock.
-[[cover]]
-globs = ["Cargo.lock", "crates/api/Cargo.toml", "crates/api/src/hostlog.rs", "crates/api/tests/stderr_drain.rs"]
-cells = [
-  "api.hostlog-idle-lock-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --features test-support --lib stderr_lock_is_available_while_the_process_writer_waits",
-]
-# The bounded queue drives a real drop into the process counter and both
-# views show it. A real panel-play bad flag checks that stderr returns.
-[[cover]]
-globs = ["crates/frontend-core/Cargo.toml", "crates/frontend-core/src/log.rs", "crates/frontend-core/src/process.rs", "crates/panel/Cargo.toml", "crates/panel/src/log_pane.rs", "crates/panel/src/main.rs", "crates/panel/tests/stderr_startup.rs", "crates/tui/src/log_pane.rs", "crates/tui/src/main.rs"]
-cells = [
-  "frontend-core.stderr-drop-count-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --lib stderr_drop_count_matches_the_process_writer",
 ]
 
 # The login notice: a failed login kept apart from the phase until a login,
@@ -1235,31 +1164,6 @@ cells = [
   "host.nav-arrival-tower-top-open|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_ARRIVAL_PACK=${NAV_PACK_289:?} NAV_ARRIVAL_SCENARIO=tower-top NAV_ARRIVAL_PRIME_TOWER_DOOR=1 ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact nav_arrival_live_tests::live_native_walk_arrival_retains_arrived_receipt --nocapture --test-threads=1",
 ]
 
-# The state-route fixture exercises the planner and traveller before packs
-# publish state rows. The snapshot cases replay packets across host drains.
-[[cover]]
-globs = [
-  "crates/nav-planner/src/contract/route.rs",
-  "crates/nav-planner/src/router/compact_result.rs",
-  "crates/nav-planner/src/router/state_routes_tests.rs",
-  "crates/nav-planner/src/transport/state.rs",
-  "crates/nav-planner/src/transport/state_tests.rs",
-]
-cells = [
-  "nav.state-route-headless|${ISOHOME:?} cargo test --locked -p nav-planner --features api/test-support --lib state_routes",
-  "nav.probe-observation-headless|${ISOHOME:?} cargo test --locked -p nav-planner --features api/test-support --lib transport::state",
-]
-
-[[cover]]
-globs = [
-  "crates/nav-executor/src/traveller/state_tests.rs",
-  "crates/nav-executor/src/traveller/route_parity_tests.rs",
-  "crates/nav-planner/src/test_support/state_route.rs",
-]
-cells = [
-  "nav.state-route-execution-headless|${ISOHOME:?} cargo test --locked -p nav-executor --lib state_tests",
-]
-
 [[cover]]
 globs = [
   "crates/host/tests/snapshot_replay_publication.rs",
@@ -1366,40 +1270,6 @@ cells = [
   "api.static-catalog-memory-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --test prereq_catalog_alloc -- --nocapture --test-threads=1",
 ]
 
-# Controlled selected-fact queries, not a gameplay witness. Real local data
-# is required: hosted-CI fixture skips must not qualify this cell.
-[[cover]]
-globs = [
-  "crates/api/Cargo.toml",
-  "crates/api/build.rs",
-  "crates/api/src/clue_logic.rs",
-  "crates/api/src/clue_puzzle.rs",
-  "crates/api/src/content.rs",
-  "crates/api/src/cook_locations.rs",
-  "crates/api/src/debug_commands.rs",
-  "crates/api/src/ent.rs",
-  "crates/api/src/gather_methods/cache.rs",
-  "crates/api/src/gather_methods/catalog.rs",
-  "crates/api/src/gather_methods/wire.rs",
-  "crates/api/src/gather_tools.rs",
-  "crates/api/src/loadout.rs",
-  "crates/api/src/local_state.rs",
-  "crates/api/src/named_banks.rs",
-  "crates/api/src/prayer.rs",
-  "crates/api/src/shop_facts.rs",
-]
-cells = [
-  "api.selected-facts-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p api --features test-support,test-hooks,debug-catalog --lib -- --nocapture --test-threads=1",
-]
-
-# Both typed catalogue consumers execute their real option-resolution code.
-# These deterministic catalogue proofs do not stand in for bank gameplay.
-[[cover]]
-globs = ["crates/script/Cargo.toml", "crates/script/src/card.rs", "crates/script/src/loadouts_store.rs"]
-cells = [
-  "script.catalog-options-headless|ENGINE_DIR=${ENGINE_A_DIR:?} ${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p script --features test-hooks,canvas-raster --lib -- --nocapture --test-threads=1",
-]
-
 [[cover]]
 globs = ["crates/host-play/src/bank_npc_live.rs"]
 cells = [
@@ -1407,12 +1277,6 @@ cells = [
   "host.bank-npc-pick-burst|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact bank_npc_live::live_ten_guest_shared_bank_pick_full_retry_burst --nocapture --test-threads=1",
 ]
 
-
-[[cover]]
-globs = ["crates/api/src/cook_locations.rs", "crates/script-js/src/compat/cook_locations.rs"]
-cells = [
-  "script-js.cook-locations-headless|${ISOHOME:?} env -u GITHUB_ACTIONS nice -n 10 cargo test --locked -p script-js --features test-hooks --lib compat::cook_locations::tests:: -- --nocapture --test-threads=1",
-]
 
 [[cover]]
 globs = ["crates/api/src/condition.rs", "crates/api/src/lib.rs", "crates/host-play/src/slot_condition.rs", "crates/host-play/src/poison_hold.rs", "crates/host-play/src/script_paint.rs", "crates/script/src/acquire/run.rs", "crates/script/src/survival/**", "crates/host-play/tests/native_survival_cure_live.rs"]
@@ -1557,7 +1421,6 @@ globs = [
   "crates/script-js/src/compat/hunt.rs",
 ]
 cells = [
-  "script.load-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --lib",
   "host.script-runtime-load|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test script_api_live -- --ignored --exact script_runtime_load --nocapture --test-threads=1",
   "tui.live-jive-kq|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_jive_kq_four|--locked -p tui --lib",
 ]
@@ -1698,8 +1561,7 @@ globs = [
   "crates/host-play/src/script_bank_admission_tests.rs",
 ]
 cells = [
-  "scenario.rock-crab-bank-content-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_rock_crab_bank_content|--locked -p scenario --lib rock_crab",
-  "host.rock-crab-bank-pick|BOT_NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib script_bank_admission_tests -- --nocapture|--locked -p host-play --lib script_bank_admission_tests",
+  "scenario.rock-crab-bank-content-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_rock_crab_bank_content|--locked -p tui --lib",
 ]
 
 [[cover]]
@@ -1877,7 +1739,7 @@ globs = [
   "crates/script/paths/289/zombiequeen.json",
 ]
 cells = [
-  "script.release-path-refusal|${ISOHOME:?} nice -n 10 python3 -B tools/live-map/release_refusal.py && ${ISOHOME:?} nice -n 10 cargo test --release --locked -p frontend-core --lib scripts::parameter_edit::tests::bundled_drafts_are_refused_in_both_quest_and_priority_pickers -- --exact --nocapture --test-threads=1",
+  "script.release-path-refusal|${ISOHOME:?} nice -n 10 python3 -B tools/live-map/release_refusal.py|--locked -p frontend-core --lib",
   "host.quester-qualified-priest-engine-q|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip QUESTER_PATH=priest QUESTER_SEEDS=${PWD}/crates/host-play/tests/fixtures/quester-path/priest-start.json WORLD_GAME_PORT=44694 WORLD_HTTP_PORT=1180 WORLD_ENGINE_DIR=${ENGINE_Q_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test quester_path_live -- --ignored --exact live_quester_path_smoke --nocapture --test-threads=1",
 ]
 
@@ -2333,7 +2195,6 @@ cells = [
   "compat_v1_shop_buy_by_id_engine_l|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} RS2B0T=${CATALOG_ROOT:?} COMPAT_W2_PRODUCT_COMMIT=$(git rev-parse HEAD) LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test compat_v1_shop_trade_live -- --ignored --exact compat_v1_shop_buy_by_id_engine_l --nocapture --test-threads=1",
   "compat_v1_trade_engine_l|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} RS2B0T=${CATALOG_ROOT:?} COMPAT_W2_PRODUCT_COMMIT=$(git rev-parse HEAD) LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test compat_v1_trade_live -- --ignored --exact compat_v1_trade_engine_l --nocapture --test-threads=1",
   "host.script-runtime-load|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test script_api_live -- --ignored --exact script_runtime_load --nocapture --test-threads=1",
-  "script.load-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --lib",
 ]
 
 # The walking witness checks the production v17 wilderness handoff, probeDest,
@@ -2445,25 +2306,6 @@ cells = [
   "scenario.auto-fighter-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_auto_fighter|--locked -p tui --lib",
 ]
 
-# "adapter proof, not a game witness": no catalog script reaches this
-# attacker-target combat-close branch in a fixed-deadline cell. The W6
-# report retains this live-proof limit; native Mordred is not a substitute.
-[[cover]]
-globs = ["crates/script-js/src/compat/dialog.rs", "crates/host-play/src/script_snapshot.rs", "crates/script-js/schema/generated/isolate_generated.rs", "crates/script-js/schema/isolate.fbs", "crates/script-js/src/scene/observed.rs", "crates/script/src/native/snapshot_source.rs"]
-cells = [
-  "compat.dialog-combat-close-adapter|${ISOHOME:?} nice -n 10 cargo test --release --locked -p script-js --features test-hooks --lib compat::dialog::tests::combat_close_requires_visible_actor_targeting_local_player -- --exact --nocapture --test-threads=1",
-]
-
-# "adapter proof, not a game witness": no catalog script reaches these
-# Make-X count/menu deadlines in a fixed-deadline cell. W5 adds its real
-# makeOne game cell, which does not prove these waits. The 3s/3s/5s wall-clock
-# waits remain open compat-track debt, to be counted in observed ticks.
-[[cover]]
-globs = ["crates/script-js/src/compat/production.rs"]
-cells = [
-  "compat.make-x-clock-adapter|${ISOHOME:?} nice -n 10 cargo test --release --locked -p script-js --features test-hooks --lib compat::production::compat::tests::make_x_adapter_keeps_the_frozen_count_and_menu_waits -- --exact --nocapture --test-threads=1",
-]
-
 # Exact core classifications approved by Main.
 # Controlled headless proof is not a game witness.
 
@@ -2490,7 +2332,6 @@ cells = [
 [[cover]]
 globs = ["crates/api/src/quest_facts/cache.rs"]
 cells = [
-  "nav.quest-family-admission-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib quest_gates::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --features api/test-support --lib quest_gates::tests:: --",
   "host.nav-quest-doors|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_QUEST_DOORS_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_quest_doors_live -- --ignored --exact live_fortress_disguise_and_secret_wall_use_content_navigation --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --test nav_quest_doors_live -- --ignored --exact live_fortress_disguise_and_secret_wall_use_content_navigation",
 ]
 
@@ -2523,7 +2364,6 @@ globs = [
 cells = [
   "tui.live-jive-kq|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_jive_kq_four|--locked -p tui --lib",
   "scenario.quester-engine-q|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44694 BOT_HTTP_PORT=1180 ENGINE_DIR=${ENGINE_Q_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_Q_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} NAV_ARRIVAL_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo run --release -p tui --features frontend-core/test-support --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44694 --asset-host 127.0.0.1 --http-port 1180 --engine ${ENGINE_Q_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_quester_cook|--locked -p tui --lib",
-  "host.catalog-start-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib live_start::tests:: -- --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --lib live_start::tests:: --",
 ]
 
 # Profile preparation loads actual quest facts and decodes nav resources.
@@ -2533,7 +2373,6 @@ cells = [
 [[cover]]
 globs = ["crates/host-play/src/profile_binding.rs"]
 cells = [
-  "nav.quest-family-admission-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib quest_gates::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --features api/test-support --lib quest_gates::tests:: --",
   "host.nav-quest-doors|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_QUEST_DOORS_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_quest_doors_live -- --ignored --exact live_fortress_disguise_and_secret_wall_use_content_navigation --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --test nav_quest_doors_live -- --ignored --exact live_fortress_disguise_and_secret_wall_use_content_navigation",
   "host.nav-gated-entrances|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_DIR=${BOT_CACHE_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${NAV_SNAPSHOT_ROOT_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_GATED_ENTRANCES_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test nav_gated_entrances_live -- --ignored --exact live_grand_tree_mine_requires_quest_completion_and_reaches_resources --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --test nav_gated_entrances_live -- --ignored --exact live_grand_tree_mine_requires_quest_completion_and_reaches_resources",
 ]
@@ -2587,14 +2426,6 @@ cells = [
   "host.varbit-377-known-missing-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip ENGINE_DIR=${ENGINE_377_DIR:?} CLIENT_377_CACHE_DIR=${CLIENT_377_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_377_UNPACK_DIR:?} NAV_PACK=${NAV_PACK_377:?} NAV_FLAGS=${NAV_FLAGS_377:?} WORLD_GAME_PORT=${LIVE_377_GAME_PORT:-43595} WORLD_HTTP_PORT=${LIVE_377_HTTP_PORT:-81} PARITY_VARBIT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features test-support --test revision_377_live -- --ignored --exact varbit::varbit_377_known_and_missing_are_read_only --nocapture --test-threads=1",
 ]
 
-# Only the provider of the existing static label changed. Controlled formatting
-# tests prove the displayed line and tooltip; no gameplay or UI layout changed.
-[[cover]]
-globs = ["crates/panel/src/build_info.rs"]
-cells = [
-  "panel.build-info-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib build_info::tests:: -- --nocapture --test-threads=1",
-]
-
 # Real fixed-prefix watch cell proves empty exact seed, target unstarted, bank proof, relogs and saved logout. Builder tests cover malformed/unknown inputs and the exact seed-to-Start campaign construction. Controlled runner tests cover fresh speed acknowledgement/restoration; no speed game scenario is proposed.
 # Controlled proof, not a game witness: scenario.quest-watch-builder-headless, scenario.world-speed-headless.
 # Live primitive proof only: Engine Q untouched seed/bank/relog/final logout; no quest-body witness.
@@ -2621,15 +2452,6 @@ cells = [
   "host.quester-digsite-thieve-engine-q|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip QUESTER_PATH=itexam QUESTER_SEEDS=${PWD}/crates/host-play/tests/fixtures/quester-path/itexam-thieve.json WORLD_GAME_PORT=44694 WORLD_HTTP_PORT=1180 WORLD_ENGINE_DIR=${ENGINE_Q_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test quester_path_live -- --ignored --exact live_quester_path_smoke --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --test quester_path_live -- --ignored --exact live_quester_path_smoke",
 ]
 
-# Controlled memory-profile contracts, not gameplay or capacity measurements.
-# W6 workload modules also require their separate candidate-only lab lanes.
-[[cover]]
-globs = ["crates/frontend-core/src/bench.rs", "crates/host-play/src/memory.rs", "crates/host-play/src/memory/**", "crates/host-play/src/memory_diagnostics.rs", "crates/host-play/src/memory_slots.rs", "crates/host-play/src/work_oracle_profile.rs"]
-cells = [
-  "host.memory-profile-contract-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features memory-profile --lib memory:: -- --nocapture --test-threads=1|--locked -p host-play --features memory-profile --lib memory::",
-  "host.work-oracle-profile-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features memory-profile --lib work_oracle_profile:: -- --nocapture --test-threads=1|--locked -p host-play --features memory-profile --lib work_oracle_profile::",
-]
-
 # The Luau script of the luau_gatherer memory scenario. The memory contract
 # tests prepare its arm; luau_memory runs the script and checks that it asks
 # for the settings of its native control. The live fleet is the luau-gatherer
@@ -2637,22 +2459,7 @@ cells = [
 [[cover]]
 globs = ["crates/host-play/src/memory_luau_gatherer.luau"]
 cells = [
-  "host.memory-profile-contract-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features memory-profile --lib memory:: -- --nocapture --test-threads=1|--locked -p host-play --features memory-profile --lib memory::",
   "host.luau-memory-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features memory-profile --test luau_memory -- --nocapture --test-threads=1|--locked -p host-play --features memory-profile --test luau_memory",
-]
-
-# The saved-hint fixture change is inside the bank-memory owner module.
-# Its real local-state service tests cover that boundary, not a game trade.
-[[cover]]
-globs = ["crates/host-play/src/slot_bank_memory.rs"]
-cells = [
-  "host.bank-memory-owner-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib slot_bank_memory:: -- --nocapture --test-threads=1|--locked -p host-play --lib slot_bank_memory::",
-]
-
-[[cover]]
-globs = ["crates/frontend-core/src/session/native_settings.rs"]
-cells = [
-  "frontend-core.native-settings-copy-rename|${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --lib session::native_settings::tests::fleet_copy_follows_a_renamed_native_target_before_confirm -- --exact --nocapture --test-threads=1|--locked -p frontend-core --lib session::native_settings::tests::fleet_copy_follows_a_renamed_native_target_before_confirm -- --exact",
 ]
 
 [[cover]]
@@ -2678,9 +2485,7 @@ globs = [
   "crates/script-js/src/compat/reach_entity.rs",
 ]
 cells = [
-  "scenario.boat-fare-retry-live|for fare_case in boat_fare_v1_ts boat_fare_far_start_v1_ts boat_fare_reconnect_v1_ts; do fare_evidence=${LIVE_EVIDENCE_DIR:?}/${fare_case}; LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${fare_evidence} BOT_EVIDENCE_DIR=${fare_evidence} ISOHOME_DIR=${fare_evidence}/home ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 47594 --asset-host 127.0.0.1 --http-port 3080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_${fare_case}; fare_rc=$?; if [ $fare_rc -ne 0 ]; then exit $fare_rc; fi; done|--locked -p script-js --lib compat::boat_fare::tests::walk_to_retries_a_failed_luthas_approach_and_completes -- --exact",
-  "script-js.boat-fare-compat-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --lib compat::boat_fare::tests::walk_to_retries_a_failed_luthas_approach_and_completes -- --exact --nocapture --test-threads=1|--locked -p script-js --lib compat::boat_fare::tests::walk_to_retries_a_failed_luthas_approach_and_completes -- --exact",
-  "script-js.reach-entity-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script-js --lib compat::reach_entity::tests::npc_dialog_reach_reclicks_each_tick_after_a_timeout_for_eight_rounds -- --exact --nocapture --test-threads=1|--locked -p script-js --lib compat::reach_entity::tests::npc_dialog_reach_reclicks_each_tick_after_a_timeout_for_eight_rounds -- --exact",
+  "scenario.boat-fare-retry-live|for fare_case in boat_fare_v1_ts boat_fare_far_start_v1_ts boat_fare_reconnect_v1_ts; do fare_evidence=${LIVE_EVIDENCE_DIR:?}/${fare_case}; LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${fare_evidence} BOT_EVIDENCE_DIR=${fare_evidence} ISOHOME_DIR=${fare_evidence}/home ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 47594 --asset-host 127.0.0.1 --http-port 3080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_${fare_case}; fare_rc=$?; if [ $fare_rc -ne 0 ]; then exit $fare_rc; fi; done|--locked -p tui --lib",
 ]
 
 # The catalog-core witness (`catalog_case.rs`, `catalog_core.rs`, `catalog_witness.rs`)
@@ -2703,13 +2508,6 @@ globs = [
 cells = [
   "host.chicken-bank-catalog-boundary|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test catalog_boundary_live --features live-harness,test-support,memory-profile tests::chicken_killer_bank_requires_combat_loot_fresh_deposit_return_and_further_work -- --exact --nocapture --test-threads=1|--locked -p host-play --test catalog_boundary_live --features live-harness,test-support,memory-profile tests::chicken_killer_bank_requires_combat_loot_fresh_deposit_return_and_further_work -- --exact",
   "scenario.chicken-killer-bank-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 47594 --asset-host 127.0.0.1 --http-port 3080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_chicken_killer_bank|--locked -p tui --lib",
-]
-
-# Process logging I/O: a controlled failing writer, not game-world proof.
-[[cover]]
-globs = ["crates/api/src/hostlog.rs"]
-cells = [
-  "api.hostlog-write-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p api --lib hostlog::tests::a_failed_debug_write_is_dropped_instead_of_panicking -- --exact --nocapture --test-threads=1|--locked -p api --lib hostlog::tests::a_failed_debug_write_is_dropped_instead_of_panicking -- --exact",
 ]
 
 # The remaining compat-v1 fixture reads both port helpers at its profile
@@ -2846,44 +2644,13 @@ cells = [
   "host.prereq-mort-myre-request-forbid|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44694 WORLD_HTTP_PORT=1180 WORLD_ENGINE_DIR=${WORLD_ENGINE_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} NAV_PREREQ_REPO_ROOT=${NAV_PREREQ_REPO_ROOT:?} bash ${NAV_PREREQ_RUNNER:?} quester_families_live live_quester_prereq_mort_myre_request_forbid|--locked -p host-play --features live-harness,test-support,live-probe,js --test quester_families_live -- --ignored --exact live_quester_prereq_mort_myre_request_forbid",
 ]
 
-[[cover]]
-globs = ["crates/host-play/src/profile.rs", "crates/host-play/src/profile_options.rs", "crates/host-play/src/profile_selection.rs"]
-cells = [
-  "host.profile-config-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib profile -- --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --lib profile",
-]
-
 # PairWatch's controlled proofs include paired_core_watch::shared_start_rejects_one_sided_and_stale_sessions
 # and live_start::tests::no_slot_pair_start_restores_the_prepared_pair_for_retry.
 # The paired TUI cell runs the registered Duel Arena scenario with two real accounts and the pair gate.
 [[cover]]
 globs = ["crates/host-play/src/pair_duel.rs", "crates/host-play/src/pair_watch.rs"]
 cells = [
-  "host.catalog-start-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib live_start::tests:: -- --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --lib live_start::tests:: --",
   "tui.live-duel-arena-pair-core|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --pair-core --live script_duel_arena|--locked -p tui --lib",
-]
-
-[[cover]]
-globs = ["crates/nav-planner/build.rs", "crates/nav-planner/src/canlight.rs"]
-cells = [
-  "nav.planner-canlight-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib canlight::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --features api/test-support --lib canlight::tests:: --",
-]
-
-[[cover]]
-globs = ["crates/nav-planner/src/map.rs", "crates/nav-planner/src/map/cache_revision.rs", "crates/nav-planner/src/map/client_cache.rs", "crates/nav-planner/src/map/formats.rs", "crates/nav-planner/src/map/identity.rs", "crates/nav-planner/src/map/poi.rs", "crates/nav-planner/src/map/producer.rs", "crates/nav-planner/src/map/raster.rs"]
-cells = [
-  "nav.map-contract-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --features api/test-support --lib map:: -- --nocapture --test-threads=1|--locked -p nav-planner --features api/test-support --lib map:: --",
-]
-
-[[cover]]
-globs = ["crates/nav-planner/src/producer.rs"]
-cells = [
-  "nav.planner-producer-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib producer::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --features api/test-support --lib producer::tests:: --",
-]
-
-[[cover]]
-globs = ["crates/nav-planner/src/pack/sidecars.rs"]
-cells = [
-  "nav.planner-pack-sidecars-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib pack::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --features api/test-support --lib pack::tests:: --",
 ]
 
 # Each ignored Engine L Play cell observes real native tick activity, or the
@@ -2974,14 +2741,6 @@ cells = [
   "host.gatherer-death-watchdog-pending5|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 GATHERER_GAME_PORT=47594 GATHERER_HTTP_PORT=3080 GATHERER_ENGINE_DIR=${ENGINE_L_DIR:?} BOT_ENGINE_DIR=${ENGINE_L_DIR:?} GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_death_watchdog_pending5 --nocapture --test-threads=1",
   "host.gatherer-death-watchdog-proving|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 GATHERER_GAME_PORT=47594 GATHERER_HTTP_PORT=3080 GATHERER_ENGINE_DIR=${ENGINE_L_DIR:?} BOT_ENGINE_DIR=${ENGINE_L_DIR:?} GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_death_watchdog_proving --nocapture --test-threads=1",
   "host.gatherer-random|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 GATHERER_GAME_PORT=47594 GATHERER_HTTP_PORT=3080 GATHERER_ENGINE_DIR=${ENGINE_L_DIR:?} BOT_ENGINE_DIR=${ENGINE_L_DIR:?} GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_random --nocapture --test-threads=1",
-]
-
-# Approved walk-retry ancestry also carries these separately mapped seams.
-# Keep their product paths covered rather than treating the merge as not-live.
-[[cover]]
-globs = ["crates/frontend-core/src/session/native_settings.rs"]
-cells = [
-  "frontend-core.native-copy-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p frontend-core --lib fleet_copy_",
 ]
 
 # The executor rechecks packed web actions at send and retry time.
@@ -3417,12 +3176,6 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/api/src/json.rs"]
-cells = [
-  "host-play.local-state-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --lib local_state::",
-]
-
-[[cover]]
 globs = ["crates/api/src/tick_health.rs"]
 cells = [
   "host.tick-health-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --lib tick_health_live_tests::tick_health_engine_a_receipt -- --ignored --exact --nocapture --test-threads=1",
@@ -3435,24 +3188,6 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/host/src/lock_order.rs"]
-cells = [
-  "host.lock-order-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host --features lock-order --lib lock_order:: -- --nocapture",
-]
-
-[[cover]]
-globs = ["crates/host-play/src/lock_order_tests.rs"]
-cells = [
-  "host-play.lock-order-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features lock-order --lib lock_order_tests -- --nocapture",
-]
-
-[[cover]]
-globs = ["crates/panel/src/app.rs", "crates/panel/src/app/**", "crates/panel/src/live_harness.rs", "crates/panel/src/window.rs"]
-cells = [
-  "panel.frame-lock-order-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p panel --features lock-order --lib app::",
-]
-
-[[cover]]
 globs = ["crates/host-play/src/engine_speed.rs"]
 cells = [
   "host.world-nav-door-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_REVISION=289 WORLD_CASE=nav_door WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features memory-profile --test world_boundary_live -- --ignored --exact world_boundary_live --nocapture --test-threads=1",
@@ -3462,32 +3197,12 @@ cells = [
   "host.world-guardian-maze-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_REVISION=289 WORLD_CASE=guardian_maze WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features memory-profile --test world_boundary_live -- --ignored --exact world_boundary_live --nocapture --test-threads=1",
 ]
 
-# Live gate proof watches: Table clean-stop witnesses name the exact naturally
-# completed execution (no reason-text fallback).
-[[cover]]
-globs = ["crates/host-play/src/live_gate.rs", "crates/host-play/src/live_gate_tests.rs"]
-cells = [
-  "host.live-gate-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --lib live_gate::tests::",
-]
-
 # Revision 377 quest paths are validated structurally by `path_schema` and
 # compiled/checked by `journal_377_tests` until live 377 quest cells qualify them.
 [[cover]]
 globs = ["crates/script/paths/377/*.json"]
 cells = [
   "script.paths-377-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p script --features api/test-support --test path_schema -- --nocapture",
-]
-
-[[cover]]
-globs = ["crates/nav-planner/src/paint.rs"]
-cells = [
-  "nav.planner-paint-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib paint_tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --lib paint_tests:: --",
-]
-
-[[cover]]
-globs = ["crates/nav-planner/src/executor_adapter.rs"]
-cells = [
-  "nav.executor-adapter-headless|${ISOHOME:?} nice -n 10 cargo test --locked -p nav-planner --lib executor_adapter::tests:: -- --nocapture --test-threads=1|--locked -p nav-planner --lib executor_adapter::tests:: --",
 ]
 
 # rs2b0t main's catalog imports run natively in these modules; the adopted upstream

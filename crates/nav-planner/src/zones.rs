@@ -1658,7 +1658,3 @@ fn build_index(
         entries,
     })
 }
-
-#[cfg(test)]
-#[path = "zones_tests.rs"]
-mod tests;

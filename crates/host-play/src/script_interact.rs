@@ -357,61 +357,6 @@ pub(crate) fn dispatch_native_server_ordered(
     }
 }
 
-/// The slot-side inputs a cached interaction test dispatches against, without
-/// constructing a live slot.
-#[cfg(test)]
-pub(crate) struct CachedSlot<'a> {
-    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    pub(crate) world: &'a Option<Arc<NavWorld>>,
-    pub(crate) state: Option<WorldState>,
-    pub(crate) bank: Option<&'a RwLock<BankMemory>>,
-    pub(crate) name: &'a str,
-    pub(crate) cache: Option<Arc<Cache>>,
-    pub(crate) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
-}
-
-#[cfg(test)]
-pub(crate) fn dispatch_script_interact_cached<R>(
-    driver: &mut dyn Driver,
-    snapshot: &GameSnapshot,
-    obj_names: Option<&api::obj_names::ObjNames>,
-    here: Option<(i32, i32, i32)>,
-    slot: CachedSlot<'_>,
-    reqs: R,
-) -> bool
-where
-    R: AsRef<[script::interact::InteractReq]> + IntoIterator<Item = script::interact::InteractReq>,
-{
-    let CachedSlot {
-        navs,
-        world,
-        state,
-        bank,
-        name,
-        cache,
-        obj_names_arc,
-    } = slot;
-    let state = state.map(Arc::new);
-    dispatch_script_interact_cached_scoped(
-        driver,
-        &InteractContext {
-            snapshot,
-            obj_names,
-            here,
-            navs,
-            world,
-            state: state.as_ref(),
-            bank,
-            name,
-            compatibility_scope: None,
-            cache: &cache,
-            obj_names_arc: &obj_names_arc,
-        },
-        None,
-        reqs,
-    )
-}
-
 /// The slot context at one interaction dispatch boundary. Dispatches borrow the
 /// same frame's gating facts; the snapshot borrow is confined to that dispatch
 /// so test-only ordered hooks can mutate it between requests. The driver stays

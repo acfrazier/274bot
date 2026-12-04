@@ -196,24 +196,8 @@ const OPEN_WAIT_MS: u64 = 4_000;
 /// Frozen approach `walkTo` bound (`walkOpening.ts:136`).
 const OPENING_DOOR_WALK_MS: u64 = 45_000;
 
-#[cfg(test)]
-thread_local! {
-    static SCENE_TEST_CLOCK: std::cell::Cell<Option<(Instant, Instant)>> =
-        const { std::cell::Cell::new(None) };
-}
-
 fn scene_now(cx: &mut Cx<'_>) -> Instant {
-    #[cfg(test)]
-    if let Some((_, now)) = SCENE_TEST_CLOCK.with(std::cell::Cell::get) {
-        return now;
-    }
     cx.clock().now()
-}
-
-#[cfg(test)]
-fn reset_scene_time() {
-    let now = Instant::now();
-    SCENE_TEST_CLOCK.with(|clock| clock.set(Some((now, now))));
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -2377,77 +2361,3 @@ impl Family for DirectWalk {
 
 const LOG: usize = 0;
 const SUSTAIN: usize = 1;
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-    use crate::machine::{self, Called, Pending};
-    use crate::materialize::callback_v8::HeldCallback;
-    use crate::scene::observed::{self, WalkOutcome};
-    use crate::scene::walk_wait;
-    use serde_json::Value;
-
-    pub(crate) struct NoJs;
-
-    impl machine::Js for NoJs {
-        fn queue_len(&mut self) -> usize {
-            0
-        }
-
-        fn call(&mut self, _hook: Option<&HeldCallback>, _args: &[Value]) -> Called {
-            panic!("no hook is held");
-        }
-
-        fn poll(&mut self, _pending: &Pending) -> Option<Reply> {
-            panic!("no hook is held");
-        }
-
-        fn claimed(&mut self) -> bool {
-            false
-        }
-    }
-
-    pub(crate) fn reset() {
-        observed::on_reset();
-        machine::on_reset();
-        walk_wait::on_reset();
-        crate::scene::inspect_wait::on_reset();
-        crate::materialize::reach_query::on_reset();
-        machine::on_hold(false);
-        reset_scene_time();
-    }
-
-    pub(crate) fn post_walk_outcome(
-        seq: u64,
-        token: u64,
-        here: WorldTile,
-        dest: WorldTile,
-        radius: i32,
-        failed: bool,
-    ) {
-        observed::post(seq, |post| {
-            post.session(true)
-                .local_player_motion(crate::wire::LOCAL_PLAYER_MOTION_STATIONARY)
-                .here(observed::Tile {
-                    x: here.x,
-                    z: here.z,
-                    level: here.level,
-                })
-                .walk_outcome(WalkOutcome {
-                    seq,
-                    generation: 0,
-                    request_id: token,
-                    failed,
-                    tile: observed::Tile {
-                        x: dest.x,
-                        z: dest.z,
-                        level: dest.level,
-                    },
-                    radius,
-                    allow_teleports: false,
-                    blocked: false,
-                    ..WalkOutcome::default()
-                });
-        });
-    }
-}

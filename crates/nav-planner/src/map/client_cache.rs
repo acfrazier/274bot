@@ -186,10 +186,6 @@ impl CacheReaderCursor {
                         maps_path: self.snapshot_dir.join("maps.bin"),
                         records,
                         buffer: Vec::new(),
-                        #[cfg(test)]
-                        land_decode_calls: 0,
-                        #[cfg(test)]
-                        loc_read_calls: 0,
                     }));
                 }
                 let mut maps = File::open(self.snapshot_dir.join("maps.bin"))?;
@@ -224,10 +220,6 @@ pub(crate) struct CacheReader {
     maps_path: PathBuf,
     records: MapRecordIndex,
     buffer: Vec<u8>,
-    #[cfg(test)]
-    land_decode_calls: usize,
-    #[cfg(test)]
-    loc_read_calls: usize,
 }
 
 impl CacheReader {
@@ -250,10 +242,6 @@ impl CacheReader {
             i32::from(entry.square_z),
             &self.buffer,
         )?;
-        #[cfg(test)]
-        {
-            self.land_decode_calls += 1;
-        }
         Ok(land)
     }
 
@@ -277,21 +265,12 @@ impl CacheReader {
     ) -> Result<Vec<LocPlacement>, MapError> {
         let mut placements = Vec::new();
         self.visit_locs(entry, |placement| placements.push(placement))?;
-        #[cfg(test)]
-        {
-            self.loc_read_calls += 1;
-        }
         Ok(placements)
     }
 
     fn read_map_record(&mut self, id: u32) -> Result<bool, MapError> {
         let mut maps = File::open(&self.maps_path)?;
         self.records.read_record(&mut maps, id, &mut self.buffer)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn decoded_read_counts(&self) -> (usize, usize) {
-        (self.land_decode_calls, self.loc_read_calls)
     }
 
     pub(crate) fn max_buffer_bytes(&self) -> u32 {

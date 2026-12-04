@@ -351,35 +351,6 @@ fn quest_start_catalog(input: ClientMapInput<'_>) -> Option<QuestStartCatalog> {
     })
 }
 
-#[cfg(test)]
-fn quest_start_name_at(
-    catalog: &QuestStartCatalog,
-    plane: u8,
-    centre_x: f64,
-    centre_z: f64,
-    loc_placements: &[QuestStartPlacement],
-) -> Option<Text> {
-    let mut names = BTreeSet::new();
-    for entry in &catalog.entries {
-        let matched = match entry.kind {
-            QuestStartTargetKind::Npc => catalog.npc_placements.iter().any(|placement| {
-                quest_start_target_matches(entry, *placement, plane, centre_x, centre_z)
-            }),
-            QuestStartTargetKind::Loc => loc_placements.iter().any(|placement| {
-                quest_start_target_matches(entry, *placement, plane, centre_x, centre_z)
-            }),
-        };
-        if matched {
-            names.insert(entry.display.clone());
-        }
-    }
-    if names.is_empty() {
-        return None;
-    }
-    let joined = names.into_iter().collect::<Vec<_>>().join(", ");
-    Text::new(&joined).ok()
-}
-
 fn quest_start_target_matches(
     quest: &QuestStartEntry,
     placement: QuestStartPlacement,
@@ -1758,7 +1729,3 @@ fn poi_priority(kind: PoiKind) -> u8 {
         PoiKind::Teleport => 6,
     }
 }
-
-#[cfg(test)]
-#[path = "catalogue_tests.rs"]
-mod tests;

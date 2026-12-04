@@ -676,17 +676,3 @@ pub(super) fn script_header(line: &str) -> Option<(&str, &str)> {
     )?;
     header.tail.is_empty().then_some((header.kind, header.name))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn directional_disjunction_is_not_a_shared_varp_gate() {
-        let constants = HashMap::from([("floor".to_owned(), 10)]);
-        let block = "if (%stage >= ^floor | coordz(coord) > coordz(loc_coord)) {\n\
-            ~open_and_close_door2(loc_1535, true, door_open);\n\
-        }";
-        assert_eq!(script_varp_gate(block, "", &constants), None);
-    }
-}

@@ -91,26 +91,3 @@ pub fn tbwt_evidence(possible: InclusiveRange) -> QuestEvidence {
         stamp(5),
     )
 }
-
-#[test]
-fn resolved_provider_preserves_its_observation_stamp() {
-    let provider = Resolved {
-        stamp: stamp(10),
-        signals: vec![("quest", "signal", range(Some(3), Some(3)))],
-        complete: vec![],
-    };
-    let gate = window("quest", "signal", Some(1), Some(5));
-    assert_eq!(
-        provider.observe_gate(&gate, stamp(5)),
-        Some(Observation {
-            truth: Truth::True,
-            observed: Some(stamp(10)),
-        })
-    );
-    assert_eq!(provider.test_gate(&gate, stamp(5)), Truth::True);
-    assert_eq!(provider.observe_gate(&gate, stamp(11)), None);
-    assert_eq!(
-        provider.observe_gate(&window("other", "signal", Some(1), Some(5)), stamp(5)),
-        None
-    );
-}

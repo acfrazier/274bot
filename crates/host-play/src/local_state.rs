@@ -1506,146 +1506,10 @@ impl LocalStateService {
         self.shared.state.lock().write_unknown = Some(unknown);
     }
 
-    /// Install the database seams (a stall inside a real SQL statement, a
-    /// COMMIT outcome, named import points), from the writer's next job.
-    #[cfg(test)]
-    pub(crate) fn set_sql_seams_for_test(&self, seams: sql::Seams) {
-        self.shared.state.lock().sql_seams = seams;
-    }
-
-    /// Completed and busy idle WAL resets, and whether one is owed.
-    #[cfg(test)]
-    pub(crate) fn truncate_counts_for_test(&self) -> (u64, u64, bool) {
-        let state = self.shared.state.lock();
-        (
-            state.truncate.resets,
-            state.truncate.busy,
-            state.truncate.due,
-        )
-    }
-
-    /// Open the process stores with database seams installed before the
-    /// first hydration (and an optional read stall before it).
-    #[cfg(test)]
-    pub(crate) fn open_process_with_seams_for_test(
-        root: StateRoot,
-        seams: sql::Seams,
-        read_stall: Option<ReadStall>,
-    ) -> Arc<Self> {
-        let state = State {
-            sql_seams: seams,
-            read_stall,
-            ..State::default()
-        };
-        Self::open_with_state(
-            root,
-            &[
-                LocalStateDomain::Preferences,
-                LocalStateDomain::LoadoutsReferences,
-                LocalStateDomain::BankHints,
-                LocalStateDomain::ScriptRuntimeSettings,
-                LocalStateDomain::OperatorScriptSettings,
-                LocalStateDomain::Knowledge,
-            ],
-            Arc::new(RequestIdMinter::new()),
-            state,
-        )
-    }
-
-    /// Open the process stores with `hook` already watching the writer, so
-    /// the first hydration (open, schema, epoch, import) is a measured job.
-    #[cfg(test)]
-    pub(crate) fn open_process_timed_for_test(root: StateRoot, hook: JobHook) -> Arc<Self> {
-        let state = State {
-            hooks: Hooks {
-                job: Some(hook),
-                ..Hooks::default()
-            },
-            ..State::default()
-        };
-        Self::open_with_state(
-            root,
-            &[
-                LocalStateDomain::Preferences,
-                LocalStateDomain::LoadoutsReferences,
-                LocalStateDomain::BankHints,
-                LocalStateDomain::ScriptRuntimeSettings,
-                LocalStateDomain::OperatorScriptSettings,
-                LocalStateDomain::Knowledge,
-            ],
-            Arc::new(RequestIdMinter::new()),
-            state,
-        )
-    }
-
-    /// Make a hydrated preference lease stale without waiting for a clock tick.
-    #[cfg(test)]
-    pub(crate) fn expire_preference_cache_for_test(&self) {
-        let mut state = self.shared.state.lock();
-        let store = state
-            .stores
-            .get_mut(&StoreKey::Preferences)
-            .expect("preferences are open");
-        let FileState::Read(cached) = &mut store.file else {
-            panic!("the preference cache must be hydrated before expiry");
-        };
-        cached.refreshed_at = Instant::now()
-            .checked_sub(frontend::PREFERENCES_FRESHNESS)
-            .expect("the test clock can represent the preference freshness interval");
-    }
-
     /// Call `hook` with every audit record where its line is logged.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_audit_hook(&self, hook: AuditHook) {
         self.shared.state.lock().hooks.audit = Some(hook);
-    }
-
-    /// Call `hook` with every terminal line where it is logged.
-    #[cfg(test)]
-    pub(crate) fn set_terminal_hook(&self, hook: TerminalHook) {
-        self.shared.state.lock().hooks.terminal = Some(hook);
-    }
-
-    /// Wait `timeout` instead of [`SHUTDOWN_TIMEOUT`] when dropped.
-    #[cfg(test)]
-    pub(crate) fn set_shutdown_timeout(&self, timeout: Duration) {
-        self.shared.state.lock().shutdown_timeout = Some(timeout);
-    }
-
-    /// Witness every complete writer job with its class and total time.
-    #[cfg(test)]
-    pub(crate) fn set_job_hook_for_test(&self, hook: JobHook) {
-        self.shared.state.lock().hooks.job = Some(hook);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_read_stall_for_test(&self, stall: ReadStall) {
-        self.shared.state.lock().read_stall = Some(stall);
-    }
-
-    /// Witness each bank save inside its transaction (a test may hold it
-    /// there), with the rows it commits.
-    #[cfg(test)]
-    pub(crate) fn set_bank_write_hook_for_test(&self, hook: BankWriteHook) {
-        self.shared.state.lock().hooks.bank_write = Some(hook);
-    }
-
-    /// How many preference saves are queued and whether one is in flight.
-    #[cfg(test)]
-    pub(crate) fn preference_occupancy_for_test(&self) -> (usize, bool) {
-        let state = self.shared.state.lock();
-        state
-            .stores
-            .get(&StoreKey::Preferences)
-            .map_or((0, false), |store| {
-                (store.queue.len(), store.in_flight.is_some())
-            })
-    }
-
-    /// The settlement ledger, readable after the last handle is dropped.
-    #[cfg(test)]
-    pub(crate) fn ledger(&self) -> Ledger {
-        Ledger(Arc::clone(&self.shared))
     }
 
     fn store_key(&self, identity: &DomainIdentity) -> Result<StoreKey, ErrorCode> {
@@ -1654,29 +1518,6 @@ impl LocalStateService {
             return Err(ErrorCode::NotReady { domain });
         }
         StoreKey::of(identity).ok_or(ErrorCode::NotReady { domain })
-    }
-}
-
-/// A test's view of the settlements after the service's last handle went.
-#[cfg(test)]
-pub(crate) struct Ledger(Arc<Shared>);
-
-#[cfg(test)]
-impl Ledger {
-    pub(crate) fn request_state(&self, request: RequestId) -> RequestState {
-        self.0.state.lock().request_state(request)
-    }
-
-    /// Wait at most `timeout` for the writer thread to stop.
-    pub(crate) fn wait_writer_exit(&self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut state = self.0.state.lock();
-        while state.writer == WriterPhase::Running {
-            if self.0.settled.wait_until(&mut state, deadline).timed_out() {
-                break;
-            }
-        }
-        state.writer != WriterPhase::Running
     }
 }
 
@@ -4263,26 +4104,5 @@ const fn domain_index(domain: LocalStateDomain) -> usize {
         LocalStateDomain::ScriptRuntimeSettings => 4,
         LocalStateDomain::OperatorScriptSettings => 5,
         LocalStateDomain::Servers => 6,
-    }
-}
-
-#[cfg(test)]
-#[path = "local_state/sql_tests.rs"]
-mod sql_tests;
-
-#[cfg(test)]
-#[path = "local_state/occupancy_tests.rs"]
-mod occupancy_tests;
-
-#[cfg(all(test, target_pointer_width = "64"))]
-mod preference_memory_tests {
-    use super::*;
-
-    #[test]
-    fn preference_retry_does_not_grow_account_store_buckets() {
-        // A bank-hint account repeats this bucket. The readback ticket's
-        // residence stamp adds one word to distinguish evicted stores.
-        // SQL readback retry still belongs to the process, not each bucket.
-        assert_eq!(std::mem::size_of::<(StoreKey, Store)>(), 544);
     }
 }

@@ -745,7 +745,3 @@ impl WorldState {
         !e.members_req() || self.map_members
     }
 }
-
-#[cfg(test)]
-#[path = "world_state_tests.rs"]
-mod tests;

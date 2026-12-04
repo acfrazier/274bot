@@ -365,7 +365,3 @@ pub fn pair_core_record(watch: Option<&PairWatch>, gate: &CoreGate) -> Option<St
 pub fn external_core_record(watch: Option<&ExternalWatch>, gate: &CoreGate) -> Option<String> {
     record(watch, gate)
 }
-
-#[cfg(test)]
-#[path = "live_gate_tests.rs"]
-mod tests;

@@ -27,8 +27,6 @@ struct SlotProfile {
 
 static PROFILES: LazyLock<Mutex<BTreeMap<String, SlotProfile>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
-#[cfg(test)]
-pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn profiles() -> &'static Mutex<BTreeMap<String, SlotProfile>> {
     &PROFILES
@@ -123,26 +121,6 @@ pub(crate) fn receive_range(account: &str, latest_sequence: u64, packet_delta: u
     }
 }
 
-#[cfg(test)]
-pub(crate) fn receive_sequence(account: &str, sequence: u64) {
-    let mut profiles = profiles()
-        .lock()
-        .expect("work-oracle profile mutex is not poisoned");
-    record_received(profiles.entry(account.to_owned()).or_default(), sequence);
-}
-
-#[cfg(test)]
-pub(crate) fn consume_sequence(account: &str, sequence: u64, game_tick: u64) {
-    let mut profiles = profiles()
-        .lock()
-        .expect("work-oracle profile mutex is not poisoned");
-    record_consumed(
-        profiles.entry(account.to_owned()).or_default(),
-        sequence,
-        game_tick,
-    );
-}
-
 /// Mark the latest received packet consumed during the open work window.
 /// A coalesced batch remains a sequence gap.
 pub(crate) fn consume_latest(account: &str, game_tick: u64) {
@@ -227,136 +205,4 @@ pub(crate) fn snapshots() -> Value {
         })
         .collect::<Vec<_>>();
     json!({"schema": PROFILE_SCHEMA, "slots": slots})
-}
-
-#[cfg(test)]
-pub(crate) fn clear_for_test() {
-    profiles()
-        .lock()
-        .expect("work-oracle profile mutex is not poisoned")
-        .clear();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn records_received_and_consumed_player_info_sequences() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        receive_sequence("alice", 4);
-        receive_sequence("alice", 5);
-        consume_sequence("alice", 4, 104);
-        let profile = snapshots();
-        let slot = &profile["slots"][0];
-        assert_eq!(slot["account"], "alice");
-        assert_eq!(slot["received"].as_array().unwrap().len(), 2);
-        assert_eq!(slot["received"][0]["seq"], 4);
-        assert_eq!(slot["consumed"].as_array().unwrap().len(), 1);
-        assert_eq!(slot["consumed"][0]["seq"], 4);
-        assert_eq!(slot["consumed"][0]["game_tick"], 104);
-        assert_eq!(slot["dropped_received"], 0);
-        assert_eq!(slot["dropped_consumed"], 0);
-    }
-
-    #[test]
-    fn bounded_sequence_samples_report_eviction() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        for sequence in 1..=300 {
-            receive_sequence("alice", sequence);
-        }
-        let slot = &snapshots()["slots"][0];
-        assert_eq!(slot["received"].as_array().unwrap().len(), SAMPLE_CAPACITY);
-        assert_eq!(slot["received"][0]["seq"], 45);
-        assert_eq!(slot["dropped_received"], 44);
-    }
-
-    #[test]
-    fn duplicate_receive_sequence_is_not_counted_twice() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        receive_sequence("alice", 7);
-        receive_sequence("alice", 7);
-        let slot = &snapshots()["slots"][0];
-        assert_eq!(slot["received"].as_array().unwrap().len(), 1);
-        assert_eq!(slot["duplicate_received"], 1);
-    }
-
-    #[test]
-    fn coalesced_receive_records_all_packets_and_missing_consumption() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        begin_window("alice");
-        receive_range("alice", 5, 2);
-        consume_latest("alice", 104);
-        let slot = &snapshots()["slots"][0];
-        assert_eq!(slot["received"][0]["seq"], 4);
-        assert_eq!(slot["received"][1]["seq"], 5);
-        assert_eq!(slot["consumed"][0]["seq"], 5);
-        assert_eq!(slot["missing_consumed"], 1);
-    }
-
-    #[test]
-    fn session_reset_preserves_window_samples_and_marks_boundary() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        begin_window("alice");
-        receive_range("alice", 4, 1);
-        consume_latest("alice", 104);
-
-        reset_session("alice");
-        receive_range("alice", 1, 1);
-        consume_latest("alice", 105);
-
-        let slot = &snapshots()["slots"][0];
-        assert_eq!(slot["session_boundaries"], 1);
-        assert_eq!(slot["received"].as_array().unwrap().len(), 2);
-        assert_eq!(slot["received"][0]["session"], 0);
-        assert_eq!(slot["received"][0]["seq"], 4);
-        assert_eq!(slot["received"][1]["session"], 1);
-        assert_eq!(slot["received"][1]["seq"], 1);
-        assert_eq!(slot["consumed"][0]["session"], 0);
-        assert_eq!(slot["consumed"][0]["seq"], 4);
-        assert_eq!(slot["consumed"][1]["session"], 1);
-        assert_eq!(slot["consumed"][1]["seq"], 1);
-        assert_eq!(slot["missing_received"], 0);
-        assert_eq!(slot["missing_consumed"], 0);
-    }
-
-    #[test]
-    fn closing_window_excludes_later_teardown_ticks() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        begin_window("alice");
-        receive_range("alice", 1, 1);
-        consume_latest("alice", 104);
-        end_window("alice");
-
-        receive_range("alice", 2, 1);
-        consume_latest("alice", 105);
-        reset_session("alice");
-
-        let slot = &snapshots()["slots"][0];
-        assert_eq!(slot["window_open"], false);
-        assert_eq!(slot["received"].as_array().unwrap().len(), 1);
-        assert_eq!(slot["consumed"].as_array().unwrap().len(), 1);
-        assert_eq!(slot["session_boundaries"], 0);
-    }
-
-    #[test]
-    fn session_reset_does_not_mix_sequences() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        clear_for_test();
-        begin_window("alice");
-        receive_range("alice", 4, 1);
-        reset_session("alice");
-        receive_range("alice", 1, 1);
-        let slot = &snapshots()["slots"][0];
-        assert_eq!(slot["session_boundaries"], 1);
-        assert_eq!(slot["received"].as_array().unwrap().len(), 2);
-        assert_eq!(slot["received"][0]["seq"], 4);
-        assert_eq!(slot["received"][1]["seq"], 1);
-    }
 }

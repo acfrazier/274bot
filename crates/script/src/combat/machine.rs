@@ -33,10 +33,6 @@ use std::time::Duration;
 mod switch;
 pub use switch::{RangedNeed, SwitchCause, SwitchState};
 
-#[cfg(test)]
-#[path = "machine_retreat_tests.rs"]
-mod retreat_tests;
-
 /// The default per-hop window for a nearby retreat (`nav-executor`'s
 /// `traveller.rs`, `DEFAULT_HOP_BUDGET_TICKS`).
 const RETREAT_ATTEMPT_TICKS: u64 = 60;

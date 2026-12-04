@@ -398,12 +398,3 @@ fn constant_i32(flat: &str, name: &str) -> Result<i32, String> {
         .parse()
         .map_err(|_| format!("{LEVELS_CONSTANT} ^{name} does not parse"))
 }
-
-#[cfg(test)]
-pub(crate) const TEST_LEVELS_RS2: &str = LEVELS_RS2;
-#[cfg(test)]
-pub(crate) const TEST_ZONES_DBROW: &str = ZONES_DBROW;
-#[cfg(test)]
-pub(crate) const TEST_LEVELS_CONSTANT: &str = LEVELS_CONSTANT;
-#[cfg(test)]
-pub(crate) const TEST_SPELL_TELEPORT_RS2: &str = SPELL_TELEPORT_RS2;

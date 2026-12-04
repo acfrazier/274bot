@@ -180,20 +180,6 @@ impl<Io> OperatorSession<Io> {
         Ok(())
     }
 
-    /// Add `name` to the fleet and bring its worker up; login intent follows auto-login
-    /// unless the logout latch blocks it. Returns whether the name was newly added.
-    /// Tests; operators submit [`OperatorCommand::Load`].
-    #[cfg(test)]
-    pub(crate) fn load<S: SlotSurface<Io = Io>>(
-        &mut self,
-        name: &str,
-        surface: &mut S,
-    ) -> (OperationId, bool) {
-        let op = self.operations.open(ActionKind::Load);
-        let added = self.load_member(op, name, surface);
-        (op, added)
-    }
-
     pub(super) fn load_member<S: SlotSurface<Io = Io>>(
         &mut self,
         op: OperationId,

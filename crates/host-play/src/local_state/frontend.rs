@@ -631,12 +631,6 @@ impl Preferences {
         &self.shared.service
     }
 
-    /// The operator identity these preferences read and write under.
-    #[cfg(test)]
-    pub(super) fn identity(&self) -> &DomainIdentity {
-        &self.shared.identity
-    }
-
     /// The state database behind the store, for messages.
     pub fn path(&self) -> PathBuf {
         self.service().root().database_file()

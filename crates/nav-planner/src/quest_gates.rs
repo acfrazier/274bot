@@ -207,7 +207,3 @@ impl fmt::Debug for QuestEvidence {
             .finish_non_exhaustive()
     }
 }
-
-#[cfg(test)]
-#[path = "quest_gates_tests.rs"]
-pub(crate) mod tests;

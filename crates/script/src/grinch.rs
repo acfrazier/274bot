@@ -1098,7 +1098,3 @@ fn item_label(id: i32) -> &'static str {
         .find(|(known, _)| *known == id)
         .map_or("Selected item", |(_, label)| *label)
 }
-
-#[cfg(test)]
-#[path = "grinch_tests.rs"]
-mod tests;

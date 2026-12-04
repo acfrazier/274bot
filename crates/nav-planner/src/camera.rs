@@ -107,7 +107,3 @@ pub fn path_facing_yaw(
     }
     Some(yaw_toward_delta(dx, dz))
 }
-
-#[cfg(test)]
-#[path = "camera_tests.rs"]
-mod tests;

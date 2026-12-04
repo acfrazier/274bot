@@ -330,36 +330,18 @@ pub(super) struct Truncated {
     pub(super) wal_bytes: u64,
 }
 
-/// A test's injected COMMIT outcome, applied to a real open transaction.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommitFault {
-    /// Commit for real, then report `SQLITE_IOERR` (the outcome is known
-    /// only by the recent-commit row).
-    IoErrAfterCommit,
-    /// Report `SQLITE_IOERR` without committing.
-    IoErrWithoutCommit,
-    /// Report `SQLITE_FULL` without committing.
-    Full,
-    /// Report `SQLITE_READONLY` without committing.
-    ReadOnly,
-    /// Report `SQLITE_BUSY` without committing.
-    Busy,
-}
-
 /// What a test sees of the worker connection after a save: `None` when it
 /// was closed, else (back in autocommit, every setting read back).
 #[cfg(test)]
 pub(crate) type ConnectionProbe = Arc<dyn Fn(Option<(bool, bool)>) + Send + Sync>;
 
 /// The test seams of one database: a stall run inside a real SQL statement
-/// on the writer (the first hydration, a refresh, a save), a COMMIT
-/// outcome, and a failing reconnect after an uncertain COMMIT.
+/// on the writer (the first hydration, a refresh, a save), and a failing
+/// reconnect after an uncertain COMMIT.
 #[cfg(test)]
 #[derive(Default, Clone)]
 pub(crate) struct Seams {
     pub(crate) stall_in_sql: Option<Arc<dyn Fn() + Send + Sync>>,
-    pub(crate) commit_fault: Option<Arc<dyn Fn() -> Option<CommitFault> + Send + Sync>>,
     /// Asked when the connection is reopened to settle an uncertain COMMIT
     /// ([`Db::resolve_uncertain`]): `Some` fails that reopening as given
     /// (a busy database, a refused one).
@@ -606,8 +588,6 @@ impl Db {
             clock,
         } = key;
         #[cfg(test)]
-        let fault = self.seams.commit_fault.as_ref().and_then(|fault| fault());
-        #[cfg(test)]
         let point = self.seams.point.clone();
         #[cfg(test)]
         self.stall_in_sql()?;
@@ -708,28 +688,6 @@ impl Db {
         if let Some(point) = &point {
             point("before-commit");
         }
-        #[cfg(test)]
-        let committed = match fault {
-            None => tx.commit(),
-            Some(CommitFault::IoErrAfterCommit) => tx
-                .commit()
-                .and(Err(sqlite_error(rusqlite::ffi::SQLITE_IOERR_WRITE))),
-            Some(other) => {
-                // The failure arrives while the worker's transaction is
-                // still active, as a COMMIT that errors without ending it
-                // leaves it: the handling below has to roll back itself.
-                let mut tx = tx;
-                tx.set_drop_behavior(rusqlite::DropBehavior::Ignore);
-                drop(tx);
-                Err(sqlite_error(match other {
-                    CommitFault::IoErrWithoutCommit => rusqlite::ffi::SQLITE_IOERR_FSYNC,
-                    CommitFault::Full => rusqlite::ffi::SQLITE_FULL,
-                    CommitFault::ReadOnly => rusqlite::ffi::SQLITE_READONLY,
-                    CommitFault::Busy | CommitFault::IoErrAfterCommit => rusqlite::ffi::SQLITE_BUSY,
-                }))
-            }
-        };
-        #[cfg(not(test))]
         let committed = tx.commit();
         let durable = staged.durable(version, digest);
         // A test's hand right after the COMMIT returned: the save is durable
@@ -1465,12 +1423,6 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The events since the last call, oldest first.
-#[cfg(test)]
-pub(super) fn take_open_events() -> Vec<OpenEvent> {
-    OPEN_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
-}
-
 #[cfg(test)]
 fn note_pragma(statement: &str) {
     OPEN_EVENTS.with(|events| {
@@ -2007,9 +1959,4 @@ pub(super) fn unresolved_detail(
     Arc::from(format!(
         "the save's outcome is unknown after a disk error at COMMIT ({error}); {then}"
     ))
-}
-
-#[cfg(test)]
-fn sqlite_error(code: std::os::raw::c_int) -> rusqlite::Error {
-    rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None)
 }

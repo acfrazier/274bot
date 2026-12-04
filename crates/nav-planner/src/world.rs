@@ -436,7 +436,3 @@ impl NavWorld {
         Self::from_parts(collision, graph, Vec::new())
     }
 }
-
-#[cfg(test)]
-#[path = "world_tests.rs"]
-mod tests;

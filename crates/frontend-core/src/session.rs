@@ -780,11 +780,6 @@ impl<Io> OperatorSession<Io> {
         self.play.as_ref()
     }
 
-    #[cfg(test)]
-    pub(crate) fn play_mut(&mut self) -> Option<&mut Play> {
-        self.play.as_mut()
-    }
-
     /// The play session, for front-end test fixtures.
     #[cfg(any(test, feature = "test-support"))]
     pub fn play_for_test(&self) -> Option<&Play> {

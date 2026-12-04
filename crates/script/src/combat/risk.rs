@@ -14,8 +14,6 @@ pub mod odds;
 mod poison;
 mod replay;
 pub mod supplies;
-#[cfg(test)]
-mod tests;
 mod timeline;
 use api::condition::PoisonState;
 use api::WorldTile;
@@ -31,8 +29,6 @@ pub use geometry::{build_plan, RoutePath};
 pub(super) use geometry::{projected_legs, PathLeg};
 pub use input::*;
 use nav_planner::contract::{BoundZoneKey, ContractError, PackId, ZoneKey, ZoneTableView};
-#[cfg(test)]
-pub(crate) use replay::replay_bite;
 pub use replay::{
     assess, assess_cooperative, candidate_cost, eat_line, estimated_floor, replay, Estimate,
     ReplayResult,

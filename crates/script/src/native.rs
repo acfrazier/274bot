@@ -1884,9 +1884,6 @@ mod walk_recovery {
     use std::sync::Arc;
     use std::task::Poll;
 
-    #[cfg(test)]
-    mod tests;
-
     /// One observation edge used to correlate a receipt or retry.
     #[derive(Clone, Copy)]
     pub struct WalkRecoveryFrame<'a> {

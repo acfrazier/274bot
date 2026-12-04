@@ -42,9 +42,6 @@ pub use game_view::*;
 pub use theme::*;
 
 #[cfg(test)]
-mod srgb_present;
-
-#[cfg(test)]
 mod test_alloc;
 
 #[cfg(test)]

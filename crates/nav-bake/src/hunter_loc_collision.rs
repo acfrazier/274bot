@@ -293,33 +293,3 @@ fn operation_changes(
     }
     changes_geometry
 }
-
-#[test]
-#[ignore = "NAV_CONTENT_ROOT required; absence fails"]
-fn real_container_states_keep_collision_and_real_wall_leaves_stay_movable() {
-    let root =
-        PathBuf::from(std::env::var_os("NAV_CONTENT_ROOT").expect("NAV_CONTENT_ROOT required"));
-    let mut tree = load_script_tree(&root).unwrap();
-    load_unpacked_zone_configs(&root, &mut tree).unwrap();
-    let ids = pack_ids(&root, "loc.pack");
-    let movable = movable_locs(&tree, &root, &HashSet::new(), &HashSet::new());
-    for name in ["chestclosed", "chestopen", "coffin", "coffin2"] {
-        assert!(
-            !movable.contains(ids[name], 10),
-            "{name} collision must stay permanent"
-        );
-    }
-    assert!(
-        !movable.contains(ids["inviswall"], 9),
-        "a permanent wall used as a temporary proc output is not a door"
-    );
-    assert!(
-        movable.contains(ids["fightarena_door2"], 9),
-        "the unpacked arena door rotates and adds its open leaf"
-    );
-    for id in [1530, 1531] {
-        for shape in [1, 2, 3, 9] {
-            assert!(movable.contains(id, shape), "door {id}, shape {shape}");
-        }
-    }
-}

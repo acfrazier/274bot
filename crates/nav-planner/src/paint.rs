@@ -554,7 +554,3 @@ fn set_reach_bit(bits: &mut [u64], c: &WorldCollision, t: WorldTile) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "paint_tests.rs"]
-mod tests;

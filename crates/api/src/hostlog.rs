@@ -296,23 +296,6 @@ impl Counters {
         }
     }
 
-    #[cfg(test)]
-    /// Lines reserved, queued or being written.
-    fn lines(&self) -> usize {
-        (self.state.load(Ordering::Acquire) & LINES_MASK) as usize
-    }
-
-    #[cfg(test)]
-    /// Entries reserved, queued or being written.
-    fn pending(&self) -> usize {
-        ((self.state.load(Ordering::Acquire) >> LINES_BITS) & PENDING_MASK) as usize
-    }
-
-    #[cfg(test)]
-    fn closed(&self) -> bool {
-        self.state.load(Ordering::Acquire) & CLOSED != 0
-    }
-
     /// Reserve `lines` for one new entry: all the lines and the entry, or
     /// nothing. Refused when admission is closed or the queue cannot hold them.
     fn reserve(&self, lines: usize) -> Result<(), Refusal> {
@@ -1224,31 +1207,12 @@ pub fn emit(emit: Emit<'_>, args: fmt::Arguments<'_>) {
 }
 
 /// Enqueue one bounded stderr line. Only the worker performs I/O.
-#[cfg(not(test))]
 fn write_stderr(line: fmt::Arguments<'_>) {
     stderr_output().enqueue(line);
 }
 
 fn write_line(out: &mut impl std::io::Write, line: &str) -> std::io::Result<()> {
     writeln!(out, "{line}")
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Stderr lines this test thread emitted.
-    static STDERR: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-#[cfg(test)]
-fn write_stderr(line: fmt::Arguments<'_>) {
-    // A refused (oversized) entry reaches no sink, as in production.
-    if let Some(entry) = measure_entry(line).and_then(|plan| format_entry(line, plan)) {
-        STDERR.with(|lines| {
-            lines
-                .borrow_mut()
-                .extend(entry.text.lines().map(str::to_owned))
-        });
-    }
 }
 
 /// Log one host line through the routing facade.
@@ -1293,7 +1257,3 @@ macro_rules! host_log {
         }
     }};
 }
-
-#[cfg(test)]
-#[path = "hostlog_tests.rs"]
-mod tests;

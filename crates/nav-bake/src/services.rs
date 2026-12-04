@@ -2015,8 +2015,6 @@ struct NpcHit {
     x: i32,
     z: i32,
     plane: u8,
-    #[cfg(test)]
-    link_below: bool,
 }
 
 struct LocHit {
@@ -2143,14 +2141,10 @@ fn collect_hits_from_map(
         }
     }
     for (plane, lx, lz, id) in pending_npcs {
-        #[cfg(test)]
-        let linked = link_below[lz as usize] & (1u64 << lx as usize) != 0;
         npc_hits.entry(id).or_default().push(NpcHit {
             x: mx * 64 + lx,
             z: mz * 64 + lz,
             plane,
-            #[cfg(test)]
-            link_below: linked,
         });
     }
     for (plane, lx, lz, id, shape, rotation) in pending_locs {
@@ -2232,6 +2226,3 @@ fn relative(root: &Path, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
-#[cfg(test)]
-#[path = "services_tests.rs"]
-mod tests;

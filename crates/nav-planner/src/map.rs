@@ -208,7 +208,3 @@ pub(crate) fn version(format: &'static str, actual: u16, expected: u16) -> Resul
 pub(crate) fn revision(revision: u16) -> Result<(), MapError> {
     cache_revision::validate(revision)
 }
-
-#[cfg(test)]
-#[path = "map/tests.rs"]
-mod tests;

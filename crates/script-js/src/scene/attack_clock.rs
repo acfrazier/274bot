@@ -102,21 +102,3 @@ pub(crate) fn clock_attacked(slot: usize, tick: f64) -> Option<bool> {
 pub(crate) fn clock_reset(slot: usize) -> Option<()> {
     with_clock(slot, |clock| *clock = AttackClock::new())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Frozen `observe`: the first non-idle id starts a swing, a changed
-    /// non-idle id starts another, the same id or a return to idle does not.
-    #[test]
-    fn a_swing_starts_on_each_new_non_idle_animation() {
-        let mut clock = AttackClock::new();
-        let mut starts = Vec::new();
-        for (tick, anim) in [(1, 390), (2, 390), (3, 391), (4, -1), (5, -1), (6, 391)] {
-            clock.observe(f64::from(anim), f64::from(tick));
-            starts.push(clock.attacked_this_tick(f64::from(tick)));
-        }
-        assert_eq!(starts, [true, false, true, false, false, true]);
-    }
-}

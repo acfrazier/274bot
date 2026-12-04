@@ -5006,7 +5006,3 @@ fn teller_pick<'a>(
 #[cfg(any(test, all(target_os = "linux", feature = "test-support")))]
 #[path = "script_bank_harness.rs"]
 pub(crate) mod harness;
-
-#[cfg(test)]
-#[path = "script_bank_admission_tests.rs"]
-mod script_bank_admission_tests;

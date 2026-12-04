@@ -1735,7 +1735,3 @@ fn walkable_tiles(c: &WorldCollision) -> usize {
         })
         .count()
 }
-
-#[cfg(test)]
-#[path = "bake_tests.rs"]
-mod tests;

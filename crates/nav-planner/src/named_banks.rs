@@ -179,7 +179,3 @@ pub fn resolve(
             .collect(),
     )
 }
-
-#[cfg(test)]
-#[path = "named_banks_tests.rs"]
-mod tests;

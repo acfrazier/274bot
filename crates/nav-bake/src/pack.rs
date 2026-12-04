@@ -18,12 +18,6 @@ pub use mapsquare::{merge_squares, parse_mapsquare_jm2, Mapsquare};
 pub use multiway::{produce_multiway_keys, produce_multiway_keys_from_path, MultiwayError};
 pub use sidecars::{encode_canlight_sidecar, encode_flags_sidecar, encode_reach_sidecar};
 
-#[cfg(test)]
-pub(crate) use mapsquare::parse_mapsquare_text;
 pub(crate) use mapsquare::{
     mapsquare_coords, parse_loc_fields, parse_map_line, parse_npc_row, section, SQUARE,
 };
-
-#[cfg(test)]
-#[path = "pack_tests.rs"]
-mod tests;

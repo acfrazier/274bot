@@ -14,8 +14,6 @@ mod script_nav;
 pub(crate) use script_nav::pump_route_work;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_nav::PostedWalkOutcome;
-#[cfg(test)]
-pub(super) use script_nav::ScriptRouteRequest;
 pub(super) use script_nav::{
     blocked_zone_detail, hold_script_nav, reset_script_nav, zone_witness_items, NavBot,
     ScriptRouteExclusions, ScriptWalkArm,
@@ -82,8 +80,6 @@ pub(super) use script_interact::{
     dispatch_script_interact_cached_scoped, dispatch_script_interact_outcome, BankDepositDispatch,
     InteractContext, OrderedDispatchContext,
 };
-#[cfg(test)]
-pub(super) use script_interact::{dispatch_script_interact_cached, CachedSlot};
 #[path = "script_paint.rs"]
 mod script_paint;
 pub(super) use script_paint::{
@@ -93,14 +89,6 @@ pub(super) use script_paint::{
 
 #[path = "route_inspect.rs"]
 mod route_inspect;
-
-#[cfg(test)]
-pub(super) fn poll_inspection_for_test(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    route_inspect::poll_inspection(navs, name);
-}
 
 #[path = "script_observe.rs"]
 mod script_observe;
@@ -118,8 +106,6 @@ pub(super) use script_observe::{
 };
 #[cfg(feature = "js")]
 pub(super) use script_observe::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
-#[cfg(test)]
-pub(super) use script_observe::{script_observe_cached, CachedObserve};
 /// Per-uid script cell on the wall. Encode/post/drain take the slot lock
 /// only — the wall map lock is held briefly for lookup/insert.
 pub(super) type ScriptSlot = Arc<Mutex<SlotScript>>;
@@ -193,68 +179,6 @@ pub(super) fn js_start_card(
         checked,
         siblings: Arc::from(siblings),
     })
-}
-
-/// A test Start's raw origin through the common preparation. `shape` is the
-/// shape the test expects; a native origin without a manifest is refused.
-#[cfg(all(test, feature = "js"))]
-pub(super) fn prepared_test_start_card(
-    source: &str,
-    shape: script_js::LoadShape,
-    siblings: Vec<(String, String)>,
-) -> Result<Arc<script_js::surface::JsStartCard>, String> {
-    let prepared = script_js::prepare_raw_origin_for_test("bot.js", source, &siblings)
-        .map_err(|refusal| refusal.to_string())?;
-    if prepared.checked.shape() != shape {
-        return Err(format!(
-            "origin prepared as {:?}, the test expects {shape:?}",
-            prepared.checked.shape()
-        ));
-    }
-    Ok(js_start_card(
-        "test card",
-        prepared.js,
-        prepared.checked,
-        siblings,
-    ))
-}
-
-#[cfg(all(test, feature = "js"))]
-pub(super) fn js_surface_start(
-    card: Arc<script_js::surface::JsStartCard>,
-    settings_bag: Option<Arc<script::native::SettingsBag>>,
-    game_data: Option<Arc<api::game_data::SelectedGameData>>,
-    named_banks: Arc<api::named_banks::NamedBankFacts>,
-    loadouts: Arc<[api::loadout::Loadout]>,
-) -> script::surface::SurfaceStart {
-    js_surface_start_with_wilderness_rules(
-        card,
-        settings_bag,
-        game_data,
-        named_banks,
-        loadouts,
-        script::surface::no_wilderness(),
-    )
-}
-
-#[cfg(all(test, feature = "js"))]
-pub(super) fn js_surface_start_with_wilderness_rules(
-    card: Arc<script_js::surface::JsStartCard>,
-    settings_bag: Option<Arc<script::native::SettingsBag>>,
-    game_data: Option<Arc<api::game_data::SelectedGameData>>,
-    named_banks: Arc<api::named_banks::NamedBankFacts>,
-    loadouts: Arc<[api::loadout::Loadout]>,
-    wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
-) -> script::surface::SurfaceStart {
-    let card: Arc<dyn script::surface::SurfaceCard> = card;
-    script::surface::SurfaceStart {
-        card,
-        settings_bag,
-        game_data,
-        named_banks,
-        loadouts,
-        wilderness_rules,
-    }
 }
 
 #[cfg(feature = "js")]
@@ -349,93 +273,6 @@ fn log_start_outcome(name: &str, outcome: &script::StartOutcome, state: script::
         script::StartOutcome::Cancelled => {
             host_log!(stderr; Category::ScriptLifecycle, Level::Warn, slot = name, "start cancelled");
         }
-    }
-}
-
-/// Test-only Start that waits (bounded) for the isolate to settle through
-/// the public observe path. Start returns before V8 setup; fixtures that
-/// drive observes against a live script start from Ready, and a setup
-/// failure comes back as the `Err` Start used to return.
-#[cfg(all(test, feature = "js"))]
-pub(super) trait SettledStart {
-    #[cfg(all(test, feature = "js", feature = "memory-profile"))]
-    fn start_load_settled(
-        &mut self,
-        source: String,
-        shape: script_js::LoadShape,
-        siblings: Vec<(String, String)>,
-    ) -> Result<(), String>;
-    fn start_load_with_loadouts_settled(
-        &mut self,
-        source: String,
-        shape: script_js::LoadShape,
-        siblings: Vec<(String, String)>,
-        loadouts: &[api::loadout::Loadout],
-    ) -> Result<(), String>;
-}
-
-#[cfg(all(test, feature = "js"))]
-fn settle_start(slot: &mut SlotScript) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match slot.poll_start() {
-            script::StartPoll::Settled(script::StartOutcome::Ready) => return Ok(()),
-            script::StartPoll::Settled(script::StartOutcome::Failed(e)) => return Err(e),
-            script::StartPoll::Settled(script::StartOutcome::Rejected(e)) => {
-                return Err(e.to_string())
-            }
-            script::StartPoll::Settled(script::StartOutcome::Cancelled) => {
-                return Err("start cancelled".into())
-            }
-            script::StartPoll::NotOwed => panic!("no Start is pending"),
-            script::StartPoll::Pending if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(2))
-            }
-            script::StartPoll::Pending => panic!("script setup did not settle: {:?}", slot.state()),
-        }
-    }
-}
-
-#[cfg(all(test, feature = "js"))]
-impl SettledStart for SlotScript {
-    #[cfg(all(test, feature = "js", feature = "memory-profile"))]
-    fn start_load_settled(
-        &mut self,
-        source: String,
-        shape: script_js::LoadShape,
-        siblings: Vec<(String, String)>,
-    ) -> Result<(), String> {
-        bind_js_surface_factory(self);
-        let start = js_surface_start(
-            prepared_test_start_card(&source, shape, siblings)?,
-            None,
-            None,
-            Arc::new(api::named_banks::NamedBankFacts::default()),
-            Arc::from(Vec::<api::loadout::Loadout>::new()),
-        );
-        self.start_surface(start)
-            .map_err(|error| error.to_string())?;
-        settle_start(self)
-    }
-
-    fn start_load_with_loadouts_settled(
-        &mut self,
-        source: String,
-        shape: script_js::LoadShape,
-        siblings: Vec<(String, String)>,
-        loadouts: &[api::loadout::Loadout],
-    ) -> Result<(), String> {
-        bind_js_surface_factory(self);
-        let start = js_surface_start(
-            prepared_test_start_card(&source, shape, siblings)?,
-            None,
-            None,
-            Arc::new(api::named_banks::NamedBankFacts::default()),
-            Arc::from(loadouts.to_vec()),
-        );
-        self.start_surface(start)
-            .map_err(|error| error.to_string())?;
-        settle_start(self)
     }
 }
 

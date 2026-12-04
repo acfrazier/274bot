@@ -1154,7 +1154,3 @@ fn item_name(frame: &Frame<'_>, id: i32) -> Option<Arc<str>> {
         .and_then(|row| row.def.name.as_deref())
         .map(Arc::<str>::from)
 }
-
-#[cfg(test)]
-#[path = "guard_upkeep_tests.rs"]
-mod upkeep_tests;

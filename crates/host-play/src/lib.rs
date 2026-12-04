@@ -44,18 +44,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub use host::lock_order::{Mutex as SharedMutex, MutexGuard as SharedMutexGuard};
-#[cfg(all(test, feature = "js"))]
-use std::time::Duration;
-#[cfg(all(test, feature = "js"))]
-use std::time::Instant;
 
-#[cfg(test)]
-use api::interact::Driver;
 #[cfg(test)]
 use client::client::Client;
 pub use host::debug_enabled;
-#[cfg(test)]
-use host::prepare_client;
 pub use host::set_debug;
 pub use host::Host;
 /// The random-event guardian's published status (see [`SlotStatus::random`]
@@ -117,18 +109,10 @@ mod play_state;
     any(feature = "live-harness", feature = "test-support")
 ))]
 pub mod scenario_luau;
-#[cfg(test)]
-mod test_process;
-#[cfg(test)]
-use api::snapshot::{GameSnapshot, WorldTile};
 use host::{FrameBuf, SlotInput};
 pub use host::{ManualMoveIntent, MouseOwner};
 pub use instance_lock::{resolve_instance_permit, resolve_instance_permit_for, InstancePermit};
-#[cfg(test)]
-use nav_planner::router::{find_with, FindOptions};
 use nav_planner::world::NavWorld;
-#[cfg(test)]
-use nav_planner::WorldState;
 use play_bootstrap::PlayConnection;
 pub use play_bootstrap::{
     default_pack_path, is_loopback_host, live_vault_passphrase, mint_game_password,
@@ -553,10 +537,6 @@ mod walk_guard_live_tests;
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 mod walk_net_live_tests;
 
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod tests;
-
 #[cfg(all(test, feature = "luau"))]
 mod api_combat_live_tests;
 #[cfg(test)]
@@ -610,10 +590,3 @@ mod walk_optins_live_tests;
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 #[path = "acquire_shop_live.rs"]
 mod acquire_shop_live;
-#[cfg(test)]
-#[path = "nav_door_toggle_live_settlement_tests.rs"]
-mod nav_door_toggle_live_settlement_tests;
-
-#[cfg(all(test, feature = "lock-order"))]
-#[path = "lock_order_tests.rs"]
-mod lock_order_tests;

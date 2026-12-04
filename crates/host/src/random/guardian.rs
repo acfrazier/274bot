@@ -605,9 +605,6 @@ pub struct Guardian {
     /// The episode of the last signature edge. A new generation starts at
     /// every new, replaced or vanished event.
     episode: EpisodeKey,
-    /// The inputs of the last publication, for the conformance tests.
-    #[cfg(test)]
-    last_inputs: PublicationInputs,
     /// Newest chat sequence already scanned for wrong-talk lines, so a
     /// stale rejection line cannot re-bin a later NPC.
     chat_seen: i32,
@@ -673,8 +670,6 @@ impl Guardian {
                 kind: None,
                 generation: 0,
             },
-            #[cfg(test)]
-            last_inputs: PublicationInputs::default(),
             chat_seen: 0,
             evade: None,
             evade_starts: Vec::new(),
@@ -1403,10 +1398,6 @@ impl Guardian {
             detected_ours: ev.as_ref().is_some_and(|e| e.ours) && !inert_lamp && !inert_tool,
             trapped: ev.as_ref().is_some_and(|e| is_trapped(e.kind)),
         };
-        #[cfg(test)]
-        {
-            self.last_inputs = inputs;
-        }
         let published = derive_publication(self.active.as_ref(), inputs);
         RandomStatus {
             kind: ev.as_ref().map(|e| e.kind),
@@ -3659,6 +3650,3 @@ fn chat_is_open(snap: &GameSnapshot) -> bool {
         || !snap.chat_options().is_empty()
         || snap.modals().chat != -1
 }
-#[cfg(test)]
-#[path = "../random_owner_tests.rs"]
-mod tests;

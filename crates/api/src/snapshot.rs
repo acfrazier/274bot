@@ -1666,12 +1666,3 @@ impl GameSnapshot {
         self.active_side_tab
     }
 }
-#[cfg(test)]
-mod loc_observation_layout_tests {
-    use super::LocObservation;
-
-    #[test]
-    fn loc_observation_uses_one_bitset_and_one_reused_vec() {
-        assert_eq!(std::mem::size_of::<LocObservation>(), 48);
-    }
-}

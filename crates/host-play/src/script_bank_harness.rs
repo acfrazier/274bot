@@ -1,10 +1,14 @@
 //! Shared native Select input construction and isolated CPU replay.
 //!
 //! The integration target uses this code without the lib-test counting allocator.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 use super::*;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 use api::named_banks::NamedBank;
 
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(super) struct HeldDriver;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 impl Driver for HeldDriver {
     fn set_menu(&mut self, _: i32, _: i32, _: i32, _: i32, _: i32) {
         panic!("held bank walk sent a menu action");
@@ -51,6 +55,7 @@ impl Driver for HeldDriver {
         panic!("held bank walk attempted login");
     }
 }
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(super) fn native_pick_action(
     banks: Vec<NamedBank>,
     from: WorldTile,
@@ -66,6 +71,7 @@ pub(super) fn native_pick_action(
     )
 }
 
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(super) fn native_pick_action_with_selected_data(
     banks: Vec<NamedBank>,
     from: WorldTile,

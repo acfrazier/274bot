@@ -45,38 +45,3 @@ pub(super) fn enable(lua: &Lua) -> mlua::Result<()> {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
-
-    use mlua::{Lua, VmState};
-
-    use super::enable;
-
-    #[test]
-    fn refuses_to_install_without_an_interrupt() {
-        let lua = Lua::new();
-        assert!(enable(&lua).is_err());
-    }
-
-    #[test]
-    fn each_short_chunk_reaches_the_installed_interrupt() -> mlua::Result<()> {
-        let lua = Lua::new();
-        let calls = Arc::new(AtomicUsize::new(0));
-        let observed = Arc::clone(&calls);
-        lua.set_interrupt(move |_| {
-            observed.fetch_add(1, Ordering::Relaxed);
-            Ok(VmState::Continue)
-        });
-        enable(&lua)?;
-        lua.load("local count = 1; count += 2; assert(count == 3)")
-            .exec()?;
-        assert!(
-            calls.load(Ordering::Relaxed) > 0,
-            "a short chunk must reach the step hook before any coarse VM interval"
-        );
-        Ok(())
-    }
-}

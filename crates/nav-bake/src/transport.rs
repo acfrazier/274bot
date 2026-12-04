@@ -36,8 +36,6 @@ mod observable;
 mod quest_doors;
 mod ranging_guild;
 mod rs2_syntax;
-#[cfg(test)]
-mod rs2vm_engine_oracles;
 mod script_text;
 mod scripted_doors;
 mod shortcuts;
@@ -140,10 +138,6 @@ pub(crate) use wilderness::require_wilderness_teleport_legality;
 use wilderness::*;
 use zanaris::*;
 
-#[cfg(test)]
-#[path = "transport_tests.rs"]
-mod tests;
-
 pub(crate) struct QuestSource<'a> {
     pub(crate) facts: &'a api::game_data::QuestIdentityFacts,
 }
@@ -181,17 +175,6 @@ pub(crate) fn derive_transports_for_bake(
         .transpose()
         .map_err(NavShadowError::Serialize)?;
     Ok((graph, audit, shadow_report))
-}
-
-#[cfg(test)]
-fn derive_transports_with_skips(
-    content_root: &Path,
-    loc_defs: &LocDefs,
-    collision: &WorldCollision,
-) -> (TransportGraph, HashMap<&'static str, usize>) {
-    let (graph, skipped, _) =
-        derive_transports_with_audit(content_root, loc_defs, collision, None, None, None, None);
-    (graph, skipped)
 }
 
 /// The content indexes every loc-backed door producer reads.

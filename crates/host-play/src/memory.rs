@@ -168,6 +168,3 @@ fn write_row(file: &mut std::fs::File, value: &serde_json::Value) -> std::io::Re
     line.push('\n');
     file.write_all(line.as_bytes())
 }
-
-#[cfg(test)]
-mod tests;

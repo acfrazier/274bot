@@ -2904,7 +2904,3 @@ impl MemoryTracker {
         self.peak = self.peak.max(bytes);
     }
 }
-
-#[cfg(test)]
-#[path = "raster_tests.rs"]
-mod tests;

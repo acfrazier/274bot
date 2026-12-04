@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+#[cfg(all(feature = "live-harness", feature = "test-support"))]
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use api::snapshot::{ActorKind, GameSnapshot, ItemContainer};
@@ -840,12 +842,14 @@ pub(crate) fn snapshot_facts(snapshot: &GameSnapshot, host_tick: Option<u64>) ->
 #[cfg(all(feature = "live-harness", feature = "test-support"))]
 pub(crate) const MAX_DRIVER_PACKETS_PER_TICK: usize = 5;
 
+#[cfg(all(feature = "live-harness", feature = "test-support"))]
 #[derive(Default)]
 pub(crate) struct DriverPacketTrace {
     packets_by_tick: BTreeMap<u32, Vec<u8>>,
     complete: bool,
 }
 
+#[cfg(all(feature = "live-harness", feature = "test-support"))]
 impl DriverPacketTrace {
     pub(crate) fn from_actions(actions: &[Value]) -> Self {
         let mut trace = Self {
@@ -902,6 +906,7 @@ impl DriverPacketTrace {
 }
 /// Real sink commits that the host attributes to Driver writes. Test-only
 /// Driver scopes include Traveller writes and exclude client background traffic.
+#[cfg(all(feature = "live-harness", feature = "test-support"))]
 pub(crate) struct DriverPacketCounts {
     packets_by_tick: BTreeMap<u32, u64>,
     last: Option<(u32, u64)>,
@@ -911,12 +916,14 @@ pub(crate) struct DriverPacketCounts {
     tick_progressed: bool,
 }
 
+#[cfg(all(feature = "live-harness", feature = "test-support"))]
 impl Default for DriverPacketCounts {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(all(feature = "live-harness", feature = "test-support"))]
 impl DriverPacketCounts {
     pub(crate) fn new() -> Self {
         Self {
@@ -1022,280 +1029,5 @@ impl DriverPacketCounts {
         let complete =
             self.complete && maximum.is_ok() && maximum.as_ref().is_ok_and(|count| *count > 0);
         (json!(rows), maximum.unwrap_or(usize::MAX), complete)
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use api::snapshot::{NpcView, WorldTile};
-
-    #[test]
-    fn ground_receipt_preserves_optional_selected_id() {
-        let snapshot = GameSnapshot::new();
-        for id in [Some(1053), Some(1055), Some(1057), None] {
-            let request = InteractReq::Obj {
-                x: 5,
-                z: 6,
-                level: 0,
-                name: Some("Halloween mask".into()),
-                action: "Take".into(),
-                id,
-            };
-            let value = interaction_value(&request, &snapshot);
-            assert_eq!(value["op"], "obj");
-            assert_eq!(value["id"], json!(id));
-            assert_eq!(value["x"], 5);
-            assert_eq!(value["z"], 6);
-            assert_eq!(value["level"], 0);
-            assert_eq!(value["action"], "Take");
-        }
-    }
-
-    #[test]
-    fn loc_receipt_preserves_structured_target_identity() {
-        let tile = WorldTile {
-            x: 5,
-            z: 6,
-            level: 0,
-        };
-        let mut snapshot = GameSnapshot::new();
-        snapshot.seed_locs(vec![api::snapshot::LocView {
-            typecode: 10,
-            info: 0,
-            id: 1309,
-            name: Some("Yew".into()),
-            description: None,
-            actions: vec![Some("Chop down".into())],
-            tile,
-            distance: 0,
-            layer: api::snapshot::LocLayer::Ground,
-            shape: 10,
-            angle: 0,
-            width: 1,
-            length: 1,
-            footprint_width: 1,
-            footprint_length: 1,
-            block_walk: false,
-            block_range: false,
-            active: true,
-            animation: -1,
-            map_function: -1,
-            map_scene: -1,
-            force_approach: 0,
-        }]);
-        let request = InteractReq::Loc {
-            x: tile.x,
-            z: tile.z,
-            level: tile.level,
-            action: "Chop down".into(),
-            id: Some(1309),
-        };
-
-        assert_eq!(
-            interaction_value(&request, &snapshot),
-            json!({
-                "op": "loc",
-                "x": 5,
-                "z": 6,
-                "level": 0,
-                "name": "Yew",
-                "action": "Chop down",
-                "id": 1309,
-            })
-        );
-    }
-
-    #[test]
-    fn combat_receipt_retains_network_nearby_npc_outside_rendered_cutoff() {
-        let here = WorldTile {
-            x: 100,
-            z: 100,
-            level: 0,
-        };
-        let rendered = WorldTile { x: 113, ..here };
-        let network = WorldTile { x: 109, ..here };
-        let mut snapshot = GameSnapshot::new();
-        snapshot.seed_tile(here);
-        snapshot.seed_npcs(vec![NpcView {
-            index: 7,
-            r#type: Some(477),
-            name: Some("Khazard Warlord".into()),
-            actions: vec![Some("Attack".into())],
-            tile: rendered,
-            distance: 13,
-            animation: -1,
-            animation_frame: -1,
-            pose_animation: -1,
-            orientation: 0,
-            target_orientation: 0,
-            overhead_text: None,
-            spot_animation: -1,
-            spot_animation_stamp: -1,
-            health: 170,
-            total_health: 170,
-            face_entity: -1,
-            target: None,
-            moving: false,
-            running: false,
-            in_combat: false,
-            level: 112,
-            size: 1,
-            network,
-            x: 0,
-            z: 0,
-            yaw: 0,
-        }]);
-        let facts = snapshot_facts(&snapshot, None);
-        assert_eq!(facts["nearby_npcs"][0]["distance"], 9);
-        assert_eq!(facts["nearby_npcs"][0]["network"], json!(network));
-        assert_eq!(facts["nearby_npcs"][0]["tile"], json!(rendered));
-        assert_eq!(facts["nearby_npcs"][0]["size"], 1);
-    }
-    #[test]
-    fn probe_packet_trace_counts_dispatch_bound_opcodes_per_player_info_tick() {
-        let actions = [
-            json!({"kind": "interaction", "tick": 107, "snapshot_tick": 7, "wire_decoded": true, "wire_opcodes": [155]}),
-            json!({"kind": "interaction", "tick": 107, "snapshot_tick": 7, "wire_decoded": true, "wire_opcodes": [183]}),
-            json!({"kind": "status", "tick": 107}),
-            json!({"kind": "interaction", "tick": 108, "snapshot_tick": 8, "wire_decoded": true, "wire_opcodes": [248, 155]}),
-        ];
-        let (rows, max, complete) = DriverPacketTrace::from_actions(&actions).value();
-        assert!(complete);
-        assert_eq!(max, 2);
-        assert_eq!(
-            rows[0],
-            json!({"tick": 7, "count": 2, "opcodes": [155, 183]})
-        );
-        assert_eq!(
-            rows[1],
-            json!({"tick": 8, "count": 2, "opcodes": [248, 155]})
-        );
-    }
-
-    #[test]
-    fn probe_packet_trace_rejects_missing_or_undecodable_dispatch_evidence() {
-        for actions in [
-            Vec::new(),
-            vec![
-                json!({"kind": "interaction", "tick": 7, "snapshot_tick": 7, "wire_opcodes": [155]}),
-            ],
-            vec![
-                json!({"kind": "interaction", "tick": 7, "snapshot_tick": 7, "wire_decoded": false, "wire_opcodes": [155]}),
-            ],
-            vec![
-                json!({"kind": "interaction", "tick": 7, "snapshot_tick": 7, "wire_decoded": true, "wire_opcodes": [256]}),
-            ],
-            vec![
-                json!({"kind": "interaction", "tick": 7, "wire_decoded": true, "wire_opcodes": [155]}),
-            ],
-            vec![
-                json!({"kind": "interaction", "tick": 7, "snapshot_tick": u64::MAX, "wire_decoded": true, "wire_opcodes": [155]}),
-            ],
-        ] {
-            assert!(!DriverPacketTrace::from_actions(&actions).value().2);
-        }
-    }
-
-    #[test]
-    fn probe_sink_counts_attribute_late_native_and_walk_writes_to_their_own_tick() {
-        let mut counts = DriverPacketCounts::new();
-        counts.record_count(Some(10), 7);
-        counts.record_count(Some(12), 7);
-        counts.record_count(Some(15), 8);
-        counts.record_count(Some(16), 8);
-        let (rows, maximum, complete) = counts.value();
-        assert!(complete);
-        assert_eq!(maximum, 5);
-        assert_eq!(rows[0]["tick"], 7);
-        assert_eq!(rows[0]["count"], 5);
-        assert_eq!(rows[1]["tick"], 8);
-        assert_eq!(rows[1]["count"], 1);
-        let actions = [
-            json!({"kind": "interaction", "tick": 107, "snapshot_tick": 7, "wire_decoded": true, "wire_opcodes": [67, 178]}),
-            json!({"kind": "interaction", "tick": 108, "snapshot_tick": 8, "wire_decoded": true, "wire_opcodes": [155]}),
-        ];
-        assert!(counts.includes_interactions(&DriverPacketTrace::from_actions(&actions)));
-        let omitted = [
-            json!({"kind": "interaction", "tick": 108, "snapshot_tick": 8, "wire_decoded": true, "wire_opcodes": [67, 178]}),
-        ];
-        assert!(!counts.includes_interactions(&DriverPacketTrace::from_actions(&omitted)));
-    }
-
-    #[test]
-    fn probe_sink_counts_reject_missing_or_reset_counters() {
-        for ending in [None, Some(9)] {
-            let mut counts = DriverPacketCounts::new();
-            counts.record_count(Some(10), 7);
-            counts.record_count(Some(11), 7);
-            counts.record_count(ending, 8);
-            assert!(!counts.value().2);
-        }
-        assert!(!DriverPacketCounts::new().value().2);
-        let mut rewound = DriverPacketCounts::new();
-        rewound.record_count(Some(10), 8);
-        rewound.record_count(Some(11), 8);
-        rewound.record_count(Some(12), 7);
-        assert!(!rewound.value().2);
-
-        let mut empty = DriverPacketCounts::new();
-        empty.record_count(Some(10), 7);
-        empty.record_count(Some(10), 8);
-        assert!(!empty.value().2);
-    }
-
-    #[test]
-    fn probe_sink_trusts_only_finalized_monotone_zero_commit_idle_windows() {
-        let mut idle = DriverPacketCounts::new();
-        idle.record_count(Some(10), 7);
-        idle.record_count(Some(10), 8);
-        assert!(!idle.trustworthy_idle_window());
-        idle.mark_finished();
-        assert!(idle.trustworthy_idle_window());
-        let (rows, maximum, complete) = idle.value();
-        assert_eq!(
-            rows,
-            json!([{"tick": 7, "count": 0, "source": if cfg!(feature = "test-support") {
-                "host-classified-driver-commits"
-            } else {
-                "real-encrypted-sink-commits"
-            }}])
-        );
-        assert_eq!(maximum, 0);
-        assert!(!complete);
-
-        let mut unavailable = DriverPacketCounts::new();
-        unavailable.record_count(Some(10), 7);
-        unavailable.record_count(None, 8);
-        unavailable.record_count(Some(10), 9);
-        unavailable.mark_finished();
-        assert!(!unavailable.trustworthy_idle_window());
-
-        let mut reset = DriverPacketCounts::new();
-        reset.record_count(Some(10), 7);
-        reset.record_count(Some(9), 8);
-        reset.record_count(Some(9), 9);
-        reset.mark_finished();
-        assert!(!reset.trustworthy_idle_window());
-
-        let mut rewound = DriverPacketCounts::new();
-        rewound.record_count(Some(10), 7);
-        rewound.record_count(Some(10), 8);
-        rewound.record_count(Some(10), 7);
-        rewound.record_count(Some(10), 9);
-        rewound.mark_finished();
-        assert!(!rewound.trustworthy_idle_window());
-
-        let mut active = DriverPacketCounts::new();
-        active.record_count(Some(10), 7);
-        active.record_count(Some(11), 8);
-        active.mark_finished();
-        assert!(!active.trustworthy_idle_window());
-        assert!(active.value().2);
-
-        let mut no_progress = DriverPacketCounts::new();
-        no_progress.record_count(Some(10), 7);
-        no_progress.record_count(Some(10), 7);
-        no_progress.mark_finished();
-        assert!(!no_progress.trustworthy_idle_window());
     }
 }

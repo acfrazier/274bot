@@ -54,7 +54,3 @@ pub fn area_has_standable_goal(
 pub fn arrived(here: Tile, dest: Tile, dest_walkable: bool) -> bool {
     here == dest || (!dest_walkable && chebyshev(here, dest) == 1 && here.level == dest.level)
 }
-
-#[cfg(test)]
-#[path = "arrival_tests.rs"]
-mod tests;

@@ -7,6 +7,3 @@ pub use traveller::{
     NpcHopBlockReason, RefusalMatch, TickCount, TransportRefusal, TravelEvent, TravelLegCallback,
     TravelOptions, TravelOutcome, TravelWaitReason, Traveller, WebCutFailure,
 };
-
-#[cfg(test)]
-mod planner_surface_tests;

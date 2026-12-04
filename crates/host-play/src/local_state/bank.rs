@@ -125,21 +125,6 @@ impl LocalStateService {
         .map(|result| result.map(|(lease, exists)| exists.then_some(lease)))
     }
 
-    #[cfg(test)]
-    pub(crate) fn wait_bank_hydration_for_test(
-        &self,
-        hydration: &BankHydration,
-        timeout: std::time::Duration,
-    ) -> bool {
-        self.finish_readback_key(
-            &hydration.binding.identity,
-            &hydration.binding.key,
-            hydration.ticket,
-            Some(Instant::now() + timeout),
-        )
-        .is_some()
-    }
-
     /// Called under the bank memory's write guard, at observation rather
     /// than at save. Relog and retry keep this stamp with the same rows.
     pub(crate) fn stamp_bank_observation(&self, binding: &BankHintBinding) -> u64 {

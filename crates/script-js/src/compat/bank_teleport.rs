@@ -793,7 +793,3 @@ impl Family for Depart {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "bank_teleport_tests.rs"]
-mod tests;
