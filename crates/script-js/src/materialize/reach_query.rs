@@ -210,6 +210,8 @@ fn run_reach<'s>(
         "probeable" => v1_probeable(scope, args.get(1)),
         "canStep" => v1_can_step(scope, args.get(1), args.get(2)),
         "canReach" => v1_can_reach(scope, args.get(1), args.get(2)),
+        "routeProbe" => v1_route_probe(scope, args.get(1), args.get(2)),
+        "arrivalProbe" => v1_arrival_probe(scope),
         "v2-walkable" => v2_walkable(scope, args.get(1)),
         "v2-canStep" => v2_can_step(scope, args.get(1)),
         "v2-canReach" => v2_can_reach(scope, args.get(1)),
@@ -264,6 +266,119 @@ fn v1_can_reach<'s>(
         return bool_val(scope, false);
     };
     bool_val(scope, with_view(|view| view.can_reach(tile, &options)))
+}
+
+fn v1_route_probe<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    start: v8::Local<v8::Value>,
+    max_steps: v8::Local<v8::Value>,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    let mut data = v8::undefined(scope).into();
+    if let Some(start) = tile_or_none(scope, start)? {
+        let max_steps = to_number(scope, Some(max_steps)) as usize;
+        if let Some((bits, frame)) = with_view(|view| {
+            let bits = view.route_probe(start, max_steps);
+            (!bits.is_empty()).then_some((
+                bits,
+                [
+                    view.base_x,
+                    view.base_z,
+                    view.width,
+                    view.height,
+                    view.level,
+                ],
+            ))
+        }) {
+            let store = v8::ArrayBuffer::new_backing_store_from_vec(bits).make_shared();
+            let bits = v8::ArrayBuffer::with_backing_store(scope, &store);
+            let [x, z, width, height, level] = frame.map(|n| v8::Integer::new(scope, n).into());
+            data = v8::Array::new_with_elements(scope, &[bits.into(), x, z, width, height, level])
+                .into();
+        }
+    }
+    v8::Function::builder(route_predicate)
+        .data(data)
+        .length(1)
+        .build(scope)
+        .map(Into::into)
+        .ok_or_else(|| "route probe function".to_string())
+}
+
+fn route_predicate<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::FunctionCallbackArguments<'s>,
+    mut rv: v8::ReturnValue,
+) {
+    let Ok(tile) = tile_or_none(scope, args.get(0)) else {
+        return;
+    };
+    let matched = (|| {
+        let tile = tile?;
+        let data = v8::Local::<v8::Array>::try_from(args.data()).ok()?;
+        let bits = v8::Local::<v8::ArrayBuffer>::try_from(data.get_index(scope, 0)?).ok()?;
+        let read = |index| data.get_index(scope, index)?.int32_value(scope);
+        let (lx, lz) = (tile.x.checked_sub(read(1)?)?, tile.z.checked_sub(read(2)?)?);
+        let (width, height, level) = (read(3)?, read(4)?, read(5)?);
+        if tile.level != level || lx < 0 || lz < 0 || lx >= width || lz >= height {
+            return None;
+        }
+        let i = lx as usize * height as usize + lz as usize;
+        let store = bits.get_backing_store();
+        store
+            .get(i / 8)
+            .map(|word| word.get() & (1 << (i % 8)) != 0)
+    })();
+    rv.set(v8::Boolean::new(scope, matched.unwrap_or(false)).into());
+}
+
+const ARRIVAL_MAX_STEPS: u32 = 512;
+
+fn v1_arrival_probe<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    let result = v8::Object::new(scope);
+    for (operation, name) in ["canReach", "walkable", "canReachAdjacent", "probeable"]
+        .into_iter()
+        .enumerate()
+    {
+        let key = v8::String::new(scope, name).ok_or_else(|| "arrival probe key".to_string())?;
+        let mode = v8::Integer::new_from_unsigned(scope, operation as u32);
+        let check = v8::Function::builder(arrival_predicate)
+            .data(mode.into())
+            .length(1)
+            .build(scope)
+            .ok_or_else(|| "arrival probe function".to_string())?;
+        result
+            .create_data_property(scope, key.into(), check.into())
+            .ok_or_else(|| "arrival probe property".to_string())?;
+    }
+    Ok(result.into())
+}
+
+fn arrival_predicate<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::FunctionCallbackArguments<'s>,
+    mut rv: v8::ReturnValue,
+) {
+    let Ok(tile) = tile_or_none(scope, args.get(0)) else {
+        return;
+    };
+    let operation = args.data().uint32_value(scope);
+    let matched = tile.is_some_and(|tile| {
+        with_view(|view| match operation {
+            Some(0 | 2) => view.can_reach(
+                tile,
+                &SceneReachOptions {
+                    max_steps: Some(ARRIVAL_MAX_STEPS),
+                    adjacent_ok: operation == Some(2),
+                },
+            ),
+            Some(1) => view.walkable(tile),
+            Some(3) => view.probeable(tile),
+            _ => false,
+        })
+    });
+    rv.set(v8::Boolean::new(scope, matched).into());
 }
 
 /// `__rs2b0t_reach('arrived', dest, radius)`: [`arrived_at`] over JS

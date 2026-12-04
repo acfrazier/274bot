@@ -513,6 +513,18 @@ fn bank_op_immediate_outcome(family: &str, value: &Value) -> Result<Option<Outco
                 .then_some(false)
             }
         }
+        "deposit-x-id" => {
+            // Upstream `depositXById` returns true for `count <= 0` before it
+            // touches the bank (`Bank.ts:332-333`). Anything else needs an
+            // exact-id Deposit-X with a count-dialog answer, which no bank
+            // seat operation performs.
+            let count = bank_js_number(object.get("count").unwrap_or(&Value::Null));
+            if count <= 0.0 {
+                Some(true)
+            } else {
+                return Err("the bank seat has no exact-id deposit-X operation".into());
+            }
+        }
         _ => None,
     };
     Ok(outcome.map(|value| Outcome::Done(Value::Bool(value))))
@@ -707,6 +719,19 @@ fn parse_bank_start(
                 args.set_keep_names(bank_string_list(object.get("keep"), "keep")?);
                 args
             } else {
+                // Upstream `depositAllMatching(match, log, batchSize: 1 | 5 = 1)`
+                // (`Bank.ts:352-377`). The seat's deposit loop clicks one row
+                // per pass, which is the default batch; a 5-row batch is not
+                // a seat operation, so it is refused rather than run as 1.
+                match object.get("batch") {
+                    None | Some(Value::Null) => {}
+                    Some(batch) if batch.as_f64() == Some(1.0) => {}
+                    Some(batch) => {
+                        return Err(format!(
+                            "batchSize {batch}: the native deposit loop clicks one row per pass"
+                        ))
+                    }
+                }
                 Args::new(Op::DepositMatch)
             }
         }
@@ -1338,14 +1363,21 @@ const FAMILIES: &[Entry] = &[
     entry::<crate::compat::teleport::Teleport>(),
     entry::<crate::compat::prayer::Prayer>(),
     entry::<crate::compat::autocast::Autocast>(),
+    entry::<crate::compat::arm_autocast::ArmAutocastTask>(),
+    entry::<crate::compat::bank_magic::BankMagic>(),
     entry::<crate::compat::special::Special>(),
     entry::<crate::compat::modals::Modals>(),
     entry::<crate::compat::fire::LightFire>(),
+    entry::<crate::compat::fire::WaitForFireSpace>(),
+    entry::<crate::compat::eating::EatSelectedFood>(),
     entry::<crate::compat::fight_upkeep::BuryInFight>(),
     entry::<crate::compat::shop::Shop>(),
     entry::<crate::compat::cake_stall::CakeStall>(),
     entry::<crate::compat::production::ChatDialog>(),
+    entry::<crate::compat::ride_spinning_wheel::RideSpinningWheel>(),
+    entry::<crate::compat::flax_pocket::CarveFlaxPocket>(),
     entry::<crate::compat::reach::NpcDialog>(),
+    entry::<crate::compat::reach::SceneTarget>(),
     entry::<crate::compat::dialog::Dialog>(),
     entry::<crate::compat::trade::Trade>(),
     entry::<crate::compat::drive_partner_trade::PartnerTrade>(),
@@ -1371,8 +1403,11 @@ const FAMILIES: &[Entry] = &[
     entry::<crate::compat::quest_journal::QuestJournal>(),
     entry::<crate::compat::reach_entity::EntityOp>(),
     entry::<crate::compat::reach_entity::LocOp>(),
+    entry::<crate::compat::climb_ladder::ClimbLadder>(),
+    entry::<crate::compat::cross_teleport_door::CrossTeleportDoor>(),
     entry::<crate::compat::reach_entity::WalkHops>(),
     entry::<crate::compat::walk::WalkResilient>(),
+    entry::<crate::compat::tool_vendor_walk::ToolVendorWalk>(),
     entry::<crate::compat::walk::ProbeDest>(),
     entry::<crate::compat::walk::WalkOpening>(),
     entry::<crate::compat::walk::DirectWalk>(),
@@ -1381,6 +1416,10 @@ const FAMILIES: &[Entry] = &[
     entry::<crate::compat::anchor_return::ReturnToAnchor>(),
     entry::<crate::compat::bank_withdraw::WithdrawTo>(),
     entry::<crate::compat::bank_withdraw::CloseConfirm>(),
+    entry::<crate::compat::bank_teleport::Stock>(),
+    entry::<crate::compat::bank_teleport::Cast>(),
+    entry::<crate::compat::bank_teleport::Depart>(),
+    entry::<crate::compat::nearest_bank::OpenNearestBank>(),
     entry::<crate::compat::periodic_bank::PeriodicBank>(),
     entry::<crate::compat::death_recovery::DeathRecovery>(),
     #[cfg(test)]
@@ -3175,6 +3214,11 @@ fn settle_seat_result(host: &mut Host, id: RequestId, terminal_seq: u64, outcome
 
 pub(crate) fn set_execution(execution: Option<ExecutionId>) {
     HOST.with(|host| host.borrow_mut().execution = execution);
+}
+
+/// The handle the next machine start receives; handles only grow within an isolate.
+pub(crate) fn next_handle() -> Handle {
+    HOST.with(|host| host.borrow().next)
 }
 
 pub(crate) fn has_pending_seat_batch() -> bool {

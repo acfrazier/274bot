@@ -19,6 +19,10 @@ export function facingPlayer(faceEntity) {
     return globalThis.__rs2b0t_facing_player(Number(faceEntity));
 }
 
+export function waitForPlayerTile(timeoutMs = 0) {
+    return Execution.delayUntil(globalThis.__rs2b0t_player_tile_ready, timeoutMs);
+}
+
 const clientFacts = (kind, method, ...args) =>
     globalThis.__rs2b0t_selected_facts(kind, method, ...args);
 

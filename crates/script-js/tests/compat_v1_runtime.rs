@@ -115,13 +115,15 @@ impl LocalStatePort for RuntimeSettingsPort {
         let DomainEdit::ScriptRuntimeSettings(edit) = edit else {
             return SubmitReceipt::Refused(ErrorCode::Busy { domain });
         };
-        self.values
+        let mut values = self
+            .values
             .lock()
-            .expect("runtime settings test mutex is not poisoned")
-            .insert(
-                (edit.namespace().to_owned(), edit.key().to_owned()),
-                edit.raw().to_owned(),
-            );
+            .expect("runtime settings test mutex is not poisoned");
+        let key = (edit.namespace().to_owned(), edit.key().to_owned());
+        match edit.value() {
+            Some(raw) => values.insert(key, raw.to_owned()),
+            None => values.remove(&key),
+        };
         let raw = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
         SubmitReceipt::Accepted {
             request: RequestId::isolate(raw).expect("construct runtime settings request ID"),
@@ -601,7 +603,9 @@ globalThis.__stop = () => ScriptRunner.stop('frame census stop');
     assert_eq!(iso.probe("__frames").unwrap(), 4);
 
     iso.probe("__stop()").unwrap();
+    // The stopping run drains on tick 2 and retires at the next tick boundary.
     iso.on_game_tick(2);
+    iso.on_game_tick(3);
     let deadline = Instant::now() + Duration::from_secs(5);
     while iso.script_stop_receipt().is_none() && Instant::now() < deadline {
         std::thread::yield_now();

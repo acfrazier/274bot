@@ -18,10 +18,13 @@ export { AXES, PICKAXES, TINDERBOX, HAMMER, KNIFE, CHISEL, NEEDLE, exactTool, ti
 export { Execution } from '../../api/execution/Execution.js';
 export { LoopingBot, TaskBot, TreeBot, AbstractBot, BranchTask, LeafTask } from '../../api/bot/Bot.js';
 export { Special } from '../../api/combat/Special.js';
+export { Prayer } from '../../api/prayer/Prayer.js';
+export { SettingsStore } from '../../runtime/Settings.js';
 export { ChatDialog } from '../../api/ui/dialogue/ChatDialog.js';
 export { Quests } from '../../api/ui/questlog/Quests.js';
 export { Traversal } from '../../api/walking/Traversal.js';
 export { DirectNavigator } from '../../api/walking/DirectNavigator.js';
+export { Reachability } from '../../event/webwalk/geometry/Reachability.js';
 export { default as Tile } from '../../geometry/Tile.js';
 export { Area } from '../../geometry/Area.js';
 export { Npc, Npcs } from '../../api/npcs/Npcs.js';

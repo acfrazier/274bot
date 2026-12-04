@@ -39,6 +39,11 @@ const park = {
     waits: [],
 
     enqueue(spec) {
+        // rs2b0t Scheduler.enqueue rejects a stopping run's new waits. A native
+        // operation a `finally` block started stays parked: the host acts on it.
+        if (spec.kind !== 'machine' && runtime('aborted')) {
+            return Promise.reject(new ScriptAborted());
+        }
         return new Promise((resolve, reject) => {
             park.waits.push({
                 ...spec,

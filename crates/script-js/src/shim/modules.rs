@@ -139,10 +139,7 @@ globalThis.LoopingBot = class LoopingBot {
             this._finishSink(reason);
             return;
         }
-        const h = globalThis.__rs2b0t_host;
-        h.stopRequested = true;
-        h.requestFinishRequested = true;
-        if (typeof reason === 'string') h.stopReason = reason;
+        globalThis.__rs2b0t_script_runtime('requestStop', reason, true);
     }
     bindFinish(sink) {
         this._finishSink = typeof sink === 'function' ? sink : null;
@@ -183,6 +180,9 @@ globalThis.LoopingBot = class LoopingBot {
             list(name, fallback = []) {
                 const v = bag[name];
                 return Array.isArray(v) ? v : fallback;
+            },
+            raw() {
+                return { ...bag };
             },
         };
         globalThis.__rs2b0t_settings_view = { bag, view };

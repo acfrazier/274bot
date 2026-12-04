@@ -23,8 +23,8 @@
 //! interner is bounded ([`INTERN_CAP`]) and resets when full.
 //! Loc and ground rows are the slim [`SceneRow`]; player rows retain their
 //! network path head beside targeting identity, and NPC rows also retain
-//! combat facts. Stats keep the four skills machines read ([`Skills`]), and
-//! the side-tab and bank-stand tables keep the one fact read from each.
+//! combat facts. Stats keep only the skill values machines read ([`Skills`]).
+//! The side-tab and bank-stand tables keep the one fact read from each.
 
 use crate::wire::{
     ApiProgress, CombatStyle, DoorCrossing, JournalEvidence as JournalEvidenceWire,
@@ -41,6 +41,7 @@ use script::api_progress::{
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
+use std::num::NonZeroI32;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -419,6 +420,7 @@ pub struct Skills {
     pub magic: Option<Skill>,
     pub firemaking: Option<Skill>,
     pub fishing: Option<Skill>,
+    pub(crate) melee_base: [Option<NonZeroI32>; 3],
     /// Every skill the client uses (`Skill::used`, by stat index) has a
     /// posted base level above 0. The rs2b0t `activeStatsReady` rule: a
     /// freshly logged-in client posts 0 until the stat packets arrive.
@@ -426,6 +428,15 @@ pub struct Skills {
 }
 
 impl Skills {
+    pub(crate) fn melee_levels(&self) -> Option<[f64; 3]> {
+        let [attack, strength, defence] = self.melee_base;
+        Some([
+            attack?.get().into(),
+            strength?.get().into(),
+            defence?.get().into(),
+        ])
+    }
+
     fn read<'a>(rows: TableVector<'a, Stat<'a>>) -> Self {
         let mut skills = Self::default();
         // Bit `i`: stat slot `i` posted a base level above 0.
@@ -437,6 +448,21 @@ impl Skills {
                 }
             }
             let name = row.name().unwrap_or_default();
+            let melee_index = if name.eq_ignore_ascii_case("attack") {
+                Some(0)
+            } else if name.eq_ignore_ascii_case("strength") {
+                Some(1)
+            } else if name.eq_ignore_ascii_case("defence") {
+                Some(2)
+            } else {
+                None
+            };
+            if let Some(index) = melee_index {
+                if skills.melee_base[index].is_none() && row.base() > 0 {
+                    skills.melee_base[index] = NonZeroI32::new(row.base());
+                }
+                continue;
+            }
             let slot = if name == "hitpoints" {
                 &mut skills.hitpoints
             } else if name.eq_ignore_ascii_case("thieving") {

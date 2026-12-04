@@ -180,26 +180,26 @@ impl NativeObservation {
     }
 }
 
-/// The posted Fire locs and reach view since login.
-fn fire_locs(scene: &Scene) -> Vec<Tile> {
+fn posted_fires(scene: &Scene) -> impl Iterator<Item = Tile> + '_ {
     scene
         .since_login()
         .locs()
-        .map(|rows| {
-            rows.iter()
-                .filter(|loc| {
-                    loc.name
-                        .as_deref()
-                        .is_some_and(|name| name.eq_ignore_ascii_case(FIRE_LOC))
-                })
-                .map(|loc| Tile {
-                    x: loc.x,
-                    z: loc.z,
-                    level: loc.level,
-                })
-                .collect()
+        .into_iter()
+        .flatten()
+        .filter(|loc| {
+            loc.name
+                .as_deref()
+                .is_some_and(|name| name.eq_ignore_ascii_case(FIRE_LOC))
         })
-        .unwrap_or_default()
+        .map(|loc| Tile {
+            x: loc.x,
+            z: loc.z,
+            level: loc.level,
+        })
+}
+
+fn fire_locs(scene: &Scene) -> Vec<Tile> {
+    posted_fires(scene).collect()
 }
 
 fn reach_of(scene: &Scene) -> &ReachBits {
@@ -322,6 +322,64 @@ impl Family for LightFire {
             trace("step", result, Some(self));
         }
         step
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FireSpaceArgs {
+    plot: Value,
+    max_ticks: u64,
+}
+
+pub(crate) struct WaitForFireSpace {
+    burning: Vec<Tile>,
+    ticks_left: u64,
+}
+
+impl Family for WaitForFireSpace {
+    const NAME: &'static str = "wait-for-fire-space";
+    type Args = FireSpaceArgs;
+    type Output = Value;
+
+    fn begin(args: Self::Args, _: &mut Cx<'_>) -> Begin<Self> {
+        let Some(plot) = plot_from(&args.plot) else {
+            return Begin::Refuse("invalid fire plot".into());
+        };
+        if args.max_ticks == 0 || crate::scene::event_signal::pending() {
+            return Begin::Done(Value::Null);
+        }
+        let burning = observed::with(|scene| {
+            posted_fires(scene)
+                .filter(|&tile| plot_contains(plot, tile))
+                .collect()
+        });
+        Begin::Run(Self {
+            burning,
+            ticks_left: args.max_ticks,
+        })
+    }
+
+    fn step(&mut self, _: &mut Cx<'_>) -> Step<Value> {
+        // The server removes the temporary Fire loc after its own lifetime.
+        // A loading scene is not evidence that a previously burning tile cleared.
+        let cleared = !self.burning.is_empty()
+            && observed::with(|scene| {
+                let view = scene.since_login();
+                view.ingame() == Some(true)
+                    && view.scene_state() == Some(2)
+                    && view.locs().is_some()
+                    && self
+                        .burning
+                        .iter()
+                        .any(|&tile| !posted_fires(scene).any(|current| current == tile))
+            });
+        self.ticks_left -= 1;
+        if cleared || self.ticks_left == 0 || crate::scene::event_signal::pending() {
+            Step::Done(Value::Null)
+        } else {
+            Step::Wait
+        }
     }
 }
 
@@ -723,13 +781,15 @@ fn in_fire_plot(input: &Value) -> Value {
     ) else {
         return json!(false);
     };
-    json!(
-        tile.level == plot.level
-            && tile.x >= plot.x0
-            && tile.x <= plot.x1
-            && tile.z >= plot.z0
-            && tile.z <= plot.z1
-    )
+    json!(plot_contains(plot, tile))
+}
+
+fn plot_contains(plot: Plot, tile: Tile) -> bool {
+    tile.level == plot.level
+        && tile.x >= plot.x0
+        && tile.x <= plot.x1
+        && tile.z >= plot.z0
+        && tile.z <= plot.z1
 }
 
 fn burn_lane_want(input: &Value) -> Value {

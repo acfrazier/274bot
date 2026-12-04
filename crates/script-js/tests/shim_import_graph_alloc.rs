@@ -123,7 +123,14 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         "/rs2b0t/bot/runtime/Settings.js",
         "/rs2b0t/bot/shim/_kernel.js",
     ];
-    let Some(root) = api::test_support::local_asset_path("RS2B0T", "", "frozen ae56ccc95 catalog")
+    // The allocation and closure assertions below describe one frozen catalog,
+    // even when the rest of the compat run is testing a newer catalog.
+    let asset = if std::env::var_os("RS2B0T_FROZEN").is_some_and(|value| !value.is_empty()) {
+        "RS2B0T_FROZEN"
+    } else {
+        "RS2B0T"
+    };
+    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen ae56ccc95 catalog")
     else {
         return;
     };
@@ -135,13 +142,13 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         .expect("read frozen catalog revision");
     assert!(
         revision.status.success(),
-        "RS2B0T must be a git checkout: {}",
+        "{asset} must be a git checkout: {}",
         String::from_utf8_lossy(&revision.stderr)
     );
     assert_eq!(
         String::from_utf8(revision.stdout).unwrap().trim(),
         FROZEN_REVISION,
-        "RS2B0T must be the pinned frozen catalog"
+        "{asset} must be the pinned frozen catalog; set RS2B0T_FROZEN separately when testing a newer RS2B0T"
     );
     let scratch =
         std::env::temp_dir().join(format!("274bot-shim-import-graph-{}", std::process::id()));
@@ -160,7 +167,8 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         .map(|card| card.name.clone())
         .collect::<Vec<_>>();
     bright_names.sort_unstable();
-    assert_eq!(bright_names.len(), 63, "pinned catalog loadable card count");
+    // Native ToolAcquire made the GatheringBot cards (EssMiner, Fisher, Miner, Woodcutter) load.
+    assert_eq!(bright_names.len(), 67, "pinned catalog loadable card count");
 
     let formerly_ungated = [
         "Duel Arena Combat Trainer",
@@ -296,10 +304,11 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
             max_bytes = allocation.bytes_total;
             max_name = name.clone();
         }
-        // AccountLeveler is the largest card: measured 2,831,193 B per start. The ceiling is that plus
-        // the AGENTS.md default headroom above 1 MiB (1 %, 28,312 B, rounded up to 8 B), so it is a
-        // tripwire for real growth. It was 2 MiB before AccountLeveler joined the bright set.
-        const PER_START_LIMIT: u64 = 2_859_512;
+        // Woodcutter is the largest card: measured 5,516,290 B per start. Its GatheringBot closure
+        // is 347,035 B of source, 2.5 times AccountLeveler's (2,607,838 B per start), and the gate
+        // parses every sibling. The ceiling is that plus the default headroom above 1 MiB
+        // (min(1 %, 64 KiB) = 55,163 B, rounded up to 8 B), so it is a tripwire for real growth.
+        const PER_START_LIMIT: u64 = 5_571_456;
         if allocation.bytes_total > PER_START_LIMIT {
             failures.push(format!(
                 "{name}: per-start allocation {} exceeds {PER_START_LIMIT}",
@@ -319,7 +328,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         jive_dragons_measured,
         "pinned JiveDragons card was not measured"
     );
-    eprintln!("FROZEN_CATALOG maximum per_start_alloc={max_bytes} card={max_name} limit=2859512");
+    eprintln!("FROZEN_CATALOG maximum per_start_alloc={max_bytes} card={max_name} limit=5571456");
     eprintln!("FROZEN_CATALOG ungated cards: {ungated:?}");
     assert!(
         failures.is_empty(),

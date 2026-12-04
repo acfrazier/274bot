@@ -144,12 +144,15 @@ test('unpublished refusal members have no declaration or refusal overlay', () =>
 
 test('module-only families have explicit non-nav predecessor rows without activation credit', () => {
     assert.deepEqual(predecessors.base_predecessors, ['F0', 'T1.3b', 'T2.1']);
-    assert.equal(predecessors.families.length, 41);
-    assert.equal(predecessors.families.filter(row => row.activation_state === 'not-activated').length, 31);
+    assert.equal(predecessors.families.length, 42);
+    assert.equal(predecessors.families.filter(row => row.activation_state === 'not-activated').length, 32);
     for (const [familyId, modules] of [
-        ['magic', ['api/magic/Autocast.js']],
+        ['magic', ['api/magic/alchemy.js', 'api/magic/Autocast.js', 'api/magic/BankMagicBot.js', 'api/magic/fireStaves.js', 'api/magic/superheat.js']],
         ['prayer', ['api/prayer/Prayer.js']],
-        ['catalog-data', ['data/dropdb.js', 'data/herbs.js', 'data/itemdb.js', 'data/shopdb.js', 'data/spelldb.js']],
+        ['catalog-data', [
+            'data/amulets.js', 'data/bows.js', 'data/dropdb.js', 'data/eligibleItems.js', 'data/herbloreSecondarySources.js', 'data/herbs.js',
+            'data/itemdb.js', 'data/potionSecondaries.js', 'data/shopdb.js', 'data/smelting.js', 'data/spelldb.js', 'data/tannedLeather.js',
+        ]],
     ]) {
         const family = predecessors.families.find(row => row.family_id === familyId);
         assert.ok(family, familyId);

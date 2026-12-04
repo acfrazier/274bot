@@ -8,6 +8,16 @@ function optionalOpenMs(openMs) {
         : undefined;
 }
 
+export async function findSceneTarget(read, maxTicks = 2) {
+    // Preserve the caller's object and its methods. The machine only needs
+    // the presence bit to decide when to re-query.
+    let target;
+    await runMachine('find-scene-target', { max_ticks: maxTicks }, {
+        read: () => (target = read()) != null,
+    });
+    return target;
+}
+
 export const Reach = proxy('Reach', {
     // One `reach-entity-op` await. `interact` is the frozen attempt's
     // `find()` then `interact(op)`; `target` is `find()?.tile()`.

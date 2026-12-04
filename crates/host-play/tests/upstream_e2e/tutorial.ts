@@ -74,9 +74,12 @@ export async function maxmeAndClearDialogs(page: HostPage) {
     await page.waitForTimeout(1500);
     await clearChatDialogs(page, 'straggler dialog(s)');
 }
+export function teleCheat(tile: { x: number; z: number; level: number }): string {
+    return `tele ${tile.level},${tile.x >> 6},${tile.z >> 6},${tile.x & 63},${tile.z & 63}`;
+}
+
 export async function teleTo(page: HostPage, tile: { x: number; z: number; level: number }, radius = 8, timeoutMs = 20_000) {
-    const ox = Math.floor(tile.x / 64), oz = Math.floor(tile.z / 64);
-    if (!(await cheatQuiet(page, `tele ${tile.level},${ox},${oz},${tile.x % 64},${tile.z % 64}`))) return false;
+    if (!(await cheatQuiet(page, teleCheat(tile)))) return false;
     try {
         await page.waitForFunction(({ target, radius }: any) => {
             const here = (globalThis as any).rs2b0t.reader.worldTile();

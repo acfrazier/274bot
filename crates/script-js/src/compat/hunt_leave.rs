@@ -1,8 +1,9 @@
 //! Rust-owned Leave isolate step machine.
 //!
 //! JS marshals the site row and dispatches the effect table. Discriminator,
-//! rune/level precheck, and `!in_area_body` completion stay here. Own map
-//! and token counter. Call `hunt_fight::in_area_body` only.
+//! escape shortfall, and `!in_area_body` completion stay here, with the
+//! frozen `leaveLair` status and log lines. Own map and token counter. Call
+//! `hunt_fight::in_area_body` only.
 
 use crate::compat::hunt::{hook, strict_true, Host, Kind as HuntKind};
 use crate::compat::hunt_fight::{Area, SiteBox, Tile};
@@ -10,6 +11,7 @@ use crate::machine::Ended;
 use crate::scene::observed::{self, ItemRow, Scene, SceneRow};
 use crate::scene::task_clock::InstantTaskClock;
 use api::game_data::SelectedGameData;
+use script::escape_runes::EscapeRunesFact;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,6 +21,7 @@ pub const WALK_LEG_MS: u64 = 300_000;
 const CAST_CAP: u32 = 3;
 const LOC_WITHIN: i32 = 5;
 const KBD_LOCS: [i32; 4] = [1765, 1766, 1816, 1817];
+const OUT_OF_LAIR: &str = "out of the dragon lair";
 
 thread_local! {
     static LEAVE_RUNTIMES: RefCell<HashMap<u64, LeaveRuntime>> = RefCell::new(HashMap::new());
@@ -285,6 +288,17 @@ impl LeaveRuntime {
         self.phase = then;
         self.emit(json!({ "kind": "log", "message": message }))
     }
+
+    /// [`Self::yield_value`] after the frozen line that ends the leave.
+    fn finish(&mut self, value: bool, line: &str) -> Value {
+        with_note(self.yield_value(value), "log", line)
+    }
+}
+
+/// `effect` with one status or log line the host calls first.
+fn with_note(mut effect: Value, kind: &str, message: &str) -> Value {
+    effect["notes"] = json!([{ "kind": kind, "message": message }]);
+    effect
 }
 
 fn observation() -> LeaveObservation {
@@ -504,41 +518,26 @@ fn arrived(here: Option<Tile>, dest: Tile, radius: i32) -> bool {
     here.is_some_and(|h| distance_to(dest, h) <= radius)
 }
 
-enum Precheck {
-    Ready,
-    Skip(&'static str),
-}
-
-fn rune_count(obs: &LeaveObservation, id: i32) -> i32 {
-    obs.inv
-        .iter()
-        .filter(|row| row.id == id)
-        .map(|row| row.count.max(0))
-        .sum()
-}
-
-fn precheck(data: Option<&SelectedGameData>, proj: &LeaveProj, obs: &LeaveObservation) -> Precheck {
-    let Some(data) = data else {
-        return Precheck::Skip("no selected teleport cache");
-    };
-    if proj.escape_id.is_empty() {
-        return Precheck::Skip("no escape teleport");
-    }
-    let Some(spell) = data.teleport(&proj.escape_id) else {
-        return Precheck::Skip("unknown escape teleport");
-    };
-    let Some(level) = obs.magic_base else {
-        return Precheck::Skip("magic short");
-    };
-    if level < spell.level {
-        return Precheck::Skip("magic short");
-    }
-    for rune in &spell.runes {
-        if rune_count(obs, rune.id) < rune.count {
-            return Precheck::Skip("rune short");
+/// Frozen `escapeRunesFor(site.escapeTeleportId)`: an id the catalog does
+/// not name casts nothing.
+fn escape_of(data: Option<&SelectedGameData>, proj: &LeaveProj) -> EscapeRunesFact {
+    script::escape_runes::escape_runes_for_optional(data, &proj.escape_id).unwrap_or_else(|_| {
+        EscapeRunesFact {
+            runes: Vec::new(),
+            level: 0,
+            label: proj.escape_id.clone(),
         }
-    }
-    Precheck::Ready
+    })
+}
+
+/// Frozen `escapeShortfall(esc)`: why the cast will not fire now, or `None`.
+fn shortfall(esc: &EscapeRunesFact) -> Option<String> {
+    let runes: Vec<(String, i32)> = esc
+        .runes
+        .iter()
+        .map(|rune| (rune.rune.clone(), rune.count))
+        .collect();
+    crate::compat::hunt::escape_shortfall(esc.level, &runes)
 }
 
 fn start(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
@@ -561,20 +560,39 @@ fn start(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData
     teleport_phase(rt, proj, data)
 }
 
+/// Frozen `teleportOut`: up to [`CAST_CAP`] casts while inside, stopping at
+/// the first shortfall; `leaveLair` then walks out and says why.
 fn teleport_phase(
     rt: &mut LeaveRuntime,
     proj: &LeaveProj,
     data: Option<&SelectedGameData>,
 ) -> Value {
-    let obs = observation();
-    match precheck(data, proj, &obs) {
-        Precheck::Skip(message) => rt.log(message.into(), Phase::WalkFamily),
-        Precheck::Ready => {
+    if !in_area(proj, &observation()) {
+        return rt.yield_value(true);
+    }
+    let esc = escape_of(data, proj);
+    let why = match shortfall(&esc) {
+        Some(why) => why,
+        None if rt.casts >= CAST_CAP => "the cast never landed".to_string(),
+        None => {
             rt.casts = rt.casts.saturating_add(1);
             rt.phase = Phase::AckTeleport;
-            rt.emit(json!({ "kind": "teleport", "name": proj.escape_id }))
+            let cast = rt.emit(json!({ "kind": "teleport", "name": proj.escape_id }));
+            return with_note(cast, "status", &format!("teleporting to {}", esc.label));
         }
-    }
+    };
+    let way = if proj.gate.is_none() {
+        "the way we came in"
+    } else {
+        "through the gate"
+    };
+    rt.log(
+        format!(
+            "the {} will not fire ({why}). Walking out {way} instead.",
+            esc.label
+        ),
+        Phase::WalkFamily,
+    )
 }
 
 fn begin_proof(
@@ -590,8 +608,29 @@ fn begin_proof(
     proof_step(rt, proj, data)
 }
 
-fn ack_teleport(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
-    begin_proof(rt, proj, data, ProofKind::Cast)
+/// `await Game.teleport(id) && await waitFed(...)`: a cast that did not go
+/// out skips the wait.
+fn ack_teleport(
+    rt: &mut LeaveRuntime,
+    proj: &LeaveProj,
+    data: Option<&SelectedGameData>,
+    reply: Option<&Value>,
+) -> Value {
+    if reply
+        .and_then(|r| r.get("teleported"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return begin_proof(rt, proj, data, ProofKind::Cast);
+    }
+    retry_cast(rt)
+}
+
+/// `await Execution.delayTicks(3)` before the next shortfall read.
+fn retry_cast(rt: &mut LeaveRuntime) -> Value {
+    rt.cont = Phase::Teleport;
+    rt.phase = Phase::AfterDelay;
+    rt.emit(json!({ "kind": "delay-ticks", "n": 3 }))
 }
 
 fn proof_step(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
@@ -600,10 +639,10 @@ fn proof_step(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGam
         return rt.yield_value(false);
     }
     if !in_area(proj, &obs) {
-        return proved_out(rt, proj);
+        return proved_out(rt, proj, data);
     }
     if rt.clock.bound_reached() {
-        return proof_failed(rt, proj, data);
+        return proof_failed(rt);
     }
     if !rt.saw_sustain {
         rt.saw_sustain = true;
@@ -613,40 +652,33 @@ fn proof_step(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGam
     rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
 }
 
-fn proved_out(rt: &mut LeaveRuntime, proj: &LeaveProj) -> Value {
+fn proved_out(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
     match rt.proof {
-        ProofKind::Cast | ProofKind::Exit => rt.yield_value(true),
+        ProofKind::Cast => {
+            let line = format!("teleported out to {}", escape_of(data, proj).label);
+            rt.finish(true, &line)
+        }
+        ProofKind::Exit => rt.finish(true, OUT_OF_LAIR),
         ProofKind::Gate => {
             let Some(dest) = proj.walk_out else {
-                return rt.yield_value(true);
+                return rt.finish(true, OUT_OF_LAIR);
             };
-            emit_walk(rt, dest, 3, true, WalkPurpose::PostGateOut)
+            let walk = emit_walk(rt, dest, 3, true, WalkPurpose::PostGateOut);
+            with_note(walk, "log", OUT_OF_LAIR)
         }
     }
 }
 
-fn proof_failed(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
+fn proof_failed(rt: &mut LeaveRuntime) -> Value {
     match rt.proof {
-        ProofKind::Cast => cast_failed(rt, proj, data),
-        ProofKind::Exit | ProofKind::Gate => rt.yield_value(false),
+        ProofKind::Cast => retry_cast(rt),
+        ProofKind::Exit => rt.finish(false, "the cave mouth did not let us out. Retrying."),
+        ProofKind::Gate => rt.finish(false, "the gate did not let us out. Retrying."),
     }
 }
 
-fn cast_failed(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
-    if rt.casts >= CAST_CAP {
-        return walk_family(rt, proj);
-    }
-    let obs = observation();
-    match precheck(data, proj, &obs) {
-        Precheck::Skip(message) => rt.log(message.into(), Phase::WalkFamily),
-        Precheck::Ready => {
-            rt.cont = Phase::Teleport;
-            rt.phase = Phase::AfterDelay;
-            rt.emit(json!({ "kind": "delay-ticks", "n": 3 }))
-        }
-    }
-}
-
+/// Frozen `walkOutOfLair`: the cave mouth, the way in run backwards, or the
+/// gate, each with its own status line.
 fn walk_family(rt: &mut LeaveRuntime, proj: &LeaveProj) -> Value {
     if let Some(exit) = proj.exit.clone() {
         rt.family = Family::Exit;
@@ -657,14 +689,16 @@ fn walk_family(rt: &mut LeaveRuntime, proj: &LeaveProj) -> Value {
             return rt.aborted("BLOCKED: missing loc");
         }
         rt.pending_loc = Some((exit.loc_id, exit.op));
-        return emit_walk(rt, stand, 2, true, WalkPurpose::ExitStand);
+        let walk = emit_walk(rt, stand, 2, true, WalkPurpose::ExitStand);
+        return with_note(walk, "status", "walking to the cave mouth");
     }
     if proj.gate.is_none() {
         rt.family = Family::Gateless;
         let Some(dest) = proj.walk_out else {
             return rt.yield_value(false);
         };
-        return emit_walk(rt, dest, 3, true, WalkPurpose::GatelessOut);
+        let walk = emit_walk(rt, dest, 3, true, WalkPurpose::GatelessOut);
+        return with_note(walk, "status", "walking out of the dungeon");
     }
     let gate = proj.gate.clone().expect("gate");
     rt.family = Family::Gate;
@@ -675,7 +709,8 @@ fn walk_family(rt: &mut LeaveRuntime, proj: &LeaveProj) -> Value {
         return rt.aborted("BLOCKED: missing loc");
     }
     rt.pending_loc = Some((gate.loc_id, gate.op));
-    emit_walk(rt, inside, 0, false, WalkPurpose::GateExact)
+    let walk = emit_walk(rt, inside, 0, false, WalkPurpose::GateExact);
+    with_note(walk, "status", "walking back to the dungeon gate")
 }
 
 fn emit_walk(
@@ -731,12 +766,15 @@ fn ack_walk(rt: &mut LeaveRuntime, proj: &LeaveProj, reply: Option<&Value>) -> V
     let out = !in_area(proj, &obs);
     match rt.walk_purpose {
         WalkPurpose::GatelessOut | WalkPurpose::PostGateOut => {
-            let trailing = rt.walk_purpose == WalkPurpose::PostGateOut;
-            if here_arrived || settled {
-                return rt.yield_value(out);
-            }
-            if !trailing && out {
-                return rt.yield_value(true);
+            let walked = here_arrived || settled;
+            if rt.walk_purpose == WalkPurpose::PostGateOut {
+                if walked {
+                    return rt.yield_value(out);
+                }
+            } else if out {
+                return rt.finish(true, OUT_OF_LAIR);
+            } else if walked {
+                return rt.finish(false, "the walk out did not leave the dungeon. Retrying.");
             }
             rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
         }
@@ -745,21 +783,23 @@ fn ack_walk(rt: &mut LeaveRuntime, proj: &LeaveProj, reply: Option<&Value>) -> V
                 return after_stand(rt, 2);
             }
             if settled {
-                return rt.log("the gate tile is occupied".into(), Phase::EmitFallback);
+                return rt.log(
+                    "the inside of the gate is occupied. Opening it from wherever the walk stopped."
+                        .into(),
+                    Phase::EmitFallback,
+                );
             }
             rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
         }
+        // Frozen `walkNear` before the loc read: its result is not checked.
         WalkPurpose::GateFallback | WalkPurpose::ExitStand => {
-            if here_arrived {
+            if here_arrived || settled {
                 let n = if rt.walk_purpose == WalkPurpose::ExitStand {
                     1
                 } else {
                     2
                 };
                 return after_stand(rt, n);
-            }
-            if settled {
-                return rt.yield_value(false);
             }
             rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
         }
@@ -772,6 +812,16 @@ fn after_stand(rt: &mut LeaveRuntime, n: u32) -> Value {
     rt.emit(json!({ "kind": "delay-ticks", "n": n }))
 }
 
+/// The frozen line when the cave mouth or the gate is not there to use.
+fn loc_missing(rt: &mut LeaveRuntime) -> Value {
+    let line = if rt.family == Family::Exit {
+        "the cave mouth is not in the scene yet. Retrying."
+    } else {
+        "the gate is not in the scene yet. Retrying."
+    };
+    rt.finish(false, line)
+}
+
 fn find_loc(rt: &mut LeaveRuntime, _proj: &LeaveProj) -> Value {
     let Some((id, op)) = rt.pending_loc.clone() else {
         return rt.yield_value(false);
@@ -781,7 +831,7 @@ fn find_loc(rt: &mut LeaveRuntime, _proj: &LeaveProj) -> Value {
     }
     let obs = observation();
     let Some(loc) = loc_by_id(&obs, id, LOC_WITHIN) else {
-        return rt.yield_value(false);
+        return loc_missing(rt);
     };
     rt.phase = Phase::AckLoc;
     rt.emit(json!({
@@ -805,7 +855,7 @@ fn ack_loc(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if !queued {
-        return rt.yield_value(false);
+        return loc_missing(rt);
     }
     let kind = if rt.family == Family::Exit {
         ProofKind::Exit
@@ -833,16 +883,10 @@ fn next_effect(
     match rt.phase {
         Phase::Start => start(rt, proj, data),
         Phase::Teleport => teleport_phase(rt, proj, data),
-        Phase::AckTeleport => ack_teleport(rt, proj, data),
+        Phase::AckTeleport => ack_teleport(rt, proj, data, reply),
         Phase::Proof => proof_step(rt, proj, data),
         Phase::AfterDelay => match rt.cont {
-            Phase::Teleport => {
-                let obs = observation();
-                match precheck(data, proj, &obs) {
-                    Precheck::Skip(message) => rt.log(message.into(), Phase::WalkFamily),
-                    Precheck::Ready => teleport_phase(rt, proj, data),
-                }
-            }
+            Phase::Teleport => teleport_phase(rt, proj, data),
             Phase::FindLoc => find_loc(rt, proj),
             _ => rt.aborted("bad continuation"),
         },

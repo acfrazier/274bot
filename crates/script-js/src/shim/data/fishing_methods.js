@@ -10,6 +10,7 @@ export const WHIRLPOOL_IDS = catalog(10, Tile) ?? notImplValue('WHIRLPOOL_IDS');
 export const FISHING_METHODS = catalog(4, Tile);
 export const FISHING_METHOD_OPTIONS = catalog(8, Tile);
 export const ALL_FISHING_GEAR_NAMES = catalog(9, Tile);
+export const THREE_TICK_FLY_GEAR = catalog(14, Tile);
 
 export function resolveFishMethod(name) {
     return catalog(21, name);
@@ -37,4 +38,8 @@ export function fishingRestockPlan(method, invCount, bankCount) {
 
 export function spotMatchesMethod(actions, method) {
     return catalog(27, actions, method);
+}
+
+export function withThreeTickFlyGear(method) {
+    return catalog(42, method);
 }

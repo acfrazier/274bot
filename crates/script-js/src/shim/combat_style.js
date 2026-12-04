@@ -41,8 +41,12 @@ export function describeCombatStyle(resolution) {
     return globalThis.__rs2b0t_describe_combat_style(resolution);
 }
 
-export function resolveCombatStyle(style, offeredModes) {
-    return globalThis.__rs2b0t_resolve_combat_style_modes(style, offeredModes);
+export function resolveCombatStyle(style, offeredModes, levels = undefined) {
+    return globalThis.__rs2b0t_resolve_combat_style_modes(style, offeredModes, levels);
+}
+
+export function minimumMeleeStyle(attack, strength, defence) {
+    return globalThis.__rs2b0t_minimum_melee_style(attack, strength, defence);
 }
 
 export function parseInterfaceCombatStyle(label) {

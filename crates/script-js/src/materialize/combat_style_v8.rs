@@ -16,6 +16,7 @@
 //! ```
 
 use super::callback_v8::{self as cb, not_impl, number, Callback, JsResult};
+use crate::runtime::bindings::minimum_melee_style;
 use crate::runtime::v8_runtime::Runtime;
 use api::game_data::RemainingRuneCost;
 
@@ -33,6 +34,12 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
         try_parse_combat_style,
     )?;
     cb::install(runtime, "__rs2b0t_parse_range_style", parse_range_style)?;
+    cb::install(runtime, "__rs2b0t_dragon_melee_style", dragon_melee_style)?;
+    cb::install(
+        runtime,
+        "__rs2b0t_minimum_melee_style",
+        minimum_melee_style_callback,
+    )?;
     cb::install(runtime, "__rs2b0t_swing_started", swing_started)?;
     cb::install(runtime, "__rs2b0t_attack_clock_new", clock_new)?;
     cb::install(runtime, "__rs2b0t_attack_clock_observe", clock_observe)?;
@@ -43,6 +50,63 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
         "__rs2b0t_combat_style_controller",
         combat_style_controller,
     )
+}
+
+/// Main's `dragonStyle.ts:3–7`: a dragon longsword uses controlled
+/// against a dragon; the current target takes precedence over the list.
+fn dragon_melee_style<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::FunctionCallbackArguments<'s>,
+    rv: v8::ReturnValue,
+) {
+    let result = (|| {
+        let requested = args.get(0);
+        let weapon = args.get(1);
+        if weapon.is_null_or_undefined()
+            || !cb::to_string(scope, weapon)?
+                .trim()
+                .eq_ignore_ascii_case("dragon longsword")
+        {
+            return Ok(requested);
+        }
+        let active = args.get(3);
+        let dragons = if cb::truthy(scope, active) {
+            dragon_name(&cb::to_string(scope, active)?)
+        } else {
+            let targets = args.get(2);
+            let len = cb::array_length(scope, targets)?;
+            if len == 0 {
+                return Ok(requested);
+            }
+            let poll = cb::Poll::default();
+            for i in 0..len {
+                poll.check(scope)?;
+                let target = cb::get_index(scope, targets, i)?;
+                if !dragon_name(&cb::to_string(scope, target)?) {
+                    return Ok(requested);
+                }
+            }
+            true
+        };
+        Ok(if dragons {
+            cb::string(scope, "controlled")
+        } else {
+            requested
+        })
+    })();
+    cb::finish(scope, rv, result);
+}
+
+fn dragon_name(name: &str) -> bool {
+    let name = name.trim().as_bytes();
+    let suffix = b"dragon";
+    let Some(start) = name.len().checked_sub(suffix.len()) else {
+        return false;
+    };
+    name[start..].eq_ignore_ascii_case(suffix)
+        && name[..start]
+            .last()
+            .is_none_or(|c| !c.is_ascii_alphanumeric() && *c != b'_')
 }
 
 /// A JS number argument as the frozen clock compares it (`!==` / `===`): a
@@ -147,6 +211,7 @@ pub(crate) fn melee_style(name: &str) -> Option<&'static str> {
         "strength" | "aggressive" => Some("strength"),
         "controlled" | "shared" => Some("controlled"),
         "defence" | "defense" | "defensive" => Some("defence"),
+        "minimum" => Some("minimum"),
         _ => None,
     }
 }
@@ -196,6 +261,37 @@ fn parse_range_style<'s>(
     cb::finish(scope, rv, result);
 }
 
+pub(crate) fn melee_levels<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    levels: v8::Local<'s, v8::Value>,
+) -> JsResult<'s, [f64; 3]> {
+    let attack = cb::get(scope, levels, "attack")?;
+    let strength = cb::get(scope, levels, "strength")?;
+    let defence = cb::get(scope, levels, "defence")?;
+    Ok([
+        number(scope, attack)?,
+        number(scope, strength)?,
+        number(scope, defence)?,
+    ])
+}
+
+fn minimum_melee_style_callback<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: v8::FunctionCallbackArguments<'s>,
+    rv: v8::ReturnValue,
+) {
+    let result = (|| {
+        let attack = number(scope, args.get(0))?;
+        let strength = number(scope, args.get(1))?;
+        let defence = number(scope, args.get(2))?;
+        Ok(cb::string(
+            scope,
+            minimum_melee_style(attack, strength, defence),
+        ))
+    })();
+    cb::finish(scope, rv, result);
+}
+
 /// Frozen `describeCombatStyle(resolution)` (`api/combat/CombatStyle.ts:148-169`):
 /// the trained skills of the style the weapon actually offers (`effective`,
 /// `:150-163`), with `; <requested> unavailable` when the requested style
@@ -216,9 +312,16 @@ fn describe_combat_style<'s>(
                 "strength" => Some("strength (training Strength)"),
                 "controlled" => Some("controlled (training Attack, Strength & Defence)"),
                 "defence" => Some("defence (training Defence)"),
+                "minimum" => Some("minimum"),
                 _ => None,
             });
         let requested = cb::get(scope, resolution, "requested")?;
+        if requested.is_string() && requested.to_rust_string_lossy(scope) == "minimum" {
+            return Ok(cb::string(
+                scope,
+                &format!("minimum → {}", description.unwrap_or("undefined")),
+            ));
+        }
         if requested.strict_equals(effective) {
             return Ok(match description {
                 Some(description) => cb::string(scope, description),
@@ -381,7 +484,7 @@ fn controller_resolution<'s>(
     } else {
         String::new()
     };
-    let resolution = crate::runtime::bindings::resolve_combat_style_modes(&style, &offered);
+    let resolution = crate::runtime::bindings::resolve_combat_style_modes(&style, &offered, None);
     let Some(requested) = resolution
         .get("requested")
         .and_then(serde_json::Value::as_str)

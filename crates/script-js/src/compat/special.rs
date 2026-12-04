@@ -1,7 +1,6 @@
-//! Special-attack arm, a [`crate::machine`] family. Rust owns the packed
-//! bar identity, the confirm window and the armed gate; JavaScript starts
-//! one arm and awaits the frozen boolean. The bar root and the armed varp
-//! are read from the isolate scene, never echoed from a JS page.
+//! Special-attack arm/disarm, a [`crate::machine`] family. Rust owns the
+//! packed bar identity, confirmation window, and target state. Bar and varp
+//! facts are read from the isolate scene, never echoed from JS.
 
 use crate::machine::{Begin, Cx, Family, Step};
 use crate::scene::observed::{self, Scene};
@@ -22,22 +21,27 @@ fn armed_observation(scene: &Scene, armed_varp: i32, armed_value: i32) -> Option
         .map(|row| row.value == armed_value)
 }
 
-/// One arm: the bar click went out at begin; each step reads the varp.
+/// One special-bar transition: the button was clicked at begin, and each
+/// step checks the selected armed varp.
 pub(crate) struct Special {
     armed_varp: i32,
     armed_value: i32,
+    target_armed: bool,
     ticks_left: i32,
 }
 
 impl Family for Special {
     const NAME: &'static str = "special";
-    /// One arm at a time: a newer start ends the older row `superseded`
-    /// and its await settles false. The frozen surface has no guard.
+    /// A newer transition supersedes the previous wait.
     const EXCLUSIVE: bool = true;
-    /// The frozen `arm()` takes no arguments.
     type Args = Value;
     type Output = bool;
-    fn begin(_args: Value, cx: &mut Cx<'_>) -> Begin<Self> {
+    fn begin(args: Value, cx: &mut Cx<'_>) -> Begin<Self> {
+        let target_armed = match args.get("op") {
+            None => true,
+            Some(op) if op.as_str() == Some("disarm") => false,
+            _ => return Begin::Refuse("unknown special attack operation".into()),
+        };
         let selected = crate::scene::selected_data::selected_data();
         let Some(data) = selected.as_deref() else {
             return Begin::Refuse(crate::scene::selected_data::GAME_DATA_UNAVAILABLE.into());
@@ -53,7 +57,7 @@ impl Family for Special {
         let Some(armed) = armed else {
             return Begin::Refuse("missing special attack varp".into());
         };
-        if armed {
+        if armed == target_armed {
             return Begin::Done(true);
         }
         let root = observed::with(|scene| scene.since_login().combat_tab_root());
@@ -65,6 +69,7 @@ impl Family for Special {
         Begin::Run(Self {
             armed_varp: controls.armed_varp,
             armed_value: controls.armed_value,
+            target_armed,
             ticks_left: if controls.arm_confirm_ticks > 0 {
                 controls.arm_confirm_ticks
             } else {
@@ -76,9 +81,8 @@ impl Family for Special {
     fn step(&mut self, _cx: &mut Cx<'_>) -> Step<bool> {
         let armed =
             observed::with(|scene| armed_observation(scene, self.armed_varp, self.armed_value));
-        // An unposted varp mid-arm keeps the window: only the frozen
-        // `arm_confirm_ticks` bound ends the arm.
-        if armed == Some(true) {
+        // An unposted varp keeps the transition pending within its bound.
+        if armed == Some(self.target_armed) {
             return Step::Done(true);
         }
         self.ticks_left -= 1;

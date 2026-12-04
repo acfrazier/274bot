@@ -105,6 +105,7 @@
       "deposit",
       "depositAllMatching",
       "depositInventory",
+      "depositXById",
       "isOpen",
       "items",
       "loaded",
@@ -244,6 +245,7 @@
     "members": [
       "contains",
       "equip",
+      "equipById",
       "items",
       "unequip"
     ]
@@ -573,6 +575,20 @@
     ]
   },
   {
+    "name": "Prayer",
+    "kind": "object",
+    "members": [
+      "active",
+      "available",
+      "clear",
+      "full",
+      "known",
+      "max",
+      "points",
+      "set"
+    ]
+  },
+  {
     "name": "Quests",
     "kind": "object",
     "members": [
@@ -608,6 +624,33 @@
     "members": []
   },
   {
+    "name": "Reachability",
+    "kind": "object",
+    "members": [
+      "arrivalProbe",
+      "canReach",
+      "canStep",
+      "lineOfSight",
+      "probeable",
+      "routeProbe",
+      "walkable"
+    ]
+  },
+  {
+    "name": "SettingsStore",
+    "kind": "object",
+    "members": [
+      "clear",
+      "displayString",
+      "globalBag",
+      "isUrlOverride",
+      "onChange",
+      "resolve",
+      "save",
+      "saved"
+    ]
+  },
+  {
     "name": "Shop",
     "kind": "object",
     "members": [
@@ -640,6 +683,7 @@
       "armed",
       "barComponent",
       "cost",
+      "disarm",
       "energy",
       "ready",
       "wielded"

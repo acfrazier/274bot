@@ -19,6 +19,7 @@ async function bankOp(args) {
     if (out.kind === 'refused') {
         const member = {
             deposit: 'Bank.deposit',
+            'deposit-x-id': 'Bank.depositXById',
             withdraw: 'Bank.withdraw',
             'withdraw-id': 'Bank.withdrawById',
             'withdraw-x': 'Bank.withdrawX',
@@ -64,12 +65,15 @@ export const Bank = new Proxy(
         deposit(name, op = 'Deposit-1') {
             return bankOp({ kind: 'deposit', name: String(name), op: String(op) });
         },
+        depositXById(id, count) {
+            return bankOp({ kind: 'deposit-x-id', id, count });
+        },
         async depositInventory() {
             await deposit({ all: true });
         },
-        async depositAllMatching(predicate, log) {
+        async depositAllMatching(predicate, log, batchSize) {
             await deposit(
-                {},
+                { batch: batchSize },
                 {
                     match: typeof predicate === 'function' ? predicate : undefined,
                     log: typeof log === 'function' ? log : undefined,

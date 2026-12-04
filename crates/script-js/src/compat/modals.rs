@@ -64,11 +64,55 @@ impl From<ModalsDone> for Value {
     }
 }
 
-/// One close: the verb went out at begin; each step asks the shared capability.
-pub(crate) struct Modals {
-    kind: Kind,
+/// One close of the main modal: the verb went out at [`Close::start`]; each
+/// [`Close::step`] asks the shared capability. A machine that closes a box in
+/// the middle of its own run embeds this, so the verb, the capability and the
+/// 3000ms wait stay in one place.
+pub(crate) struct Close {
     modal_close: ModalCloseCapability,
     target_root: i32,
+}
+
+impl Close {
+    /// Send the close and arm [`CLOSE_TIMEOUT_MS`]. `Err(done)` settles with
+    /// no wait: not in game is `false`, no open root to close is `true`.
+    pub(crate) fn start(cx: &mut Cx<'_>) -> Result<Self, bool> {
+        let obs = observed::with(NativeObservation::from_scene);
+        if !obs.ingame {
+            return Err(false);
+        }
+        let modal_close = ModalCloseCapability::any_open_root();
+        if !modal_close.allows(obs.main_modal_id) {
+            return Err(true);
+        }
+        cx.clock().arm(CLOSE_TIMEOUT_MS);
+        cx.emit(InteractReq::CloseModal);
+        Ok(Self {
+            modal_close,
+            target_root: obs.main_modal_id,
+        })
+    }
+
+    /// `Some(closed)` once the close settled; `None` while it waits.
+    pub(crate) fn step(&self, cx: &mut Cx<'_>) -> Option<bool> {
+        let obs = observed::with(NativeObservation::from_scene);
+        if !obs.ingame {
+            return Some(false);
+        }
+        if self
+            .modal_close
+            .target_closed(self.target_root, obs.main_modal_id)
+        {
+            return Some(true);
+        }
+        cx.clock().bound_reached().then_some(false)
+    }
+}
+
+/// One `Modals.close` / `closeIfOpen` call.
+pub(crate) struct Modals {
+    kind: Kind,
+    close: Close,
 }
 
 impl Family for Modals {
@@ -80,37 +124,19 @@ impl Family for Modals {
     type Output = ModalsDone;
 
     fn begin(args: ModalsArgs, cx: &mut Cx<'_>) -> Begin<Self> {
-        let obs = observed::with(NativeObservation::from_scene);
-        if !obs.ingame {
-            return Begin::Done(ModalsDone::settled(args.kind, false));
+        match Close::start(cx) {
+            Ok(close) => Begin::Run(Self {
+                kind: args.kind,
+                close,
+            }),
+            Err(closed) => Begin::Done(ModalsDone::settled(args.kind, closed)),
         }
-        let modal_close = ModalCloseCapability::any_open_root();
-        if !modal_close.allows(obs.main_modal_id) {
-            return Begin::Done(ModalsDone::settled(args.kind, true));
-        }
-        cx.clock().arm(CLOSE_TIMEOUT_MS);
-        cx.emit(InteractReq::CloseModal);
-        Begin::Run(Self {
-            kind: args.kind,
-            modal_close,
-            target_root: obs.main_modal_id,
-        })
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<ModalsDone> {
-        let obs = observed::with(NativeObservation::from_scene);
-        if !obs.ingame {
-            return Step::Done(ModalsDone::settled(self.kind, false));
+        match self.close.step(cx) {
+            Some(closed) => Step::Done(ModalsDone::settled(self.kind, closed)),
+            None => Step::Wait,
         }
-        if self
-            .modal_close
-            .target_closed(self.target_root, obs.main_modal_id)
-        {
-            return Step::Done(ModalsDone::settled(self.kind, true));
-        }
-        if cx.clock().bound_reached() {
-            return Step::Done(ModalsDone::settled(self.kind, false));
-        }
-        Step::Wait
     }
 }

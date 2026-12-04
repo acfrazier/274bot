@@ -19,6 +19,12 @@ export const Equipment = proxy('Equipment', {
         queue(request);
         return Execution.delayUntil(() => Equipment.contains(name), 3000);
     },
+    async equipById(id) {
+        const request = globalThis.__rs2b0t_inventory(18, id);
+        if (typeof request === 'boolean') return request;
+        queue(request);
+        return Execution.delayUntil(() => globalThis.__rs2b0t_inventory(19, id), 3000);
+    },
     async unequip(name) {
         const request = globalThis.__rs2b0t_inventory(14, name, Equipment);
         if (typeof request === 'boolean') return request;

@@ -38,3 +38,9 @@ export const HERB_OPTIONS = new Proxy([], {
         return Reflect.get(proxyCatalog(options), prop, receiver);
     },
 });
+
+export const POTION_HERBS = globalThis.__rs2b0t_item_catalog('potionHerbs');
+
+export function potionHerbByName(name) {
+    return globalThis.__rs2b0t_item_catalog('potionHerbByName', name, POTION_HERBS);
+}

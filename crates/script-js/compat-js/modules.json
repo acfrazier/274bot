@@ -60,6 +60,14 @@
     "shim": "tools.js"
   },
   {
+    "module": "api/acquisition/flaxPocket.js",
+    "shim": "flax_pocket.js"
+  },
+  {
+    "module": "api/acquisition/ToolAcquire.js",
+    "shim": "tool_acquire.js"
+  },
+  {
     "module": "api/skills/Skills.js",
     "shim": "skills.js"
   },
@@ -76,6 +84,10 @@
     "shim": "bank_ops.js"
   },
   {
+    "module": "api/bank/BankTeleport.js",
+    "shim": "bank_teleport.js"
+  },
+  {
     "module": "api/bank/bankSortRules.js",
     "shim": "bank_sort_rules.js"
   },
@@ -86,6 +98,10 @@
   {
     "module": "api/bank/bankRules.js",
     "shim": "bank_rules.js"
+  },
+  {
+    "module": "api/bank/withdrawTo.js",
+    "shim": "withdraw_to.js"
   },
   {
     "module": "api/bank/bankSort.js",
@@ -106,6 +122,10 @@
   {
     "module": "api/locs/Locs.js",
     "shim": "locs.js"
+  },
+  {
+    "module": "api/locs/climbLadder.js",
+    "shim": "climb_ladder.js"
   },
   {
     "module": "api/model/Loc.js",
@@ -164,6 +184,10 @@
     "shim": "quests.js"
   },
   {
+    "module": "api/tasks/ArmAutocast.js",
+    "shim": "arm_autocast.js"
+  },
+  {
     "module": "api/tasks/ContinueDialog.js",
     "shim": "continue_dialog.js"
   },
@@ -190,6 +214,30 @@
   {
     "module": "data/herbs.js",
     "shim": "data/herbs.js"
+  },
+  {
+    "module": "data/amulets.js",
+    "shim": "data/amulets.js"
+  },
+  {
+    "module": "data/eligibleItems.js",
+    "shim": "data/eligible_items.js"
+  },
+  {
+    "module": "data/bows.js",
+    "shim": "data/bows.js"
+  },
+  {
+    "module": "data/herbloreSecondarySources.js",
+    "shim": "data/herblore_secondary_sources.js"
+  },
+  {
+    "module": "data/potionSecondaries.js",
+    "shim": "data/potion_secondaries.js"
+  },
+  {
+    "module": "data/tannedLeather.js",
+    "shim": "data/tanned_leather.js"
   },
   {
     "module": "data/dropdb.js",
@@ -252,6 +300,10 @@
     "shim": "combat_style_logic.js"
   },
   {
+    "module": "api/combat/dragonStyle.js",
+    "shim": "dragon_style.js"
+  },
+  {
     "module": "api/combat/Special.js",
     "shim": "special.js"
   },
@@ -266,6 +318,14 @@
   {
     "module": "api/combat/eatTiming.js",
     "shim": "eat_timing.js"
+  },
+  {
+    "module": "api/combat/eating.js",
+    "shim": "eating.js"
+  },
+  {
+    "module": "api/combat/hunting/HuntingBot.js",
+    "shim": "hunting_bot.js"
   },
   {
     "module": "api/combat/boostPotions.js",
@@ -312,6 +372,10 @@
     "shim": "hunting_supply.js"
   },
   {
+    "module": "api/crafting/rideSpinningWheel.js",
+    "shim": "ride_spinning_wheel.js"
+  },
+  {
     "module": "api/firemaking/LightFire.js",
     "shim": "light_fire.js"
   },
@@ -322,6 +386,26 @@
   {
     "module": "api/magic/Autocast.js",
     "shim": "autocast.js"
+  },
+  {
+    "module": "api/magic/alchemy.js",
+    "shim": "alchemy.js"
+  },
+  {
+    "module": "api/magic/superheat.js",
+    "shim": "superheat.js"
+  },
+  {
+    "module": "api/magic/fireStaves.js",
+    "shim": "fire_staves.js"
+  },
+  {
+    "module": "api/magic/BankMagicBot.js",
+    "shim": "bank_magic_bot.js"
+  },
+  {
+    "module": "data/smelting.js",
+    "shim": "data/smelting.js"
   },
   {
     "module": "api/chatbox/gameMessages.js",
@@ -444,6 +528,10 @@
     "shim": "cluedb.js"
   },
   {
+    "module": "api/ai/clues/requirements.js",
+    "shim": "clue_requirements.js"
+  },
+  {
     "module": "api/ai/clues/data/toolAcquire.js",
     "shim": "clue_tool_acquire.js"
   },
@@ -468,12 +556,20 @@
     "shim": "primitives.js"
   },
   {
+    "module": "api/ai/quests/exec/prompts.js",
+    "shim": "quest_prompts.js"
+  },
+  {
     "module": "api/walking/DirectNavigator.js",
     "shim": "direct_navigator.js"
   },
   {
     "module": "event/webwalk/DirectNavigator.js",
     "shim": "direct_navigator.js"
+  },
+  {
+    "module": "event/webwalk/exec/specialCrossing.js",
+    "shim": "special_crossing.js"
   },
   {
     "module": "api/walking/Reach.js",
@@ -498,6 +594,10 @@
   {
     "module": "api/bot/Bot.js",
     "shim": "bot.js"
+  },
+  {
+    "module": "api/bot/AgilityCourseBot.js",
+    "shim": "agility_course_bot.js"
   },
   {
     "module": "paint/Paint.js",

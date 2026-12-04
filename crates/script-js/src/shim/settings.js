@@ -1,4 +1,4 @@
-// Settings types + SettingsStore stub for gold script eval (host bag is separate).
+// SettingsBag reads are separate from the native SettingsStore.
 import { tileFromPosted } from '../geometry/Tile.js';
 
 export class SettingsBag {
@@ -29,6 +29,10 @@ export class SettingsBag {
     tile(key, fallback = null) {
         return tileFromPosted(this.values[key]) ?? fallback;
     }
+
+    raw() {
+        return { ...this.values };
+    }
 }
 
 class SettingsStoreImpl {
@@ -52,6 +56,22 @@ class SettingsStoreImpl {
             throw new Error('SettingsStore native service is unavailable');
         }
         dispatch('save', name, key, rawString);
+    }
+
+    clear(name, key) {
+        const dispatch = globalThis.__rs2b0t_settings_store;
+        if (typeof dispatch !== 'function') {
+            throw new Error('SettingsStore native service is unavailable');
+        }
+        dispatch('clear', name, key);
+    }
+
+    isUrlOverride(name, key) {
+        const dispatch = globalThis.__rs2b0t_settings_store;
+        if (typeof dispatch !== 'function') {
+            throw new Error('SettingsStore native service is unavailable');
+        }
+        return dispatch('isUrlOverride', name, key);
     }
 
     onChange(listener) {

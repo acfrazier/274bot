@@ -134,6 +134,18 @@ pub(super) fn decode_trail_coord(token: &str) -> Option<Tile> {
     })
 }
 
+/// The row's own first `trail_coord` as a world tile: the clue engine's
+/// destination fact for every row kind (search, dig and guarded dig alike).
+pub(crate) fn trail_coord_tile(row: &TrailMembershipRow) -> Option<api::WorldTile> {
+    let param = row.params.iter().find(|param| param.key == "trail_coord")?;
+    let tile = decode_trail_coord(&param.value)?;
+    Some(api::WorldTile {
+        x: tile.x,
+        z: tile.z,
+        level: tile.level,
+    })
+}
+
 /// The identified row's selected search membership: a selected
 /// `trail_loc=^true` param **and** a decodable selected `trail_coord` on the
 /// same row, in file order for the coord.

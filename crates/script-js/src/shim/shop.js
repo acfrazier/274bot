@@ -7,10 +7,10 @@ const ABORTED = { open: false, buy: 0, sell: 0, sellall: 0, close: undefined };
 
 export const SELL_STACK_STEP = globalThis.__rs2b0t_shop_op_batch('sellStackStep');
 
-async function run(kind, name, qty, pick) {
+async function run(kind, name, qty, pick, maxTicks) {
     const out = await runMachine(
         'shop',
-        { kind, name: name ?? '', qty: qty ?? 1 },
+        { kind, name: name ?? '', qty: qty ?? 1, max_ticks: maxTicks },
         { pick: typeof pick === 'function' ? pick : undefined },
     );
     if (out.kind === 'refused') throw notImpl(kind === 'sellall' ? 'Shop.sellAll' : 'Shop.' + kind, out.reason);
@@ -20,6 +20,10 @@ async function run(kind, name, qty, pick) {
 
 export function shopOpBatch(ops, verb, remaining) {
     return globalThis.__rs2b0t_shop_op_batch(ops, verb, remaining);
+}
+
+export function buyWithRestockWait(name, quantity, maxTicks) {
+    return run('buy', name, quantity, undefined, maxTicks);
 }
 
 export const Shop = new Proxy(

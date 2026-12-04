@@ -75,4 +75,9 @@ export const Special = proxy('Special', {
         if (out.kind === 'refused') throw notImpl('Special', out.reason);
         return out.kind === 'done' && out.value === true;
     },
+    async disarm() {
+        const out = await runMachine('special', { op: 'disarm' });
+        if (out.kind === 'refused') throw notImpl('Special', out.reason);
+        return out.kind === 'done' && out.value === true;
+    },
 });

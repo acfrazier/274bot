@@ -61,7 +61,7 @@
     "module": "api/bank/Banking.js",
     "selector": "Banking.bankNearest",
     "reason": "The native facade defaults opts and only invokes deposit when it is a callback; a missing deposit policy is valid.",
-    "runtime": "crates/script-js/src/shim/banking.js:107",
+    "runtime": "crates/script-js/src/shim/banking.js:117",
     "declaration": "bankNearest(opts?: { deposit?: (name: string) => boolean; commonJunk?: boolean; destination?: BankDestination; returnTo?: WorldTile; boothName?: string; boothOp?: string; afterDeposit?: () => void | Promise<void>; log?: (msg: string) => void }): Promise<boolean>;"
   },
   {
@@ -139,7 +139,7 @@
     "module": "api/game/Game.js",
     "selector": "Game.combatStyleMode",
     "reason": "Native facade ignores the legacy style argument and returns the current posted varp mode.",
-    "runtime": "crates/script-js/src/shim/game.js:196",
+    "runtime": "crates/script-js/src/shim/game.js:200",
     "declaration": "combatStyleMode(style?: MeleeCombatStyle): number;"
   },
   {
@@ -288,7 +288,7 @@
     "module": "api/shop/Shop.js",
     "selector": "Shop.stock",
     "reason": "Host stock rows preserve an absent posted name as null.",
-    "runtime": "crates/script-js/src/shim/shop.js:32",
+    "runtime": "crates/script-js/src/shim/shop.js:34",
     "declaration": "stock(): { name: string | null; count: number; slot: number }[];"
   },
   {
@@ -356,5 +356,344 @@
     "reason": "The compatibility wrapper reads selected collision presence without path search, so blocked same-plane tiles remain probeable while absent planes and scene cells do not.",
     "runtime": "crates/script-js/src/shim/reachability.js:29",
     "declaration": "/** Whether selected collision evidence is present for this same-plane scene tile. */\nprobeable(dest: WorldTile): boolean;"
+  },
+  {
+    "id": "reachability-native-route-probe",
+    "module": "event/webwalk/geometry/Reachability.js",
+    "selector": "Reachability.routeProbe",
+    "add": true,
+    "reason": "The catalog now exposes a reusable reach predicate over the selected scene flood.",
+    "runtime": "crates/script-js/src/shim/reachability.js:51",
+    "declaration": "routeProbe(me: WorldTile, maxSteps: number): (dest: WorldTile) => boolean;"
+  },
+  {
+    "id": "catalog-amulet-facts",
+    "module": "data/amulets.js",
+    "selector": "$module",
+    "reason": "The catalog shares the same cache-backed amulet rows between stringing and enchantment.",
+    "runtime": "crates/script-js/src/shim/data/amulets.js:1",
+    "declaration": "export interface Amulet { readonly label: string; readonly unstrung: number; readonly strung: number; } export const AMULETS: readonly Amulet[]; export const SAPPHIRE: Amulet, EMERALD: Amulet, RUBY: Amulet, DIAMOND: Amulet, DRAGONSTONE: Amulet;"
+  },
+  {
+    "id": "catalog-eligible-items",
+    "module": "data/eligibleItems.js",
+    "selector": "$module",
+    "reason": "The newer catalog shares skill and selection filtering without changing the caller's row type.",
+    "runtime": "crates/script-js/src/shim/data/eligible_items.js:1",
+    "declaration": "export function eligibleItems<T extends { name: string; level: number }>(catalog: readonly T[], skillLevel: number, selected: readonly string[]): T[];"
+  },
+  {
+    "id": "catalog-bow-tier-facts",
+    "module": "data/bows.js",
+    "selector": "$module",
+    "reason": "The range catalog reads bow identities and equip requirements from selected game content.",
+    "runtime": "crates/script-js/src/shim/data/bows.js:1",
+    "declaration": "export interface BowTier { readonly name: string; readonly id: number; readonly level: number; } export const BOW_TIERS: readonly BowTier[]; export const SHORTBOW: BowTier;"
+  },
+  {
+    "id": "catalog-potion-secondary-facts",
+    "module": "data/potionSecondaries.js",
+    "selector": "$module",
+    "reason": "The newer potion catalog shares the item names and identities for its secondary ingredients.",
+    "runtime": "crates/script-js/src/shim/data/potion_secondaries.js:1",
+    "declaration": "export interface PotionSecondary { key: string; name: string; id: number; } export const POTION_SECONDARIES: readonly PotionSecondary[]; export function potionSecondaryByName(name: string): PotionSecondary | null;"
+  },
+  {
+    "id": "catalog-processed-leather-ids",
+    "module": "data/tannedLeather.js",
+    "selector": "$module",
+    "reason": "Leather crafting now imports the cache identities of the six tanned hides.",
+    "runtime": "crates/script-js/src/shim/data/tanned_leather.js:1",
+    "declaration": "export const TANNED_LEATHER_IDS: { readonly soft: 1741; readonly hard: 1743; readonly green: 1745; readonly blue: 2505; readonly red: 2507; readonly black: 2509; };"
+  },
+  {
+    "id": "catalog-dragon-melee-style",
+    "module": "api/combat/dragonStyle.js",
+    "selector": "$module",
+    "reason": "The newer catalog shares its dragon-longsword style choice across combat cards.",
+    "runtime": "crates/script-js/src/shim/dragon_style.js:1",
+    "declaration": "import type { MeleeCombatStyle } from './CombatStyle.js'; export function dragonMeleeStyle(requested: MeleeCombatStyle, weapon: string | null | undefined, targets: readonly string[], activeTarget?: string | null): MeleeCombatStyle;"
+  },
+  {
+    "id": "catalog-coal-rock-ids",
+    "module": "data/miningRocks.js",
+    "selector": "$add",
+    "reason": "CoalTrucks now imports the coal rock types from the selected mining catalog.",
+    "runtime": "crates/script-js/src/shim/mining_rocks.js:1",
+    "declaration": "export const COAL_ROCK_IDS: readonly number[];"
+  },
+  {
+    "id": "catalog-configured-loot-names",
+    "module": "api/bank/bankRules.js",
+    "selector": "$add",
+    "reason": "Combat cards now use the native normalization for configured bank loot names.",
+    "runtime": "crates/script-js/src/shim/bank_rules.js:1",
+    "declaration": "export function configuredLootNames(names: readonly string[]): string[];"
+  },
+  {
+    "id": "catalog-fire-space-wait",
+    "module": "api/firemaking/LightFire.js",
+    "selector": "$add",
+    "reason": "Cooking and firemaking expose a native bounded wait for a blocked fire plot.",
+    "runtime": "crates/script-js/src/shim/light_fire.js:1",
+    "declaration": "export function waitForFireSpace(plot: import('./Firemaking.js').FirePlot, maxTicks: number): Promise<void>;"
+  },
+  {
+    "id": "catalog-minimum-melee-style",
+    "module": "api/combat/CombatStyle.js",
+    "selector": "MeleeCombatStyle",
+    "reason": "Melee style also selects the lowest base level through the selected weapon interface.",
+    "runtime": "crates/script-js/src/shim/combat_style.js:1",
+    "declaration": "export type MeleeCombatStyle = 'attack' | 'strength' | 'controlled' | 'defence' | 'minimum';"
+  },
+  {
+    "id": "catalog-minimum-style-selector",
+    "module": "api/combat/CombatStyle.js",
+    "selector": "$add",
+    "reason": "The lowest base-level style selection is available to imported catalogs.",
+    "runtime": "crates/script-js/src/shim/combat_style.js:1",
+    "declaration": "export function minimumMeleeStyle(attack: number, strength: number, defence: number): MeleeCombatStyle;"
+  },
+  {
+    "id": "game-wait-for-player-tile",
+    "module": "api/game/Game.js",
+    "selector": "$add",
+    "reason": "Waits for the selected in-game player tile before production or traversal starts.",
+    "runtime": "crates/script-js/src/shim/game.js:22",
+    "declaration": "export function waitForPlayerTile(timeoutMs?: number): Promise<boolean>;"
+  },
+  {
+    "id": "entrana-posted-gear-check",
+    "module": "event/webwalk/exec/specialCrossing.js",
+    "selector": "$module",
+    "reason": "Runecrafting checks posted pack and worn items against the selected monk restrictions.",
+    "runtime": "crates/script-js/src/shim/special_crossing.js:1",
+    "declaration": "export function hasEntranaRestrictedGear(): boolean;"
+  },
+  {
+    "id": "catalog-alchemy",
+    "module": "api/magic/alchemy.js",
+    "selector": "$module",
+    "reason": "The Alcher card now shares its spell and selected-cache item facts with other magic cards.",
+    "runtime": "crates/script-js/src/shim/alchemy.js:1",
+    "declaration": "export interface AlchSpell { key: 'High' | 'Low'; name: string; level: number; rate: number; } export interface AlchItem { key: string; id: number; name: string; label: string; alchValue: number; } export const HIGH_ALCH_RATE: 0.6, LOW_ALCH_RATE: 0.4, HIGH_ALCH_LEVEL: 55, LOW_ALCH_LEVEL: 21, HIGH_ALCH_FIRES: 5, LOW_ALCH_FIRES: 3, HIGH_ALCH_SPELL: 'High Level Alchemy', LOW_ALCH_SPELL: 'Low Level Alchemy', SPELL_HIGH: 'High', SPELL_LOW: 'Low', CUSTOM_ALCH_KEY: 'custom'; export const ALCH_FODDER_OBJS: readonly string[]; export const DEFAULT_ALCH_ITEMS: string[]; export const ALCH_ITEMS: readonly AlchItem[]; export function resolveAlchSpell(raw: string): AlchSpell; export function alchValueOf(cost: number, rate?: number): number; export function customAlchItem(text: string, rate?: number): AlchItem | null; export function alchItem(key: string): AlchItem | null; export function selectedAlchItems(keys: readonly string[], customText?: string, rate?: number): AlchItem[]; export function nextAlchTarget(selected: readonly AlchItem[], empty: ReadonlySet<string>): AlchItem | null;"
+  },
+  {
+    "id": "catalog-smelting-recipes",
+    "module": "data/smelting.js",
+    "selector": "$module",
+    "reason": "The smelter and Superheater share native recipe and ingredient facts.",
+    "runtime": "crates/script-js/src/shim/data/smelting.js:1",
+    "declaration": "export interface Ingredient { readonly ore: string; readonly perBar: number; } export interface Recipe { readonly bar: string; readonly level: number; readonly ingredients: readonly Ingredient[]; } export const RECIPES: readonly Recipe[]; export function oresPerBar(recipe: Recipe): number; export function oreQuantities(recipe: Recipe, bars: number): { ore: string; count: number }[]; export function primaryOre(recipe: Recipe): string; export function barsSmeltable(recipe: Recipe, count: (ore: string) => number): number;"
+  },
+  {
+    "id": "catalog-superheat-batches",
+    "module": "api/magic/superheat.js",
+    "selector": "$module",
+    "reason": "The Superheater sizes its trips against both the selected recipe and the pack capacity.",
+    "runtime": "crates/script-js/src/shim/superheat.js:1",
+    "declaration": "import type { Recipe } from '../../data/smelting.js'; export const MAGIC_REQUIRED: 43, SUPERHEAT_FIRES: 4, SUPERHEAT_SLOTS: 27; export function barsPerTrip(recipe: Recipe, useFireRunes?: boolean): number; export function superheatBatchSize(recipe: Recipe, fundedCasts: number, useFireRunes: boolean, oreCount: (ore: string) => number): number;"
+  },
+  {
+    "id": "catalog-nearest-bank-open",
+    "module": "api/bank/Banking.js",
+    "selector": "$add",
+    "reason": "Production cards use the host's reachable bank selection, walk, and opening policy.",
+    "runtime": "crates/script-js/src/shim/banking.js:86",
+    "declaration": "export function openNearestBank(bot: { setStatus(status: string): void; log(message: string): void }, status?: string): Promise<import('./BankLocations.js').BankLocation | null>;"
+  },
+  {
+    "id": "catalog-standalone-withdraw",
+    "module": "api/bank/withdrawTo.js",
+    "selector": "$module",
+    "reason": "Supply tasks share the native refill-to-target bank operation.",
+    "runtime": "crates/script-js/src/shim/withdraw_to.js:1",
+    "declaration": "export function withdrawTo(name: string, target: number): Promise<number>;"
+  },
+  {
+    "id": "catalog-withdraw-x-index",
+    "module": "api/bank/bankOps.js",
+    "selector": "$add",
+    "reason": "Bank menu recovery uses the native Withdraw-X selector on the original menu slots.",
+    "runtime": "crates/script-js/src/shim/bank_ops.js:3",
+    "declaration": "export function withdrawXOpIndex(ops: readonly (string | null)[]): number;"
+  },
+  {
+    "id": "catalog-selected-food",
+    "module": "api/combat/eating.js",
+    "selector": "$module",
+    "reason": "Combat tasks share native food selection policy and observe a bite or heal after the engine action.",
+    "runtime": "crates/script-js/src/shim/eating.js:5",
+    "declaration": "import type { InvItem } from '../inventory/Inventory.js'; export function shouldEatNow(food: string, count: number): boolean; export function eatSelectedFood(bot: { setStatus(status: string): void }, food: InvItem | undefined, confirm: 'heal' | 'bite'): Promise<boolean>;"
+  },
+  {
+    "id": "catalog-find-scene-target",
+    "module": "api/walking/Reach.js",
+    "selector": "$add",
+    "reason": "The host retries scene observations on actual posted ticks.",
+    "runtime": "crates/script-js/src/shim/reach.js:1",
+    "declaration": "export function findSceneTarget<T>(read: () => T, maxTicks?: number): Promise<T>;"
+  },
+  {
+    "id": "catalog-gather-radius",
+    "module": "data/gatheringLocations.js",
+    "selector": "$add",
+    "reason": "Gathering cards apply the native radius normalization to their location settings.",
+    "runtime": "crates/script-js/src/shim/data/gathering_locations.js:1",
+    "declaration": "export function normalizeGatherRadius(radius: number | null | undefined, fallback: number): number;"
+  },
+  {
+    "id": "catalog-three-tick-fly-gear",
+    "module": "data/fishingMethods.js",
+    "selector": "$add",
+    "reason": "Fly-fishing cards import the native knife and log gear rows.",
+    "runtime": "crates/script-js/src/shim/data/fishing_methods.js:13",
+    "declaration": "export const THREE_TICK_FLY_GEAR: FishingGearPiece[]; export function withThreeTickFlyGear(method: Pick<FishingMethod, 'gear'>): FishingGearPiece[];"
+  },
+  {
+    "id": "catalog-potion-herbs",
+    "module": "data/herbs.js",
+    "selector": "$add",
+    "reason": "The native item catalog exposes the herb-to-unfinished-potion identity used by production cards.",
+    "runtime": "crates/script-js/src/shim/data/herbs.js:1",
+    "declaration": "export interface PotionHerb extends Pick<HerbDef, 'key' | 'name' | 'id'> { unfId: number; } export const POTION_HERBS: readonly PotionHerb[]; export function potionHerbByName(name: string): PotionHerb | null;"
+  },
+  {
+    "id": "catalog-equip-exact-id",
+    "module": "api/equipment/Equipment.js",
+    "selector": "Equipment.equipById",
+    "add": true,
+    "reason": "Equipment swaps can select the posted pack row by its exact item ID.",
+    "runtime": "crates/script-js/src/shim/equipment.js:22",
+    "declaration": "equipById(id: number): Promise<boolean>;"
+  },
+  {
+    "id": "catalog-disarm-special",
+    "module": "api/combat/Special.js",
+    "selector": "Special.disarm",
+    "add": true,
+    "reason": "Combat cards can turn off an armed special attack and wait for the observed engine state.",
+    "runtime": "crates/script-js/src/shim/special.js:78",
+    "declaration": "disarm(): Promise<boolean>;"
+  },
+  {
+    "id": "bank-deposit-matching-batch",
+    "module": "api/bank/Bank.js",
+    "selector": "Bank.depositAllMatching",
+    "reason": "The native deposit loop clicks one row per pass, the upstream default batch; a 5-row batch is refused, not run as 1.",
+    "runtime": "crates/script-js/src/shim/bank.js:74",
+    "declaration": "depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void, batchSize?: 1): Promise<void>;"
+  },
+  {
+    "id": "catalog-shop-restock-wait",
+    "module": "api/shop/Shop.js",
+    "selector": "$add",
+    "reason": "The native shop driver waits for observed restock at most once after a zero purchase.",
+    "runtime": "crates/script-js/src/shim/shop.js:25",
+    "declaration": "export function buyWithRestockWait(name: string, quantity: number, maxTicks: number): Promise<number>;"
+  },
+  {
+    "id": "catalog-hunting-bot",
+    "module": "api/combat/hunting/HuntingBot.js",
+    "selector": "$module",
+    "reason": "Hunting cards share native trip status, loot accounting, and paint operations with the authored TaskBot contract.",
+    "runtime": "crates/script-js/src/shim/hunting_bot.js:1",
+    "declaration": "import type { PaintCell, PaintFrame } from '../../../paint/Paint.js'; import type { XpTracker } from '../../../paint/jive.js'; import { TaskBot, type Task } from '../../bot/Bot.js'; export class Parked implements Task { constructor(bot: HuntingBot); validate(): boolean; execute(): Promise<void>; } export abstract class HuntingBot extends TaskBot { status: string; startedAt: number; xp: XpTracker; killsTotal: number; bankTrips: number; looted: number; readonly lootCounts: Map<string, number>; safespotIdx: number; parked: boolean; parkReason: string; died: boolean; targetIdx: number | null; protected beginHunt(): void; setStatus(status: string): void; parkFor(reason: string): void; safespotIndex(): number; setSafespotIndex(index: number): void; countKill(): void; countBankTrip(): void; countLoot(name?: string | null): void; protected recordTrip(food: boolean, supplies: boolean, foodName: string, route: string): void; bankKnownEmpty(): boolean; supplyKnownEmpty(): boolean; outlineTarget(ctx: CanvasRenderingContext2D): void; protected paintLevels(frame: PaintFrame, minutes: number): void; protected paintLoot(frame: PaintFrame, ...extra: PaintCell[]): void; protected paintParkReason(frame: PaintFrame, extraRows?: number): void; }"
+  },
+  {
+    "id": "catalog-climb-ladder",
+    "module": "api/locs/climbLadder.js",
+    "selector": "$module",
+    "reason": "The native driver selects the nearest matching ladder and confirms a change of floor.",
+    "runtime": "crates/script-js/src/shim/climb_ladder.js:3",
+    "declaration": "export function climbLadder(name: string, op: string, log: (message: string) => void): Promise<boolean>;"
+  },
+  {
+    "id": "catalog-cross-teleport-door",
+    "module": "api/ai/quests/exec/prompts.js",
+    "selector": "$module",
+    "reason": "The native driver crosses a quest door whose Open teleports the player through: it clears a stray box, walks to the stand, clicks or keys the door, answers its prompts and proves the far side.",
+    "runtime": "crates/script-js/src/shim/quest_prompts.js:11",
+    "declaration": "import type Tile from '../../../../geometry/Tile.js'; export interface DoorCrossing { id: number; stand: Tile; isFar: () => boolean; prefer?: readonly string[]; name?: string; op?: string; useItem?: number; standRadius?: number; log: (m: string) => void; } export function crossTeleportDoor(door: DoorCrossing): Promise<boolean>;"
+  },
+  {
+    "id": "catalog-spinning-wheel-ride",
+    "module": "api/crafting/rideSpinningWheel.js",
+    "selector": "$module",
+    "reason": "The native driver records the observed fibre consumed between server ticks.",
+    "runtime": "crates/script-js/src/shim/ride_spinning_wheel.js:3",
+    "declaration": "interface SpinningBatch { fibreCount(): number; recordSpun(amount: number): void; } export function rideSpinningWheel(batch: SpinningBatch, initialCount: number, interrupted: () => boolean): Promise<void>;"
+  },
+  {
+    "id": "catalog-arm-autocast-task",
+    "module": "api/tasks/ArmAutocast.js",
+    "selector": "$module",
+    "reason": "The compatibility task uses the native autocast driver and accounts for consecutive failures before retrying.",
+    "runtime": "crates/script-js/src/shim/arm_autocast.js:19",
+    "declaration": "import type { Task } from '../bot/Bot.js'; interface AutocastOptions { enabled?: () => boolean; castsLeft: () => number; spell: () => string; staff?: () => string; warning?: (spell: string) => string; label?: string; } export class ArmAutocast implements Task { readonly label?: string; constructor(bot: { setStatus(status: string): void; log(message: string): void }, options: AutocastOptions); validate(): boolean; execute(): Promise<void>; }"
+  },
+  {
+    "id": "catalog-tool-acquire",
+    "module": "api/acquisition/ToolAcquire.js",
+    "selector": "$module",
+    "reason": "Gathering cards plan, fund and walk tool trips through native vendor tables, planners that call the caller's own world callbacks, and one trapdoor-aware vendor walk; the fishing members are the fishing catalog's.",
+    "runtime": "crates/script-js/src/shim/tool_acquire.js:32",
+    "declaration": "import type Tile from '../../geometry/Tile.js'; import type { FishingGearPiece, FishingMethod } from '../../data/fishingMethods.js'; import type { ToolReq, ToolTier } from './Tools.js'; export { BROKEN_PICKAXE } from '../../data/miningRocks.js'; export { HAMMER } from './Tools.js'; /** Coins stack name in inventory/bank. */ export const COINS = \"Coins\"; /** Broken axe used by some private builds; repair it at Bob's before buying another. */ export const BROKEN_AXE = \"Broken axe\"; export type ToolAcquireMode = 'off' | 'on'; export function parseToolAcquireMode(raw: string | boolean | undefined | null): ToolAcquireMode; export const TOOL_ACQUIRE_OPTIONS: readonly [\"Off\", \"Buy / repair\"]; /** Shared settings fragment for Miner / Woodcutter / Fisher. */ export const TOOL_ACQUIRE_SETTING: { type: 'string'; default: string; options: (\"Off\" | \"Buy / repair\")[]; label: string; group: string; help: string; }; /** One-in-N chance to wander after closing a bank, then reopen it. Disabled by default. */ export const FORGETFUL_BANK_ODDS = 100; export const FORGETFUL_BANK_SETTING: { type: 'boolean'; default: boolean; label: string; group: string; help: string; }; export interface ToolVendor { keeper: string; stand: Tile; bankStand: Tile; /** Optional surface hop before underground walk (Nurmof). */ hopFrom?: Tile; hopLoc?: string; hopAction?: string; } export interface ShopOffer { name: string; cost: number; vendor: ToolVendor; } /** Bob, Lumbridge axes (bronze to steel) + bronze pick. */ export const BOB_VENDOR: ToolVendor; /** Nurmof, dwarven mine pickaxes (bronze to rune). */ export const NURMOF_VENDOR: ToolVendor; /** Gerrant, Port Sarim fishing (feathers, fly rod, bait, tools). */ export const GERRANT_VENDOR: ToolVendor; /** Harry, Catherby fishing (bait, tools, big net; no feathers/fly rod). */ export const HARRY_VENDOR: ToolVendor; /** Items only Gerrant stocks (Harry has no fly rod / feathers). */ export const GERRANT_ONLY_FISHING: ReadonlySet<string>; /** Varrock West anvil for mith+ axes. */ export const VARROCK_ANVIL_STAND: Tile; export const VARROCK_ANVIL_BANK: Tile; /** Shop list prices (from shopdb baselines). */ export const PICKAXE_SHOP_COSTS: Readonly<Record<string, number>>; export const AXE_SHOP_COSTS: Readonly<Record<string, number>>; export const FISHING_SHOP_COSTS: Readonly<Record<string, number>>; /** Smithing level required to make each axe on an anvil. */ export const AXE_SMITH_LEVEL: Readonly<Record<string, number>>; export const AXE_BAR_FOR: Readonly<Record<string, string>>; export type ToolAcquirePlan = { kind: 'repair'; brokenName: string; label: 'pickaxe' | 'axe'; vendor: ToolVendor; prefer: string[]; } | { kind: 'buy'; name: string; cost: number; qty: number; vendor: ToolVendor; equip: boolean; reason: string; } | { kind: 'smith'; name: string; bar: string; smithLevel: number; vendorBank: Tile; anvilStand: Tile; equip: boolean; reason: string; }; export interface AcquireWorld { skillLevel: (skill: string) => number; /** Inv + worn count. */ heldCount: (name: string) => number; invCount: (name: string) => number; bankCount: (name: string) => number; worn: (name: string) => boolean; } /** Best tier the player can use that they already own (held or bank). */ export function bestOwnedTier(level: number, tiers: readonly ToolTier[], count: (name: string) => number): string | null; export function pickaxeShopOffers(): ShopOffer[]; export function axeShopOffers(): ShopOffer[]; /** Best usable, affordable shop offer above `owned` (any usable tier when owned is null). Tiers are best-first. */ export function bestAffordableShopTier(level: number, tiers: readonly ToolTier[], offers: readonly ShopOffer[], coins: number, owned: string | null): ShopOffer | null; /** Best axe smithable from a bar already in bank/inv (mith+ or when Bob is dry). */ export function bestSmithableAxe(woodcuttingLevel: number, smithingLevel: number, owned: string | null, barCount: (barName: string) => number, hasHammer: boolean): { name: string; bar: string; smithLevel: number; } | null; export function planBrokenToolRepair(heldOrWorn: (name: string) => boolean): Extract<ToolAcquirePlan, { kind: 'repair'; }> | null; /** Plan a pickaxe buy/repair when missing or when a better Nurmof tier is affordable. */ export function planPickaxeAcquire(w: AcquireWorld, opts: { upgrade: boolean; }): ToolAcquirePlan | null; /** Plan an axe buy/smith when missing or when a better tier is available. Bob covers bronze to steel; mith+ uses bank bars + hammer at the Varrock anvil. */ export function planAxeAcquire(w: AcquireWorld, opts: { upgrade: boolean; }): ToolAcquirePlan | null; export interface FishingVendorNear { x: number; z: number; } /** Preferred fishing vendor for a gear piece. */ export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor; export function fishingShopCost(name: string): number | null; /** True when the gear piece is a bait/feather stack (restock target applies). */ export function isFishingBaitPiece(g: Pick<FishingGearPiece, 'name' | 'restock'>): boolean; /** Apply the script's bait/feather target qty to the method's bait pieces; tools are untouched. */ export function withBaitTarget(method: Pick<FishingMethod, 'gear'>, baitQty: number): { gear: FishingGearPiece[]; }; export interface PlanFishingGearOpts { /** Player / spot tile, picks Harry vs Gerrant by proximity. */ near?: FishingVendorNear | null; /** Buy/restock target for bait & feathers when the method needs them. */ baitQty?: number; } export type FishingGearBuyPlan = Extract<ToolAcquirePlan, { kind: 'buy'; }>; /** Plan buys for every missing fishing gear piece that is buyable and affordable. */ export function planFishingGearBuys(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; /** First unmet buyable piece (compat / single-item callers). Prefer {@link fishingGearShopCart} so rod+feathers share one shop visit. */ export function planFishingGearAcquire(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null; /** Sum of list prices for a multi-buy cart. */ export function buyPlansCost(plans: readonly Pick<FishingGearBuyPlan, 'cost'>[]): number; /** All affordable missing pieces at the first piece's vendor (same keeper). Fly rod + feathers make one Gerrant cart, so no banking between buys. */ export function fishingGearShopCart(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; /** Plan a tool acquire for GatheringBot tiered reqs (pick/axe); exact reqs like tinderbox are skipped. `opts.upgrade` false = only when no usable tool is owned. */ export function planGatherToolAcquire(reqs: readonly ToolReq[], w: AcquireWorld, opts: { upgrade: boolean; }): ToolAcquirePlan | null; /** Coins to withdraw so inv holds at least `need` (already counting inv coins). */ export function coinsToWithdraw(need: number, invCoins: number): number; /** True when bank+inv can cover the plan's coin cost (smith = 0). */ export function canFundPlan(plan: ToolAcquirePlan, invCoins: number, bankCoins: number): boolean; /** Gear names to keep when depositing before a shop/repair trip. */ export function acquireKeepNames(plan: ToolAcquirePlan, extra?: readonly string[]): string[]; /** Missing fishing pieces that have a known shop price (for labels). */ export function shopableMissingFishingGear(gear: readonly FishingGearPiece[], count: (name: string) => number): string[]; export function walkToToolVendor(vendor: ToolVendor, log?: (m: string) => void): Promise<boolean>;"
+  },
+  {
+    "id": "catalog-fire-staves",
+    "module": "api/magic/fireStaves.js",
+    "selector": "$module",
+    "reason": "The staff names that supply fire runes come from the selected content's staff table, and the pick walks them natively.",
+    "runtime": "crates/script-js/src/shim/fire_staves.js:5",
+    "declaration": "export const NATURE_RUNE: 'Nature rune'; export const FIRE_STAFF: 'Staff of fire'; export const FIRE_STAVES: readonly string[]; export function pickFireStaff(has: (name: string) => boolean): string | undefined;"
+  },
+  {
+    "id": "catalog-bank-magic-bot",
+    "module": "api/magic/BankMagicBot.js",
+    "selector": "$module",
+    "reason": "Magic cards share a native bank resolution, wield-a-fire-staff routine and fire-staff guard over the authored TaskBot contract.",
+    "runtime": "crates/script-js/src/shim/bank_magic_bot.js:32",
+    "declaration": "import type { BankLocation, BankNpcAccess, BankObjectAccess } from '../bank/BankLocations.js'; import { TaskBot, type Task } from '../bot/Bot.js'; export abstract class BankMagicBot extends TaskBot { protected bank: BankLocation | null; protected readonly warningColor?: string; abstract openBank(): Promise<boolean>; abstract setStatus(status: string, color?: string): void; protected get bankAccess(): BankNpcAccess | BankObjectAccess | { name: string; op: string; }; resolveBank(): Promise<boolean>; protected openResolvedBank(): boolean | Promise<boolean>; bankTrulyOutOf(...names: string[]): Promise<boolean>; closeBankToEquip(item: string): Promise<boolean>; protected fireStaffTask(useFireRunes: () => boolean, mustYield?: () => boolean): Task; private equipFireStaff; }"
+  },
+  {
+    "id": "catalog-herblore-secondary-sources",
+    "module": "data/herbloreSecondarySources.js",
+    "selector": "$module",
+    "reason": "The secondary-source policy takes its item names from the selected game data.",
+    "runtime": "crates/script-js/src/shim/data/herblore_secondary_sources.js:1",
+    "declaration": "import type { WorldTile } from '../adapter/ClientAdapter.js'; export const DRAGONFIRE_SHIELD: string; type SecondaryId = 'blue_dragon_scale' | 'red_spiders_eggs' | 'snape_grass' | 'eye_of_newt' | 'chocolate_dust' | 'white_berries' | 'toads_legs' | 'unicorn_horn_dust'; type SecondaryMode = 'loot' | 'buy' | 'buy_grind' | 'loot_process' | 'bank_grind'; export interface SecondarySource { id: SecondaryId; name: string; mode: SecondaryMode; anchor?: WorldTile; searchRadius: number; bank?: WorldTile; bankName?: string; takeFood: boolean; needShield: boolean; keyName?: string; sourceName?: string; shopNpc?: string; shopStand?: WorldTile; toolShopNpc?: string; toolShopStand?: WorldTile; toolName?: string; grindFrom?: string; } export const SECONDARY_SOURCES: readonly SecondarySource[]; export function secondarySourceByName(name: string): SecondarySource | null; export function secondarySourceById(id: SecondaryId): SecondarySource;"
+  },
+  {
+    "id": "catalog-clue-requirements",
+    "module": "api/ai/clues/requirements.js",
+    "selector": "$module",
+    "reason": "Clue gates, skill needs and the wilderness verdict come from the selected clue rows.",
+    "runtime": "crates/script-js/src/shim/clue_requirements.js:1",
+    "declaration": "interface Requirements { quests: string[]; skills: Record<string, number>; wilderness?: boolean } interface State { levels: Record<string, number>; quests: Record<string, boolean> } export function clueRequirements(id: number): Requirements; export function missingClueRequirements(id: number, state: State): Requirements;"
+  },
+  {
+    "id": "catalog-agility-course-bot",
+    "module": "api/bot/AgilityCourseBot.js",
+    "selector": "$module",
+    "reason": "Agility course cards share the native step index, lap count, and resync decision with the authored TaskBot contract.",
+    "runtime": "crates/script-js/src/shim/agility_course_bot.js:17",
+    "declaration": "import { TaskBot } from './Bot.js'; export abstract class AgilityCourseBot extends TaskBot { protected course: string[]; protected laps: number; protected abstract logResync(change: string): void; currentName(): string; courseNames(): string[]; advance(): void; resyncTo(name: string): boolean; }"
+  },
+  {
+    "id": "catalog-flax-pocket",
+    "module": "api/acquisition/flaxPocket.js",
+    "selector": "$module",
+    "reason": "Flax cards share the native posted-flax lookup, canStep pocket flood, and carve-out machine.",
+    "runtime": "crates/script-js/src/shim/flax_pocket.js:8",
+    "declaration": "import type Tile from '../../geometry/Tile.js'; import type { Loc } from '../locs/Locs.js'; export const POCKET_CAP: 40; export const CARVE_DROP: 5; export function flaxAt(name: string, op: string, x: number, z: number, level: number): Loc | null; export function findFlaxBoundary(flaxAtTile: (x: number, z: number, level: number) => Loc | null): Loc[] | null; export function flaxBlocksExit(name: string, op: string): boolean; export function carveFlaxPocket(options: { name: string; op: string; gate: Tile; timing: 'ticks' | 'time'; log: (message: string) => void; }): Promise<void>;"
+  },
+  {
+    "id": "catalog-bank-teleport",
+    "module": "api/bank/BankTeleport.js",
+    "selector": "$module",
+    "reason": "The bank-teleport spec is built natively from the selected spellbook content; unlocked, stock, cast and the early returns of depart are native, and depart's teleport-id route is refused.",
+    "runtime": "crates/script-js/src/shim/bank_teleport.js:8",
+    "declaration": "import type { WorldTile } from '../../adapter/ClientAdapter.js'; import type { WalkResilientOptions } from '../walking/Traversal.js'; interface NavPoint { x: number; z: number; level: number; } interface SkillRequirement { name: string; level: number; } interface ItemRequirement { name: string; count: number; consumed?: boolean; } interface QuestRequirement { quest: string; minStatus?: 'started' | 'complete'; maxStatus?: 'not_started' | 'started'; } interface TransportRequires { minQuestPoints?: number; members?: boolean; skills?: SkillRequirement[]; items?: ItemRequirement[]; worn?: ItemRequirement[]; quests?: QuestRequirement[]; freeSlots?: number; currency?: { name: string; amount: number }; questWaivesItems?: string; forbidEntranaRestricted?: boolean; slashTool?: boolean; essenceExitReturn?: string; essenceEntrySetsReturn?: string; } interface TeleportDestination { teleportId: string; family: 'spell' | 'jewellery' | 'lever'; label: string; to: NavPoint; cost?: number; requires?: TransportRequires; origin?: { maxWildernessLevel?: number }; itemNameMatch?: string[]; dialogueChoose?: string[]; source: string; notes?: string; } export const BANK_TELEPORT_OPTIONS: string[]; export const bankTeleportSpec: (name: string) => TeleportDestination | undefined; export const bankTeleportSupplies: (name: string) => { item: string; count: number }[]; export const BankTeleport: { unlocked(name: string): boolean; depart(to: WorldTile, keep: readonly { item: string; count: number }[], zones: WalkResilientOptions['avoidZones'], log: (message: string) => void): Promise<boolean>; stock(name: string): Promise<void>; cast(name: string, log: (message: string) => void, leaveDeepWilderness?: boolean): Promise<boolean>; };"
   }
 ]

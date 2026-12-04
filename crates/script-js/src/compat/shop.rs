@@ -275,6 +275,9 @@ enum Phase {
     WaitBatch,
     /// Waiting for a later server cycle before dispatching the next batch.
     ReadyBatch,
+    /// Await posted stock after a zero buy, or wait only for the shop to
+    /// close when stock was already present.
+    WaitRestock { watch_stock: bool, deadline: u64 },
 }
 
 /// The caller's `Shop.sell` `pick` hook.
@@ -288,6 +291,8 @@ pub(crate) struct ShopArgs {
     /// A positive count or `"all"`; anything else is an invalid request.
     #[serde(default)]
     qty: Value,
+    #[serde(default)]
+    max_ticks: Option<f64>,
 }
 
 /// One frozen `Shop.open`/`buy`/`sell`/`sellAll`/`close` call.
@@ -312,6 +317,8 @@ pub(crate) struct Shop {
     batch_delta: i32,
     /// The observed held count when the outstanding batch was sent.
     batch_baseline: i32,
+    /// The remaining one-shot restock wait, if the caller requested it.
+    restock_ticks: Option<u64>,
     /// Last observed game tick in which this row emitted a shop batch.
     last_dispatch_tick: Option<u64>,
     /// The observed held count now (kept for the next batch baseline).
@@ -346,6 +353,9 @@ impl Family for Shop {
             return refused;
         }
         let mut shop = Self::new(kind);
+        if kind == Kind::Buy {
+            shop.restock_ticks = args.max_ticks.map(|ticks| ticks.floor().max(0.0) as u64);
+        }
         match kind {
             Kind::Open => {
                 // The frozen `Shop.open` returns false when no posted NPC
@@ -388,7 +398,7 @@ impl Family for Shop {
                     return refused;
                 }
                 let container = match kind {
-                    Kind::Buy if !probe.has_stock => {
+                    Kind::Buy if !probe.has_stock && shop.restock_ticks.is_none() => {
                         return Begin::Refuse("missing shop stock".into());
                     }
                     Kind::Buy => probe.stock,
@@ -421,7 +431,20 @@ impl Family for Shop {
                     shop.phase = Phase::Pick;
                     return Begin::Run(shop);
                 }
-                let Some(row) = find_row(container, &name).cloned() else {
+                let row = find_row(container, &name);
+                if kind == Kind::Buy
+                    && shop.restock_ticks.is_some()
+                    && row.is_none_or(|row| row.count <= 0)
+                {
+                    shop.name = name;
+                    shop.requested = requested(&args.qty).unwrap_or_default();
+                    return if shop.requested > 0 && shop.begin_restock_wait(&probe, true) {
+                        Begin::Run(shop)
+                    } else {
+                        refused
+                    };
+                }
+                let Some(row) = row.cloned() else {
                     return refused;
                 };
                 // The frozen `Shop.buy` breaks out on a stock row already at zero.
@@ -443,6 +466,7 @@ impl Family for Shop {
                 shop.requested = requested;
                 shop.held_now = count_of(probe.inv, &row.name);
                 match shop.send_batch(&row, cx) {
+                    Step::Done(_) if shop.begin_restock_wait(&probe, false) => Begin::Run(shop),
                     Step::Done(value) => Begin::Done(value),
                     _ => Begin::Run(shop),
                 }
@@ -483,6 +507,9 @@ impl Family for Shop {
         if self.phase == Phase::Pick {
             return self.pick_step(&probe, reply, cx);
         }
+        if matches!(self.phase, Phase::WaitRestock { .. }) {
+            return Step::Wait;
+        }
         match self.kind {
             // A snapshot may confirm the page. Trades and attempt expiry are
             // owned by real ticks, so a snapshot never sends or fails.
@@ -514,11 +541,28 @@ impl Shop {
             batch_delta: 0,
             last_dispatch_tick: None,
             batch_baseline: 0,
+            restock_ticks: None,
             held_now: 0,
             clicks: 0,
             open: OpenCore::default(),
             walk: None,
         }
+    }
+
+    // Shop.ts:13–24 makes at most one retry after a zero purchase. Stock
+    // arrives on configured stockrate ticks (engine World.ts:1170–1200).
+    fn begin_restock_wait(&mut self, probe: &Probe<'_>, watch_stock: bool) -> bool {
+        let Some(ticks) = self.restock_ticks.take().filter(|ticks| *ticks > 0) else {
+            return false;
+        };
+        let Some(tick) = probe.tick else {
+            return false;
+        };
+        self.phase = Phase::WaitRestock {
+            watch_stock,
+            deadline: tick.saturating_add(ticks),
+        };
+        true
     }
 
     /// Ask `pick` about the next candidate; the first truthy answer is the
@@ -733,6 +777,25 @@ impl Shop {
         if !probe.shop_open {
             return self.done(false);
         }
+        if let Phase::WaitRestock {
+            watch_stock,
+            deadline,
+        } = self.phase
+        {
+            if watch_stock {
+                // The final tick still checks the predicate before expiry
+                // (Execution.ts:32–40).
+                if let Some(row) = find_row(probe.stock, &self.name).filter(|row| row.count > 0) {
+                    self.held_now = count_of(probe.inv, &self.name);
+                    return self.send_batch(row, cx);
+                }
+            }
+            return if probe.tick.is_some_and(|tick| tick >= deadline) {
+                self.done(false)
+            } else {
+                Step::Wait
+            };
+        }
         let container = match self.kind {
             Kind::Buy if !probe.has_stock => return self.done(false),
             Kind::Buy => probe.stock,
@@ -763,11 +826,18 @@ impl Shop {
                 let delta = self.batch_delta(probe);
                 self.batch_delta = self.batch_delta.max(delta);
                 if self.batch_delta == 0 {
-                    return if cx.clock().bound_reached() {
-                        self.done(false)
-                    } else {
-                        Step::Wait
-                    };
+                    if !cx.clock().bound_reached() {
+                        return Step::Wait;
+                    }
+                    if self.transferred == 0
+                        && self.begin_restock_wait(
+                            probe,
+                            row.as_ref().is_none_or(|row| row.count <= 0),
+                        )
+                    {
+                        return Step::Wait;
+                    }
+                    return self.done(false);
                 }
                 let transferred = self.transferred.saturating_add(self.batch_delta);
                 if transferred >= self.requested {
@@ -829,7 +899,7 @@ impl Shop {
                 }
                 self.send_batch(&row, cx)
             }
-            Phase::WaitBoundary | Phase::Pick => self.done(false),
+            Phase::WaitBoundary | Phase::Pick | Phase::WaitRestock { .. } => self.done(false),
         }
     }
 

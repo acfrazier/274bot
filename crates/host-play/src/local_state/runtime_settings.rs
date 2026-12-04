@@ -300,12 +300,7 @@ fn stage<'a>(
         .snapshot
         .as_script_runtime_settings()
         .expect("runtime settings lease");
-    let change = if files::runtime_setting_index(rows, edit.namespace(), edit.key())
-        .is_ok_and(|index| rows[index].raw() == edit.raw())
-    {
-        None
-    } else {
-        let rows = files::apply_script_runtime_setting(rows, edit)?;
+    let change = if let Some(rows) = files::apply_script_runtime_setting(rows, edit)? {
         let bytes =
             files::script_runtime_settings_bytes(key, &rows).map_err(|_| ErrorCode::Failed {
                 domain: DOMAIN,
@@ -322,6 +317,8 @@ fn stage<'a>(
             bytes,
             snapshot: LeaseSnapshot::script_runtime_settings(rows),
         })
+    } else {
+        None
     };
     Ok(Staged {
         scope: Scope::of(key),

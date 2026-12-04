@@ -917,28 +917,36 @@ pub(super) fn runtime_setting_index(
     rows.binary_search_by(|row| (row.namespace(), row.key()).cmp(&(namespace, key)))
 }
 
-/// Apply one exact raw setting write in canonical key order.
+/// Apply a setting edit in canonical key order, or return `None` for no change.
 pub(super) fn apply_script_runtime_setting(
     rows: &[RuntimeSettingsRow],
     edit: &RuntimeSettingsEdit,
-) -> Result<Vec<RuntimeSettingsRow>, ErrorCode> {
-    let index = runtime_setting_index(rows, edit.namespace(), edit.key());
-    if index.is_err() && rows.len() >= MAX_RUNTIME_SETTINGS_ROWS {
+) -> Result<Option<Vec<RuntimeSettingsRow>>, ErrorCode> {
+    let position = runtime_setting_index(rows, edit.namespace(), edit.key());
+    let value = edit.value();
+    if position.ok().map(|index| rows[index].raw()) == value {
+        return Ok(None);
+    }
+    if position.is_err() && rows.len() >= MAX_RUNTIME_SETTINGS_ROWS {
         return Err(ErrorCode::Validation {
             domain: LocalStateDomain::ScriptRuntimeSettings,
             reason: ValidationReason::TooManyRows,
         });
     }
-    let next =
-        RuntimeSettingsRow::try_new(edit.identity(), edit.namespace(), edit.key(), edit.raw())?;
-    let mut updated = Vec::with_capacity(rows.len() + usize::from(index.is_err()));
-    let i = match index {
-        Ok(i) | Err(i) => i,
-    };
-    updated.extend_from_slice(&rows[..i]);
-    updated.push(next);
-    updated.extend_from_slice(&rows[i + usize::from(index.is_ok())..]);
-    Ok(updated)
+    let index = position.unwrap_or_else(|index| index);
+    let skip = usize::from(position.is_ok());
+    let mut updated = Vec::with_capacity(rows.len() - skip + usize::from(value.is_some()));
+    updated.extend_from_slice(&rows[..index]);
+    if let Some(raw) = value {
+        updated.push(RuntimeSettingsRow::try_new(
+            edit.identity(),
+            edit.namespace(),
+            edit.key(),
+            raw,
+        )?);
+    }
+    updated.extend_from_slice(&rows[index + skip..]);
+    Ok(Some(updated))
 }
 
 /// The bytes a preferences write publishes: the pretty-printed object,

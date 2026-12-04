@@ -504,6 +504,9 @@ pub(crate) struct PreparationSiblingWork {
     queued: HashSet<String>,
     seen: HashSet<String>,
     nodes: Vec<PreparationSibling>,
+    /// Relative imports that name the card's own file (a sibling importing
+    /// the card back, as GatheringBotTasks.ts imports GatheringBot.ts).
+    card_imports: Vec<String>,
 }
 
 impl PreparationSiblingWork {
@@ -537,6 +540,7 @@ impl PreparationSiblingWork {
             queued,
             seen: HashSet::new(),
             nodes: Vec::new(),
+            card_imports: Vec::new(),
         })
     }
 
@@ -559,6 +563,7 @@ impl PreparationSiblingWork {
             return Ok(true);
         };
         if same_path(&path, &self.card_path) {
+            self.card_imports.push(import_rel);
             return Ok(true);
         }
         let origin_text = read_preparation_source(&path)
@@ -586,6 +591,11 @@ impl PreparationSiblingWork {
 
     pub(crate) fn finish(self) -> Vec<PreparationSibling> {
         self.nodes
+    }
+
+    /// The nodes, and the relative imports that name the card itself.
+    fn finish_with_card_imports(self) -> (Vec<PreparationSibling>, Vec<String>) {
+        (self.nodes, self.card_imports)
     }
 }
 
@@ -724,6 +734,7 @@ pub(crate) struct SiblingCompilationWork {
     meta: CacheMeta,
     used_result_bytes: usize,
     compiled: Vec<(String, String, String, String)>,
+    card_imports: Vec<String>,
 }
 
 impl SiblingCompilationWork {
@@ -746,6 +757,7 @@ impl SiblingCompilationWork {
             meta,
             used_result_bytes: current_result_bytes,
             compiled: Vec::new(),
+            card_imports: Vec::new(),
         })
     }
 
@@ -756,7 +768,8 @@ impl SiblingCompilationWork {
                 return Ok(None);
             }
             let graph = self.graph.take().expect("sibling graph exists");
-            let nodes = graph.finish();
+            let (nodes, card_imports) = graph.finish_with_card_imports();
+            self.card_imports = card_imports;
             self.compiled = Vec::with_capacity(nodes.len());
             self.nodes = Some(nodes.into_iter());
             return Ok(None);
@@ -764,13 +777,14 @@ impl SiblingCompilationWork {
         if let Some((relative, url, path, source)) =
             self.nodes.as_mut().and_then(|nodes| nodes.next())
         {
-            let js = cached_preparation_js(
+            let mut js = cached_preparation_js(
                 &self.cache,
                 &path,
                 &source,
                 &self.meta,
                 self.used_result_bytes,
             )?;
+            import_card_module(&mut js, &self.card_imports);
             self.used_result_bytes = self
                 .used_result_bytes
                 .checked_add(js.len())
@@ -781,6 +795,19 @@ impl SiblingCompilationWork {
         Ok(Some(order_siblings_deps_first(std::mem::take(
             &mut self.compiled,
         ))))
+    }
+}
+
+/// The card loads once, at [`crate::shim::BOT_MODULE`]. A sibling that imports
+/// the card's own file back names that module, not a URL that serves nothing.
+fn import_card_module(js: &mut String, card_imports: &[String]) {
+    for import_rel in card_imports {
+        for quote in ['\'', '"'] {
+            let from = format!("{quote}{import_rel}{quote}");
+            if js.contains(&from) {
+                *js = js.replace(&from, &format!("{quote}{}{quote}", crate::shim::BOT_MODULE));
+            }
+        }
     }
 }
 

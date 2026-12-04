@@ -4,6 +4,7 @@ const rockData = globalThis.__rs2b0t_selected_facts('mining-rock-data');
 
 export const ROCK_OPTIONS = rockData.rockOptions;
 export const ROCK_TYPES = rockData.rockTypes;
+export const COAL_ROCK_IDS = ROCK_TYPES.Coal;
 export const QUEST_ROCK_TYPES = rockData.questRockTypes;
 export const ROCK_TIER_ORDER = rockData.rockTierOrder;
 export const GAS_ROCK_IDS = globalThis.__rs2b0t_selected_facts('gas-rock-ids') ?? notImplValue('GAS_ROCK_IDS');

@@ -40,7 +40,7 @@ const DOOR_WALK_ATTEMPTS: u32 = 3;
 const WALK_MS: u64 = BAKED_TIMEOUT_MS;
 
 /// Frozen `hopLadder` arrival wait.
-const CLIMB_MS: u64 = 8_000;
+pub(crate) const CLIMB_MS: u64 = 8_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 struct Tile {
@@ -818,7 +818,7 @@ pub(crate) struct LocOp {
 /// Frozen `locOp`'s `find()` (`Reach.ts:238–243`): the nearest posted loc
 /// row with this name, this op among its actions, within reach, and the
 /// exact id when one was given.
-fn find_loc(name: &str, op: &str, within: f64, id: Option<i32>) -> Option<SceneRow> {
+pub(crate) fn find_loc(name: &str, op: &str, within: f64, id: Option<i32>) -> Option<SceneRow> {
     let want_name = name.trim().to_lowercase();
     let want_op = op.to_lowercase();
     nearest(|loc| {

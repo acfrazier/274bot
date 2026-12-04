@@ -46,6 +46,14 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("tools.js"),
     ),
     (
+        "/rs2b0t/bot/api/acquisition/flaxPocket.js",
+        include_str!("flax_pocket.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/acquisition/ToolAcquire.js",
+        include_str!("tool_acquire.js"),
+    ),
+    (
         "/rs2b0t/bot/api/skills/Skills.js",
         include_str!("skills.js"),
     ),
@@ -57,6 +65,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     (
         "/rs2b0t/bot/api/bank/bankOps.js",
         include_str!("bank_ops.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/bank/BankTeleport.js",
+        include_str!("bank_teleport.js"),
     ),
     (
         "/rs2b0t/bot/api/bank/bankSortRules.js",
@@ -71,6 +83,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("bank_rules.js"),
     ),
     (
+        "/rs2b0t/bot/api/bank/withdrawTo.js",
+        include_str!("withdraw_to.js"),
+    ),
+    (
         "/rs2b0t/bot/api/bank/bankSort.js",
         include_str!("bank_sort.js"),
     ),
@@ -81,6 +97,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     ("/rs2b0t/bot/api/npcs/Npcs.js", include_str!("npcs.js")),
     ("/rs2b0t/bot/api/model/Npc.js", include_str!("model_npc.js")),
     ("/rs2b0t/bot/api/locs/Locs.js", include_str!("locs.js")),
+    (
+        "/rs2b0t/bot/api/locs/climbLadder.js",
+        include_str!("climb_ladder.js"),
+    ),
     ("/rs2b0t/bot/api/model/Loc.js", include_str!("model_loc.js")),
     (
         "/rs2b0t/bot/api/players/Players.js",
@@ -129,6 +149,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("quests.js"),
     ),
     (
+        "/rs2b0t/bot/api/tasks/ArmAutocast.js",
+        include_str!("arm_autocast.js"),
+    ),
+    (
         "/rs2b0t/bot/api/tasks/ContinueDialog.js",
         include_str!("continue_dialog.js"),
     ),
@@ -150,6 +174,27 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     ),
     ("/rs2b0t/bot/data/itemdb.js", include_str!("data/itemdb.js")),
     ("/rs2b0t/bot/data/herbs.js", include_str!("data/herbs.js")),
+    (
+        "/rs2b0t/bot/data/amulets.js",
+        include_str!("data/amulets.js"),
+    ),
+    (
+        "/rs2b0t/bot/data/eligibleItems.js",
+        include_str!("data/eligible_items.js"),
+    ),
+    ("/rs2b0t/bot/data/bows.js", include_str!("data/bows.js")),
+    (
+        "/rs2b0t/bot/data/herbloreSecondarySources.js",
+        include_str!("data/herblore_secondary_sources.js"),
+    ),
+    (
+        "/rs2b0t/bot/data/potionSecondaries.js",
+        include_str!("data/potion_secondaries.js"),
+    ),
+    (
+        "/rs2b0t/bot/data/tannedLeather.js",
+        include_str!("data/tanned_leather.js"),
+    ),
     ("/rs2b0t/bot/data/dropdb.js", include_str!("dropdb.js")),
     (
         "/rs2b0t/bot/data/cowKillerLocations.js",
@@ -205,6 +250,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("combat_style_logic.js"),
     ),
     (
+        "/rs2b0t/bot/api/combat/dragonStyle.js",
+        include_str!("dragon_style.js"),
+    ),
+    (
         "/rs2b0t/bot/api/combat/Special.js",
         include_str!("special.js"),
     ),
@@ -219,6 +268,14 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     (
         "/rs2b0t/bot/api/combat/eatTiming.js",
         include_str!("eat_timing.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/combat/eating.js",
+        include_str!("eating.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/combat/hunting/HuntingBot.js",
+        include_str!("hunting_bot.js"),
     ),
     (
         "/rs2b0t/bot/api/combat/boostPotions.js",
@@ -265,6 +322,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("hunting_supply.js"),
     ),
     (
+        "/rs2b0t/bot/api/crafting/rideSpinningWheel.js",
+        include_str!("ride_spinning_wheel.js"),
+    ),
+    (
         "/rs2b0t/bot/api/firemaking/LightFire.js",
         include_str!("light_fire.js"),
     ),
@@ -275,6 +336,26 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     (
         "/rs2b0t/bot/api/magic/Autocast.js",
         include_str!("autocast.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/magic/alchemy.js",
+        include_str!("alchemy.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/magic/superheat.js",
+        include_str!("superheat.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/magic/fireStaves.js",
+        include_str!("fire_staves.js"),
+    ),
+    (
+        "/rs2b0t/bot/api/magic/BankMagicBot.js",
+        include_str!("bank_magic_bot.js"),
+    ),
+    (
+        "/rs2b0t/bot/data/smelting.js",
+        include_str!("data/smelting.js"),
     ),
     (
         "/rs2b0t/bot/api/chatbox/gameMessages.js",
@@ -394,6 +475,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("cluedb.js"),
     ),
     (
+        "/rs2b0t/bot/api/ai/clues/requirements.js",
+        include_str!("clue_requirements.js"),
+    ),
+    (
         "/rs2b0t/bot/api/ai/clues/data/toolAcquire.js",
         include_str!("clue_tool_acquire.js"),
     ),
@@ -418,12 +503,20 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("primitives.js"),
     ),
     (
+        "/rs2b0t/bot/api/ai/quests/exec/prompts.js",
+        include_str!("quest_prompts.js"),
+    ),
+    (
         "/rs2b0t/bot/api/walking/DirectNavigator.js",
         include_str!("direct_navigator.js"),
     ),
     (
         "/rs2b0t/bot/event/webwalk/DirectNavigator.js",
         include_str!("direct_navigator.js"),
+    ),
+    (
+        "/rs2b0t/bot/event/webwalk/exec/specialCrossing.js",
+        include_str!("special_crossing.js"),
     ),
     ("/rs2b0t/bot/api/walking/Reach.js", include_str!("reach.js")),
     (
@@ -440,6 +533,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     ),
     ("/rs2b0t/bot/api/tasks/Anchor.js", include_str!("anchor.js")),
     ("/rs2b0t/bot/api/bot/Bot.js", include_str!("bot.js")),
+    (
+        "/rs2b0t/bot/api/bot/AgilityCourseBot.js",
+        include_str!("agility_course_bot.js"),
+    ),
     ("/rs2b0t/bot/paint/Paint.js", include_str!("paint.js")),
     ("/rs2b0t/bot/paint/jive.js", include_str!("jive.js")),
     (

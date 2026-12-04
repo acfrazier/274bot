@@ -48,5 +48,11 @@ export const Reachability = proxy('Reachability', {
         if (!a || !b) return false;
         return globalThis.__rs2b0t_reach('canStep', a, b);
     },
+    routeProbe(me, maxSteps) {
+        return globalThis.__rs2b0t_reach('routeProbe', me, maxSteps);
+    },
+    arrivalProbe() {
+        return globalThis.__rs2b0t_reach('arrivalProbe');
+    },
 });
 

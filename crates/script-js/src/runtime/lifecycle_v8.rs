@@ -7,7 +7,9 @@
 use crate::materialize::callback_v8::{self as cb, JsResult};
 use crate::materialize::lineage_v8;
 use crate::runtime::v8_runtime::Runtime;
-use api::local_state::{DomainEdit, LocalStateDomain, RuntimeSettingsEdit, SubmitReceipt};
+use api::local_state::{
+    DomainEdit, DomainIdentity, ErrorCode, LocalStateDomain, RuntimeSettingsEdit, SubmitReceipt,
+};
 use script::local_state::SlotState;
 use script::surface::{RuntimeRunState, ScriptRuntimeContext};
 use std::cell::{Cell, RefCell};
@@ -18,6 +20,8 @@ use std::sync::Arc;
 const REGISTRY_DISPATCHER: &str = "__rs2b0t_script_registry";
 const SETTINGS_DISPATCHER: &str = "__rs2b0t_settings_store";
 const RUNTIME_DISPATCHER: &str = "__rs2b0t_script_runtime";
+/// The isolate tick loop's entry that rejects a stopping run's waits.
+pub(crate) const CLEAN_STOP_DRAIN: &str = "__rs2b0t_clean_stop_drain";
 
 struct RegistryEntry {
     metadata: v8::Global<v8::Object>,
@@ -32,6 +36,18 @@ struct RegistryState {
     runtime_context: RefCell<Option<Arc<ScriptRuntimeContext>>>,
     /// The run view handed to scripts, cached for the generation it was built for.
     context_view: RefCell<Option<(u64, v8::Global<v8::Object>)>>,
+    /// The script asked its run to stop (`ScriptRunner.stop`, `requestFinish`).
+    clean_stop: RefCell<Option<CleanStopRequest>>,
+}
+
+/// rs2b0t `ScriptRunner.stop` (`ScriptRunner.ts:275-294`): the run reads `stopping`, and its
+/// waits reject (`Scheduler.ts:43-46`, `ScriptContext.ts:121-127`) until the isolate retires.
+struct CleanStopRequest {
+    /// The first reason; rs2b0t keeps the first `stop()` reason.
+    reason: Option<String>,
+    /// Machines started from this handle on belong to the retiring run's `finally`
+    /// blocks; the drain leaves their waits parked so the host still acts on them.
+    first_retiring_handle: crate::machine::Handle,
 }
 struct SettingsListener {
     callback: Option<v8::Global<v8::Function>>,
@@ -64,7 +80,8 @@ pub(crate) fn install(
         return Err("runtime settings state already installed".into());
     }
     cb::install(runtime, SETTINGS_DISPATCHER, settings_callback)?;
-    cb::install(runtime, RUNTIME_DISPATCHER, runtime_callback)
+    cb::install(runtime, RUNTIME_DISPATCHER, runtime_callback)?;
+    cb::install(runtime, CLEAN_STOP_DRAIN, clean_stop_drain_callback)
 }
 
 /// Bind the slot-owned context before the next isolate command can read it.
@@ -78,6 +95,76 @@ pub(crate) fn bind_runtime_context(
         .cloned()
         .ok_or_else(|| "runtime registry state is not installed".to_string())?;
     *state.runtime_context.borrow_mut() = Some(context);
+    Ok(())
+}
+
+/// Whether the script asked its run to stop; the isolate tick loop retires the run cleanly.
+pub(crate) fn clean_stop_requested(runtime: &mut Runtime) -> bool {
+    runtime
+        .isolate()
+        .get_slot::<Rc<RegistryState>>()
+        .is_some_and(|state| state.clean_stop.borrow().is_some())
+}
+
+/// `__rs2b0t_clean_stop_drain()`: reject every wait of a stopping run except the native
+/// operations its `finally` blocks started. A run that was not asked to stop keeps its waits.
+fn clean_stop_drain_callback<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    _args: v8::FunctionCallbackArguments<'s>,
+    rv: v8::ReturnValue,
+) {
+    let result = (|| {
+        let state = state_for_scope(scope)
+            .ok_or_else(|| cb::type_error(scope, "ScriptRunner runtime state is not installed"))?;
+        let retiring = state
+            .clean_stop
+            .borrow()
+            .as_ref()
+            .map(|request| request.first_retiring_handle);
+        match retiring {
+            Some(first) => abort_waiters(scope, WaiterScope::All, Some(first)),
+            None => Ok(v8::undefined(scope).into()),
+        }
+    })();
+    cb::finish(scope, rv, result);
+}
+
+/// `ScriptRunner.stop(reason)` and `AbstractBot.requestFinish(reason)`: mark the host stop the
+/// tick loop reads, and enter `stopping` at once, as rs2b0t does inside `stop()`.
+fn request_clean_stop<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    state: &RegistryState,
+    reason: v8::Local<'s, v8::Value>,
+    finish: v8::Local<'s, v8::Value>,
+) -> JsResult<'s, ()> {
+    let global = scope.get_current_context().global(scope);
+    let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
+    if !host.is_object() {
+        return Err(cb::type_error(
+            scope,
+            "ScriptRunner host handle is not installed",
+        ));
+    }
+    let requested = cb::string(scope, "stopRequested");
+    let yes = v8::Boolean::new(scope, true).into();
+    cb::assign(scope, host, requested, yes)?;
+    if reason.is_string() {
+        let key = cb::string(scope, "stopReason");
+        cb::assign(scope, host, key, reason)?;
+    }
+    if cb::truthy(scope, finish) {
+        let key = cb::string(scope, "requestFinishRequested");
+        cb::assign(scope, host, key, yes)?;
+    }
+    let mut clean_stop = state.clean_stop.borrow_mut();
+    if clean_stop.is_none() {
+        *clean_stop = Some(CleanStopRequest {
+            reason: reason
+                .is_string()
+                .then(|| reason.to_rust_string_lossy(scope)),
+            first_retiring_handle: crate::machine::next_handle(),
+        });
+    }
     Ok(())
 }
 fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<RegistryState>> {
@@ -316,9 +403,18 @@ fn runtime_op<'s>(
         .ok_or_else(|| cb::type_error(scope, "ScriptRunner runtime state is not installed"))?;
     let context = state.runtime_context.borrow().as_ref().map(Arc::clone);
     let snapshot = context.as_ref().map(|context| context.snapshot());
-    let run_state = snapshot
+    let run_state = match snapshot
         .as_ref()
-        .map_or(RuntimeRunState::Idle, |snapshot| snapshot.state);
+        .map_or(RuntimeRunState::Idle, |snapshot| snapshot.state)
+    {
+        // The slot still runs the isolate while the run retires on its own.
+        RuntimeRunState::Running | RuntimeRunState::Paused
+            if state.clean_stop.borrow().is_some() =>
+        {
+            RuntimeRunState::Stopping
+        }
+        run_state => run_state,
+    };
     let requested_generation = generation_arg(arg1);
     let generation_matches = match requested_generation {
         None => true,
@@ -370,10 +466,22 @@ fn runtime_op<'s>(
         "stopReason" => match snapshot
             .filter(|_| generation_matches)
             .and_then(|snapshot| snapshot.stop_reason)
-        {
+            .or_else(|| {
+                state
+                    .clean_stop
+                    .borrow()
+                    .as_ref()
+                    .filter(|_| generation_matches)
+                    .and_then(|request| request.reason.clone())
+            }) {
             Some(reason) => Ok(cb::string(scope, &reason)),
             None => Ok(v8::null(scope).into()),
         },
+        // `arg1` is the reason and `arg2` marks `requestFinish`.
+        "requestStop" => {
+            request_clean_stop(scope, &state, arg1, arg2)?;
+            Ok(v8::undefined(scope).into())
+        }
         "watchdogHold" => match context
             .as_ref()
             .filter(|_| generation_matches)
@@ -436,7 +544,7 @@ fn runtime_op<'s>(
                 None if run_state.aborted() => WaiterScope::All,
                 None => WaiterScope::Root,
             };
-            abort_waiters(scope, target)
+            abort_waiters(scope, target, None)
         }
         _ => Err(cb::type_error(
             scope,
@@ -584,9 +692,12 @@ enum WaiterScope {
     All,
 }
 
+/// Reject the selected waits with `ScriptAborted`. With `retiring_from`, a machine wait whose
+/// native operation started at or after that handle stays parked.
 fn abort_waiters<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     target: WaiterScope,
+    retiring_from: Option<crate::machine::Handle>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let global = scope.get_current_context().global(scope);
     let queue_reader = cb::get(scope, global.into(), "__rs2b0t_wait_queue")?;
@@ -614,8 +725,9 @@ fn abort_waiters<'s>(
             ));
         };
         let wait_activity = cb::get(scope, wait.into(), "activityId")?;
-        let selected =
-            matches!(target, WaiterScope::All) || wait_activity.strict_equals(activity_value);
+        let selected = (matches!(target, WaiterScope::All)
+            || wait_activity.strict_equals(activity_value))
+            && !retiring_machine_wait(scope, wait, retiring_from)?;
         if selected {
             let reason = cb::call(
                 scope,
@@ -652,6 +764,25 @@ fn abort_waiters<'s>(
     Ok(undefined)
 }
 
+/// A wait a stopping run's `finally` block parked on a native operation it started.
+fn retiring_machine_wait<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    wait: v8::Local<'s, v8::Object>,
+    retiring_from: Option<crate::machine::Handle>,
+) -> JsResult<'s, bool> {
+    let Some(first) = retiring_from else {
+        return Ok(false);
+    };
+    let kind = cb::get(scope, wait.into(), "kind")?;
+    if !kind.is_string() || kind.to_rust_string_lossy(scope) != "machine" {
+        return Ok(false);
+    }
+    let handle = cb::get(scope, wait.into(), "handle")?;
+    Ok(handle
+        .number_value(scope)
+        .is_some_and(|handle| handle >= first as f64))
+}
+
 pub(crate) fn abort_activity_waiters<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     generation: u64,
@@ -670,6 +801,7 @@ pub(crate) fn abort_activity_waiters<'s>(
     let _ = abort_waiters(
         scope,
         WaiterScope::Activity(lineage_v8::ActivityId(child_id)),
+        None,
     )?;
     Ok(())
 }
@@ -701,6 +833,23 @@ fn runtime_metadata<'s>(
 
 fn settings_state_for_scope(scope: &v8::PinScope) -> Option<Rc<SettingsState>> {
     scope.get_slot::<Rc<SettingsState>>().cloned()
+}
+
+fn settings_fallback_namespace(name: &str) -> Option<&'static str> {
+    (name == "JiveRC").then_some("NatureCrafter")
+}
+
+fn settings_raw(
+    slot: &SlotState,
+    identity: &DomainIdentity,
+    name: &str,
+    key: &str,
+) -> Result<Option<String>, ErrorCode> {
+    let raw = slot.port().runtime_setting_raw(identity, name, key)?;
+    match (raw, settings_fallback_namespace(name)) {
+        (None, Some(fallback)) => slot.port().runtime_setting_raw(identity, fallback, key),
+        (raw, _) => Ok(raw),
+    }
 }
 
 fn settings_callback<'s>(
@@ -738,7 +887,7 @@ fn dispatch_settings<'s>(
                 return Ok(v8::null(scope).into());
             };
             let identity = slot.identity(LocalStateDomain::ScriptRuntimeSettings);
-            match slot.port().runtime_setting_raw(&identity, &name, &key) {
+            match settings_raw(slot, &identity, &name, &key) {
                 Ok(Some(raw)) => {
                     let value = v8::String::new(scope, &raw)
                         .ok_or_else(|| cb::type_error(scope, "SettingsStore saved value"))?;
@@ -750,6 +899,38 @@ fn dispatch_settings<'s>(
                     &format!("SettingsStore read refused: {error:?}"),
                 )),
             }
+        }
+        "clear" => {
+            let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
+            let key = settings_string_arg(scope, args.get(2), "SettingsStore key")?;
+            let slot = state.local_state.as_ref().ok_or_else(|| {
+                settings_error(scope, "SettingsStore local-state service is unavailable")
+            })?;
+            let identity = slot.identity(LocalStateDomain::ScriptRuntimeSettings);
+            // Clear the legacy row too so it cannot reappear on the next read.
+            for namespace in
+                std::iter::once(name.as_str()).chain(settings_fallback_namespace(&name))
+            {
+                let edit = RuntimeSettingsEdit::try_remove(identity.clone(), None, namespace, &key)
+                    .map_err(|error| {
+                        settings_error(scope, &format!("SettingsStore clear refused: {error:?}"))
+                    })?;
+                if let SubmitReceipt::Refused(error) =
+                    slot.port().submit(DomainEdit::ScriptRuntimeSettings(edit))
+                {
+                    return Err(settings_error(
+                        scope,
+                        &format!("SettingsStore clear refused: {error:?}"),
+                    ));
+                }
+            }
+            Ok(v8::undefined(scope).into())
+        }
+        "isUrlOverride" => {
+            settings_string_arg(scope, args.get(1), "SettingsStore name")?;
+            settings_string_arg(scope, args.get(2), "SettingsStore key")?;
+            // Native catalog sessions have no browser URL override source.
+            Ok(v8::Boolean::new(scope, false).into())
         }
         "save" => {
             let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
@@ -872,12 +1053,11 @@ fn resolve_settings<'s>(
         let key_text = key.to_rust_string_lossy(scope);
         let definition = cb::get(scope, schema, &key_text)?;
         let raw = match (state.local_state.as_ref(), identity.as_ref()) {
-            (Some(slot), Some(identity)) => slot
-                .port()
-                .runtime_setting_raw(identity, name, &key_text)
-                .map_err(|error| {
+            (Some(slot), Some(identity)) => {
+                settings_raw(slot, identity, name, &key_text).map_err(|error| {
                     settings_error(scope, &format!("SettingsStore read refused: {error:?}"))
-                })?,
+                })?
+            }
             _ => None,
         };
         let value = if let Some(raw) = raw {
@@ -1183,6 +1363,7 @@ pub(crate) fn clear_all(runtime: &mut Runtime) {
         registry.by_name.borrow_mut().clear();
         registry.by_origin.borrow_mut().clear();
         registry.runtime_context.borrow_mut().take();
+        registry.clean_stop.borrow_mut().take();
     }
     if let Some(settings) = runtime.isolate().get_slot::<Rc<SettingsState>>().cloned() {
         settings.listeners.borrow_mut().clear();

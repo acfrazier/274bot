@@ -27,3 +27,7 @@ export function resolveCampRadius(campRadius, fallback = DEFAULT_CAMP_RADIUS) {
 export function resolveChaseRadius(chaseRadius, fallback = DEFAULT_CHASE_RADIUS) {
     return native(15, chaseRadius, fallback);
 }
+
+export function normalizeGatherRadius(radius, fallback) {
+    return native(14, radius, fallback);
+}

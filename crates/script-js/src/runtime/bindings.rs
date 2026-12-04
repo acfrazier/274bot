@@ -64,94 +64,100 @@ fn style_token(style: &str) -> String {
         .map_or_else(|| style.trim().to_ascii_lowercase(), str::to_string)
 }
 
-/// The frozen `resolveCombatStyle` over the posted combat-tab buttons
-/// (`bot/api/combat/CombatStyle.ts`): the offered mode whose label names the
-/// requested style, else the last defensive option, else `null`. Rust owns
-/// the style vocabulary, the duplicate-mode rule and the fallback order; the
-/// shim only passes the script's token.
+pub(crate) fn minimum_melee_style(attack: f64, strength: f64, defence: f64) -> &'static str {
+    let (lowest, style) = if strength < attack {
+        (strength, "strength")
+    } else {
+        (attack, "attack")
+    };
+    if defence < lowest {
+        "defence"
+    } else {
+        style
+    }
+}
+
+/// Match the engine's labelled modes, not the position in the combat tab.
+/// `minimum` first tries the lowest base-level skill, then shared XP; all
+/// requests fall back to the last selectable defensive option.
+fn pick_combat_mode<'a, M: Copy + PartialEq>(
+    rows: impl Iterator<Item = (M, &'a str)>,
+    requested: &str,
+    levels: Option<[f64; 3]>,
+) -> Option<(M, &'a str, &'static str)> {
+    let minimum = requested == "minimum";
+    let wanted = if minimum {
+        let [attack, strength, defence] = levels?;
+        minimum_melee_style(attack, strength, defence)
+    } else {
+        requested
+    };
+    let mut seen = Vec::new();
+    let mut controlled = None;
+    let mut defence = None;
+    for (mode, label) in rows {
+        let Some(effective) = interface_style(label) else {
+            continue;
+        };
+        if seen.contains(&mode) {
+            continue;
+        }
+        let candidate = (mode, label, effective);
+        if effective == wanted {
+            return Some(candidate);
+        }
+        seen.push(mode);
+        match effective {
+            "controlled" if minimum && controlled.is_none() => controlled = Some(candidate),
+            "defence" => defence = Some(candidate),
+            _ => (),
+        }
+    }
+    controlled.or(defence)
+}
+
 fn resolve_combat_style(style: &str) -> serde_json::Value {
     let requested = style_token(style);
     crate::scene::observed::with(|scene| {
-        let Some(rows) = scene.latest().combat_styles() else {
+        let latest = scene.latest();
+        let Some(rows) = latest.combat_styles() else {
             return serde_json::Value::Null;
         };
-        let mut seen: Vec<i32> = Vec::new();
-        let mut modes: Vec<(&crate::scene::observed::ButtonRow, &'static str)> = Vec::new();
-        for row in rows {
-            let Some(effective) = interface_style(&row.label) else {
-                continue;
-            };
-            if seen.contains(&row.mode) {
-                continue;
-            }
-            seen.push(row.mode);
-            modes.push((row, effective));
-        }
-        let selected = modes
-            .iter()
-            .find(|(_, effective)| *effective == requested.as_str())
-            .or_else(|| {
-                modes
-                    .iter()
-                    .rev()
-                    .find(|(_, effective)| *effective == "defence")
-            });
-        match selected {
-            Some((row, effective)) => serde_json::json!({
-                "mode": row.mode,
-                "label": row.label.as_ref(),
-                "effective": effective,
+        let modes = rows.iter().map(|row| (row.mode, row.label.as_ref()));
+        let levels = latest.stats().and_then(|stats| stats.melee_levels());
+        match pick_combat_mode(modes, &requested, levels) {
+            Some((mode, label, effective)) => serde_json::json!({
+                "mode": mode, "label": label, "effective": effective,
             }),
             None => serde_json::Value::Null,
         }
     })
 }
 
-/// Frozen `resolveCombatStyle(style, offeredModes)` (`CombatStyle.ts:82-107`):
-/// use the first valid requested mode, otherwise the last defensive mode.
 pub(crate) fn resolve_combat_style_modes(
     style: &str,
     offered_modes: &serde_json::Value,
+    levels: Option<[f64; 3]>,
 ) -> serde_json::Value {
     let Some(rows) = offered_modes.as_array() else {
         return serde_json::Value::Null;
     };
-    let mut seen_modes = Vec::with_capacity(rows.len());
-    let mut requested = None;
-    let mut last_defence = None;
-    for row in rows {
-        let Some(mode) = row
+    let modes = rows.iter().filter_map(|row| {
+        let mode = row
             .get("mode")
             .and_then(serde_json::Value::as_f64)
-            .filter(|mode| mode.is_finite() && mode.fract() == 0.0)
-        else {
-            continue;
-        };
-        let Some(label) = row.get("label").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        let Some(effective) = interface_style(label) else {
-            continue;
-        };
-        if seen_modes.contains(&mode) {
-            continue;
-        }
-        seen_modes.push(mode);
-        if effective == style && requested.is_none() {
-            requested = Some((mode, effective));
-        }
-        if effective == "defence" {
-            last_defence = Some((mode, effective));
-        }
-    }
-    let Some((mode, effective)) = requested.or(last_defence) else {
+            .filter(|mode| mode.is_finite() && mode.fract() == 0.0)?;
+        Some((mode, row.get("label")?.as_str()?))
+    });
+    let levels = if style == "minimum" && levels.is_none() {
+        crate::scene::observed::with(|scene| scene.latest().stats()?.melee_levels())
+    } else {
+        levels
+    };
+    let Some((mode, _, effective)) = pick_combat_mode(modes, style, levels) else {
         return serde_json::Value::Null;
     };
-    serde_json::json!({
-        "requested": style,
-        "effective": effective,
-        "mode": mode,
-    })
+    serde_json::json!({"requested": style, "effective": effective, "mode": mode})
 }
 
 /// What `__rs2b0t_spell_button_row` answers when the shared spell core proves
@@ -248,6 +254,7 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
     crate::compat::shop::configure(game_data.clone());
     crate::scene::selected_data::configure(game_data.clone());
     crate::compat::duel::configure(game_data.as_deref());
+    crate::compat::bank_teleport::configure(std::sync::Arc::clone(&wilderness_rules));
     host_functions::install(runtime, game_data.clone(), wilderness_rules)
         .map_err(|e| format!("host functions: {e}"))?;
     crate::materialize::step_off_candidates_v8::install(runtime)?;
@@ -283,8 +290,20 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
     crate::materialize::canvas_tape::install(runtime).map_err(|e| format!("canvas tape: {e}"))?;
     crate::materialize::paint_chrome::install(runtime).map_err(|e| format!("paint chrome: {e}"))?;
     crate::materialize::paint_jive::install(runtime).map_err(|e| format!("paint jive: {e}"))?;
+    crate::materialize::hunt_shell_v8::install(runtime)
+        .map_err(|e| format!("hunt shell v8: {e}"))?;
+    crate::materialize::herblore_secondary_sources_v8::install(runtime)
+        .map_err(|e| format!("herblore secondary sources v8: {e}"))?;
+    crate::materialize::agility_course_bot_v8::install(runtime)
+        .map_err(|e| format!("agility course bot v8: {e}"))?;
+    crate::materialize::flax_pocket_v8::install(runtime)
+        .map_err(|e| format!("flax pocket v8: {e}"))?;
+    crate::materialize::bank_teleport_v8::install(runtime)
+        .map_err(|e| format!("bank teleport v8: {e}"))?;
     crate::materialize::callback_v8::install_ops(runtime)
         .map_err(|e| format!("callback ops: {e}"))?;
+    crate::materialize::item_catalog_v8::install(runtime)
+        .map_err(|e| format!("item catalog v8: {e}"))?;
     crate::materialize::entities_v8::install(runtime).map_err(|e| format!("entities v8: {e}"))?;
     crate::materialize::chatbox_v8::install(runtime).map_err(|e| format!("chatbox v8: {e}"))?;
     crate::materialize::gathering_v8::install(runtime)
@@ -297,6 +316,8 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
     crate::materialize::inventory_v8::install(runtime).map_err(|e| format!("inventory v8: {e}"))?;
     crate::materialize::shop_ops_v8::install(runtime).map_err(|e| format!("shop ops v8: {e}"))?;
     crate::materialize::tools_v8::install(runtime).map_err(|e| format!("tools v8: {e}"))?;
+    crate::materialize::tool_acquire_v8::install(runtime)
+        .map_err(|e| format!("tool acquire v8: {e}"))?;
     crate::materialize::boost_potions_v8::install(runtime)
         .map_err(|e| format!("boost potions v8: {e}"))?;
     crate::materialize::cake_stall_v8::install(runtime)
@@ -314,6 +335,8 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         .map_err(|e| format!("bank tasks v8: {e}"))?;
     crate::materialize::bank_backpack_v8::install(runtime)
         .map_err(|e| format!("bank backpack v8: {e}"))?;
+    crate::materialize::bank_magic_v8::install(runtime)
+        .map_err(|e| format!("bank magic v8: {e}"))?;
     crate::materialize::bank_quest_junk_v8::install(runtime)
         .map_err(|e| format!("bank quest junk v8: {e}"))?;
     crate::materialize::hunt_v8::install(runtime).map_err(|e| format!("hunt v8: {e}"))?;

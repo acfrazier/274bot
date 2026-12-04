@@ -1,4 +1,5 @@
 use super::*;
+use crate::compat::entrana::restricted_item;
 
 /// The cap's Entrana box: membership is the identified row's own selected
 /// `trail_coord`, decoded the landed way, inside this square on level 0 — the
@@ -36,33 +37,6 @@ pub(super) const STILL_HOLDING: &str =
 /// Bank approach and open use the shared bank-open walk/readiness bounds below.
 /// Freeze-honored like every other window here.
 pub(super) const ENTRANA_WAIT_MS: u64 = 30_000;
-
-/// The monk's restriction from `content/scripts/areas/area_port_sarim/scripts/monk_of_entrana.rs2:26-50`.
-/// Categories at lines 27–49 apply to both the pack and worn equipment; the
-/// `cannon_parts` category at line 50 applies to the pack alone.
-pub(super) fn restricted_item(
-    selected: Option<&SelectedGameData>,
-    id: i32,
-    inventory: bool,
-) -> bool {
-    let Some(category) = selected
-        .and_then(|data| data.item_by_id(id))
-        .and_then(|item| item.category.as_deref())
-    else {
-        return false;
-    };
-    match category {
-        "armour_hands" | "weapon_staff" | "armour_helmet" | "armour_body" | "armour_legs"
-        | "armour_shield" | "armour_cape" | "armour_godcape" | "weapon_slash" | "weapon_blunt"
-        | "weapon_stab" | "weapon_crossbow" | "weapon_axe" | "weapon_pickaxe"
-        | "weapon_javelin" | "weapon_2h_sword" | "weapon_spear" | "weapon_spiked"
-        | "weapon_thrown" | "weapon_scythe" | "weapon_bow" | "weapon_claws" | "weapon_polearm" => {
-            true
-        }
-        "cannon_parts" => inventory,
-        _ => false,
-    }
-}
 
 /// Whether the identified row arms the strip: the row's own selected
 /// `trail_coord`, decoded by the landed decoder, inside the cap's box on level

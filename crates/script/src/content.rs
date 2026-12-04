@@ -219,6 +219,9 @@ pub struct RuneRoute {
     pub ruins: WorldTile,
 }
 
+/// Upstream `data/runeCraftLocations.ts` order and bank policy. Levels and
+/// ruins are 289 `skill_runecraft/configs/runecraft.dbrow` `level` and first
+/// `exit_coord` (`level_squareX_squareZ_localX_localZ`, 64-tile squares).
 pub const RUNE_ROUTES: &[RuneRoute] = &[
     RuneRoute {
         rune: "Air rune",
@@ -283,6 +286,66 @@ pub const RUNE_ROUTES: &[RuneRoute] = &[
         ruins: WorldTile {
             x: 3050,
             z: 3442,
+            level: 0,
+        },
+    },
+    // runecraft.dbrow:85-100 (`0_49_148_37_29`).
+    RuneRoute {
+        rune: "Cosmic rune",
+        talisman: "Cosmic talisman",
+        level: 27,
+        bank: "Draynor",
+        ruins: WorldTile {
+            x: 3173,
+            z: 9501,
+            level: 0,
+        },
+    },
+    // runecraft.dbrow:102-114 (`0_47_56_52_1`).
+    RuneRoute {
+        rune: "Chaos rune",
+        talisman: "Chaos talisman",
+        level: 35,
+        bank: "Edgeville",
+        ruins: WorldTile {
+            x: 3060,
+            z: 3585,
+            level: 0,
+        },
+    },
+    // runecraft.dbrow:124-136 (`0_44_47_49_14`).
+    RuneRoute {
+        rune: "Nature rune",
+        talisman: "Nature talisman",
+        level: 44,
+        bank: "Draynor",
+        ruins: WorldTile {
+            x: 2865,
+            z: 3022,
+            level: 0,
+        },
+    },
+    // runecraft.dbrow:138-149 (`0_44_52_42_50`).
+    RuneRoute {
+        rune: "Law rune",
+        talisman: "Law talisman",
+        level: 54,
+        bank: "Catherby",
+        ruins: WorldTile {
+            x: 2858,
+            z: 3378,
+            level: 0,
+        },
+    },
+    // runecraft.dbrow:151-162 (`0_50_50_21_18`).
+    RuneRoute {
+        rune: "Death rune",
+        talisman: "Death talisman",
+        level: 65,
+        bank: "Edgeville",
+        ruins: WorldTile {
+            x: 3221,
+            z: 3218,
             level: 0,
         },
     },

@@ -35,6 +35,7 @@ const WHIRLPOOL_IDS: i32 = 10;
 const SHOP_COSTS: i32 = 11;
 const GERRANT_ONLY: i32 = 12;
 const COOK_SURFACES: i32 = 13;
+const THREE_TICK_FLY_GEAR: i32 = 14;
 // Members.
 const MINING_LABEL: i32 = 20;
 const RESOLVE_METHOD: i32 = 21;
@@ -55,6 +56,7 @@ const SHOP_CART: i32 = 35;
 const SHOPABLE_MISSING: i32 = 36;
 const COOK_SURFACE_FOR: i32 = 40;
 const RESOLVE_COOK: i32 = 41;
+const WITH_THREE_TICK_FLY_GEAR: i32 = 42;
 
 const SLOT_WOODCUTTING: usize = 0;
 const SLOT_MINING: usize = 1;
@@ -64,7 +66,8 @@ const SLOT_METHODS: usize = 4;
 const SLOT_GERRANT: usize = 5;
 const SLOT_HARRY: usize = 6;
 const SLOT_SHILO: usize = 7;
-const SLOTS: usize = 8;
+const SLOT_THREE_TICK_FLY: usize = 8;
+const SLOTS: usize = 9;
 
 /// Per-isolate state: one object template per own-key list, the `Tile` class, and the materialized tables.
 /// It holds no per-bot rows beyond the tables themselves; stopping the isolate drops every `Global` on its owning
@@ -504,6 +507,28 @@ fn methods_table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>
     })
 }
 
+fn three_tick_fly_gear<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
+    cached(scope, SLOT_THREE_TICK_FLY, |scope| {
+        // The setup adds one knife and one log (289 obj.pack:947,1512;
+        // fishingMethods.ts:97–103). Reuse these objects across calls.
+        let mut pieces = [v8::undefined(scope).into(); 2];
+        for (piece, name) in pieces.iter_mut().zip(["Knife", "Logs"]) {
+            let values = [cb::string(scope, name), int(scope, 1), int(scope, 1)];
+            *piece = object(scope, &["name", "min", "restock"], &values)?;
+        }
+        Ok(array(scope, &pieces))
+    })
+}
+
+fn with_three_tick_fly_gear<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    method: Value<'s>,
+) -> JsResult<'s, Value<'s>> {
+    let original = cb::get(scope, method, "gear")?;
+    let extra = three_tick_fly_gear(scope)?;
+    cb::call_method(scope, original, "concat", &[extra], "method.gear.concat")
+}
+
 fn vendor_object<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     shop: FishingShop,
@@ -621,6 +646,7 @@ fn dispatch<'s>(
         WHIRLPOOL_IDS => whirlpool_ids(scope),
         SHOP_COSTS => shop_costs(scope),
         COOK_SURFACES => surface_array(scope),
+        THREE_TICK_FLY_GEAR => three_tick_fly_gear(scope),
         GERRANT_ONLY => {
             let only = facts(scope, fishing_gear::gerrant_only_fishing())?;
             let items: Vec<Value<'s>> = only.iter().map(|name| cb::string(scope, name)).collect();
@@ -659,6 +685,7 @@ fn dispatch<'s>(
         RESOLVE_COOK => {
             resolve_cook_surface(scope, args.get(1), args.get(2), args.get(3), args.get(4))
         }
+        WITH_THREE_TICK_FLY_GEAR => with_three_tick_fly_gear(scope, args.get(1)),
         _ => Err(cb::not_impl(scope, "gather catalog member")),
     }
 }

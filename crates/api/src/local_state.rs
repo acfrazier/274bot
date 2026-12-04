@@ -957,7 +957,7 @@ impl RuntimeSettingsRow {
         key: &str,
         raw: &str,
     ) -> Result<Self, ErrorCode> {
-        check_runtime_setting(identity, namespace, key, raw)?;
+        check_runtime_setting(identity, namespace, key, Some(raw))?;
         Ok(Self {
             identity: identity.clone(),
             namespace: namespace.to_string(),
@@ -996,7 +996,7 @@ fn check_runtime_setting(
     identity: &DomainIdentity,
     namespace: &str,
     key: &str,
-    raw: &str,
+    value: Option<&str>,
 ) -> Result<(), ErrorCode> {
     if identity.domain() != LocalStateDomain::ScriptRuntimeSettings {
         return Err(ErrorCode::Validation {
@@ -1018,7 +1018,7 @@ fn check_runtime_setting(
             });
         }
     }
-    if raw.len() > MAX_RUNTIME_SETTING_VALUE_BYTES {
+    if value.is_some_and(|raw| raw.len() > MAX_RUNTIME_SETTING_VALUE_BYTES) {
         return Err(ErrorCode::Validation {
             domain: LocalStateDomain::ScriptRuntimeSettings,
             reason: ValidationReason::TooLong,
@@ -1027,14 +1027,14 @@ fn check_runtime_setting(
     Ok(())
 }
 
-/// One accepted raw script setting write.
+/// One accepted script setting write or removal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeSettingsEdit {
     identity: DomainIdentity,
     expected: Option<StoreVersion>,
     namespace: String,
     key: String,
-    raw: String,
+    value: Option<String>,
 }
 
 impl RuntimeSettingsEdit {
@@ -1046,13 +1046,30 @@ impl RuntimeSettingsEdit {
         key: &str,
         raw: &str,
     ) -> Result<Self, ErrorCode> {
-        check_runtime_setting(&identity, namespace, key, raw)?;
+        check_runtime_setting(&identity, namespace, key, Some(raw))?;
         Ok(Self {
             identity,
             expected,
             namespace: namespace.to_string(),
             key: key.to_string(),
-            raw: raw.to_string(),
+            value: Some(raw.to_owned()),
+        })
+    }
+
+    /// Remove `namespace`/`key`; an absent setting is unchanged.
+    pub fn try_remove(
+        identity: DomainIdentity,
+        expected: Option<StoreVersion>,
+        namespace: &str,
+        key: &str,
+    ) -> Result<Self, ErrorCode> {
+        check_runtime_setting(&identity, namespace, key, None)?;
+        Ok(Self {
+            identity,
+            expected,
+            namespace: namespace.to_owned(),
+            key: key.to_owned(),
+            value: None,
         })
     }
 
@@ -1081,9 +1098,9 @@ impl RuntimeSettingsEdit {
         &self.key
     }
 
-    /// The exact raw string.
-    pub fn raw(&self) -> &str {
-        &self.raw
+    /// The exact raw string to write, or `None` to remove the row.
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
     }
 }
 

@@ -1,5 +1,5 @@
-// ScriptRunner: `stop()` flags the host handle (the isolate thread logs
-// the clear hook; Stop dispatch lands with the Execution wiring);
+// ScriptRunner: `stop()` asks the native runtime to retire the run cleanly
+// (`stopping`, then `finally` blocks, then teardown);
 // `paintControls` advertises the host's Pause/Resume and Stop controls as
 // paint buttons with fixed ids. The host owns their labels and commands;
 // a click on them never returns to the script. The run context view
@@ -7,8 +7,7 @@
 // dispatcher; this shim keeps no state.
 import { HOST_CONTROLS } from '../shim/_kernel.js';
 
-const host = () => globalThis.__rs2b0t_host || {};
-const runtime = (operation) => globalThis.__rs2b0t_script_runtime(operation);
+const runtime = (operation, ...args) => globalThis.__rs2b0t_script_runtime(operation, ...args);
 
 export const ScriptRunner = {
     get state() {
@@ -27,10 +26,7 @@ export const ScriptRunner = {
         runtime('resume');
     },
     stop(reason) {
-        host().stopRequested = true;
-        if (typeof reason === 'string') {
-            host().stopReason = reason;
-        }
+        runtime('requestStop', reason);
     },
     paintControls(p) {
         p.buttons(HOST_CONTROLS);

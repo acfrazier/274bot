@@ -392,8 +392,11 @@ impl ModuleGraph {
                 continue;
             };
             if let Some(super_class) = &class.class.super_class {
-                if matches!(unwrap_expression(super_class), Expr::Ident(ident) if matches!(ident.sym.as_ref(), "LoopingBot" | "TaskBot" | "TreeBot"))
-                {
+                if matches!(unwrap_expression(super_class), Expr::Ident(ident) if matches!(
+                    ident.sym.as_ref(),
+                    "LoopingBot" | "TaskBot" | "TreeBot" | "AgilityCourseBot" | "BankMagicBot"
+                        | "GatheringBot" | "HuntingBot"
+                )) {
                     return Some(LoadShape::CompatClass);
                 }
             }

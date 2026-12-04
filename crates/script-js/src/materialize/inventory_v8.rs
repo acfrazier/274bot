@@ -59,6 +59,15 @@ fn inventory<'s>(
         15 => inventory_item_init(scope, args.get(1), args.get(2), args.get(3), args.get(4)),
         16 => inventory_item_actions(scope, args.get(1)),
         17 => inventory_contains(scope, args.get(1), args.get(2)),
+        18 => equipment_equip_by_id(scope, args.get(1)),
+        19 => {
+            let id = args.get(1);
+            let equipped = id.is_int32()
+                && id.int32_value(scope).is_some_and(|id| {
+                    observed::with(|scene| equipment_has_id(scene.since_login(), id))
+                });
+            Ok(v8::Boolean::new(scope, equipped).into())
+        }
         _ => Err(cb::not_impl(scope, "Inventory operation")),
     }
 }
@@ -927,6 +936,43 @@ fn equipment_equip<'s>(
     let op = cb::string(scope, "wear");
     cb::object(scope, &[("op", op), ("name", name)])
 }
+
+fn equipment_has_id(obs: observed::Lens<'_>, id: i32) -> bool {
+    obs.equipment()
+        .is_some_and(|rows| rows.iter().any(|row| row.id == id && row.count > 0))
+}
+
+fn equipment_equip_by_id<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    value: v8::Local<'s, v8::Value>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let Some(id) = value.is_int32().then(|| value.int32_value(scope)).flatten() else {
+        return Ok(v8::Boolean::new(scope, false).into());
+    };
+    observed::with(|scene| {
+        let obs = scene.since_login();
+        if equipment_has_id(obs, id) {
+            return Ok(v8::Boolean::new(scope, true).into());
+        }
+        let Some((slot, name)) = obs.inv().and_then(|rows| {
+            rows.iter()
+                .find(|row| row.id == id && row.count > 0)
+                .and_then(|row| Some((row.slot?, row.name.as_deref()?)))
+        }) else {
+            return Ok(v8::Boolean::new(scope, false).into());
+        };
+        // The 289 OPHELD path closes the bank and executes the item action
+        // on the same packet (OpHeldHandler.ts:54–56, bank.rs2:16, equip.rs2:1).
+        let fields = [
+            ("op", cb::string(scope, "wear")),
+            ("name", cb::string(scope, name)),
+            ("id", value),
+            ("slot", v8::Integer::new(scope, slot).into()),
+        ];
+        cb::object(scope, &fields)
+    })
+}
+
 fn equipment_unequip<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,

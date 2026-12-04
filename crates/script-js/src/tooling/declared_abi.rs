@@ -508,6 +508,14 @@ const REEXPORTS: &[Reexport] = &[
         line: "export { Special } from '../../api/combat/Special.js';",
     },
     Reexport {
+        names: &["Prayer"],
+        line: "export { Prayer } from '../../api/prayer/Prayer.js';",
+    },
+    Reexport {
+        names: &["SettingsStore"],
+        line: "export { SettingsStore } from '../../runtime/Settings.js';",
+    },
+    Reexport {
         names: &["ChatDialog"],
         line: "export { ChatDialog } from '../../api/ui/dialogue/ChatDialog.js';",
     },
@@ -522,6 +530,10 @@ const REEXPORTS: &[Reexport] = &[
     Reexport {
         names: &["DirectNavigator"],
         line: "export { DirectNavigator } from '../../api/walking/DirectNavigator.js';",
+    },
+    Reexport {
+        names: &["Reachability"],
+        line: "export { Reachability } from '../../event/webwalk/geometry/Reachability.js';",
     },
     Reexport {
         names: &["Tile"],

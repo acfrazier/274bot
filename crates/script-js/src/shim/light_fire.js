@@ -7,3 +7,8 @@ export async function lightFire(logName) {
     if (out.kind === 'refused') throw notImpl('lightFire', out.reason);
     return out.kind === 'done' ? out.value : 'stalled';
 }
+
+export async function waitForFireSpace(plot, maxTicks) {
+    const out = await runMachine('wait-for-fire-space', { plot, maxTicks });
+    if (out.kind === 'refused') throw notImpl('waitForFireSpace', out.reason);
+}

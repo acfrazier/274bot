@@ -71,15 +71,20 @@ pub(super) fn install(
         "__rs2b0t_retaliate_on_from_varp" => retaliate_on,
         "__rs2b0t_player_face_base" => player_face_base,
         "__rs2b0t_facing_player" => facing,
+        "__rs2b0t_player_tile_ready" => player_tile_ready,
+        "__rs2b0t_has_entrana_restricted_gear" => has_entrana_restricted_gear,
         "__rs2b0t_parse_interface_combat_style" => parse_interface_combat_style,
         "__rs2b0t_resolve_combat_style_modes" => combat_style_modes,
         "__rs2b0t_duel" => duel,
         "__rs2b0t_autocast" => autocast,
+        "__rs2b0t_alchemy" => crate::materialize::alchemy_v8::alchemy,
+        "__rs2b0t_smelting" => crate::materialize::smelting_v8::smelting,
         "__rs2b0t_prayer" => prayer,
         "__rs2b0t_special" => special,
         "__rs2b0t_quest_journal" => quest_journal,
         "__rs2b0t_clue" => clue,
         "__rs2b0t_clue_paint" => clue_paint,
+        "__rs2b0t_clue_requirements" => clue_requirements,
         "__rs2b0t_fire" => fire,
         "__rs2b0t_is_hostile_attacker" => is_hostile_attacker,
         "__rs2b0t_ent_npc_ids" => ent_npc_ids,
@@ -302,6 +307,16 @@ fn inspect<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnV
     });
 }
 
+fn clue_requirements<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
+    let Some(wilderness) = scope
+        .get_slot::<HostFacts>()
+        .map(|facts| facts.wilderness.clone())
+    else {
+        return;
+    };
+    crate::materialize::clue_requirements_v8::requirements(scope, args, rv, &*wilderness);
+}
+
 fn walk_api<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, mut rv: v8::ReturnValue) {
     let op = text(scope, &args, 0);
     match op.as_str() {
@@ -474,6 +489,37 @@ fn facing<'s>(_: &mut v8::PinScope<'s, '_>, args: Args<'s>, mut rv: v8::ReturnVa
     rv.set_bool(facing_player(number(args.get(0))));
 }
 
+fn player_tile_ready<'s>(_: &mut v8::PinScope<'s, '_>, _: Args<'s>, mut rv: v8::ReturnValue) {
+    rv.set_bool(crate::scene::observed::with(|scene| {
+        let obs = scene.since_login();
+        obs.ingame() == Some(true) && obs.here().is_some()
+    }));
+}
+
+fn has_entrana_restricted_gear<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    _: Args<'s>,
+    mut rv: v8::ReturnValue,
+) {
+    let Some(data) = selected(scope) else {
+        let error = callback_v8::not_impl(scope, "hasEntranaRestrictedGear: selected game data");
+        callback_v8::finish(scope, rv, Err(error));
+        return;
+    };
+    let restricted = crate::scene::observed::with(|scene| {
+        let obs = scene.since_login();
+        [(obs.inv(), true), (obs.equipment(), false)]
+            .into_iter()
+            .any(|(items, pack)| {
+                items.into_iter().flatten().any(|item| {
+                    item.count > 0
+                        && crate::compat::entrana::restricted_item(Some(data), item.id, pack)
+                })
+            })
+    });
+    rv.set_bool(restricted);
+}
+
 fn parse_interface_combat_style<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: Args<'s>,
@@ -488,10 +534,18 @@ fn combat_style_modes<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: 
     let Some(offered_modes) = payload(scope, args.get(1)) else {
         return;
     };
+    let levels = if style == "minimum" && !args.get(2).is_null_or_undefined() {
+        match crate::materialize::combat_style_v8::melee_levels(scope, args.get(2)) {
+            Ok(levels) => Some(levels),
+            Err(error) => return callback_v8::finish(scope, rv, Err(error)),
+        }
+    } else {
+        None
+    };
     reply(
         scope,
         rv,
-        &resolve_combat_style_modes(&style, &offered_modes),
+        &resolve_combat_style_modes(&style, &offered_modes, levels),
     );
 }
 

@@ -44,6 +44,7 @@ pub use combat::{Delegation, Outcome};
 pub use entrana::BANK_APPROACH_FAILED;
 pub use family::Clue;
 use puzzle::*;
+pub(crate) use scene::trail_coord_tile;
 use scene::*;
 use talk::*;
 pub use verbs::verb_req;

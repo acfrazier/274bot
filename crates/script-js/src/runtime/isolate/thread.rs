@@ -696,6 +696,8 @@ struct FinishTick<'a> {
     run_paint: bool,
     script_paint: bool,
     suppress_user_callbacks: bool,
+    /// A stopping run reports no tick error (rs2b0t `ScriptRunner.ts:359-362`).
+    quiet: bool,
     teardown: &'a Mutex<Teardown>,
     paint_generation: &'a std::sync::atomic::AtomicU64,
 }
@@ -713,10 +715,14 @@ fn finish_tick(
         run_paint,
         script_paint,
         suppress_user_callbacks,
+        quiet,
         teardown,
         paint_generation,
     } = tick;
     let send_tick_error = |message: String| {
+        if quiet {
+            return;
+        }
         let _ = out.send(ThreadMsg::TickError {
             tick: n,
             generation,
@@ -907,6 +913,9 @@ struct Runner {
     /// `onStart` settled successfully — rs2b0t `ScriptRunner.startupComplete`
     /// (`ScriptRunner.ts:220`). Native shapes have no onStart: always set.
     start_ok: bool,
+    /// The run is stopping: rs2b0t ends the loop it aborted without an error
+    /// (`ScriptRunner.ts:359-362`).
+    quiet: bool,
 }
 
 enum Phase {
@@ -931,7 +940,13 @@ impl Runner {
                 Phase::Idle
             },
             start_ok: !compat,
+            quiet: false,
         }
+    }
+
+    /// `onStart` or `loop()`/tick is in flight.
+    fn in_flight(&self) -> bool {
+        matches!(self.phase, Phase::Starting(_) | Phase::Running(_))
     }
 
     /// `onStart` has settled, so its subscriptions exist.
@@ -969,11 +984,13 @@ impl Runner {
         }
         match err {
             Some(e) => {
-                let _ = out.send(ThreadMsg::TickError {
-                    tick: n,
-                    generation,
-                    message: e,
-                });
+                if !self.quiet {
+                    let _ = out.send(ThreadMsg::TickError {
+                        tick: n,
+                        generation,
+                        message: e,
+                    });
+                }
                 false
             }
             None => is_loop,
@@ -1234,6 +1251,86 @@ fn run_tick_phases(
         runner.phase = Phase::Running(PendingLifecycle { promise });
     }
     Ok(())
+}
+
+/// Full ticks a stopping run may take before it retires anyway. A `finally` block's native bank
+/// transfer ends within its observed-tick bound (`bank/ops.rs` `TRANSFER_OBSERVED_TICK_LIMIT`);
+/// one more tick admits its start and one forwards what the settled loop queued.
+const CLEAN_STOP_TICK_LIMIT: u64 = script::bank::ops::TRANSFER_OBSERVED_TICK_LIMIT + 2;
+
+/// A script's own stop in progress (rs2b0t `ScriptRunner.stop`, `ScriptRunner.ts:275-294`): the
+/// run is `stopping`, its waits reject, and it retires once the loop in flight settles.
+struct CleanStop {
+    /// The stop reason the tick loop read; `None` until the requesting tick finishes.
+    reason: Option<String>,
+    /// The run's waits were rejected and its microtasks drained.
+    drained: bool,
+    /// Full ticks dispatched since the stop.
+    ticks: u64,
+}
+
+impl CleanStop {
+    fn new(reason: Option<String>) -> Self {
+        Self {
+            reason,
+            drained: false,
+            ticks: 0,
+        }
+    }
+}
+
+/// A tick read the script's stop request (rs2b0t `ScriptRunner.stop`): from now on the run is
+/// stopping, and the first reason is the one its receipt reports.
+fn note_clean_stop(clean_stop: &mut Option<CleanStop>, runner: &mut Runner, reason: String) {
+    runner.quiet = true;
+    match clean_stop {
+        Some(clean) => {
+            clean.reason.get_or_insert(reason);
+        }
+        None => *clean_stop = Some(CleanStop::new(Some(reason))),
+    }
+}
+
+/// A stopping run's Full tick: no listener, event, `onStart` or new `loop()`. The first one
+/// rejects the run's waits and drains its microtasks, so `finally` blocks run (rs2b0t
+/// `abortWaiters`, `ScriptContext.ts:121-127`); later ticks settle the native operations those
+/// blocks await.
+fn run_clean_stop_phases(
+    runtime: &mut Runtime,
+    runner: &mut Runner,
+    phases: TickPhases<'_>,
+    clean: &mut CleanStop,
+    loop_settled: &mut bool,
+    iteration_completed: &mut bool,
+) -> Result<(), JsError> {
+    let TickPhases {
+        n,
+        generation,
+        compat,
+        out,
+        teardown,
+        ..
+    } = phases;
+    let heap_latch = runtime.heap_latch();
+    let settled = runner.poll(runtime, out, n, generation);
+    *iteration_completed |= settled;
+    *loop_settled |= settled && compat;
+    if !clean.drained {
+        clean.drained = true;
+        call_interruptible(runtime, teardown, |runtime| {
+            runtime.call_global::<()>(super::super::lifecycle_v8::CLEAN_STOP_DRAIN, ())
+        })?;
+        if execution_halted(&heap_latch, teardown) {
+            return Ok(());
+        }
+        call_interruptible(runtime, teardown, Runtime::checkpoint)?;
+        if execution_halted(&heap_latch, teardown) {
+            return Ok(());
+        }
+    }
+    call_interruptible(runtime, teardown, |runtime| {
+        runtime.call_global::<()>("__rs2b0t_pump", (n,))
+    })
 }
 
 /// Sample recoveryAnchor on the isolate thread. Invalid/missing/throw → none.
@@ -1551,6 +1648,8 @@ fn tick_loop(
     // Broker deliveries held for the next tick, oldest first.
     let mut channel_events: VecDeque<ChannelEvent> = VecDeque::new();
     let mut runner = Runner::new(compat);
+    // The script's own stop, until the run retires.
+    let mut clean_stop: Option<CleanStop> = None;
     // The last tick that entered V8, for a stop no tick reports itself.
     let mut last_tick = 0;
     let heap_latch = runtime.heap_latch();
@@ -1771,6 +1870,38 @@ fn tick_loop(
                     });
                     continue;
                 }
+                if !wait_only {
+                    // A stop the script asked for between ticks, from a probe or the overlay.
+                    if clean_stop.is_none()
+                        && super::super::lifecycle_v8::clean_stop_requested(&mut runtime)
+                    {
+                        runner.quiet = true;
+                        clean_stop = Some(CleanStop::new(None));
+                    }
+                    if let Some(clean) = clean_stop.as_mut() {
+                        clean.ticks += 1;
+                        // A seat page may have settled the loop's last wait since the last poll.
+                        runner.poll(&mut runtime, &out, n, generation);
+                        // rs2b0t `finishStop` once no loop is in flight. A tick has passed since
+                        // the run's last output, so the host has taken that batch.
+                        let settled = clean.reason.is_some()
+                            && !runner.in_flight()
+                            && (clean.drained || parked_waits == 0);
+                        if settled || clean.ticks > CLEAN_STOP_TICK_LIMIT {
+                            let reason = clean.reason.take().unwrap_or_default();
+                            stop_on_script_request(
+                                &mut runtime,
+                                &out,
+                                n,
+                                generation,
+                                reason,
+                                &teardown,
+                                &proof,
+                            );
+                            break;
+                        }
+                    }
+                }
                 // Pause intent and execution entry share a lock: either Pause terminates this active
                 // eval or the queued tick never enters V8.
                 if !begin_interruptible_execution(&teardown, n, generation, Instant::now()) {
@@ -1798,7 +1929,7 @@ fn tick_loop(
                 }
                 // Broker deliveries held since the last tick run in this bounded execution, one call
                 // each, before gameplay reads peers.
-                if !wait_only {
+                if !wait_only && clean_stop.is_none() {
                     for event in channel_events.drain(..) {
                         let _ =
                             call_interruptible(&mut runtime, &teardown, |runtime| match &event {
@@ -1825,7 +1956,7 @@ fn tick_loop(
                             });
                     }
                 }
-                if !wait_only && !execution_halted(&heap_latch, &teardown) {
+                if !wait_only && clean_stop.is_none() && !execution_halted(&heap_latch, &teardown) {
                     // Frozen producers emit `tick` with `{ tick }`
                     // (`producers.ts:58`).
                     let events = serde_json::json!([{ "type": "tick", "payload": { "tick": n } }]);
@@ -1896,7 +2027,7 @@ fn tick_loop(
                         let _ = out.send(ThreadMsg::Log(diag));
                     }
                     // A machine callback may have absorbed join's terminate.
-                    if !execution_halted(&heap_latch, &teardown) {
+                    if clean_stop.is_none() && !execution_halted(&heap_latch, &teardown) {
                         deliver_native_events(
                             &mut runtime,
                             &observed.events,
@@ -1913,14 +2044,16 @@ fn tick_loop(
                     // Paint-only held tick: one paint pass using the global `__rs_bot`; run no more
                     // user JS if execution was claimed.
                     let halted = execution_halted(&heap_latch, &teardown);
-                    let script_paint = !compat || compat_may_paint(&runner);
+                    // A stopping run paints nothing (rs2b0t `paintBot`, `ScriptRunner.ts:142-152`).
+                    let script_paint =
+                        clean_stop.is_none() && (!compat || compat_may_paint(&runner));
                     if script_paint && !halted {
                         let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                             runtime.call_global::<()>("__rs2b0t_call_on_paint", ())
                         });
                         run_microtasks(&mut runtime, &out, n, generation, &teardown);
                     }
-                    if events_consumed && runner.started() && !halted {
+                    if events_consumed && runner.started() && clean_stop.is_none() && !halted {
                         let _ = call_interruptible(&mut runtime, &teardown, |runtime| {
                             runtime.call_global::<()>("__rs2b0t_flush_native_events", ())
                         });
@@ -1980,7 +2113,9 @@ fn tick_loop(
                             generation,
                             run_paint: false,
                             script_paint,
-                            suppress_user_callbacks: execution_halted(&heap_latch, &teardown),
+                            suppress_user_callbacks: execution_halted(&heap_latch, &teardown)
+                                || clean_stop.is_some(),
+                            quiet: clean_stop.is_some(),
                             teardown: &teardown,
                             paint_generation: &paint_generation,
                         },
@@ -2083,16 +2218,7 @@ fn tick_loop(
                         }
                     }
                     if let Some(reason) = stop {
-                        stop_on_script_request(
-                            &mut runtime,
-                            &out,
-                            n,
-                            generation,
-                            reason,
-                            &teardown,
-                            &proof,
-                        );
-                        break;
+                        note_clean_stop(&mut clean_stop, &mut runner, reason);
                     }
                     let _ = out.send(ThreadMsg::Completed {
                         tick: n,
@@ -2119,6 +2245,22 @@ fn tick_loop(
                     call_interruptible(&mut runtime, &teardown, |runtime| {
                         runtime.call_global::<()>("__rs2b0t_pump", (n,))
                     })
+                } else if let Some(clean) = clean_stop.as_mut() {
+                    run_clean_stop_phases(
+                        &mut runtime,
+                        &mut runner,
+                        TickPhases {
+                            n,
+                            generation,
+                            compat,
+                            events_consumed,
+                            out: &out,
+                            teardown: &teardown,
+                        },
+                        clean,
+                        &mut loop_settled,
+                        &mut iteration_completed,
+                    )
                 } else {
                     run_tick_phases(
                         &mut runtime,
@@ -2291,8 +2433,9 @@ fn tick_loop(
                     }))
                 };
                 // The tick's one onPaint pass and the rest of `finish_tick`; onPaint is sync and
-                // never waits for `loop()`, and native shapes paint every tick.
-                let script_paint = !compat || compat_may_paint(&runner);
+                // never waits for `loop()`, and native shapes paint every tick. A stopping run
+                // paints nothing (rs2b0t `paintBot`, `ScriptRunner.ts:142-152`).
+                let script_paint = clean_stop.is_none() && (!compat || compat_may_paint(&runner));
                 // A claimed/paused tick starts no new onPaint work.
                 let halted = execution_halted(&heap_latch, &teardown);
                 let stop = finish_tick(
@@ -2303,7 +2446,8 @@ fn tick_loop(
                         generation,
                         run_paint: !wait_only && script_paint && !halted,
                         script_paint,
-                        suppress_user_callbacks: halted || wait_only,
+                        suppress_user_callbacks: halted || wait_only || clean_stop.is_some(),
+                        quiet: clean_stop.is_some(),
                         teardown: &teardown,
                         paint_generation: &paint_generation,
                     },
@@ -2330,7 +2474,8 @@ fn tick_loop(
                     }
                 }
                 log_seat_interact_drops(&out, dropped);
-                if !was_cut {
+                // A stopping run ends what it aborted without an error (`ScriptRunner.ts:359-362`).
+                if !was_cut && clean_stop.is_none() {
                     if let Some(message) = result_error {
                         let _ = out.send(ThreadMsg::TickError {
                             tick: n,
@@ -2340,19 +2485,10 @@ fn tick_loop(
                     }
                 }
                 report_interrupted_execution(&runtime, interrupt, &out, n, generation);
-                // Script stop: fold the completed tick, log the stop, run exactly-once `onStop` under
-                // the 50 ms deadline, then break so the Runtime is dropped.
+                // The script's own stop retires the run at a later tick boundary, after its
+                // `finally` blocks ran and the host took what they queued.
                 if let Some(reason) = stop {
-                    stop_on_script_request(
-                        &mut runtime,
-                        &out,
-                        n,
-                        generation,
-                        reason,
-                        &teardown,
-                        &proof,
-                    );
-                    break;
+                    note_clean_stop(&mut clean_stop, &mut runner, reason);
                 }
                 let mut latest = n;
                 if elapsed > EXECUTION_WATCHDOG_HORIZON {

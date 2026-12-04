@@ -143,7 +143,7 @@ fn best_from_tiers<'s>(
 }
 
 #[derive(Clone, Copy)]
-enum TierAvailability<'s> {
+pub(super) enum TierAvailability<'s> {
     Truthy(Callback<'s>),
     Positive(Callback<'s>),
     InventoryOrBank {
@@ -195,7 +195,7 @@ fn native_best_tool<'s>(
     )
 }
 
-fn best_from_tiers_with<'s>(
+pub(super) fn best_from_tiers_with<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     level: v8::Local<'s, v8::Value>,
     tiers: v8::Local<'s, v8::Value>,

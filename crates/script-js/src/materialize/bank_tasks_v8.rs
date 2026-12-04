@@ -31,6 +31,7 @@ use script::bank::ops::same_name;
 use script::bank::sort::{self as bank_sort, BankCategory};
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,19 +112,34 @@ fn withdraw_op<'s>(
         let Some(amount) = amount else {
             return Ok(v8::undefined(scope).into());
         };
-        let mut labels = Vec::with_capacity(list.length() as usize);
+        let index_result = args.get(2).is_true();
+        let poll = cb::Poll::default();
         for index in 0..list.length() {
-            let op = cb::get_index(scope, ops, index)?;
-            if op.is_string() {
-                labels.push(op.to_rust_string_lossy(scope));
+            poll.check(scope)?;
+            v8::escapable_handle_scope!(let inner, scope);
+            let flow = cb::get_index(inner, ops, index).map(|op| {
+                if op.is_string() {
+                    let label = op.to_rust_string_lossy(inner);
+                    if withdraw_op([label.as_str()], amount).is_some() {
+                        let value = if index_result {
+                            cb::num(inner, f64::from(index) + 1.0)
+                        } else {
+                            op
+                        };
+                        return cb::Flow::Break(Some(value));
+                    }
+                }
+                cb::Flow::Continue(None)
+            });
+            if let cb::Flow::Break(Some(value)) = cb::iteration(inner, flow)? {
+                return Ok(value);
             }
         }
-        Ok(
-            match withdraw_op(labels.iter().map(String::as_str), amount) {
-                Some(found) => cb::string(scope, &labels[found]),
-                None => v8::null(scope).into(),
-            },
-        )
+        Ok(if index_result {
+            cb::num(scope, -1.0)
+        } else {
+            v8::null(scope).into()
+        })
     })();
     cb::finish(scope, rv, result);
 }
@@ -234,6 +250,30 @@ fn periodic_bank_rules<'s>(
                 crate::compat::periodic_bank::BankStrategy::Either => "either",
             };
             Ok(cb::string(scope, strategy))
+        }
+        "configuredLootNames" => {
+            let names = v8::Local::<v8::Array>::try_from(args.get(1))
+                .map_err(|_| cb::type_error(scope, "configuredLootNames: expected an array"))?;
+            let mut seen = HashSet::new();
+            let mut selected = Vec::new();
+            for index in 0..names.length() {
+                let name = cb::get_index(scope, names.into(), index)?;
+                if !name.is_string() {
+                    return Err(cb::type_error(
+                        scope,
+                        "configuredLootNames: expected a string",
+                    ));
+                }
+                let name = name.to_rust_string_lossy(scope).trim().to_lowercase();
+                if !name.is_empty() && !seen.contains(&name) {
+                    selected.push(cb::string(scope, &name));
+                    seen.insert(name);
+                }
+            }
+            if seen.contains("rune platelegs") && !seen.contains("rune plateskirt") {
+                selected.push(cb::string(scope, "rune plateskirt"));
+            }
+            Ok(v8::Array::new_with_elements(scope, &selected).into())
         }
         _ => Err(cb::type_error(scope, "unknown periodic bank rule")),
     })();

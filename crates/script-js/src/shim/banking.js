@@ -1,5 +1,6 @@
 // Rust owns opening precedence, reachable selection and the bank-trip
 // continuation. JavaScript only maps the catalog names and await plumbing.
+import Tile from '../../geometry/Tile.js';
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 import { Bank } from './Bank.js';
 
@@ -80,6 +81,15 @@ export async function openBankAccess(dest, fallback, log) {
         { log: typeof log === 'function' ? log : undefined },
     );
     return out.kind === 'done' && out.value === true;
+}
+
+export async function openNearestBank(bot, status) {
+    const out = await runMachine('open-nearest-bank', { status }, {
+        status: message => bot.setStatus(message),
+        log: message => bot.log(message),
+        accessLog: message => bot.log(`  ${message}`),
+    });
+    return globalThis.__rs2b0t_bank_materialize(out.kind === 'done' ? out.value : null, Tile);
 }
 
 export async function waitBankReady(log) {

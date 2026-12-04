@@ -37,6 +37,49 @@ const STAND_RADIUS: i32 = 1;
 const LOG: usize = 0;
 const SUSTAIN: usize = 1;
 
+#[derive(Deserialize)]
+pub(crate) struct SceneTargetArgs {
+    max_ticks: f64,
+}
+
+pub(crate) struct SceneTarget {
+    waits_left: u64,
+    last_query: Option<u64>,
+}
+
+impl Family for SceneTarget {
+    const NAME: &'static str = "find-scene-target";
+    const CALLBACKS: &'static [&'static str] = &["read"];
+    const KICK_ON_START: bool = true;
+    type Args = SceneTargetArgs;
+    type Output = Value;
+
+    fn begin(args: SceneTargetArgs, _: &mut Cx<'_>) -> Begin<Self> {
+        Begin::Run(Self {
+            waits_left: args.max_ticks.ceil() as u64,
+            last_query: None,
+        })
+    }
+
+    fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
+        let tick = observed::with(|scene| scene.tick()).unwrap_or_default();
+        if self.last_query.is_some_and(|last| tick <= last) {
+            return Step::Wait;
+        }
+        // Reach.ts:15–21 re-queries once per posted game tick while the
+        // scene is rebuilding after a teleport or plane change.
+        let Ok(present) = cx.ask(0, &[]) else {
+            return Step::Wait;
+        };
+        if present == Value::Bool(true) || self.waits_left == 0 {
+            return Step::Done(Value::Null);
+        }
+        self.last_query = Some(tick);
+        self.waits_left -= 1;
+        Step::Wait
+    }
+}
+
 thread_local! {
     /// Posts that carried the `hold || ours` cooperative interrupt.
     static PENDING_POSTS: Cell<u64> = const { Cell::new(0) };

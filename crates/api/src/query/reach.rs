@@ -3269,6 +3269,56 @@ impl ReachQueryView {
         bit && rank != u16::MAX && u32::from(rank) <= options.max_steps.unwrap_or(400)
     }
 
+    /// Snapshot the exact tiles at or before `max_steps` in the dequeue
+    /// order of a route probe (`localReach.ts:83–106`).
+    pub fn route_probe(&self, from: WorldTile, max_steps: usize) -> Vec<u8> {
+        if !self.probeable(from) {
+            return Vec::new();
+        }
+        let height = self.height as usize;
+        let len = self.width as usize * height;
+        let mut reached = vec![0_u8; len.div_ceil(8)];
+        if self.flooded_from(from) {
+            for (i, &rank) in self.exact_rank.iter().enumerate() {
+                if rank != u16::MAX && usize::from(rank) <= max_steps {
+                    reached[i / 8] |= 1 << (i % 8);
+                }
+            }
+            return reached;
+        }
+
+        // Alternate origins use the posted masks, never a second copy of
+        // scene collision. Stop as soon as every eligible rank is assigned.
+        let limit = len.min(max_steps.saturating_add(1));
+        let mut queue = Vec::with_capacity(limit);
+        let start = self.local_index(from).expect("probeable route origin");
+        reached[start / 8] |= 1 << (start % 8);
+        queue.push(start);
+        let mut head = 0;
+        while head < queue.len() && queue.len() < limit {
+            let i = queue[head];
+            head += 1;
+            let (lx, lz) = ((i / height) as i32, (i % height) as i32);
+            let mask = self.step.get(i).copied().unwrap_or_default();
+            for (dir, (dx, dz)) in DIRS.into_iter().enumerate() {
+                if mask & (1 << dir) == 0 {
+                    continue;
+                }
+                let next = (lx + dx) as usize * height + (lz + dz) as usize;
+                let word = &mut reached[next / 8];
+                let bit = 1 << (next % 8);
+                if *word & bit == 0 {
+                    *word |= bit;
+                    queue.push(next);
+                    if queue.len() == limit {
+                        break;
+                    }
+                }
+            }
+        }
+        reached
+    }
+
     /// Posted `walkable`: the tile is in the window on this level and its
     /// flags carry no `SQ_BLOCKED` bit (frozen `Reachability.walkable`).
     pub fn walkable(&self, tile: WorldTile) -> bool {

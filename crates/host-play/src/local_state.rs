@@ -622,7 +622,7 @@ struct Cached {
 struct PendingRuntimeSetting {
     namespace: String,
     key: String,
-    raw: Arc<str>,
+    value: Option<Arc<str>>,
 }
 /// The edit the writer thread holds for one store.
 #[derive(Clone)]
@@ -1763,16 +1763,17 @@ impl LocalStatePort for LocalStateService {
                 WriteIntent::Port(DomainEdit::ScriptRuntimeSettings(edit))
                     if edit.namespace() == namespace && edit.key() == key =>
                 {
-                    Some(edit.raw())
+                    Some(edit.value())
                 }
                 _ => None,
             });
         let pending = queued.or_else(|| {
             let setting = store.in_flight.as_ref()?.setting.as_ref()?;
-            (setting.namespace == namespace && setting.key == key).then_some(setting.raw.as_ref())
+            (setting.namespace == namespace && setting.key == key)
+                .then_some(setting.value.as_deref())
         });
         if let Some(raw) = pending {
-            return Ok(Some(raw.to_owned()));
+            return Ok(raw.map(str::to_owned));
         }
         match &store.file {
             FileState::Read(cached) => {
@@ -4232,7 +4233,7 @@ fn take_write(state: &mut State, key: StoreKey, now: Instant) -> Job {
         WriteIntent::Port(DomainEdit::ScriptRuntimeSettings(edit)) => Some(PendingRuntimeSetting {
             namespace: edit.namespace().to_string(),
             key: edit.key().to_string(),
-            raw: Arc::from(edit.raw()),
+            value: edit.value().map(Arc::from),
         }),
         _ => None,
     };

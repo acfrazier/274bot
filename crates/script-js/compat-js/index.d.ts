@@ -40,10 +40,13 @@ export { AXES, PICKAXES, TINDERBOX, HAMMER, KNIFE, CHISEL, NEEDLE, exactTool, ti
 export { Execution } from '*api/execution/Execution.js';
 export { LoopingBot, TaskBot, TreeBot, AbstractBot, BranchTask, LeafTask } from '*api/bot/Bot.js';
 export { Special } from '*api/combat/Special.js';
+export { Prayer } from '*api/prayer/Prayer.js';
+export { SettingsStore } from '*runtime/Settings.js';
 export { ChatDialog } from '*api/ui/dialogue/ChatDialog.js';
 export { Quests } from '*api/ui/questlog/Quests.js';
 export { Traversal } from '*api/walking/Traversal.js';
 export { DirectNavigator } from '*api/walking/DirectNavigator.js';
+export { Reachability } from '*event/webwalk/geometry/Reachability.js';
 export { default as Tile } from '*geometry/Tile.js';
 export { Area } from '*geometry/Area.js';
 export { Npc, Npcs } from '*api/npcs/Npcs.js';
@@ -402,6 +405,158 @@ interface PostedSceneEntity {
 
 }
 
+declare module '*api/acquisition/flaxPocket.js' {
+import Tile from "*geometry/Tile.js";
+import { Loc } from "*api/locs/Locs.js";
+export function flaxAt(name: string, op: string, x: number, z: number, level: number): Loc | null;
+export function findFlaxBoundary(flaxAtTile: (x: number, z: number, level: number) => Loc | null): Loc[] | null;
+export function flaxBlocksExit(name: string, op: string): boolean;
+export function carveFlaxPocket(options: {
+    name: string;
+    op: string;
+    gate: Tile;
+    timing: "ticks" | "time";
+    log: (message: string) => void;
+}): Promise<void>;
+
+}
+
+declare module '*api/acquisition/ToolAcquire.js' {
+import Tile from "*geometry/Tile.js";
+import { FishingGearPiece, FishingMethod } from "*data/fishingMethods.js";
+import { ToolTier, ToolReq } from "*api/acquisition/Tools.js";
+export { HAMMER } from "*api/acquisition/Tools.js";
+export { BROKEN_PICKAXE } from "*data/miningRocks.js";
+export const COINS = "Coins";
+export const BROKEN_AXE = "Broken axe";
+export type ToolAcquireMode = "off" | "on";
+export function parseToolAcquireMode(raw: string | boolean | undefined | null): ToolAcquireMode;
+export const TOOL_ACQUIRE_OPTIONS: readonly [
+    "Off",
+    "Buy / repair"
+];
+export const TOOL_ACQUIRE_SETTING: {
+    type: "string";
+    default: string;
+    options: ("Off" | "Buy / repair")[];
+    label: string;
+    group: string;
+    help: string;
+};
+export const FORGETFUL_BANK_ODDS = 100;
+export const FORGETFUL_BANK_SETTING: {
+    type: "boolean";
+    default: boolean;
+    label: string;
+    group: string;
+    help: string;
+};
+export interface ToolVendor {
+    keeper: string;
+    stand: Tile;
+    bankStand: Tile;
+    hopFrom?: Tile;
+    hopLoc?: string;
+    hopAction?: string;
+}
+export interface ShopOffer {
+    name: string;
+    cost: number;
+    vendor: ToolVendor;
+}
+export const BOB_VENDOR: ToolVendor;
+export const NURMOF_VENDOR: ToolVendor;
+export const GERRANT_VENDOR: ToolVendor;
+export const HARRY_VENDOR: ToolVendor;
+export const GERRANT_ONLY_FISHING: ReadonlySet<string>;
+export const VARROCK_ANVIL_STAND: Tile;
+export const VARROCK_ANVIL_BANK: Tile;
+export const PICKAXE_SHOP_COSTS: Readonly<Record<string, number>>;
+export const AXE_SHOP_COSTS: Readonly<Record<string, number>>;
+export const FISHING_SHOP_COSTS: Readonly<Record<string, number>>;
+export const AXE_SMITH_LEVEL: Readonly<Record<string, number>>;
+export const AXE_BAR_FOR: Readonly<Record<string, string>>;
+export type ToolAcquirePlan = {
+    kind: "repair";
+    brokenName: string;
+    label: "pickaxe" | "axe";
+    vendor: ToolVendor;
+    prefer: string[];
+} | {
+    kind: "buy";
+    name: string;
+    cost: number;
+    qty: number;
+    vendor: ToolVendor;
+    equip: boolean;
+    reason: string;
+} | {
+    kind: "smith";
+    name: string;
+    bar: string;
+    smithLevel: number;
+    vendorBank: Tile;
+    anvilStand: Tile;
+    equip: boolean;
+    reason: string;
+};
+export interface AcquireWorld {
+    skillLevel: (skill: string) => number;
+    heldCount: (name: string) => number;
+    invCount: (name: string) => number;
+    bankCount: (name: string) => number;
+    worn: (name: string) => boolean;
+}
+export function bestOwnedTier(level: number, tiers: readonly ToolTier[], count: (name: string) => number): string | null;
+export function pickaxeShopOffers(): ShopOffer[];
+export function axeShopOffers(): ShopOffer[];
+export function bestAffordableShopTier(level: number, tiers: readonly ToolTier[], offers: readonly ShopOffer[], coins: number, owned: string | null): ShopOffer | null;
+export function bestSmithableAxe(woodcuttingLevel: number, smithingLevel: number, owned: string | null, barCount: (barName: string) => number, hasHammer: boolean): {
+    name: string;
+    bar: string;
+    smithLevel: number;
+} | null;
+export function planBrokenToolRepair(heldOrWorn: (name: string) => boolean): Extract<ToolAcquirePlan, {
+    kind: "repair";
+}> | null;
+export function planPickaxeAcquire(w: AcquireWorld, opts: {
+    upgrade: boolean;
+}): ToolAcquirePlan | null;
+export function planAxeAcquire(w: AcquireWorld, opts: {
+    upgrade: boolean;
+}): ToolAcquirePlan | null;
+export interface FishingVendorNear {
+    x: number;
+    z: number;
+}
+export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor;
+export function fishingShopCost(name: string): number | null;
+export function isFishingBaitPiece(g: Pick<FishingGearPiece, "name" | "restock">): boolean;
+export function withBaitTarget(method: Pick<FishingMethod, "gear">, baitQty: number): {
+    gear: FishingGearPiece[];
+};
+export interface PlanFishingGearOpts {
+    near?: FishingVendorNear | null;
+    baitQty?: number;
+}
+export type FishingGearBuyPlan = Extract<ToolAcquirePlan, {
+    kind: "buy";
+}>;
+export function planFishingGearBuys(method: Pick<FishingMethod, "gear">, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[];
+export function planFishingGearAcquire(method: Pick<FishingMethod, "gear">, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null;
+export function buyPlansCost(plans: readonly Pick<FishingGearBuyPlan, "cost">[]): number;
+export function fishingGearShopCart(method: Pick<FishingMethod, "gear">, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[];
+export function planGatherToolAcquire(reqs: readonly ToolReq[], w: AcquireWorld, opts: {
+    upgrade: boolean;
+}): ToolAcquirePlan | null;
+export function coinsToWithdraw(need: number, invCoins: number): number;
+export function canFundPlan(plan: ToolAcquirePlan, invCoins: number, bankCoins: number): boolean;
+export function acquireKeepNames(plan: ToolAcquirePlan, extra?: readonly string[]): string[];
+export function shopableMissingFishingGear(gear: readonly FishingGearPiece[], count: (name: string) => number): string[];
+export function walkToToolVendor(vendor: ToolVendor, log?: (m: string) => void): Promise<boolean>;
+
+}
+
 declare module '*api/acquisition/Tools.js' {
 export interface ToolTier {
     name: string;
@@ -547,6 +702,21 @@ export const DUEL_CLUE_TILE: {
 };
 export function crossesClueDuel(dest: WorldTile): boolean;
 export function walkAcrossClueDuel(dest: WorldTile, radius: number, log: (message: string) => void): Promise<boolean>;
+
+}
+
+declare module '*api/ai/clues/requirements.js' {
+interface Requirements {
+    quests: string[];
+    skills: Record<string, number>;
+    wilderness?: boolean;
+}
+interface State {
+    levels: Record<string, number>;
+    quests: Record<string, boolean>;
+}
+export function clueRequirements(id: number): Requirements;
+export function missingClueRequirements(id: number, state: State): Requirements;
 
 }
 
@@ -795,6 +965,23 @@ export function talkStrict(npcName: string, prefer: string[], log: (m: string) =
 
 }
 
+declare module '*api/ai/quests/exec/prompts.js' {
+import Tile from "*geometry/Tile.js";
+export interface DoorCrossing {
+    id: number;
+    stand: Tile;
+    isFar: () => boolean;
+    prefer?: readonly string[];
+    name?: string;
+    op?: string;
+    useItem?: number;
+    standRadius?: number;
+    log: (m: string) => void;
+}
+export function crossTeleportDoor(door: DoorCrossing): Promise<boolean>;
+
+}
+
 declare module '*api/bank/Bank.js' {
 import { InvItemSnapshot, WorldTile } from "*adapter/ClientAdapter.js";
 import { BankNpcAccess, BankObjectAccess } from "*api/bank/BankLocations.js";
@@ -833,7 +1020,7 @@ export const Bank: {
     withdrawLoad(name: string | number): Promise<boolean>;
     deposit(name: string, op?: string): boolean | Promise<boolean>;
     depositInventory(): Promise<void>;
-    depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void): Promise<void>;
+    depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void, batchSize?: 1): Promise<void>;
     openBooth(stand: WorldTile, boothName: string, op: string, log?: (msg: string) => void): Promise<boolean>;
     /**
      * @internal Open a bank that lives behind a conversation.
@@ -849,8 +1036,9 @@ export const Bank: {
 }
 
 declare module '*api/bank/Banking.js' {
-import { WorldTile } from "*adapter/ClientAdapter.js";
+import * as __BankLocations_js from "*api/bank/BankLocations.js";
 import { BankObjectAccess, BankNpcAccess, BankLocation } from "*api/bank/BankLocations.js";
+import { WorldTile } from "*adapter/ClientAdapter.js";
 export { type BankStrategy, type BankTriggerState, COMMON_BANK_LOOT, PERIODIC_BANK_SETTINGS, depositAllExcept, depositMatcher, isDisposableGatherJunk, matchesCommonBankLoot, parseBankStrategy, shouldBankNow } from "*api/bank/bankRules.js";
 /**
  * Snap radius for "I'm already at a bank", booth underfoot or local stand.
@@ -956,6 +1144,10 @@ export function withdrawCoins(need: number, opts: {
     log?: (m: string) => void;
 }): Promise<boolean>;
 export const RANDOM_EVENT_CASKET_ID: number;
+export function openNearestBank(bot: {
+    setStatus(status: string): void;
+    log(message: string): void;
+}, status?: string): Promise<__BankLocations_js.BankLocation | null>;
 
 }
 
@@ -1052,6 +1244,7 @@ declare module '*api/bank/bankOps.js' {
  * @see docs/reference/api-items.md#bank
  */
 export function withdrawOp(ops: readonly (string | null)[], amount: 'all' | '10' | '5' | '1' | 'x' | 'any'): string | null;
+export function withdrawXOpIndex(ops: readonly (string | null)[]): number;
 
 }
 
@@ -1103,6 +1296,7 @@ export function matchesCommonBankLoot(name: string, id?: number): boolean;
 export function isDisposableGatherJunk(name: string | null | undefined, id?: number): boolean;
 export function depositMatcher(own: (name: string) => boolean, includeCommon: boolean): (name: string, id?: number) => boolean;
 export function depositAllExcept(keep: Iterable<string>): (name: string) => boolean;
+export function configuredLootNames(names: readonly string[]): string[];
 
 }
 
@@ -1138,6 +1332,95 @@ export interface SortableItem {
 }
 export function categoryOf(item: SortableItem): BankCategory;
 export function isUnmatched(item: SortableItem): boolean;
+
+}
+
+declare module '*api/bank/BankTeleport.js' {
+import { WorldTile } from "*adapter/ClientAdapter.js";
+import { WalkResilientOptions } from "*api/walking/Traversal.js";
+interface NavPoint {
+    x: number;
+    z: number;
+    level: number;
+}
+interface SkillRequirement {
+    name: string;
+    level: number;
+}
+interface ItemRequirement {
+    name: string;
+    count: number;
+    consumed?: boolean;
+}
+interface QuestRequirement {
+    quest: string;
+    minStatus?: "started" | "complete";
+    maxStatus?: "not_started" | "started";
+}
+interface TransportRequires {
+    minQuestPoints?: number;
+    members?: boolean;
+    skills?: SkillRequirement[];
+    items?: ItemRequirement[];
+    worn?: ItemRequirement[];
+    quests?: QuestRequirement[];
+    freeSlots?: number;
+    currency?: {
+        name: string;
+        amount: number;
+    };
+    questWaivesItems?: string;
+    forbidEntranaRestricted?: boolean;
+    slashTool?: boolean;
+    essenceExitReturn?: string;
+    essenceEntrySetsReturn?: string;
+}
+interface TeleportDestination {
+    teleportId: string;
+    family: "spell" | "jewellery" | "lever";
+    label: string;
+    to: NavPoint;
+    cost?: number;
+    requires?: TransportRequires;
+    origin?: {
+        maxWildernessLevel?: number;
+    };
+    itemNameMatch?: string[];
+    dialogueChoose?: string[];
+    source: string;
+    notes?: string;
+}
+export const BANK_TELEPORT_OPTIONS: string[];
+export const bankTeleportSpec: (name: string) => TeleportDestination | undefined;
+export const bankTeleportSupplies: (name: string) => {
+    item: string;
+    count: number;
+}[];
+export const BankTeleport: {
+    unlocked(name: string): boolean;
+    depart(to: WorldTile, keep: readonly {
+        item: string;
+        count: number;
+    }[], zones: WalkResilientOptions["avoidZones"], log: (message: string) => void): Promise<boolean>;
+    stock(name: string): Promise<void>;
+    cast(name: string, log: (message: string) => void, leaveDeepWilderness?: boolean): Promise<boolean>;
+};
+
+}
+
+declare module '*api/bank/withdrawTo.js' {
+export function withdrawTo(name: string, target: number): Promise<number>;
+
+}
+
+declare module '*api/bot/AgilityCourseBot.js' {
+import { TaskBot } from "*api/bot/Bot.js";
+export abstract class AgilityCourseBot extends TaskBot {
+    currentName(): string;
+    courseNames(): string[];
+    advance(): void;
+    resyncTo(name: string): boolean;
+}
 
 }
 
@@ -1361,7 +1644,7 @@ export function potionToSip(s: SipState): PotionPlan | null;
 }
 
 declare module '*api/combat/CombatStyle.js' {
-export type MeleeCombatStyle = 'attack' | 'strength' | 'controlled' | 'defence';
+export type MeleeCombatStyle = "attack" | "strength" | "controlled" | "defence" | "minimum";
 /**
  * Melee styles a script may train.
  * Why: re-applied on every login, because the combat-mode varp isn't persisted.
@@ -1412,6 +1695,7 @@ export class CombatStyleController {
 export function describeCombatStyle(resolution: CombatStyleResolution): string;
 export const RANGE_STYLE_OPTIONS: string[];
 export function parseRangeStyle(name: string): number;
+export function minimumMeleeStyle(attack: number, strength: number, defence: number): MeleeCombatStyle;
 
 }
 
@@ -1431,6 +1715,21 @@ export function runeWithdrawList(spellName: string, wielded: string[], casts: nu
     rune: string;
     count: number;
 }[];
+
+}
+
+declare module '*api/combat/dragonStyle.js' {
+import { MeleeCombatStyle } from "*api/combat/CombatStyle.js";
+export function dragonMeleeStyle(requested: MeleeCombatStyle, weapon: string | null | undefined, targets: readonly string[], activeTarget?: string | null): MeleeCombatStyle;
+
+}
+
+declare module '*api/combat/eating.js' {
+import { InvItem } from "*api/inventory/Inventory.js";
+export function shouldEatNow(food: string, count: number): boolean;
+export function eatSelectedFood(bot: {
+    setStatus(status: string): void;
+}, food: InvItem | undefined, confirm: "heal" | "bite"): Promise<boolean>;
 
 }
 
@@ -1628,6 +1927,41 @@ export interface Body {
 export const LOOT_GUARD = 4;
 /** Whether a demon stands close enough to `drop` that fetching it means fighting on foot. */
 export function guarded(drop: Spot, bodies: readonly Body[], radius?: number): boolean;
+
+}
+
+declare module '*api/combat/hunting/HuntingBot.js' {
+import { XpTracker } from "*paint/jive.js";
+import { Task, TaskBot } from "*api/bot/Bot.js";
+export class Parked implements Task {
+    constructor(bot: HuntingBot);
+    validate(): boolean;
+    execute(): Promise<void>;
+}
+export abstract class HuntingBot extends TaskBot {
+    status: string;
+    startedAt: number;
+    xp: XpTracker;
+    killsTotal: number;
+    bankTrips: number;
+    looted: number;
+    readonly lootCounts: Map<string, number>;
+    safespotIdx: number;
+    parked: boolean;
+    parkReason: string;
+    died: boolean;
+    targetIdx: number | null;
+    setStatus(status: string): void;
+    parkFor(reason: string): void;
+    safespotIndex(): number;
+    setSafespotIndex(index: number): void;
+    countKill(): void;
+    countBankTrip(): void;
+    countLoot(name?: string | null): void;
+    bankKnownEmpty(): boolean;
+    supplyKnownEmpty(): boolean;
+    outlineTarget(ctx: CanvasRenderingContext2D): void;
+}
 
 }
 
@@ -2370,6 +2704,7 @@ export const Special: {
     barComponent(): number;
     /** Arm the next attack. Idempotent: an already-armed special is left alone. */
     arm(): Promise<boolean>;
+    disarm(): Promise<boolean>;
 };
 
 }
@@ -2384,6 +2719,15 @@ export const COOK_LOCATION_OPTIONS: readonly string[];
 export function cookLocation(name: string): CookLocation | null;
 /** Resolve the location setting. `Custom` and unknown names yield null so the caller falls back to its tile settings; `Auto` takes the nearest bank this account can open. */
 export function resolveCookLocation(setting: string, from: WorldTile, unlocked?: (loc: CookLocation) => boolean): CookLocation | null;
+
+}
+
+declare module '*api/crafting/rideSpinningWheel.js' {
+interface SpinningBatch {
+    fibreCount(): number;
+    recordSpun(amount: number): void;
+}
+export function rideSpinningWheel(batch: SpinningBatch, initialCount: number, interrupted: () => boolean): Promise<void>;
 
 }
 
@@ -2464,6 +2808,7 @@ export const Equipment: {
     contains(name: string): boolean;
     equip(name: string): Promise<boolean>;
     unequip(name: string): Promise<boolean>;
+    equipById(id: number): Promise<boolean>;
 };
 
 }
@@ -2602,6 +2947,7 @@ export const BURN_DIRS: readonly BurnDir[];
 }
 
 declare module '*api/firemaking/LightFire.js' {
+import * as __Firemaking_js from "*api/firemaking/Firemaking.js";
 import { LightOutcome } from "*api/firemaking/Firemaking.js";
 /**
  * One light attempt on the tile the player is standing on.
@@ -2609,6 +2955,7 @@ import { LightOutcome } from "*api/firemaking/Firemaking.js";
  * @see docs/reference/api-skills.md#firemaking
  */
 export function lightFire(logName: string): Promise<LightOutcome>;
+export function waitForFireSpace(plot: __Firemaking_js.FirePlot, maxTicks: number): Promise<void>;
 
 }
 
@@ -2674,6 +3021,7 @@ export const Game: {
     /** Cast a standard spellbook teleport by name. Returns when the click is sent; the caller checks arrival. */
     teleport(name: string): Promise<boolean>;
 };
+export function waitForPlayerTile(timeoutMs?: number): Promise<boolean>;
 
 }
 
@@ -2832,6 +3180,11 @@ export function selectedLoadout(bag: SettingsBag): Loadout | null;
 
 }
 
+declare module '*api/locs/climbLadder.js' {
+export function climbLadder(name: string, op: string, log: (message: string) => void): Promise<boolean>;
+
+}
+
 declare module '*api/locs/Locs.js' {
 import { Loc } from "*api/model/Loc.js";
 export { Loc } from "*api/model/Loc.js";
@@ -2847,12 +3200,57 @@ export const Locs: {
 
 }
 
+declare module '*api/magic/alchemy.js' {
+export interface AlchSpell {
+    key: "High" | "Low";
+    name: string;
+    level: number;
+    rate: number;
+}
+export interface AlchItem {
+    key: string;
+    id: number;
+    name: string;
+    label: string;
+    alchValue: number;
+}
+export function resolveAlchSpell(raw: string): AlchSpell;
+export function alchValueOf(cost: number, rate?: number): number;
+export function customAlchItem(text: string, rate?: number): AlchItem | null;
+export function alchItem(key: string): AlchItem | null;
+export function selectedAlchItems(keys: readonly string[], customText?: string, rate?: number): AlchItem[];
+export function nextAlchTarget(selected: readonly AlchItem[], empty: ReadonlySet<string>): AlchItem | null;
+
+}
+
 declare module '*api/magic/Autocast.js' {
 export const Autocast: {
     armed(): boolean;
     staffTabAttached(): boolean;
     arm(spellName: string, log: (m: string) => void): Promise<boolean>;
 };
+
+}
+
+declare module '*api/magic/BankMagicBot.js' {
+import { TaskBot } from "*api/bot/Bot.js";
+export abstract class BankMagicBot extends TaskBot {
+    resolveBank(): Promise<boolean>;
+    bankTrulyOutOf(...names: string[]): Promise<boolean>;
+    closeBankToEquip(item: string): Promise<boolean>;
+}
+
+}
+
+declare module '*api/magic/fireStaves.js' {
+export function pickFireStaff(has: (name: string) => boolean): string | undefined;
+
+}
+
+declare module '*api/magic/superheat.js' {
+import { Recipe } from "*data/smelting.js";
+export function barsPerTrip(recipe: Recipe, useFireRunes?: boolean): number;
+export function superheatBatchSize(recipe: Recipe, fundedCasts: number, useFireRunes: boolean, oreCount: (ore: string) => number): number;
 
 }
 
@@ -3178,6 +3576,7 @@ export const Shop: {
 export const SELL_STACK_STEP = 10;
 /** Why: the engine drops extra user-event packets, so 25 must sell as 10+10+5 in one tick. */
 export function shopOpBatch(ops: (string | null)[], verb: 'buy' | 'sell', remaining: number): number[];
+export function buyWithRestockWait(name: string, quantity: number, maxTicks: number): Promise<number>;
 
 }
 
@@ -3353,6 +3752,28 @@ export function beyondLeash(host: AnchorHost, here?: WorldTile | null, slack?: n
 export function tileWithinLeash(host: AnchorHost, tile: WorldTile, slack?: number): boolean;
 export function resolveRunAnchor(here: WorldTile, locationSpot: Tile | null | undefined): Tile;
 export function createReturnToAnchorTask(host: AnchorHost, opts?: ReturnToAnchorOptions): Task;
+
+}
+
+declare module '*api/tasks/ArmAutocast.js' {
+import { Task } from "*api/bot/Bot.js";
+interface AutocastOptions {
+    enabled?: () => boolean;
+    castsLeft: () => number;
+    spell: () => string;
+    staff?: () => string;
+    warning?: (spell: string) => string;
+    label?: string;
+}
+export class ArmAutocast implements Task {
+    readonly label?: string;
+    constructor(bot: {
+        setStatus(status: string): void;
+        log(message: string): void;
+    }, options: AutocastOptions);
+    validate(): boolean;
+    execute(): Promise<void>;
+}
 
 }
 
@@ -3839,6 +4260,7 @@ export const Reach: {
     locOp(opts: ReachLocOpts): Promise<ReachStatus>;
     npcDialog(opts: ReachNpcOpts): Promise<ReachStatus>;
 };
+export function findSceneTarget<T>(read: () => T, maxTicks?: number): Promise<T>;
 
 }
 
@@ -3930,6 +4352,32 @@ export default class Skill {
     static readonly names: string[];
     static readonly used: boolean[];
 }
+
+}
+
+declare module '*data/amulets.js' {
+export interface Amulet {
+    readonly label: string;
+    readonly unstrung: number;
+    readonly strung: number;
+}
+export const AMULETS: readonly Amulet[];
+export const SAPPHIRE: Amulet;
+export const EMERALD: Amulet;
+export const RUBY: Amulet;
+export const DIAMOND: Amulet;
+export const DRAGONSTONE: Amulet;
+
+}
+
+declare module '*data/bows.js' {
+export interface BowTier {
+    readonly name: string;
+    readonly id: number;
+    readonly level: number;
+}
+export const BOW_TIERS: readonly BowTier[];
+export const SHORTBOW: BowTier;
 
 }
 
@@ -4058,6 +4506,14 @@ export const DROP_DB: Record<string, string[]>;
 
 }
 
+declare module '*data/eligibleItems.js' {
+export function eligibleItems<T extends {
+    name: string;
+    level: number;
+}>(catalog: readonly T[], skillLevel: number, selected: readonly string[]): T[];
+
+}
+
 declare module '*data/fishingLocations.js' {
 import { WorldTile } from "*adapter/ClientAdapter.js";
 import Tile from "*geometry/Tile.js";
@@ -4104,6 +4560,8 @@ export function fishingRestockPlan(method: Pick<FishingMethod, 'gear'>, invCount
     qty: number;
 }[];
 export function spotMatchesMethod(actions: readonly string[], method: Pick<FishingMethod, 'op' | 'pair'>): boolean;
+export const THREE_TICK_FLY_GEAR: FishingGearPiece[];
+export function withThreeTickFlyGear(method: Pick<FishingMethod, "gear">): FishingGearPiece[];
 
 }
 
@@ -4178,6 +4636,37 @@ export function boothFields(loc: GatheringLocation | null | undefined): {
 };
 /** Resolve location setting: Use Closest = nearest by distance, Start/Custom = freeform null, named = case-insensitive. */
 export function resolveGatheringLocation<T extends GatheringLocation>(setting: string, startTile: WorldTile, table: readonly T[]): T | null;
+export function normalizeGatherRadius(radius: number | null | undefined, fallback: number): number;
+
+}
+
+declare module '*data/herbloreSecondarySources.js' {
+import { WorldTile } from "*adapter/ClientAdapter.js";
+export const DRAGONFIRE_SHIELD: string;
+type SecondaryId = "blue_dragon_scale" | "red_spiders_eggs" | "snape_grass" | "eye_of_newt" | "chocolate_dust" | "white_berries" | "toads_legs" | "unicorn_horn_dust";
+type SecondaryMode = "loot" | "buy" | "buy_grind" | "loot_process" | "bank_grind";
+export interface SecondarySource {
+    id: SecondaryId;
+    name: string;
+    mode: SecondaryMode;
+    anchor?: WorldTile;
+    searchRadius: number;
+    bank?: WorldTile;
+    bankName?: string;
+    takeFood: boolean;
+    needShield: boolean;
+    keyName?: string;
+    sourceName?: string;
+    shopNpc?: string;
+    shopStand?: WorldTile;
+    toolShopNpc?: string;
+    toolShopStand?: WorldTile;
+    toolName?: string;
+    grindFrom?: string;
+}
+export const SECONDARY_SOURCES: readonly SecondarySource[];
+export function secondarySourceByName(name: string): SecondarySource | null;
+export function secondarySourceById(id: SecondaryId): SecondarySource;
 
 }
 
@@ -4195,6 +4684,11 @@ export interface HerbDef {
 }
 export const HERBS: readonly HerbDef[];
 export const HERB_OPTIONS: string[];
+export interface PotionHerb extends Pick<HerbDef, "key" | "name" | "id"> {
+    unfId: number;
+}
+export const POTION_HERBS: readonly PotionHerb[];
+export function potionHerbByName(name: string): PotionHerb | null;
 
 }
 
@@ -4268,6 +4762,7 @@ export const GAS_ROCK_IDS: Set<number>;
 export const GAS_ROCK_TICKS = 60;
 export const BROKEN_PICKAXE = "Broken pickaxe";
 export function resolveRockIds(names: string[]): Set<number>;
+export const COAL_ROCK_IDS: readonly number[];
 
 }
 
@@ -4279,6 +4774,17 @@ export interface PickpocketTarget {
 export const PICKPOCKET_TARGETS: PickpocketTarget[];
 export const PICKPOCKET_TARGET_NAMES: string[];
 export const ARDOUGNE_PICKPOCKET_TARGETS: string[];
+
+}
+
+declare module '*data/potionSecondaries.js' {
+export interface PotionSecondary {
+    key: string;
+    name: string;
+    id: number;
+}
+export const POTION_SECONDARIES: readonly PotionSecondary[];
+export function potionSecondaryByName(name: string): PotionSecondary | null;
 
 }
 
@@ -4301,6 +4807,27 @@ export const DEFAULT_RUNE: string;
 declare module '*data/shopdb.js' {
 import { ShopRecord } from '*api/shop/types.js';
 export const SHOP_DB: Record<string, ShopRecord>;
+
+}
+
+declare module '*data/smelting.js' {
+export interface Ingredient {
+    readonly ore: string;
+    readonly perBar: number;
+}
+export interface Recipe {
+    readonly bar: string;
+    readonly level: number;
+    readonly ingredients: readonly Ingredient[];
+}
+export const RECIPES: readonly Recipe[];
+export function oresPerBar(recipe: Recipe): number;
+export function oreQuantities(recipe: Recipe, bars: number): {
+    ore: string;
+    count: number;
+}[];
+export function primaryOre(recipe: Recipe): string;
+export function barsSmeltable(recipe: Recipe, count: (ore: string) => number): number;
 
 }
 
@@ -4336,6 +4863,18 @@ export const SPELL_DB: {
 };
 /** Staff display name to the rune(s) it provides for free while wielded. */
 export const STAFF_RUNES: Record<string, string[]>;
+
+}
+
+declare module '*data/tannedLeather.js' {
+export const TANNED_LEATHER_IDS: {
+    readonly soft: 1741;
+    readonly hard: 1743;
+    readonly green: 1745;
+    readonly blue: 2505;
+    readonly red: 2507;
+    readonly black: 2509;
+};
 
 }
 
@@ -4379,11 +4918,27 @@ export const DirectNavigator: {
 
 }
 
+declare module '*event/webwalk/exec/specialCrossing.js' {
+export function hasEntranaRestrictedGear(): boolean;
+
+}
+
 declare module '*event/webwalk/geometry/Reachability.js' {
 import { WorldTile } from "*adapter/ClientAdapter.js";
 interface ReachOptions {
     maxSteps?: number;
     adjacentOk?: boolean;
+}
+interface NavPoint {
+    x: number;
+    z: number;
+    level: number;
+}
+interface ArrivalProbe {
+    canReach(t: NavPoint): boolean;
+    walkable(t: NavPoint): boolean;
+    canReachAdjacent(t: NavPoint): boolean;
+    probeable(t: NavPoint): boolean;
 }
 /**
  * Client-side reachability probes against the loaded scene.
@@ -4397,6 +4952,8 @@ export const Reachability: {
     walkable(dest: WorldTile): boolean;
     /** Whether selected collision evidence is present for this same-plane scene tile. */
     probeable(dest: WorldTile): boolean;
+    arrivalProbe(): ArrivalProbe;
+    routeProbe(me: WorldTile, maxSteps: number): (dest: WorldTile) => boolean;
 };
 
 }
@@ -5154,6 +5711,7 @@ export class SettingsBag {
     list(key: string, fallback?: string[]): string[];
     tile(key: string, fallback?: undefined): Tile | null;
     tile<F extends ___adapter_ClientAdapter_js.WorldTile | null>(key: string, fallback: F): Tile | F;
+    raw(): Record<string, unknown>;
 }
 type SettingChangeListener = (name: string, key: string, value: string) => void;
 export const SettingsStore: {
@@ -5161,6 +5719,9 @@ export const SettingsStore: {
     save(name: string, key: string, rawString: string): void;
     /** Subscribe to SettingsStore.save (same tab); an open map picker uses it to track Global settings edits. Returns the unsubscribe. */
     onChange(listener: SettingChangeListener): () => void;
+    /** True when `?Name.key=` wins over saved/default (toggle cannot stick). */
+    isUrlOverride(name: string, key: string): boolean;
+    clear(name: string, key: string): void;
     displayString(name: string, key: string, def: SettingDef): string;
     resolve(name: string, schema: SettingsSchema): Record<string, unknown>;
     globalBag(): SettingsBag;

@@ -212,7 +212,7 @@ async function runChild(testCase: Case, file: string, directory: string, resultP
         process.env.CLIENT_PAGE = `/bot-${testCase.id}-${process.pid}.html`;
     }
     process.argv = argv;
-    installAdapters();
+    installAdapters(argv.includes('--no-deploy') ? file : undefined);
     let outcome: Outcome;
     const exit = process.exit.bind(process);
     process.exit = code => {

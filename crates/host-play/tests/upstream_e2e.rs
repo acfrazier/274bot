@@ -98,25 +98,39 @@ fn engine_preflight(ports: &[u16; 2]) -> Result<(), String> {
     Ok(())
 }
 
-fn account_cheat(command: &str) -> bool {
-    if command.contains(['\n', '\r']) {
-        return false;
+fn account_cheat(command: &str) -> Option<String> {
+    // The 289 ClientCheatHandler rejects lines over 80 bytes and splits on spaces.
+    if command.len() > 80 || command.contains(['\n', '\r', '\t']) {
+        return None;
     }
-    matches!(
-        command.split_whitespace().next(),
-        Some(
-            "tele"
-                | "setvar"
-                | "getvar"
-                | "setstat"
-                | "advancestat"
-                | "give"
-                | "givebank"
-                | "clearinv"
-                | "~clearinv"
-                | "~maxme"
-        )
-    )
+    let mut parts = command.split(' ');
+    match parts.next()? {
+        "tele" | "setvar" | "getvar" | "setstat" | "advancestat" | "give" | "givebank"
+        | "clearinv" | "~clearinv" | "~maxme" => Some(command.to_owned()),
+        // Both debugprocs address the invoking player only
+        // (cheat_bank.rs2:343–349; cheat_other.rs2:22–23).
+        "~clearbank" if parts.next().is_none() => Some(command.to_owned()),
+        "~hit" if positive_amount(parts.next()?) && parts.next().is_none() => {
+            Some(command.to_owned())
+        }
+        // The same account's pack is seeded by `give` in the selected engine.
+        "~item" => {
+            let item = parts.next()?;
+            let count = parts.next()?;
+            (!item.is_empty()
+                && item
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+                && positive_amount(count)
+                && parts.next().is_none())
+            .then(|| format!("give {item} {count}"))
+        }
+        _ => None,
+    }
+}
+
+fn positive_amount(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit()) && text.parse::<i32>().is_ok_and(|n| n > 0)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -227,6 +241,22 @@ fn terminal_poll(
     Ok(true)
 }
 
+/// The native slot restates a requested stop in `last_error`; upstream's page reports no error for
+/// a stop the run asked for (a card's `requestFinish` or the harness's `runner.stop`).
+fn requested_stop_restatement(
+    error: &str,
+    receipt: Option<&script::ScriptLifecycleReceipt>,
+) -> bool {
+    receipt.is_some_and(|receipt| {
+        receipt.state == script::ScriptTerminalState::Stopped
+            && error
+                == format!(
+                    "script requested stop on tick {}: {}",
+                    receipt.tick, receipt.reason
+                )
+    })
+}
+
 fn scene_status(
     frame: Value,
     observer_ready: impl FnOnce(u64) -> Reply,
@@ -296,6 +326,31 @@ impl Session {
     }
 }
 
+fn apply_script_setting(session: &mut Session, request: &Value) -> Result<(), String> {
+    let key = request["key"]
+        .as_str()
+        .ok_or("missing script-setting key")?;
+    let (name, setting) = key
+        .strip_prefix("rs2b0t:set:")
+        .and_then(|key| key.split_once(':'))
+        .ok_or_else(|| format!("unsupported script-setting key: {key}"))?;
+    if !matches!(
+        (name, setting),
+        ("DartFletcher", "tier")
+            | (
+                "FireGiant",
+                "combatStyle" | "escapeTele" | "food" | "bow" | "ammo"
+            )
+    ) {
+        return Err(format!("unsupported script-setting key: {key}"));
+    }
+    let value = request["value"]
+        .as_str()
+        .ok_or("script-setting storage requires a string value")?;
+    let bag = Map::from_iter([(setting.to_owned(), Value::String(value.to_owned()))]);
+    session.set_settings(name, &bag).map(|_| ())
+}
+
 struct Adapter {
     play: Play,
     library: script_js::JsLibrary,
@@ -309,6 +364,12 @@ struct Adapter {
 impl Adapter {
     // The only script-start helper: both registry.start and tutorial.startScript use it.
     fn start_script(&mut self, name: &str) -> Reply {
+        // A card that asked to stop retires over later ticks (upstream `stopping`). Upstream's
+        // runner refuses a start until then; this host starts the next card after it.
+        if name != "E2EObserver" && self.retiring() {
+            let account = self.session.as_ref().ok_or("no session")?.account.clone();
+            self.await_terminal(&account, Instant::now() + Duration::from_secs(20))?;
+        }
         let session = self.session.as_mut().ok_or("no session")?;
         let (js, checked, siblings, settings) = if name == "E2EObserver" {
             let source = format!("{FACADE}\n{OBSERVER}");
@@ -380,21 +441,31 @@ impl Adapter {
                 }
             }
         }
-        // Setup readiness does not imply delivery of the first native snapshot.
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while self
-            .play
-            .script_probe_for_test(
-                &session.account,
-                "Boolean(globalThis.__rs2b0t_host?.snapshot?.stats?.length)",
-            )?
-            .as_bool()
-            != Some(true)
-        {
-            if Instant::now() >= deadline {
-                return Err(format!("{name} first native snapshot deadline"));
+        // Connect precedes the upstream login request, so an observer can
+        // be installed on the login screen without skill data. The status
+        // operation requires matching-session stats before reporting ingame.
+        // An observer that replaces a stopped card on a logged-in account
+        // waits for its first snapshot like a card, so the evaluate that
+        // restarted it reads posted stats.
+        let ingame = name != "E2EObserver"
+            || frame_call(&self.queue, Box::new(|client| Ok(json!(client.ingame))))?.as_bool()
+                == Some(true);
+        if ingame {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while self
+                .play
+                .script_probe_for_test(
+                    &session.account,
+                    "Boolean(globalThis.__rs2b0t_host?.snapshot?.stats?.length)",
+                )?
+                .as_bool()
+                != Some(true)
+            {
+                if Instant::now() >= deadline {
+                    return Err(format!("{name} first native snapshot deadline"));
+                }
+                frame_call(&self.queue, Box::new(|_| Ok(Value::Null)))?;
             }
-            frame_call(&self.queue, Box::new(|_| Ok(Value::Null)))?;
         }
         session.observer = name == "E2EObserver";
         if !session.observer {
@@ -406,6 +477,26 @@ impl Adapter {
     fn probe(&self, expression: &str) -> Reply {
         let account = &self.session.as_ref().ok_or("no session")?.account;
         self.play.script_probe_for_test(account, expression)
+    }
+
+    /// A run that asked to stop (its own request or the facade's `runner.stop`) retires over
+    /// later ticks, and its isolate can end before the slot reaps it. Both read as retiring until
+    /// the slot is terminal; an E2E observer never retires.
+    fn retiring(&self) -> bool {
+        let Some(session) = self.session.as_ref().filter(|session| !session.observer) else {
+            return false;
+        };
+        match self.play.script_state(&session.account) {
+            script::RunState::Stopping => true,
+            script::RunState::Running => self
+                .play
+                .script_probe_for_test(
+                    &session.account,
+                    "globalThis.__rs2b0t_script_runtime('state')",
+                )
+                .map_or(true, |state| state == json!("stopping")),
+            _ => false,
+        }
     }
 
     fn await_terminal(&self, account: &str, deadline: Instant) -> Reply {
@@ -426,13 +517,12 @@ impl Adapter {
     }
 
     fn evaluate(&mut self, request: &Value) -> Reply {
-        let session = self.session.as_ref().ok_or("no session")?;
-        let mut state = self.play.script_state(&session.account);
-        if !session.observer && state == script::RunState::Stopping {
-            self.await_terminal(&session.account, Instant::now() + Duration::from_secs(20))?;
-            state = self.play.script_state(&session.account);
+        if self.retiring() {
+            let account = self.session.as_ref().ok_or("no session")?.account.clone();
+            self.await_terminal(&account, Instant::now() + Duration::from_secs(20))?;
         }
         let session = self.session.as_mut().ok_or("no session")?;
+        let state = self.play.script_state(&session.account);
         append_logs(
             &mut session.logs,
             self.play.script_take_pending_logs(&session.account),
@@ -509,6 +599,9 @@ impl Adapter {
             match command["op"].as_str() {
                 Some("start") => {
                     self.start_script(command["name"].as_str().ok_or("missing card")?)?;
+                }
+                Some("setting") => {
+                    apply_script_setting(self.session.as_mut().ok_or("no session")?, command)?;
                 }
                 Some("stop") => self.play.script_stop(&account),
                 Some("pause") => self.play.script_pause(&account),
@@ -602,21 +695,19 @@ impl Adapter {
                 }
             }
             "cheat" => {
-                let command = request["command"]
-                    .as_str()
-                    .ok_or("missing command")?
-                    .to_string();
-                if !account_cheat(&command) {
-                    return Err(format!("unsupported account-scoped cheat: {command}"));
-                }
+                let input = request["command"].as_str().ok_or("missing command")?;
+                let command = account_cheat(input)
+                    .ok_or_else(|| format!("unsupported account-scoped cheat: {input}"))?;
                 frame_call(
                     &self.queue,
-                    Box::new(move |client| {
-                        if !client.ingame {
-                            return Err("cheat while offline".into());
+                    Box::new(move |client| match api::interact::cheat(client, &command) {
+                        client::CheatSend::Sent => Ok(json!(true)),
+                        client::CheatSend::Refused(client::CheatRefusal::NotIngame) => {
+                            Ok(json!(false))
                         }
-                        api::interact::cheat(client, &command);
-                        Ok(json!(true))
+                        client::CheatSend::Refused(reason) => {
+                            Err(format!("native fixture cheat refused: {reason:?}"))
+                        }
                     }),
                 )
             }
@@ -679,14 +770,25 @@ impl Adapter {
                     &mut session.logs,
                     self.play.script_take_pending_logs(&session.account),
                 )?;
-                let facts = self.play.script_probe_for_test(&session.account,
-                    "({stats:globalThis.__rs2b0t_host?.snapshot?.stats, tile:rs2b0t.reader.worldTile()})");
+                let facts = self.play.script_probe_for_test(
+                    &session.account,
+                    "({stats:__rs2b0t_host?.snapshot?.stats, inv:__rs2b0t_host?.snapshot?.inv, tile:rs2b0t.reader.worldTile()})",
+                );
+                let receipt = self
+                    .play
+                    .script_lifecycle_receipt(&session.account)
+                    .or_else(|| session.receipt.clone());
+                let error = self
+                    .play
+                    .script_last_error(&session.account)
+                    .or_else(|| session.error.clone())
+                    .filter(|error| !requested_stop_restatement(error, receipt.as_ref()));
                 Ok(json!({
                     "account":session.account,
                     "state":format!("{:?}", self.play.script_state(&session.account)),
                     "observer":session.observer,
-                    "error":self.play.script_last_error(&session.account).or_else(||session.error.clone()),
-                    "receipt":self.play.script_lifecycle_receipt(&session.account).or_else(||session.receipt.clone()),
+                    "error":error,
+                    "receipt":receipt,
                     "logs":session.logs.iter().map(RunnerLog::as_value).collect::<Vec<_>>(),
                     "facts":facts,
                     "last_issue":session.last_issue,
@@ -1121,24 +1223,38 @@ fn facade_reads_bank_trips_from_the_running_compat_instance() {
 
 #[test]
 fn fixture_cheats_cannot_mutate_the_world_or_tick_speed() {
-    for command in [
-        "tele 0,50,50,20,20",
-        "setstat herblore 20",
-        "advancestat thieving 50",
-        "~clearinv",
-        "~maxme",
-        "givebank pot_empty 30",
+    for (command, engine_command) in [
+        ("tele 0,50,50,20,20", "tele 0,50,50,20,20"),
+        ("setstat herblore 20", "setstat herblore 20"),
+        ("advancestat thieving 50", "advancestat thieving 50"),
+        ("~clearinv", "~clearinv"),
+        ("~maxme", "~maxme"),
+        ("~clearbank", "~clearbank"),
+        ("~hit 4", "~hit 4"),
+        ("givebank pot_empty 30", "givebank pot_empty 30"),
+        (
+            "~item glarials_amulet_waterfall_quest 1",
+            "give glarials_amulet_waterfall_quest 1",
+        ),
     ] {
-        assert!(account_cheat(command), "{command}");
+        assert_eq!(account_cheat(command).as_deref(), Some(engine_command));
     }
     for command in [
         "speed 200",
         "npcadd goblin",
         "locadd tree",
         "give coins 1\nspeed 200",
+        "~clearbank extra",
+        "~hit",
+        "~hit 0",
+        "~hit -1",
+        "~hit 4 extra",
+        "~hit 2147483648",
+        "~item rope 0",
+        "~item rope 1 extra",
         "",
     ] {
-        assert!(!account_cheat(command), "{command}");
+        assert!(account_cheat(command).is_none(), "{command}");
     }
 }
 

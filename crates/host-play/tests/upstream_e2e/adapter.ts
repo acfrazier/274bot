@@ -1,5 +1,6 @@
 import { plugin } from 'bun';
 import { isAbsolute, join, resolve } from 'node:path';
+import { nativeBundleSource } from './native_bundle_preflight.ts';
 
 export async function rpc(request: unknown): Promise<any> {
     const endpoint = process.env.UEP_ENDPOINT;
@@ -305,12 +306,17 @@ export class HostPage {
     }
 }
 
-export function installAdapters() {
+export function installAdapters(noDeployEntry?: string) {
     const directory = import.meta.dir;
     plugin({ name: '274bot-upstream-e2e', setup(build) {
         build.onResolve({ filter: /(?:lib|tutorial)\/harness\.js$/ }, args => ({
             path: join(directory, args.path.includes('tutorial/') ? 'tutorial.ts' : 'harness.ts'),
         }));
+        if (noDeployEntry) {
+            build.onLoad({ filter: /[/\\]jive(?:demons|kbd)-live\.ts$/ }, ({ path }) => {
+                if (path === noDeployEntry) return nativeBundleSource(path);
+            });
+        }
     }});
 }
 
