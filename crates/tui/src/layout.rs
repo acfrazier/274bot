@@ -249,3 +249,15 @@ impl Regions {
 pub fn contains(rect: Rect, col: u16, row: u16) -> bool {
     rect.contains(Position::new(col, row))
 }
+
+/// `width`×`height` centered inside `area`, shrunk to fit the area first.
+pub fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
+}

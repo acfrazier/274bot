@@ -17,7 +17,7 @@ use crate::app::{wasd_target, AppAction, TuiApp};
 use crate::commands::Command;
 use crate::fleet_card::CardPicker;
 use crate::help::{filter_rows, help_rows, render_help, HelpState};
-use crate::layout::{contains, Screen};
+use crate::layout::{centered, contains, Screen};
 use crate::new_profile::NewProfileView;
 use crate::palette::{palette_commands, render_palette, PaletteState};
 #[cfg(feature = "js")]
@@ -923,15 +923,4 @@ impl TuiApp {
             .render(popup, buf);
         self.regions.modal = popup;
     }
-}
-
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
 }

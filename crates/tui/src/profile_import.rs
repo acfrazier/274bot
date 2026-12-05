@@ -13,6 +13,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
 
+use crate::layout::centered;
+
 /// What the overlay shows. The binary rebuilds it from the flow after each
 /// action and while the import's writes settle. `lines` and `error` are
 /// the flow's own, which it redacts as it builds them, so the derived
@@ -246,15 +248,4 @@ impl ImportView {
         );
         popup
     }
-}
-
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
 }

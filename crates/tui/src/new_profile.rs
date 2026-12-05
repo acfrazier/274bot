@@ -13,6 +13,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
 
+use crate::layout::centered;
+
 /// Which field of the form takes typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NewProfileField {
@@ -190,15 +192,4 @@ fn tail(text: &str, width: usize) -> String {
         return text.to_string();
     }
     text.chars().skip(count - width).collect()
-}
-
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
 }

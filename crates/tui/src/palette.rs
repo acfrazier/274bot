@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear, Widget};
 
 use crate::app::TuiApp;
 use crate::commands::{shortcut, Command, Unavailable};
+use crate::text::contains_ci;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PaletteState {
@@ -21,14 +22,6 @@ pub struct PaletteState {
     pub scroll: usize,
     /// Why the last Enter did not run (the command stays highlighted).
     pub note: Option<&'static str>,
-}
-
-fn contains_ci(hay: &str, needle: &str) -> bool {
-    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
-    needle.is_empty()
-        || hay
-            .windows(needle.len())
-            .any(|window| window.eq_ignore_ascii_case(needle))
 }
 
 /// Commands matching `query` (every term in the label or group name).

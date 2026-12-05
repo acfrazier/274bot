@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 
+use ratatui::buffer::Buffer;
+use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// Display cells `text` takes, by the width function ratatui draws with.
@@ -113,4 +115,22 @@ pub fn wrap_cells(text: &str, first_indent: &str, rest_indent: &str, width: usiz
         rows.push(row);
     }
     rows
+}
+
+/// Whether `hay` contains `needle` as an ASCII case-insensitive substring.
+pub fn contains_ci(hay: &str, needle: &str) -> bool {
+    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
+    needle.is_empty()
+        || hay
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+/// Write `text` at column `*x` of row `y`, clipped so it never crosses the
+/// `right` boundary, then advance `*x` past the written cells.
+pub fn put(buf: &mut Buffer, x: &mut u16, y: u16, right: u16, text: &str, style: Style) {
+    if *x < right {
+        let (next, _) = buf.set_stringn(*x, y, text, usize::from(right - *x), style);
+        *x = next;
+    }
 }

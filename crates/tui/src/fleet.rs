@@ -20,6 +20,7 @@ use frontend_core::{
 };
 
 use crate::layout::SizeClass;
+use crate::text::put;
 
 /// One edit of the fleet filter field. The field reports it; the dispatcher
 /// stages it on the core-owned filter text and commits it
@@ -373,13 +374,6 @@ const STATE: usize = 11;
 const QUEUE: usize = 7;
 /// Widest script state (`starting`, `stopping`).
 const SCRIPT: usize = 8;
-
-fn put(buf: &mut Buffer, x: &mut u16, y: u16, right: u16, text: &str, style: Style) {
-    if *x < right {
-        let (next, _) = buf.set_stringn(*x, y, text, usize::from(right - *x), style);
-        *x = next;
-    }
-}
 
 /// Append `text` cut or padded to exactly `width` columns. A cut name ends
 /// in `~` so it is never mistaken for the whole identity.

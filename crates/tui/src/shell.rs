@@ -19,6 +19,7 @@ use crate::fleet::FleetTable;
 use crate::layout::{shell_rects, Pane, Screen, SizeClass, Tab};
 use crate::log_pane::{render_rows, LogPane};
 use crate::settings::SettingsPane;
+use crate::text::put;
 
 const OVERVIEW_BUTTONS: [Command; 8] = [
     Command::Login,
@@ -44,13 +45,6 @@ const MAP_BUTTONS: [Command; 5] = [
 
 fn dim() -> Style {
     Style::default().add_modifier(Modifier::DIM)
-}
-
-fn put(buf: &mut Buffer, x: &mut u16, y: u16, right: u16, text: &str, style: Style) {
-    if *x < right {
-        let (next, _) = buf.set_stringn(*x, y, text, usize::from(right - *x), style);
-        *x = next;
-    }
 }
 
 /// Most rows the host-capacity banner takes.

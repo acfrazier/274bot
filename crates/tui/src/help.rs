@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear, Widget};
 use crate::app::TuiApp;
 use crate::commands::{Command, CHAT_KEYS, FLEET_KEYS, LOG_KEYS, MAP_KEYS, OVERVIEW_KEYS};
 use crate::script_shape::SCRIPT_KEYS;
+use crate::text::contains_ci;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HelpState {
@@ -242,14 +243,6 @@ pub fn help_rows(app: &TuiApp) -> Vec<HelpRow> {
         }
     }
     rows
-}
-
-fn contains_ci(hay: &str, needle: &str) -> bool {
-    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
-    needle.is_empty()
-        || hay
-            .windows(needle.len())
-            .any(|window| window.eq_ignore_ascii_case(needle))
 }
 
 /// Rows matching every term of `query` (context, keys or description).
