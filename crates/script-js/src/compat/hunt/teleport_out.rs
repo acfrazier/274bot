@@ -38,8 +38,8 @@ impl Family for TeleportOut {
     type Output = Value;
 
     fn begin(args: TeleportOutArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
-        let esc = crate::compat::hunt_catalog::call("escapeRunesFor", &[json!(args.id)])
-            .unwrap_or(Value::Null);
+        let esc =
+            script::hunt::catalog::call("escapeRunesFor", &[json!(args.id)]).unwrap_or(Value::Null);
         let runes = esc["runes"]
             .as_array()
             .map(|rows| {
@@ -138,7 +138,7 @@ impl TeleportOut {
     }
 
     fn shortfall(&self) -> Option<String> {
-        escape_shortfall(self.level, &self.runes)
+        script::hunt::teleport_out::escape_shortfall(self.level, &self.runes)
     }
 
     fn decide(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
@@ -179,45 +179,4 @@ impl TeleportOut {
         self.phase = OutPhase::Delay(3);
         Step::Wait
     }
-}
-
-/// Frozen `escapeShortfall`: why the escape cannot be cast from the posted
-/// magic level and pack, or `None`. `runes` are the per-cast counts.
-pub(crate) fn escape_shortfall(level: i32, runes: &[(String, i32)]) -> Option<String> {
-    let (magic, held) = observed::with(|scene| {
-        let session = scene.since_login();
-        let magic = session
-            .stats()
-            .and_then(|skills| skills.magic)
-            .map_or(0, |skill| skill.base);
-        let held: Vec<i32> = runes
-            .iter()
-            .map(|(rune, _)| {
-                session
-                    .inv()
-                    .map(|rows| {
-                        rows.iter()
-                            .filter(|row| {
-                                row.name
-                                    .as_deref()
-                                    .is_some_and(|name| name.eq_ignore_ascii_case(rune))
-                            })
-                            .map(|row| row.count.max(0))
-                            .sum()
-                    })
-                    .unwrap_or(0)
-            })
-            .collect();
-        (magic, held)
-    });
-    if magic < level {
-        return Some(format!("magic {magic} is below the {level} it needs"));
-    }
-    let short: Vec<&str> = runes
-        .iter()
-        .zip(&held)
-        .filter(|((_, need), have)| *have < need)
-        .map(|((rune, _), _)| rune.as_str())
-        .collect();
-    (!short.is_empty()).then(|| format!("no {}", short.join(" and ")))
 }

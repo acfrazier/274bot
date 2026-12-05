@@ -1,48 +1,45 @@
-//! Rust-owned Fight isolate step machine.
-//!
-//! JS marshals CombatHost callbacks and existing Interact ops. Policy, clocks,
-//! field pick and Taverley `site.key` branches stay here. One effect per
-//! `next()`. Tokens are per Task instance; session reset drops the map.
+//! The `hunt-fight` stepper: policy, clocks, field pick and the Taverley
+//! `site.key` branches (fence F09). One effect per [`Kind::next`]; the
+//! script-js `Hunt` row marshals the CombatHost hooks and carries the
+//! emitted ops. Tokens are per Task instance; session reset drops the map.
 
-#[path = "hunt_fight/hold.rs"]
 mod hold;
-#[path = "hunt_fight/retreat.rs"]
 mod retreat;
-#[path = "hunt_fight/walk_spot.rs"]
 mod walk_spot;
 
-pub(crate) use hold::HoldKind;
+pub use hold::HoldKind;
 use hold::HoldRuntime;
 pub use hold::{
     hold_deadline_remaining_ms, hold_dispatch, hold_force_bound_reached, hold_token_alive,
 };
-pub(crate) use retreat::RetreatKind;
+pub use retreat::RetreatKind;
 use retreat::RetreatRuntime;
 pub use retreat::{
     retreat_deadline_remaining_ms, retreat_dispatch, retreat_force_bound_reached,
     retreat_token_alive,
 };
 use walk_spot::WalkRuntime;
-pub(crate) use walk_spot::WalkSpotKind;
+pub use walk_spot::WalkSpotKind;
 pub use walk_spot::{
     walk_deadline_remaining_ms, walk_dispatch, walk_force_bound_reached, walk_token_alive,
 };
 
-use crate::compat::hunt::{flag, hook, index, number, strict_true, text, Host, Kind as HuntKind};
-use crate::machine::Ended;
-use crate::scene::observed::{self, EntityRow, ItemRow, Scene, Skill, Skills};
-use crate::scene::task_clock::InstantTaskClock;
-use api::snapshot::WorldTile;
-use script::combat::{
+use super::{
+    flag, hook, index, number, strict_true, text, Ended, Host, InstantTaskClock, Kind as HuntKind,
+};
+use crate::combat::{
     policy,
     schedule::{elapsed, InputEffect, OpKind, Schedule},
     tables::{CombatTables, PotionKind},
     threats::ThreatSet,
 };
-use script::native::ActionError;
+use crate::hunt::scene::{self, NpcRef, Scene};
+use crate::native::ActionError;
+use api::snapshot::WorldTile;
 use serde_json::{json, Value};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -84,14 +81,11 @@ thread_local! {
     static RETREAT_RUNTIMES: RefCell<HashMap<u64, RetreatRuntime>> = RefCell::new(HashMap::new());
     static WALK_RUNTIMES: RefCell<HashMap<u64, WalkRuntime>> = RefCell::new(HashMap::new());
     static NEXT_TOKEN: RefCell<u64> = const { RefCell::new(1) };
-    /// Test seam: a forced line-of-sight answer. Never set from a snapshot.
-    static LOS_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
     static ANTIFIRE: RefCell<HuntAntifire> = RefCell::new(HuntAntifire::default());
 }
 fn hunt_combat_tables() -> Result<Arc<CombatTables>, ActionError> {
-    crate::scene::selected_data::combat_tables()
+    scene::combat_tables()
 }
-
 /// Shared across Hunt Fight/Hold tokens, like the account's potion effect.
 /// A fresh consume message plus an observed selected-antifire dose decrease
 /// confirms a sip; merely owning, dropping or banking a potion does not.
@@ -104,7 +98,7 @@ struct HuntAntifire {
 }
 
 impl HuntAntifire {
-    fn observe(&mut self, scene: &Scene, tables: &CombatTables, tick: u16) -> bool {
+    fn observe(&mut self, scene: &dyn Scene, tables: &CombatTables, tick: u16) -> bool {
         if self.epoch != scene.epoch() || scene.since_login().ingame() != Some(true) {
             *self = Self {
                 epoch: scene.epoch(),
@@ -112,32 +106,34 @@ impl HuntAntifire {
             };
         }
         let session = scene.since_login();
-        let doses = session.inv().map(|rows| {
-            rows.iter()
-                .filter_map(|row| {
-                    tables
-                        .potion(PotionKind::Antifire)?
-                        .doses
-                        .iter()
-                        .flatten()
-                        .find(|dose| dose.id == row.id)
-                        .map(|dose| row.count.saturating_mul(i32::from(dose.doses)))
-                })
-                .sum::<i32>()
-        });
-        let mut drank = false;
-        if let Some(lines) = session.chat_lines() {
-            for line in lines {
-                if self.last_chat.is_none_or(|seq| line.seq > seq) {
-                    let text = line.text.as_bytes();
-                    drank |= text
-                        .get(..9)
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"you drink"));
+        let mut doses: Option<i32> = None;
+        if session.has_inv() {
+            let mut sum = 0;
+            session.for_each_inv(&mut |row| {
+                if let Some(dose) = tables
+                    .potion(PotionKind::Antifire)
+                    .and_then(|potion| potion.doses.iter().flatten().find(|dose| dose.id == row.id))
+                {
+                    sum += row.count.saturating_mul(i32::from(dose.doses));
                 }
+                ControlFlow::Continue(())
+            });
+            doses = Some(sum);
+        }
+        let mut drank = false;
+        let mut last_seq: Option<i32> = None;
+        session.for_each_chat_line(&mut |line| {
+            if self.last_chat.is_none_or(|seq| line.seq > seq) {
+                let text = line.text.as_bytes();
+                drank |= text
+                    .get(..9)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"you drink"));
             }
-            if let Some(seq) = lines.iter().map(|line| line.seq).max() {
-                self.last_chat = Some(self.last_chat.map_or(seq, |old| old.max(seq)));
-            }
+            last_seq = Some(last_seq.map_or(line.seq, |old| old.max(line.seq)));
+            ControlFlow::Continue(())
+        });
+        if let Some(seq) = last_seq {
+            self.last_chat = Some(self.last_chat.map_or(seq, |old| old.max(seq)));
         }
         if drank && self.doses.zip(doses).is_some_and(|(old, new)| new < old) {
             self.sip = Some(tick);
@@ -155,38 +151,8 @@ struct PendingProtect {
     schedule: Schedule,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Tile {
-    pub x: i32,
-    pub z: i32,
-    pub level: i32,
-}
-
-impl Tile {
-    fn equals(self, other: Tile) -> bool {
-        self.x == other.x && self.z == other.z && self.level == other.level
-    }
-}
-
-impl From<observed::Tile> for Tile {
-    fn from(t: observed::Tile) -> Self {
-        Self {
-            x: t.x,
-            z: t.z,
-            level: t.level,
-        }
-    }
-}
-
-impl From<Tile> for observed::Tile {
-    fn from(t: Tile) -> Self {
-        Self {
-            x: t.x,
-            z: t.z,
-            level: t.level,
-        }
-    }
-}
+/// A world tile, in the pages' own coordinates ([`crate::hunt::scene`]).
+pub use crate::hunt::scene::Tile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
@@ -238,11 +204,13 @@ pub struct FightNpc {
 }
 
 impl FightNpc {
-    fn from_row(n: &EntityRow) -> Self {
+    /// One owned copy of a borrowed scene row: the name and the action
+    /// labels become this observation's own strings.
+    fn from_ref(n: NpcRef<'_>) -> Self {
         Self {
             index: n.index,
             id: n.id,
-            name: n.name_or_empty().to_string(),
+            name: n.name.to_string(),
             x: n.x,
             z: n.z,
             level: n.level,
@@ -252,36 +220,15 @@ impl FightNpc {
             distance: n.distance,
             health: n.health,
             in_combat: n.in_combat,
-            actions: observed::strings(&n.actions),
+            actions: n.actions.iter().map(|action| action.to_string()).collect(),
             target_kind: n.target_kind,
             target_index: n.target_index,
         }
     }
 
-    fn to_row(&self) -> EntityRow {
-        EntityRow {
-            index: self.index,
-            id: self.id,
-            name: Some(self.name.as_str().into()),
-            x: self.x,
-            z: self.z,
-            level: self.level,
-            nx: self.nx,
-            nz: self.nz,
-            size: self.size,
-            distance: self.distance,
-            health: self.health,
-            in_combat: self.in_combat,
-            actions: observed::ops_of(&self.actions),
-            target_kind: self.target_kind,
-            target_index: self.target_index,
-            ..EntityRow::default()
-        }
-    }
-
     /// The posted path head, decoded from the network facts already in this row.
     fn network_tile(&self) -> Option<Tile> {
-        observed::network_tile(self.nx, self.nz, self.level, self.size).map(Tile::from)
+        crate::hunt::scene::network_tile(self.nx, self.nz, self.level, self.size)
     }
 
     fn has_attack(&self) -> bool {
@@ -307,29 +254,38 @@ pub struct FightObservation {
     pub hp_effective: i32,
     pub inv_names: Vec<String>,
     pub animating: bool,
-    pub los_override: Option<bool>,
     pub tick: u64,
 }
 
 impl FightObservation {
     /// Fields read from the isolate scene. A logout forgets the session:
     /// other than `ingame`, only pages posted since login count, over the
-    /// scene-ready defaults.
-    fn from_scene(scene: &Scene) -> Self {
+    /// scene-ready defaults. The npc and pack rows are converted once,
+    /// straight from the borrowed lens.
+    fn from_scene(scene: &dyn Scene) -> Self {
         let ready = Self::ready();
         let session = scene.since_login();
+        let mut npcs = Vec::new();
+        session.for_each_npc(&mut |npc| {
+            npcs.push(FightNpc::from_ref(npc));
+            ControlFlow::Continue(())
+        });
+        let mut inv_names = Vec::new();
+        session.for_each_inv(&mut |row| {
+            if let Some(name) = row.name {
+                inv_names.push(name.to_string());
+            }
+            ControlFlow::Continue(())
+        });
         Self {
-            here: session.here().map(Tile::from),
+            here: session.here(),
             ingame: scene.latest().ingame().unwrap_or(ready.ingame),
             scene_state: session.scene_state().unwrap_or(ready.scene_state),
             hold: session.hold().unwrap_or(ready.hold),
             user_move_intent_seq: session.user_move_intent_seq().unwrap_or(0),
             ours: session.ours().unwrap_or(ready.ours),
             chat_continue: session.chat_continue().unwrap_or(ready.chat_continue),
-            npcs: session
-                .npcs()
-                .map(|rows| rows.iter().map(FightNpc::from_row).collect())
-                .unwrap_or_default(),
+            npcs,
             self_target_kind: session.self_target_kind().unwrap_or(ready.self_target_kind),
             self_target_index: session
                 .self_target_index()
@@ -339,54 +295,10 @@ impl FightObservation {
                 .stats()
                 .and_then(|skills| skills.hitpoints)
                 .map_or(ready.hp_effective, |row| row.effective),
-            inv_names: session
-                .inv()
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|row| row.name.as_deref().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            inv_names,
             animating: session.animating().unwrap_or(ready.animating),
-            los_override: LOS_OVERRIDE.with(Cell::get),
             tick: scene.session_tick().unwrap_or(ready.tick),
         }
-    }
-
-    /// Write this observation into the isolate scene as posts, replacing it.
-    fn post(self) {
-        LOS_OVERRIDE.with(|slot| slot.set(self.los_override));
-        observed::replace(self.tick, self.ingame, |post| {
-            if let Some(here) = self.here {
-                post.here(here.into());
-            }
-            post.scene_state(self.scene_state)
-                .hold(self.hold)
-                .ours(self.ours)
-                .user_move_intent_seq(self.user_move_intent_seq)
-                .chat_continue(self.chat_continue)
-                .npcs(self.npcs.iter().map(FightNpc::to_row).collect())
-                .self_target_kind(self.self_target_kind)
-                .self_target_index(self.self_target_index)
-                .self_slot(self.self_slot)
-                .stats(Skills {
-                    hitpoints: Some(Skill {
-                        effective: self.hp_effective,
-                        ..Skill::default()
-                    }),
-                    ..Skills::default()
-                })
-                .inv(
-                    self.inv_names
-                        .into_iter()
-                        .map(|name| ItemRow {
-                            name: Some(name.into()),
-                            ..ItemRow::default()
-                        })
-                        .collect(),
-                )
-                .animating(self.animating);
-        });
     }
 
     fn ready() -> Self {
@@ -405,7 +317,6 @@ impl FightObservation {
             hp_effective: 99,
             inv_names: Vec::new(),
             animating: false,
-            los_override: None,
             tick: 1,
         }
     }
@@ -634,7 +545,7 @@ impl FightRuntime {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Projection {
+pub struct Projection {
     died: bool,
     /// Chase-gate field. Fight validate_inner / next_effect must not read
     /// this. Hold validate and Walk validate read it for the chase gate only.
@@ -681,8 +592,8 @@ pub fn in_area_body(origin: Tile, size: i32, boxes: &[SiteBox]) -> bool {
 
 /// A site's area: its boxes (v2 and data sites), or, when the script's
 /// own `site.inArea(t)` predicate is held, that predicate's answers for
-/// the tiles a decision reads (`crate::compat::hunt` asks for new tiles before
-/// each step).
+/// the tiles a decision reads ([`crate::hunt::prepare`] asks for new tiles
+/// before each step).
 #[derive(Clone, Debug, Default)]
 pub struct Area {
     pub boxes: Vec<SiteBox>,
@@ -894,35 +805,47 @@ fn token_of(input: &Value) -> u64 {
         .unwrap_or(0)
 }
 fn protect_observed() -> bool {
-    observed::with(|scene| {
+    crate::hunt::scene::with_scene(|scene| {
         let session = scene.since_login();
         session.self_slot().is_some()
-            && session.npcs().is_some()
-            && session.projectiles().is_some()
-            && session.varps().is_some()
+            && session.has_npcs()
+            && session.has_projectiles()
+            && session.has_varps()
             && session.stats().and_then(|stats| stats.prayer).is_some()
     })
 }
 
-/// Select protection from borrowed scene pages. The shared three-tick prayer
-/// schedule suppresses pending re-spam and expires a click that did not take.
+/// Whether the posted varp page carries `varp` set to 1.
+fn varp_set(session: &dyn scene::Pages, varp: i32) -> bool {
+    let mut set = false;
+    session.for_each_varp(&mut |row| {
+        if row.index == varp && row.value == 1 {
+            set = true;
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    set
+}
+
+/// Select protection from the posted scene pages, borrowed: the scans below
+/// copy no rows. The shared three-tick prayer schedule suppresses pending
+/// re-spam and expires a click that did not take.
 fn protect_button(
     threats: &mut ThreatSet,
     pending: &mut PendingProtect,
     tables: &CombatTables,
 ) -> Option<i32> {
-    observed::with(|scene| {
+    crate::hunt::scene::with_scene(|scene| {
         let session = scene.since_login();
         let local_slot = session.self_slot()?;
-        let npcs = session.npcs()?;
-        let projectiles = session.projectiles()?;
-        let varps = session.varps()?;
+        if !session.has_npcs() || !session.has_projectiles() || !session.has_varps() {
+            return None;
+        }
         let tick = scene.session_tick().unwrap_or_default() as u16;
         let prayer = session.stats()?.prayer?;
-        if pending
-            .varp
-            .is_some_and(|varp| varps.iter().any(|row| row.index == varp && row.value == 1))
-        {
+        if pending.varp.is_some_and(|varp| varp_set(session, varp)) {
             pending.schedule.settle(OpKind::Prayer);
         } else if pending.schedule.pending(OpKind::Prayer)
             && pending.schedule.ready(OpKind::Prayer, tick)
@@ -934,22 +857,31 @@ fn protect_button(
             .selected()
             .item_by_alias("antidragonbreathshield")
             .is_some_and(|shield| {
-                session.equipment().is_some_and(|rows| {
-                    rows.iter()
-                        .any(|row| row.slot == Some(5) && row.id == shield.id)
-                })
+                let mut equipped = false;
+                session.for_each_equipment(&mut |row| {
+                    if row.slot == Some(5) && row.id == shield.id {
+                        equipped = true;
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                });
+                equipped
             });
         let antifire = ANTIFIRE.with(|state| state.borrow_mut().observe(scene, tables, tick));
         threats.observe_hunt(
-            npcs.iter().map(|npc| {
-                (
-                    npc.index,
-                    npc.id,
-                    npc.in_combat,
-                    npc.target_kind,
-                    npc.target_index,
-                )
-            }),
+            &mut |npcs: &mut dyn FnMut((i32, i32, bool, i32, i32))| {
+                session.for_each_npc(&mut |npc| {
+                    npcs((
+                        npc.index,
+                        npc.id,
+                        npc.in_combat,
+                        npc.target_kind,
+                        npc.target_index,
+                    ));
+                    ControlFlow::Continue(())
+                });
+            },
             local_slot,
             tables,
             tick,
@@ -958,14 +890,16 @@ fn protect_button(
         let wanted = policy::wanted_protect_hunt(
             threats,
             local_index,
-            projectiles.iter().map(|projectile| {
-                (
-                    projectile.spotanim,
-                    projectile
-                        .target_player_index
-                        .and_then(|index| usize::try_from(index).ok()),
-                )
-            }),
+            &mut |emit: &mut dyn FnMut((i32, Option<usize>)) -> ControlFlow<()>| {
+                session.for_each_projectile(&mut |projectile| {
+                    emit((
+                        projectile.spotanim,
+                        projectile
+                            .target_player_index
+                            .and_then(|index| usize::try_from(index).ok()),
+                    ))
+                })
+            },
             tables,
             tick,
             shield,
@@ -973,9 +907,7 @@ fn protect_button(
         )?;
         if prayer.base < wanted.level
             || prayer.effective <= 0
-            || varps
-                .iter()
-                .any(|row| row.index == wanted.varp && row.value == 1)
+            || varp_set(session, wanted.varp)
             || (pending.varp == Some(wanted.varp) && !pending.schedule.ready(OpKind::Prayer, tick))
         {
             return None;
@@ -988,16 +920,7 @@ fn protect_button(
     })
 }
 fn observation() -> FightObservation {
-    observed::with(FightObservation::from_scene)
-}
-
-/// Test seam: replace the isolate scene with posts that read back as `obs`.
-pub fn set_observation(obs: FightObservation) {
-    obs.post();
-}
-
-pub fn observation_snapshot() -> FightObservation {
-    observation()
+    crate::hunt::scene::with_scene(FightObservation::from_scene)
 }
 
 fn scene_ready(obs: &FightObservation) -> bool {
@@ -1089,14 +1012,12 @@ fn taken_by_another(n: &FightNpc, engaged: Option<i32>, self_slot: i32) -> bool 
     targets_another || (n.in_combat && !targets_me)
 }
 
-fn sighted_from(spot: Tile, n: &FightNpc, obs: &FightObservation) -> bool {
+fn sighted_from(spot: Tile, n: &FightNpc) -> bool {
     let Some(network) = n.network_tile() else {
         return false;
     };
-    if let Some(v) = obs.los_override {
-        return v;
-    }
-    crate::scene::line_of_sight::query_v1(
+    api::line_of_sight::line_of_sight_v1(
+        scene::with_scene(|scene| scene.since_login().collision()).as_ref(),
         WorldTile {
             x: spot.x,
             z: spot.z,
@@ -1127,13 +1048,13 @@ fn huntable_near<'a>(
                 && !taken_by_another(n, ours, obs.self_slot)
                 && match (from, obs.here, n.network_tile()) {
                     (None, Some(here), Some(network)) => {
-                        observed::network_distance(here.into(), network.into()) <= radius
+                        crate::hunt::scene::network_distance(here, network) <= radius
                             && site.area.contains(network, n.size)
                     }
                     (Some(spot), _, Some(network)) => {
                         gap_sw(spot, network, n.size) <= radius
                             && site.area.contains(network, n.size)
-                            && sighted_from(spot, n, obs)
+                            && sighted_from(spot, n)
                     }
                     _ => false,
                 }
@@ -1365,7 +1286,7 @@ fn pick_target<'a>(
         .collect();
     let distance = |n: &FightNpc| {
         n.network_tile().map_or(i32::MAX, |network| {
-            observed::network_distance(here.into(), network.into())
+            crate::hunt::scene::network_distance(here, network)
         })
     };
     cand.sort_by(|a, b| {
@@ -1892,7 +1813,6 @@ pub fn on_reset() {
     HOLD_RUNTIMES.with(|m| m.borrow_mut().clear());
     RETREAT_RUNTIMES.with(|m| m.borrow_mut().clear());
     WALK_RUNTIMES.with(|m| m.borrow_mut().clear());
-    LOS_OVERRIDE.with(|slot| slot.set(None));
     ANTIFIRE.with(|state| *state.borrow_mut() = HuntAntifire::default());
 }
 
@@ -2226,7 +2146,7 @@ fn refresh_projection(proj: &mut Projection, host: &mut dyn Host) -> Result<(), 
 }
 
 /// `Fight`: the frozen Task class.
-pub(crate) struct FightKind;
+pub struct FightKind;
 
 impl HuntKind for FightKind {
     const NAME: &'static str = "hunt-fight";
@@ -2277,19 +2197,19 @@ impl HuntKind for FightKind {
 }
 
 /// `Fight.blocksLoot()`.
-pub(crate) fn blocks_loot(token: u64, proj: &Projection) -> bool {
+pub fn blocks_loot(token: u64, proj: &Projection) -> bool {
     let obs = observation();
     with_runtime(token, |rt| blocks_loot_inner(rt, proj, &obs)).unwrap_or(false)
 }
 
 /// `Fight.reset()`.
-pub(crate) fn reset(token: u64) {
+pub fn reset(token: u64) {
     FightKind::ensure(token);
     with_runtime(token, FightRuntime::reset_task);
 }
 
 /// `Fight.interruptWatch()`.
-pub(crate) fn interrupt_watch(token: u64) {
+pub fn interrupt_watch(token: u64) {
     FightKind::ensure(token);
     with_runtime(token, FightRuntime::interrupt_watch);
 }

@@ -6,6 +6,18 @@ use super::tables::{CombatTables, FoodFact, StyleWhere};
 use super::threats::{StyleObs, Threat, ThreatSet};
 use api::game_data::PrayerFact;
 use api::snapshot::{ActorKind, ActorTargetView};
+use std::ops::ControlFlow;
+
+/// A borrowed scan of the posted projectiles: the callback receives each
+/// projectile's `(spotanim, target player index)` facts, and
+/// [`ControlFlow::Break`] cuts the scan short.
+pub type HuntProjectileScan<'a> =
+    &'a mut dyn FnMut(&mut dyn FnMut((i32, Option<usize>)) -> ControlFlow<()>);
+
+/// The incoming volley the protect picker reads: `(spotanim, target)` pairs,
+/// with [`ControlFlow::Break`] cutting the scan short.
+type VolleyScan<'a> =
+    &'a mut dyn FnMut(&mut dyn FnMut((i32, Option<ActorTargetView>)) -> ControlFlow<()>);
 
 #[inline]
 pub fn prayer_restore(base: i32) -> i32 {
@@ -36,10 +48,13 @@ pub fn wanted_protect<'a>(
     wanted_protect_with(
         threats,
         frame.me(),
-        frame
-            .projectiles
-            .iter()
-            .map(|projectile| (projectile.spotanim, projectile.target)),
+        &mut |emit: &mut dyn FnMut((i32, Option<ActorTargetView>)) -> ControlFlow<()>| {
+            for projectile in frame.projectiles {
+                if emit((projectile.spotanim, projectile.target)).is_break() {
+                    break;
+                }
+            }
+        },
         tables,
         tick,
         shield,
@@ -49,10 +64,12 @@ pub fn wanted_protect<'a>(
 
 /// Hunt's isolate keeps just the fields the protect picker uses. This adapter
 /// feeds the same native rule without constructing or copying a GameSnapshot.
+/// The projectiles arrive as a scan callback `(spotanim, target player
+/// index)` so the caller streams them from a borrowed scene page.
 pub fn wanted_protect_hunt<'a>(
     threats: &ThreatSet,
     local_player_index: usize,
-    projectiles: impl Iterator<Item = (i32, Option<usize>)>,
+    projectiles: HuntProjectileScan<'_>,
     tables: &'a CombatTables,
     tick: u16,
     shield: bool,
@@ -61,15 +78,17 @@ pub fn wanted_protect_hunt<'a>(
     wanted_protect_with(
         threats,
         local_player_index,
-        projectiles.map(|(spotanim, target)| {
-            (
-                spotanim,
-                target.map(|index| ActorTargetView {
-                    kind: ActorKind::Player,
-                    index,
-                }),
-            )
-        }),
+        &mut |emit: &mut dyn FnMut((i32, Option<ActorTargetView>)) -> ControlFlow<()>| {
+            projectiles(&mut |(spotanim, target)| {
+                emit((
+                    spotanim,
+                    target.map(|index| ActorTargetView {
+                        kind: ActorKind::Player,
+                        index,
+                    }),
+                ))
+            })
+        },
         tables,
         tick,
         shield,
@@ -80,7 +99,7 @@ pub fn wanted_protect_hunt<'a>(
 fn wanted_protect_with<'a>(
     threats: &ThreatSet,
     local_player_index: usize,
-    projectiles: impl Iterator<Item = (i32, Option<ActorTargetView>)>,
+    projectiles: VolleyScan<'_>,
     tables: &'a CombatTables,
     tick: u16,
     shield: bool,
@@ -88,11 +107,11 @@ fn wanted_protect_with<'a>(
 ) -> Option<&'a PrayerFact> {
     let mut incoming: Option<&PrayerFact> = None;
     let mut disagreement = false;
-    for (spotanim, target) in projectiles {
+    projectiles(&mut |(spotanim, target)| {
         if !target.is_some_and(|target| {
             target.kind == ActorKind::Player && target.index == local_player_index
         }) {
-            continue;
+            return ControlFlow::Continue(());
         }
         let Some(style) = tables
             .style_spotanim(spotanim)
@@ -100,20 +119,21 @@ fn wanted_protect_with<'a>(
             .map(|row| select::style_from_mask(row.style))
             .filter(|style| *style != StyleObs::Unknown)
         else {
-            continue;
+            return ControlFlow::Continue(());
         };
         let Some(fact) = select::protect_fact(tables, style) else {
-            continue;
+            return ControlFlow::Continue(());
         };
         match incoming {
             Some(previous) if previous.varp != fact.varp => {
                 disagreement = true;
-                break;
+                return ControlFlow::Break(());
             }
             Some(_) => {}
             None => incoming = Some(fact),
         }
-    }
+        ControlFlow::Continue(())
+    });
     if !disagreement && incoming.is_some() {
         return incoming;
     }

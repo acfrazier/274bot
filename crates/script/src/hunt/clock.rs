@@ -7,15 +7,21 @@
 
 use std::time::{Duration, Instant};
 
-pub(crate) struct InstantTaskClock {
-    pub(crate) paused: bool,
-    pub(crate) held: bool,
-    pub(crate) frozen_at: Option<Instant>,
-    pub(crate) deadline: Option<Instant>,
+pub struct InstantTaskClock {
+    pub paused: bool,
+    pub held: bool,
+    pub frozen_at: Option<Instant>,
+    pub deadline: Option<Instant>,
+}
+
+impl Default for InstantTaskClock {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl InstantTaskClock {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             paused: false,
             held: false,
@@ -24,15 +30,15 @@ impl InstantTaskClock {
         }
     }
 
-    pub(crate) fn frozen(&self) -> bool {
+    pub fn frozen(&self) -> bool {
         self.paused || self.held
     }
 
-    pub(crate) fn now(&self) -> Instant {
+    pub fn now(&self) -> Instant {
         self.frozen_at.unwrap_or_else(Instant::now)
     }
 
-    pub(crate) fn set_freeze(&mut self, paused: bool, held: bool) {
+    pub fn set_freeze(&mut self, paused: bool, held: bool) {
         let was_frozen = self.frozen();
         self.paused = paused;
         self.held = held;
@@ -48,11 +54,11 @@ impl InstantTaskClock {
         }
     }
 
-    pub(crate) fn arm(&mut self, window: u64) {
+    pub fn arm(&mut self, window: u64) {
         self.deadline = Some(self.now() + Duration::from_millis(window));
     }
 
-    pub(crate) fn bound_reached(&self) -> bool {
+    pub fn bound_reached(&self) -> bool {
         self.deadline.is_some_and(|deadline| self.now() >= deadline)
     }
 }

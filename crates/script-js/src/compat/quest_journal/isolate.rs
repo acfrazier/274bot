@@ -21,8 +21,8 @@
 use crate::machine::{AbortReason, Begin, Cx, Family, Step};
 use crate::scene::observed::{self, QuestTab};
 use crate::scene::scene_query;
-use crate::scene::task_clock::InstantTaskClock;
 use api::identity::RequestId;
+use script::hunt::InstantTaskClock;
 use script::interact::InteractReq;
 use serde::Deserialize;
 use serde_json::{json, Value};

@@ -7,6 +7,9 @@ use api::snapshot::{
     ActorTargetView, ActorView, HitmarkView, HitmarksView, NpcView, PlayerView, ProjectileView,
     WorldTile,
 };
+/// A borrowed scan of the posted npc rows: the callback receives each
+/// row's `(npc index, ident, in combat, target kind, target index)` facts.
+pub type HuntNpcScan<'a> = &'a mut dyn FnMut(&mut dyn FnMut((i32, i32, bool, i32, i32)));
 
 pub const THREAT_TTL: u16 = 10;
 pub const HITMARK_BLOCK: i32 = 0;
@@ -572,10 +575,13 @@ impl ThreatSet {
     }
     /// Hunt's isolate publishes the same actor identity, target, and
     /// in-combat facts in compact scene rows. Retain native fact-backed
-    /// threat hints without reconstructing `NpcView` or a `Frame`.
+    /// threat hints without reconstructing `NpcView` or a `Frame`. The
+    /// rows arrive as a scan callback `(npc index, ident, in combat,
+    /// target kind, target index)` so the caller streams them from a
+    /// borrowed scene page without copying.
     pub fn observe_hunt(
         &mut self,
-        npcs: impl IntoIterator<Item = (i32, i32, bool, i32, i32)>,
+        npcs: HuntNpcScan<'_>,
         local_player_slot: i32,
         tables: &CombatTables,
         tick: u16,
@@ -583,23 +589,25 @@ impl ThreatSet {
         self.expire_unknown(tick);
         self.expire_rows(tick);
         self.clear_npc_hints();
-        for (npc_index, ident, in_combat, target_kind, target_index) in npcs {
-            if !in_combat || target_kind != 2 || target_index != local_player_slot {
-                continue;
-            }
-            let Ok(index) = u16::try_from(npc_index) else {
-                continue;
-            };
-            let actor = ActorRef {
-                kind: ActorKind::Npc,
-                index,
-            };
-            self.forget_reused_slot(actor, ident);
-            let Some(row_index) = self.ensure_npc(actor, ident, tables, tick) else {
-                continue;
-            };
-            self.rows[row_index].set_fact_live(true);
-        }
+        npcs(
+            &mut |(npc_index, ident, in_combat, target_kind, target_index)| {
+                if !in_combat || target_kind != 2 || target_index != local_player_slot {
+                    return;
+                }
+                let Ok(index) = u16::try_from(npc_index) else {
+                    return;
+                };
+                let actor = ActorRef {
+                    kind: ActorKind::Npc,
+                    index,
+                };
+                self.forget_reused_slot(actor, ident);
+                let Some(row_index) = self.ensure_npc(actor, ident, tables, tick) else {
+                    return;
+                };
+                self.rows[row_index].set_fact_live(true);
+            },
+        );
         self.retire_expired(tick);
     }
 

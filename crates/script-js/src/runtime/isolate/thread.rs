@@ -124,7 +124,7 @@ impl Drop for MachinesStop {
     fn drop(&mut self) {
         crate::compat::quest_journal::on_stop();
         crate::machine::on_stop();
-        crate::compat::hunt::on_stop();
+        script::hunt::on_stop();
     }
 }
 
@@ -198,6 +198,10 @@ pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
         counters,
     } = host;
     let _loc_projection_reset = LocProjectionInterestReset(loc_projection_interest.clone());
+    // The hunt steppers read the posted scene, the selected content and the
+    // walk-wait table through `script::hunt`'s lens; lend them this
+    // thread's stores before any script hook can run.
+    crate::compat::hunt_host::install();
     #[cfg(feature = "memory-profile")]
     let _heap_lifetime = crate::runtime::memory_profile::HeapLifetime(counters.clone());
     #[cfg(feature = "memory-profile")]
@@ -1534,12 +1538,12 @@ fn sync_work_freeze(applied: &mut bool, frozen: bool) {
         crate::scene::walk_wait::on_pause();
         crate::scene::inspect_wait::on_pause();
         crate::machine::on_pause();
-        crate::compat::hunt_fight::on_pause();
-        crate::compat::hunt_lair::on_pause();
-        crate::compat::hunt_leave::on_pause();
-        crate::compat::hunt_key::on_pause();
-        crate::compat::hunt_cell::on_pause();
-        crate::compat::hunt_bank::on_pause();
+        script::hunt::fight::on_pause();
+        script::hunt::lair::on_pause();
+        script::hunt::leave::on_pause();
+        script::hunt::key::on_pause();
+        script::hunt::cell::on_pause();
+        script::hunt::bank::on_pause();
         crate::compat::quest_journal::on_pause();
         crate::compat::clue::on_pause();
     } else {
@@ -1548,12 +1552,12 @@ fn sync_work_freeze(applied: &mut bool, frozen: bool) {
         crate::scene::walk_wait::on_resume();
         crate::scene::inspect_wait::on_resume();
         crate::machine::on_resume();
-        crate::compat::hunt_fight::on_resume();
-        crate::compat::hunt_lair::on_resume();
-        crate::compat::hunt_leave::on_resume();
-        crate::compat::hunt_key::on_resume();
-        crate::compat::hunt_cell::on_resume();
-        crate::compat::hunt_bank::on_resume();
+        script::hunt::fight::on_resume();
+        script::hunt::lair::on_resume();
+        script::hunt::leave::on_resume();
+        script::hunt::key::on_resume();
+        script::hunt::cell::on_resume();
+        script::hunt::bank::on_resume();
         crate::compat::quest_journal::on_resume();
         crate::compat::clue::on_resume();
     }
@@ -1744,12 +1748,12 @@ fn tick_loop(
                             crate::scene::walk_wait::on_hold(host_hold);
                             crate::scene::inspect_wait::on_hold(host_hold);
                             crate::machine::on_hold(host_hold);
-                            crate::compat::hunt_fight::on_hold(host_hold);
-                            crate::compat::hunt_lair::on_hold(host_hold);
-                            crate::compat::hunt_leave::on_hold(host_hold);
-                            crate::compat::hunt_key::on_hold(host_hold);
-                            crate::compat::hunt_cell::on_hold(host_hold);
-                            crate::compat::hunt_bank::on_hold(host_hold);
+                            script::hunt::fight::on_hold(host_hold);
+                            script::hunt::lair::on_hold(host_hold);
+                            script::hunt::leave::on_hold(host_hold);
+                            script::hunt::key::on_hold(host_hold);
+                            script::hunt::cell::on_hold(host_hold);
+                            script::hunt::bank::on_hold(host_hold);
                             crate::compat::quest_journal::on_hold(host_hold);
                             crate::compat::clue::on_hold(host_hold);
                         }
@@ -2566,12 +2570,12 @@ fn tick_loop(
                     crate::scene::inspect_wait::on_reset();
                     crate::compat::death_recovery::on_reset();
                     crate::machine::on_reset();
-                    crate::compat::hunt_fight::on_reset();
-                    crate::compat::hunt_lair::on_reset();
-                    crate::compat::hunt_leave::on_reset();
-                    crate::compat::hunt_key::on_reset();
-                    crate::compat::hunt_cell::on_reset();
-                    crate::compat::hunt_bank::on_reset();
+                    script::hunt::fight::on_reset();
+                    script::hunt::lair::on_reset();
+                    script::hunt::leave::on_reset();
+                    script::hunt::key::on_reset();
+                    script::hunt::cell::on_reset();
+                    script::hunt::bank::on_reset();
                     crate::compat::clue::on_reset();
                     crate::compat::duel::on_reset();
                 }

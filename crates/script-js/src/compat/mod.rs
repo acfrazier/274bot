@@ -20,15 +20,12 @@ pub(crate) mod entrana;
 pub(crate) mod fight_upkeep;
 pub(crate) mod fire;
 pub(crate) mod flax_pocket;
-/// The hunt step machines on the machine host (fence F09).
+/// The hunt step-machine rows (fence F09); the policy lives in
+/// `script::hunt`.
 pub(crate) mod hunt;
-pub mod hunt_bank;
-pub(crate) mod hunt_catalog;
-pub mod hunt_cell;
-pub mod hunt_fight;
-pub mod hunt_key;
-pub mod hunt_lair;
-pub mod hunt_leave;
+/// The isolate side of `script::hunt`: the scene lens and services the
+/// steppers read.
+pub(crate) mod hunt_host;
 pub mod keep_list;
 /// Frozen market catalog facts over the selected revision's items.
 pub(crate) mod market_catalog;

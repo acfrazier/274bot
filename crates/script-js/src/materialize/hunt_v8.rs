@@ -1,5 +1,6 @@
 //! `__rs2b0t_hunt(op, family, ...)`: the synchronous half of the hunt
-//! Task classes (`crate::compat::hunt`). One native call per class method:
+//! Task classes (`crate::compat::hunt` rows over `script::hunt`). One
+//! native call per class method:
 //!
 //! - `('begin', family, site)` mints a session token and keeps its site;
 //! - `('validate', family, token, hooks)` / `('blocksLoot', 'hunt-fight',
@@ -11,12 +12,12 @@
 //! host: the asynchronous half (`execute`) is one machine run.
 
 use super::callback_v8::{self, Throw};
-use crate::compat::hunt::{self, Host, Kind, HOOKS};
-use crate::compat::hunt_fight::{FightKind, HoldKind, RetreatKind, WalkSpotKind};
-use crate::compat::hunt_lair::Enter;
 use crate::machine::Ended;
 use crate::materialize::value_v8;
 use crate::runtime::v8_runtime::Runtime;
+use script::hunt::fight::{FightKind, HoldKind, RetreatKind, WalkSpotKind};
+use script::hunt::lair::Enter;
+use script::hunt::{self, Ended as HuntEnded, Host, Kind, HOOKS};
 use serde_json::Value;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -27,7 +28,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 /// `__rs2b0t_hunt_logic(name, ...args)`: one frozen hunting function
-/// (`crate::compat::hunt_catalog::call`) over the caller's plain arguments.
+/// (`script::hunt::catalog::call`) over the caller's plain arguments.
 fn logic_callback<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
@@ -43,7 +44,7 @@ fn logic_callback<'s>(
             value_v8::from_v8(scope, arg).unwrap_or(Value::Null)
         });
     }
-    let result = match crate::compat::hunt_catalog::call(&name, &values) {
+    let result = match script::hunt::catalog::call(&name, &values) {
         Ok(value) => match value_v8::to_v8(scope, &value) {
             Ok(value) => Ok(value),
             Err(e) => Err(callback_v8::type_error(scope, &e.to_string())),
@@ -159,14 +160,14 @@ fn hunt_callback<'s>(
         // Frozen `feePrepaid(site)`: the script's module-level paid-for key.
         "feePrepaid" => {
             let key = args.get(2).to_rust_string_lossy(scope);
-            Ok(v8::Boolean::new(scope, crate::compat::hunt_lair::fee_paid_for(&key)).into())
+            Ok(v8::Boolean::new(scope, script::hunt::lair::fee_paid_for(&key)).into())
         }
         "reset" | "interruptWatch" if family == FightKind::NAME => {
             let token = token(scope, args.get(2));
             if op == "reset" {
-                crate::compat::hunt_fight::reset(token);
+                script::hunt::fight::reset(token);
             } else {
-                crate::compat::hunt_fight::interrupt_watch(token);
+                script::hunt::fight::interrupt_watch(token);
             }
             Ok(v8::undefined(scope).into())
         }
@@ -227,11 +228,10 @@ fn read<'s>(
         thrown: None,
     };
     let answer = match (op, family) {
-        ("blocksLoot", FightKind::NAME) => hunt::with_session::<FightKind, _>(
-            token,
-            &mut host,
-            crate::compat::hunt_fight::blocks_loot,
-        ),
+        ("blocksLoot", FightKind::NAME) => {
+            hunt::with_session::<FightKind, _>(token, &mut host, script::hunt::fight::blocks_loot)
+                .map(|result| result.map_err(|_| Ended))
+        }
         ("validate", FightKind::NAME) => validate::<FightKind>(token, &mut host),
         ("validate", HoldKind::NAME) => validate::<HoldKind>(token, &mut host),
         ("validate", RetreatKind::NAME) => validate::<RetreatKind>(token, &mut host),
@@ -252,7 +252,7 @@ fn read<'s>(
 }
 
 fn validate<K: Kind>(token: u64, host: &mut dyn Host) -> Option<Result<bool, Ended>> {
-    hunt::with_session::<K, _>(token, host, K::validate)
+    hunt::with_session::<K, _>(token, host, K::validate).map(|result| result.map_err(|_| Ended))
 }
 
 /// The class's `hooks` object as the hunt host: each hook is read once,
@@ -293,11 +293,11 @@ impl Host for V8Host<'_, '_, '_> {
                 .is_ok_and(|func| !func.is_null_or_undefined())
     }
 
-    fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, Ended> {
+    fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, HuntEnded> {
         if self.thrown.is_some() {
-            return Err(Ended);
+            return Err(HuntEnded);
         }
-        let func = self.hook(hook)?;
+        let func = self.hook(hook).map_err(|_| HuntEnded)?;
         let name = HOOKS.get(hook).copied().unwrap_or("hook");
         let mut argv = Vec::with_capacity(args.len());
         for arg in args {
@@ -305,7 +305,7 @@ impl Host for V8Host<'_, '_, '_> {
                 Ok(value) => argv.push(value),
                 Err(e) => {
                     self.thrown = Some(callback_v8::type_error(self.scope, &e.to_string()));
-                    return Err(Ended);
+                    return Err(HuntEnded);
                 }
             }
         }
@@ -313,13 +313,13 @@ impl Host for V8Host<'_, '_, '_> {
             Ok(value) => value,
             Err(throw) => {
                 self.thrown = Some(throw);
-                return Err(Ended);
+                return Err(HuntEnded);
             }
         };
         if value.is_promise() {
             let feature = format!("{name} returned a promise; a synchronous answer is required");
             self.thrown = Some(callback_v8::not_impl(self.scope, &feature));
-            return Err(Ended);
+            return Err(HuntEnded);
         }
         Ok(value_v8::from_v8(self.scope, value).unwrap_or(Value::Null))
     }

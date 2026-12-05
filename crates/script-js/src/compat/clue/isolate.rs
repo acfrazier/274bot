@@ -52,7 +52,6 @@ pub use verbs::verb_req;
 use crate::compat::clue::ARRIVE_RADIUS;
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed;
-use crate::scene::task_clock::InstantTaskClock;
 use api::clue_logic::{identify_step, NONE_HELD};
 use api::clue_pack::SHARK_ID;
 use api::clue_puzzle::{self, Board, PuzzleRow};
@@ -61,6 +60,7 @@ use api::game_data::{
     TrioGiverRow,
 };
 use script::food_policy::food_forms_for;
+use script::hunt::InstantTaskClock;
 use script::interact::InteractReq;
 use serde::Deserialize;
 use serde_json::{json, Value};

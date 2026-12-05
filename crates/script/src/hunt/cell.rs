@@ -6,13 +6,13 @@
 //! Fight, or dialog dispatch. Inside the cell is pump-start leave or Velrak,
 //! not an abort copied from the key machine.
 
-use crate::compat::hunt::Kind as HuntKind;
-use crate::compat::hunt_fight::{in_area_body, Area, SiteBox, Tile};
-use crate::scene::observed::{self, EntityRow, ItemRow, Scene, SceneRow};
-use crate::scene::task_clock::InstantTaskClock;
+use super::{InstantTaskClock, Kind as HuntKind};
+use crate::hunt::fight::{in_area_body, Area, SiteBox, Tile};
+use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 pub const DOOR_MS: u64 = 8_000;
 pub const VELRAK_WALK_MS: u64 = 20_000;
@@ -99,117 +99,59 @@ pub struct CellObservation {
 impl CellObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
-    /// every other page keeps its last posted value.
-    fn from_scene(scene: &Scene) -> Self {
+    /// every other page keeps its last posted value. The rows are
+    /// converted once, straight from the borrowed lens.
+    fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
         let session = scene.since_login();
+        let mut inv = Vec::new();
+        latest.for_each_inv(&mut |row| {
+            let slot = row.slot_or_unset();
+            inv.push(CellInv {
+                id: row.id,
+                count: row.count,
+                name: row.name_or_empty().to_string(),
+                slot,
+                has_slot: row.slot.is_some() && slot >= 0,
+            });
+            ControlFlow::Continue(())
+        });
+        let mut locs = Vec::new();
+        latest.for_each_loc(&mut |loc| {
+            locs.push(CellLoc {
+                id: loc.id,
+                tile: loc.tile(),
+            });
+            ControlFlow::Continue(())
+        });
+        let mut npcs = Vec::new();
+        latest.for_each_npc(&mut |npc| {
+            npcs.push(CellNpc {
+                index: npc.index,
+                name: npc.name.to_string(),
+                actions: npc
+                    .actions
+                    .iter()
+                    .map(|action| action.to_string())
+                    .collect(),
+                tile: npc.tile(),
+                network: npc.network_tile(),
+            });
+            ControlFlow::Continue(())
+        });
         Self {
-            here: session.here().map(Tile::from),
+            here: session.here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
-            inv: latest
-                .inv()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|row| {
-                            let slot = row.slot_or_unset();
-                            CellInv {
-                                id: row.id,
-                                count: row.count,
-                                name: row.name_or_empty().to_string(),
-                                slot,
-                                has_slot: row.slot.is_some() && slot >= 0,
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            locs: latest
-                .locs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|loc| CellLoc {
-                            id: loc.id,
-                            tile: loc.tile().into(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            npcs: latest
-                .npcs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|npc| CellNpc {
-                            index: npc.index,
-                            name: npc.name_or_empty().to_string(),
-                            actions: observed::strings(&npc.actions),
-                            tile: npc.tile().into(),
-                            network: npc.network_tile().map(Tile::from),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            inv,
+            locs,
+            npcs,
             chat_modal_id: latest.chat_modal_id().unwrap_or(empty.chat_modal_id),
             chat_continue: latest.chat_continue().unwrap_or(empty.chat_continue),
-            chat_options: latest.chat_options().cloned().unwrap_or_default(),
+            chat_options: latest.chat_options(),
         }
-    }
-
-    /// Write this observation into the isolate scene as posts, replacing it.
-    fn post(self) {
-        observed::replace(0, self.ingame, |post| {
-            if let Some(here) = self.here {
-                post.here(here.into());
-            }
-            post.hold(self.hold)
-                .ours(self.ours)
-                .inv(
-                    self.inv
-                        .into_iter()
-                        .map(|row| ItemRow {
-                            id: row.id,
-                            count: row.count,
-                            name: Some(row.name.into()),
-                            slot: row.has_slot.then_some(row.slot),
-                            ..ItemRow::default()
-                        })
-                        .collect(),
-                )
-                .locs(
-                    self.locs
-                        .into_iter()
-                        .map(|loc| SceneRow {
-                            id: loc.id,
-                            x: loc.tile.x,
-                            z: loc.tile.z,
-                            level: loc.tile.level,
-                            ..SceneRow::default()
-                        })
-                        .collect(),
-                )
-                .npcs(
-                    self.npcs
-                        .into_iter()
-                        .map(|npc| EntityRow {
-                            index: npc.index,
-                            name: Some(npc.name.into()),
-                            actions: observed::ops_of(&npc.actions),
-                            x: npc.tile.x,
-                            z: npc.tile.z,
-                            level: npc.network.map_or(npc.tile.level, |network| network.level),
-                            nx: npc.network.map_or(0, |network| network.x),
-                            nz: npc.network.map_or(0, |network| network.z),
-                            size: i32::from(npc.network.is_some()),
-                            ..EntityRow::default()
-                        })
-                        .collect(),
-                )
-                .chat_modal_id(self.chat_modal_id)
-                .chat_continue(self.chat_continue)
-                .chat_options(self.chat_options);
-        });
     }
 
     fn empty() -> Self {
@@ -229,7 +171,7 @@ impl CellObservation {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct CellProj {
+pub struct CellProj {
     key: String,
     key_item_present: bool,
     area: Area,
@@ -381,12 +323,7 @@ impl CellRuntime {
 }
 
 fn observation() -> CellObservation {
-    observed::with(CellObservation::from_scene)
-}
-
-/// Test seam: replace the isolate scene with posts that read back as `obs`.
-pub fn set_observation(obs: CellObservation) {
-    obs.post();
+    scene::with_scene(CellObservation::from_scene)
 }
 
 fn live_dist(here: Tile, tile: Tile) -> i32 {
@@ -450,7 +387,7 @@ fn nearest_velrak(obs: &CellObservation) -> Option<CellNpc> {
         })
         .filter_map(|npc| {
             npc.network
-                .map(|network| (npc, observed::network_distance(here.into(), network.into())))
+                .map(|network| (npc, scene::network_distance(here, network)))
         })
         .min_by_key(|(_, distance)| *distance)
         .map(|(npc, _)| npc.clone())
@@ -614,7 +551,7 @@ fn with_cell<T>(token: u64, f: impl FnOnce(&mut CellRuntime) -> T) -> Option<T> 
 }
 
 fn walk_wait_settled(token: u64) -> bool {
-    crate::scene::walk_wait::dispatch(&json!({ "op": "settled", "token": token }))
+    scene::walk_wait(&json!({ "op": "settled", "token": token }))
         .as_bool()
         .unwrap_or(false)
 }
@@ -1012,7 +949,7 @@ fn velrak_find(rt: &mut CellRuntime, proj: &CellProj) -> Value {
             &format!("{VELRAK_NAME} refused the talk. Retrying."),
         );
     };
-    if observed::network_distance(here.into(), target.into()) > 1 {
+    if scene::network_distance(here, target) > 1 {
         return emit_walk_to(rt, target, false);
     }
     emit_talk(rt, proj, &npc)
@@ -1037,7 +974,7 @@ fn ack_velrak_walk(rt: &mut CellRuntime, proj: &CellProj) -> Value {
             &format!("{VELRAK_NAME} refused the talk. Retrying."),
         );
     };
-    if observed::network_distance(here.into(), target.into()) <= 1 {
+    if scene::network_distance(here, target) <= 1 {
         return emit_talk(rt, proj, &npc);
     }
     if rt.clock.bound_reached() {
@@ -1334,7 +1271,7 @@ pub fn cell_force_bound_reached(token: u64) -> bool {
 }
 
 /// `cell`: the jail cell.
-pub(crate) struct Cell;
+pub struct Cell;
 
 impl HuntKind for Cell {
     const NAME: &'static str = "hunt-cell";

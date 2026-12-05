@@ -1,24 +1,26 @@
-//! The hunt families (fence F09) on the step-machine host.
+//! The hunt families (fence F09) on the step-machine host: the thin rows.
 //!
-//! Each hunt module (`hunt_fight`, `hunt_lair`, `hunt_leave`, `hunt_key`,
-//! `hunt_cell`, `hunt_bank`) owns its policy as an effect stepper: given
-//! the site, the script's current host values and the last reply, `next`
-//! returns one effect. This module runs that stepper as a
-//! [`crate::machine`] family: it reads the script's getters and the site's
-//! own `inArea` predicate through [`Cx::ask`], emits the game ops and walks
-//! itself, calls the script's async hooks (`eatOnce`, `armSpecial`,
-//! `sustain`, a bank run's own `leave`) through [`Step::Call`], waits out
-//! delays in ticks, and runs a nested hunt (leave, key), teleport or bank
-//! open as a child in the same row. JavaScript starts a family and awaits
-//! one completion.
+//! The gameplay policy — the fight, hold, retreat, walk-spot, lair, leave,
+//! key, cell and bank steppers, the catalog helpers and the hook table —
+//! lives in [`script::hunt`], surface-neutral. This module runs those
+//! steppers as [`crate::machine`] families: it decodes the start arguments,
+//! reads the script's getters and the site's own `inArea` predicate through
+//! [`Cx::ask`], maps each stepper effect onto the row's own step (emitting
+//! the game ops and walks itself, calling the script's async hooks —
+//! `eatOnce`, `armSpecial`, `sustain`, a bank run's own `leave` — through
+//! [`Step::Call`], waiting out delays in ticks), and runs a nested hunt
+//! (leave, key), teleport or bank open as a child in the same row.
+//! [`hunt_host`] lends the isolate scene, the selected content and the
+//! walk-wait table to the steppers through [`script::hunt`]'s lens.
+//! JavaScript starts a family and awaits one completion.
 //!
 //! - **Sessions** (`hunt-fight`, `hunt-hold`, `hunt-retreat`,
 //!   `hunt-walkspot`, `hunt-enter`): the Task classes. The site crosses
-//!   once, at [`begin_session`], and the class keeps the token; `validate`
-//!   is a synchronous helper and each `execute` is one machine run on the
-//!   token. After ResetSession the token's policy state starts fresh on
-//!   its next use (no JS re-bind); a run the stepper aborts leaves a fresh
-//!   token behind the same way.
+//!   once, at [`script::hunt::begin_session`], and the class keeps the
+//!   token; `validate` is a synchronous helper and each `execute` is one
+//!   machine run on the token. After ResetSession the token's policy state
+//!   starts fresh on its next use (no JS re-bind); a run the stepper
+//!   aborts leaves a fresh token behind the same way.
 //! - **Runs** (`hunt-leave`, `hunt-key`, `hunt-cell`, `hunt-bank`): one
 //!   token per run, ended with it.
 //!
@@ -33,330 +35,17 @@ mod teleport_out;
 mod wait;
 
 pub(crate) use acquire::Acquire;
-pub(crate) use teleport_out::{escape_shortfall, TeleportOut};
+pub(crate) use teleport_out::TeleportOut;
 pub(crate) use wait::WaitFed;
 
-use crate::compat::hunt_fight::{Area, Tile};
 use crate::machine::{AbortReason, Begin, Call, Cx, Ended, Family, Reply, Step, Thrown};
 use crate::scene::observed;
+use script::hunt::{self as hunt_core, Ended as HuntEnded, Host, Kind, Tile, HOOKS};
 use script::interact::InteractReq;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::any::Any;
-use std::cell::RefCell;
-use std::collections::HashMap;
 
-/// The script hooks every hunt family holds, by `hooks` key.
-pub(crate) const HOOKS: &[&str] = &[
-    "log",
-    "vlog",
-    "setStatus",
-    "eatOnce",
-    "armSpecial",
-    "countBurial",
-    "setSafespotIndex",
-    "setTarget",
-    "sustain",
-    "pickWeapon",
-    "parkFor",
-    "countBankTrip",
-    "leave",
-    "died",
-    "targetIdx",
-    "hpFraction",
-    "panicHp",
-    "retreatHp",
-    "hasFood",
-    "needEat",
-    "style",
-    "safespotIndex",
-    "buryBones",
-    "boneName",
-    "shieldReady",
-    "parked",
-    "leaveByWalk",
-    "foodName",
-    "foodWithdraw",
-    "weaponName",
-    "ammoName",
-    "spellName",
-    "keepExtra",
-    "inArea",
-    "cond",
-    "countKill",
-];
-
-/// Indices into [`HOOKS`].
-pub(crate) mod hook {
-    pub(crate) const LOG: usize = 0;
-    pub(crate) const VLOG: usize = 1;
-    pub(crate) const SET_STATUS: usize = 2;
-    pub(crate) const EAT_ONCE: usize = 3;
-    pub(crate) const ARM_SPECIAL: usize = 4;
-    pub(crate) const COUNT_BURIAL: usize = 5;
-    pub(crate) const SET_SAFESPOT: usize = 6;
-    pub(crate) const SET_TARGET: usize = 7;
-    pub(crate) const SUSTAIN: usize = 8;
-    pub(crate) const PICK_WEAPON: usize = 9;
-    pub(crate) const PARK_FOR: usize = 10;
-    pub(crate) const COUNT_BANK_TRIP: usize = 11;
-    pub(crate) const LEAVE: usize = 12;
-    pub(crate) const DIED: usize = 13;
-    pub(crate) const TARGET_IDX: usize = 14;
-    pub(crate) const HP_FRACTION: usize = 15;
-    pub(crate) const PANIC_HP: usize = 16;
-    pub(crate) const RETREAT_HP: usize = 17;
-    pub(crate) const HAS_FOOD: usize = 18;
-    pub(crate) const NEED_EAT: usize = 19;
-    pub(crate) const STYLE: usize = 20;
-    pub(crate) const SAFESPOT_INDEX: usize = 21;
-    pub(crate) const BURY_BONES: usize = 22;
-    pub(crate) const BONE_NAME: usize = 23;
-    pub(crate) const SHIELD_READY: usize = 24;
-    pub(crate) const PARKED: usize = 25;
-    pub(crate) const LEAVE_BY_WALK: usize = 26;
-    pub(crate) const FOOD_NAME: usize = 27;
-    pub(crate) const FOOD_WITHDRAW: usize = 28;
-    pub(crate) const WEAPON_NAME: usize = 29;
-    pub(crate) const AMMO_NAME: usize = 30;
-    pub(crate) const SPELL_NAME: usize = 31;
-    pub(crate) const KEEP_EXTRA: usize = 32;
-    pub(crate) const IN_AREA: usize = 33;
-    pub(crate) const COND: usize = 34;
-    pub(crate) const COUNT_KILL: usize = 35;
-}
-
-/// Effects one step may take before it yields the tick.
-const EFFECTS_PER_STEP: usize = 64;
-
-/// Predicate answers one site keeps; past this the cache starts over.
-const AREA_CACHE: usize = 8192;
-
-/// The script side a hunt reads: a machine step ([`Cx::ask`]) or a
-/// synchronous helper (`load/hunt_v8.rs`).
-pub(crate) trait Host {
-    /// The hook was present (not `undefined`/`null`).
-    fn has(&mut self, hook: usize) -> bool;
-    /// Call it now. `Err` has already recorded the throw or the stop.
-    fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, Ended>;
-}
-
-struct CxHost<'c, 'a>(&'c mut Cx<'a>);
-
-impl Host for CxHost<'_, '_> {
-    fn has(&mut self, hook: usize) -> bool {
-        self.0.has(hook)
-    }
-
-    fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, Ended> {
-        self.0.ask(hook, args)
-    }
-}
-
-/// JS truthiness of a settled value.
-pub(crate) fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
-}
-
-/// `!!hook()`, or `absent` when the script has no such hook.
-pub(crate) fn flag(host: &mut dyn Host, hook: usize, absent: bool) -> Result<bool, Ended> {
-    if !host.has(hook) {
-        return Ok(absent);
-    }
-    host.ask(hook, &[]).map(|v| truthy(&v))
-}
-
-/// `hook() === true`, false when absent.
-pub(crate) fn strict_true(host: &mut dyn Host, hook: usize) -> Result<bool, Ended> {
-    if !host.has(hook) {
-        return Ok(false);
-    }
-    host.ask(hook, &[]).map(|v| v == Value::Bool(true))
-}
-
-/// A number answer; `absent` when the hook is absent or not a number.
-pub(crate) fn number(host: &mut dyn Host, hook: usize, absent: f64) -> Result<f64, Ended> {
-    if !host.has(hook) {
-        return Ok(absent);
-    }
-    host.ask(hook, &[]).map(|v| v.as_f64().unwrap_or(absent))
-}
-
-/// A string answer; `absent` when the hook is absent or not a string.
-pub(crate) fn text(host: &mut dyn Host, hook: usize, absent: &str) -> Result<String, Ended> {
-    if !host.has(hook) {
-        return Ok(absent.to_string());
-    }
-    host.ask(hook, &[]).map(|v| {
-        v.as_str()
-            .map_or_else(|| absent.to_string(), str::to_string)
-    })
-}
-
-/// A whole-number answer, `None` for `null`/absent/non-numbers.
-pub(crate) fn index(host: &mut dyn Host, hook: usize) -> Result<Option<i32>, Ended> {
-    if !host.has(hook) {
-        return Ok(None);
-    }
-    host.ask(hook, &[]).map(|v| {
-        v.as_i64()
-            .or_else(|| v.as_f64().filter(|n| n.fract() == 0.0).map(|n| n as i64))
-            .and_then(|n| i32::try_from(n).ok())
-    })
-}
-
-/// A list of strings (non-strings skipped), empty when absent.
-pub(crate) fn names(host: &mut dyn Host, hook: usize) -> Result<Vec<String>, Ended> {
-    if !host.has(hook) {
-        return Ok(Vec::new());
-    }
-    host.ask(hook, &[]).map(|v| {
-        v.as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    })
-}
-
-/// One hunt stepper as a family.
-pub(crate) trait Kind: 'static {
-    const NAME: &'static str;
-    /// A Task class: the token outlives each run.
-    const SESSION: bool;
-    /// A run settles `true`/`false` (else `undefined`).
-    const BOOLEAN: bool;
-    /// Scene `walk-to` is acknowledged `{ queued: true }`.
-    const WALK_TO_ACK: bool = false;
-    /// World walks allow the wilderness and bank fetch (Hold, WalkToSpot).
-    const WORLD_WALK: bool = false;
-    /// The area predicate is asked for every scene npc too (Fight).
-    const NPC_AREA: bool = false;
-    type Proj: 'static;
-
-    fn parse(site: &Value) -> Self::Proj;
-    fn area(proj: &mut Self::Proj) -> &mut Area;
-    /// Read the script's current host values into `proj`.
-    fn refresh(_proj: &mut Self::Proj, _host: &mut dyn Host) -> Result<(), Ended> {
-        Ok(())
-    }
-    fn mint() -> u64;
-    /// A token whose state ResetSession dropped starts fresh.
-    fn ensure(token: u64);
-    /// Replace the token's state with a fresh one.
-    fn renew(token: u64);
-    fn next(token: u64, proj: &Self::Proj, reply: Option<&Value>) -> Value;
-
-    /// Propagate the machine's outer walk baseline into an independently
-    /// stored stepper runtime, if that kind owns one.
-    fn set_user_move_intent_baseline(_token: u64, _baseline: u64) {}
-    fn end(_token: u64) {}
-    fn validate(_token: u64, _proj: &Self::Proj) -> bool {
-        false
-    }
-}
-
-type SessionSites = HashMap<(&'static str, u64), Box<dyn Any>>;
-
-thread_local! {
-    /// Session sites by family and token, parsed once at begin. They
-    /// outlive ResetSession, as the Task instances holding the tokens do.
-    static SITES: RefCell<SessionSites> = RefCell::new(HashMap::new());
-}
-
-/// A Task class's begin: mint the token and keep its site.
-pub(crate) fn begin_session<K: Kind>(site: &Value) -> u64 {
-    let token = K::mint();
-    let proj: Box<dyn Any> = Box::new(K::parse(site));
-    SITES.with(|sites| sites.borrow_mut().insert((K::NAME, token), proj));
-    token
-}
-
-fn take_site<K: Kind>(token: u64) -> Option<K::Proj> {
-    SITES
-        .with(|sites| sites.borrow_mut().remove(&(K::NAME, token)))
-        .and_then(|proj| proj.downcast::<K::Proj>().ok())
-        .map(|proj| *proj)
-}
-
-fn put_site<K: Kind>(token: u64, proj: K::Proj) {
-    let proj: Box<dyn Any> = Box::new(proj);
-    SITES.with(|sites| sites.borrow_mut().insert((K::NAME, token), proj));
-}
-
-/// Stop: the sites and the fee proof go with the isolate thread's scripts.
-pub(crate) fn on_stop() {
-    SITES.with(|sites| sites.borrow_mut().clear());
-    crate::compat::hunt_lair::on_stop();
-}
-
-/// A session's synchronous read (`validate`, `blocksLoot`): refresh the
-/// host values, then `read` the policy. `None`: no such token.
-pub(crate) fn with_session<K: Kind, R>(
-    token: u64,
-    host: &mut dyn Host,
-    read: impl FnOnce(u64, &K::Proj) -> R,
-) -> Option<Result<R, Ended>> {
-    let mut proj = take_site::<K>(token)?;
-    K::ensure(token);
-    let out = prepare::<K>(&mut proj, host).map(|()| read(token, &proj));
-    put_site::<K>(token, proj);
-    Some(out)
-}
-
-/// Host values, then the area answers for the tiles this step reads.
-fn prepare<K: Kind>(proj: &mut K::Proj, host: &mut dyn Host) -> Result<(), Ended> {
-    K::refresh(proj, host)?;
-    fill_area(K::area(proj), host, K::NPC_AREA)
-}
-
-fn fill_area(area: &mut Area, host: &mut dyn Host, npcs: bool) -> Result<(), Ended> {
-    if !host.has(hook::IN_AREA) {
-        area.known = None;
-        return Ok(());
-    }
-    let tiles: Vec<Tile> = observed::with(|scene| {
-        let session = scene.since_login();
-        let mut tiles: Vec<Tile> = session.here().map(Tile::from).into_iter().collect();
-        if npcs {
-            for n in session.npcs().map(Vec::as_slice).unwrap_or_default() {
-                tiles.push(Tile {
-                    x: n.x,
-                    z: n.z,
-                    level: n.level,
-                });
-                tiles.push(Tile {
-                    x: n.nx,
-                    z: n.nz,
-                    level: n.level,
-                });
-            }
-        }
-        tiles
-    });
-    let known = area.known.get_or_insert_with(HashMap::new);
-    if known.len() > AREA_CACHE {
-        known.clear();
-    }
-    for tile in tiles {
-        if known.contains_key(&tile) {
-            continue;
-        }
-        let point = json!({ "x": tile.x, "z": tile.z, "level": tile.level });
-        let inside = truthy(&host.ask(hook::IN_AREA, &[point])?);
-        known.insert(tile, inside);
-    }
-    Ok(())
-}
+use hunt_core::{hook, truthy};
 
 /// Start arguments: a session's token, or a run's site (and bank opts).
 #[derive(Deserialize)]
@@ -381,10 +70,10 @@ enum Waiting {
 
 /// A nested machine the row runs before its stepper resumes.
 enum Child {
-    Leave(Box<Hunt<crate::compat::hunt_leave::Leave>>),
-    Key(Box<Hunt<crate::compat::hunt_key::Key>>),
-    Bank(Box<Hunt<crate::compat::hunt_bank::Bank>>),
-    Cell(Box<Hunt<crate::compat::hunt_cell::Cell>>),
+    Leave(Box<Hunt<hunt_core::leave::Leave>>),
+    Key(Box<Hunt<hunt_core::key::Key>>),
+    Bank(Box<Hunt<hunt_core::bank::Bank>>),
+    Cell(Box<Hunt<hunt_core::cell::Cell>>),
     Teleport(crate::compat::teleport::Teleport),
     BankOpen(crate::machine::NativeBankChild),
 }
@@ -403,6 +92,20 @@ pub(crate) struct Hunt<K: Kind> {
     ended: bool,
 }
 
+/// The isolate step as the stepper core's [`Host`]: the machine row's
+/// synchronous callback path, with the row's own end marker.
+struct CxHost<'c, 'a>(&'c mut Cx<'a>);
+
+impl Host for CxHost<'_, '_> {
+    fn has(&mut self, hook: usize) -> bool {
+        self.0.has(hook)
+    }
+
+    fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, HuntEnded> {
+        self.0.ask(hook, args).map_err(|_| HuntEnded)
+    }
+}
+
 impl<K: Kind> Family for Hunt<K> {
     const NAME: &'static str = K::NAME;
     const CALLBACKS: &'static [&'static str] = HOOKS;
@@ -417,7 +120,7 @@ impl<K: Kind> Family for Hunt<K> {
             let Some(token) = args.token else {
                 return Begin::Refuse("missing token".into());
             };
-            let Some(proj) = take_site::<K>(token) else {
+            let Some(proj) = hunt_core::take_site::<K>(token) else {
                 return Begin::Refuse("unknown token".into());
             };
             K::ensure(token);
@@ -481,7 +184,7 @@ impl<K: Kind> Hunt<K> {
         }
         if K::SESSION {
             if let Some(proj) = self.proj.take() {
-                put_site::<K>(self.token, proj);
+                hunt_core::put_site::<K>(self.token, proj);
             }
         } else {
             K::end(self.token);
@@ -531,12 +234,12 @@ impl<K: Kind> Hunt<K> {
             self.sleep -= 1;
             return Ok(Step::Wait);
         }
-        for _ in 0..EFFECTS_PER_STEP {
+        for _ in 0..hunt_core::EFFECTS_PER_STEP {
             if let Some(step) = self.step_child(cx)? {
                 return Ok(step);
             }
             let proj = self.proj.as_mut().expect("a live hunt row holds its site");
-            prepare::<K>(proj, &mut CxHost(cx))?;
+            hunt_core::prepare::<K>(proj, &mut CxHost(cx)).map_err(|_| Ended)?;
             if K::WORLD_WALK {
                 K::set_user_move_intent_baseline(self.token, cx.user_move_intent_baseline());
             }
@@ -690,8 +393,16 @@ impl<K: Kind> Hunt<K> {
             "leave" if cx.has(hook::LEAVE) => {
                 return Ok(Some(self.call(hook::LEAVE, Waiting::Leave)));
             }
-            "leave" => self.child = Some(Child::Leave(Box::new(Hunt::run(self.site.clone())))),
-            "key" => self.child = Some(Child::Key(Box::new(Hunt::run(self.site.clone())))),
+            "leave" => {
+                self.child = Some(Child::Leave(Box::new(
+                    Hunt::<hunt_core::leave::Leave>::run(self.site.clone()),
+                )))
+            }
+            "key" => {
+                self.child = Some(Child::Key(Box::new(Hunt::<hunt_core::key::Key>::run(
+                    self.site.clone(),
+                ))))
+            }
             _ => match game_op(kind, effect) {
                 Some(op) => {
                     cx.emit(op);
@@ -775,7 +486,7 @@ pub(crate) fn characterize_effect(
     effect: &Value,
     cx: &mut Cx<'_>,
 ) -> Result<Option<Step<Value>>, Ended> {
-    let mut row = Hunt::<crate::compat::hunt_leave::Leave>::run(json!({}));
+    let mut row = Hunt::<hunt_core::leave::Leave>::run(json!({}));
     let result = row.apply(effect, cx);
     row.finish();
     result

@@ -31,7 +31,7 @@ impl HoldRuntime {
         Self {
             clock: InstantTaskClock::new(),
             token,
-            scene_epoch: observed::with(Scene::epoch),
+            scene_epoch: crate::hunt::scene::with_scene(|scene| scene.epoch()),
             mode: HoldMode::Idle,
             dest: None,
             walk_token: None,
@@ -118,7 +118,7 @@ fn hold_validate_inner(proj: &Projection, obs: &FightObservation) -> bool {
 }
 
 pub(super) fn walk_wait_settled(token: u64) -> bool {
-    crate::scene::walk_wait::dispatch(&json!({ "op": "settled", "token": token }))
+    crate::hunt::scene::walk_wait(&json!({ "op": "settled", "token": token }))
         .as_bool()
         .unwrap_or(false)
 }
@@ -211,7 +211,7 @@ fn hold_next_effect(rt: &mut HoldRuntime, proj: &Projection, reply: Option<&Valu
     if rt.clock.frozen() {
         return rt.emit(json!({ "kind": "wait" }));
     }
-    let epoch = observed::with(Scene::epoch);
+    let epoch = crate::hunt::scene::with_scene(|scene| scene.epoch());
     if rt.scene_epoch != epoch {
         rt.scene_epoch = epoch;
         if matches!(rt.mode, HoldMode::NeedAck | HoldMode::Waiting) {
@@ -361,7 +361,7 @@ pub fn hold_force_bound_reached(token: u64) -> bool {
 }
 
 /// `HoldSafespot`.
-pub(crate) struct HoldKind;
+pub struct HoldKind;
 
 impl HuntKind for HoldKind {
     const NAME: &'static str = "hunt-hold";

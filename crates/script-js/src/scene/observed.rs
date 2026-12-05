@@ -84,28 +84,6 @@ pub fn on_reset() {
     SCENE.with(|scene| *scene.borrow_mut() = Scene::fresh());
 }
 
-/// Write one synthetic post. For module test seams that stand in for a
-/// decoded snapshot; production writes only through [`apply`].
-pub(crate) fn post(tick: u64, f: impl FnOnce(&mut Post<'_>)) {
-    SCENE.with(|scene| {
-        let mut scene = scene.borrow_mut();
-        let mut post = scene.begin_post(tick);
-        f(&mut post);
-        scene.observe_scene();
-    });
-}
-
-/// Replace the whole scene: a fresh session, one post carrying `ingame`,
-/// then one post carrying the rest. For the public `set_observation` test
-/// seams, whose observation types read back through their own lenses.
-pub(crate) fn replace(tick: u64, ingame: bool, f: impl FnOnce(&mut Post<'_>)) {
-    on_reset();
-    post(tick, |post| {
-        post.session(ingame);
-    });
-    post(tick, f);
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tile {
     pub x: i32,
