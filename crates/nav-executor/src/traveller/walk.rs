@@ -757,9 +757,13 @@ impl FollowRun {
     ) -> Poll {
         let (here, aim, idx, reason, refused) = target;
         if reason == SendReason::Unreachable {
-            if let Err(reason) =
-                close_blocking_door_step(d, snapshot, here, aim, &mut hop.closed_leaf, options)
-            {
+            if let Err(reason) = close_blocking_door_step(
+                d,
+                snapshot,
+                DoorStep { here, next: aim },
+                &mut hop.closed_leaf,
+                options,
+            ) {
                 return refuse_walk_terminal(options, &hop, here, reason);
             }
         }

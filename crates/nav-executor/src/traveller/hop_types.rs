@@ -161,6 +161,7 @@ pub(super) struct TransportApproachTarget {
 
 /// The approach walk sent for a transport leg that needs one: the target
 /// tile, the interaction target's live network tile, and the stall clock.
+#[derive(Clone, Copy)]
 pub(super) struct ApproachHop {
     pub(super) sent_tick: u32,
     pub(super) ticks_waited: TickCount,
