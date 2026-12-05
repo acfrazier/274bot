@@ -501,24 +501,10 @@ pub trait Pages {
     /// The posted puzzle board page.
     fn puzzle_board(&self) -> Option<BoardPage>;
 
-    /// Whether the held `(id, count)` page was posted.
-    fn has_held(&self) -> bool;
     /// Whether the npc page was posted.
     fn has_npcs(&self) -> bool;
-    /// Whether the loc page was posted.
-    fn has_locs(&self) -> bool;
-    /// Whether the ground page was posted.
-    fn has_ground(&self) -> bool;
-    /// Whether the pack page was posted.
-    fn has_inv(&self) -> bool;
-    /// Whether the worn page was posted.
-    fn has_worn(&self) -> bool;
     /// Whether the chat option page was posted.
     fn has_chat_options(&self) -> bool;
-    /// Whether the shop stock page was posted.
-    fn has_shop_stock(&self) -> bool;
-    /// Whether the walk missing-carry page was posted.
-    fn has_missing_carry(&self) -> bool;
 
     /// Scan the posted held `(id, count)` pairs in posted order.
     fn for_each_held(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>);

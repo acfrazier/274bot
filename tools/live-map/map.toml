@@ -49,6 +49,7 @@ globs = [
   "crates/script-js/src/shim/thieving_targets.js",
   "crates/script-js/src/shim/worlds.js",
   "crates/script/src/native/abi.rs",
+  "crates/script/src/native/divergence.rs",
   "crates/script/src/native/request.rs",
 ]
 cells = [
@@ -306,6 +307,21 @@ globs = [
   "crates/script-js/src/compat/hunt_lair.rs",
   "crates/script-js/src/compat/hunt_leave.rs",
   "crates/script-js/src/compat/hunt_key.rs",
+  # Clue and Sherlock moved into crates/script/src/clue (T3d); keep the
+  # removed compat paths classified so a diff across the move still resolves.
+  "crates/script-js/src/compat/clue/acquire.rs",
+  "crates/script-js/src/compat/clue/combat.rs",
+  "crates/script-js/src/compat/clue/entrana.rs",
+  "crates/script-js/src/compat/clue/family.rs",
+  "crates/script-js/src/compat/clue/isolate.rs",
+  "crates/script-js/src/compat/clue/puzzle.rs",
+  "crates/script-js/src/compat/clue/scene.rs",
+  "crates/script-js/src/compat/clue/shop.rs",
+  "crates/script-js/src/compat/clue/talk.rs",
+  "crates/script-js/src/compat/clue/verbs.rs",
+  "crates/script-js/src/compat/entrana.rs",
+  "crates/script-js/src/compat/sherlock.rs",
+  "crates/script/src/clue.rs",
   # Profile and map-cache diagnostics do not start gameplay slots.
   "crates/host-play/examples/map_footprint.rs",
   "crates/host-play/examples/profile_check.rs",

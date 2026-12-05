@@ -311,33 +311,8 @@ impl Pages for EchoPages<'_> {
         })
     }
 
-    fn has_held(&self) -> bool {
-        self.input.get("held").and_then(Value::as_array).is_some() || self.latest.inv().is_some()
-    }
-
     fn has_npcs(&self) -> bool {
         self.input.get("npcs").and_then(Value::as_array).is_some() || self.latest.npcs().is_some()
-    }
-
-    fn has_locs(&self) -> bool {
-        self.input.get("locs").and_then(Value::as_array).is_some() || self.latest.locs().is_some()
-    }
-
-    fn has_ground(&self) -> bool {
-        self.input.get("ground").and_then(Value::as_array).is_some()
-            || self.latest.ground().is_some()
-    }
-
-    fn has_inv(&self) -> bool {
-        self.input.get("inv").and_then(Value::as_array).is_some() || self.latest.inv().is_some()
-    }
-
-    fn has_worn(&self) -> bool {
-        self.input
-            .get("equipment")
-            .and_then(Value::as_array)
-            .is_some()
-            || self.latest.equipment().is_some()
     }
 
     fn has_chat_options(&self) -> bool {
@@ -346,22 +321,6 @@ impl Pages for EchoPages<'_> {
             .and_then(Value::as_array)
             .is_some()
             || self.latest.chat_options().is_some()
-    }
-
-    fn has_shop_stock(&self) -> bool {
-        self.input
-            .get("shop_stock")
-            .and_then(Value::as_array)
-            .is_some()
-            || self.latest.shop_stock().is_some()
-    }
-
-    fn has_missing_carry(&self) -> bool {
-        self.input
-            .get("walk_missing_carry")
-            .and_then(Value::as_array)
-            .is_some()
-            || self.latest.walk_missing_carry().is_some()
     }
 
     fn for_each_held(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {

@@ -663,27 +663,7 @@ impl Pages for SherlockPages<'_> {
         })
     }
 
-    fn has_held(&self) -> bool {
-        true
-    }
-
     fn has_npcs(&self) -> bool {
-        true
-    }
-
-    fn has_locs(&self) -> bool {
-        true
-    }
-
-    fn has_ground(&self) -> bool {
-        true
-    }
-
-    fn has_inv(&self) -> bool {
-        true
-    }
-
-    fn has_worn(&self) -> bool {
         true
     }
 
@@ -694,16 +674,6 @@ impl Pages for SherlockPages<'_> {
                 .iter()
                 .any(|row| !row.text.is_empty())
         })
-    }
-
-    fn has_shop_stock(&self) -> bool {
-        self.snapshot.is_some_and(|snapshot| snapshot.shop().open)
-    }
-
-    fn has_missing_carry(&self) -> bool {
-        // The native card never posts the navigator's carry vector: the
-        // toll intercept is the compatibility isolate's own.
-        false
     }
 
     fn for_each_held(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {
