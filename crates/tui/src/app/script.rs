@@ -252,16 +252,14 @@ impl TuiApp {
             &self.script_cards,
             &self.script_category_order,
             self.script_browse_open,
-            !self.params_schema.as_ref().is_empty(),
-        );
+        )
+        .with_params_available(!self.params_schema.as_ref().is_empty());
         #[cfg(any(feature = "js", feature = "luau"))]
         let pane = pane.with_load_open(self.script_load_open);
         #[cfg(feature = "js")]
-        let pane = pane.with_js_controls(
-            self.catalog_import_deferred,
-            self.script_load_open,
-            self.reload_confirm,
-        );
+        let pane = pane
+            .with_catalog_deferred(self.catalog_import_deferred)
+            .with_reload_confirm(self.reload_confirm);
         #[cfg(feature = "js")]
         let pane = pane.with_load_failures(self.script_failures.len());
         let view = self.quester_start_zones.as_deref().map(|view| match view {
