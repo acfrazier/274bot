@@ -447,17 +447,30 @@ fn slot_native_input_authority_survives_run_context_replacement() {
     assert!(Arc::ptr_eq(&authority, &slot.native_input()));
 }
 
+/// The measured `SlotScript` layout of each checked target, with the 64 B
+/// struct headroom (`engineering.md` §3). Linux: the 1624 B parent layout
+/// precedes the Luau factory entry and the test-only Luau wait counters; the
+/// 64 B allowance covers those additions. macOS aarch64: 1688 B with
+/// test-hooks (1672 B without), measured 2026-12-05 at `c496e75a3`.
+/// `slot.rs` checks the same targets without test-hooks.
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+const SLOT_LAYOUT_CEILING: usize = 1624 + 64;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const SLOT_LAYOUT_CEILING: usize = 1688 + 64;
+
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 #[test]
-fn slot_size_stays_within_the_measured_linux_parent_layout() {
+fn slot_size_stays_within_the_measured_target_layout() {
     let actual = std::mem::size_of::<SlotScript>();
-    println!("Prerequisite-aware SlotScript layout: {actual} bytes");
-    // The 1624 B Linux parent layout precedes the Luau factory entry and
-    // the test-only Luau wait counters. The 64 B allowance covers those
-    // additions; slot.rs checks the same ceiling without test-hooks.
+    println!(
+        "Prerequisite-aware SlotScript layout: {actual} bytes (ceiling {SLOT_LAYOUT_CEILING})"
+    );
     assert!(
-        actual <= 1624 + 64,
-        "the surface slot grew past its measured size plus 64 B: {actual}"
+        actual <= SLOT_LAYOUT_CEILING,
+        "the surface slot grew past its measured size plus 64 B: {actual} > {SLOT_LAYOUT_CEILING}"
     );
 }
 
