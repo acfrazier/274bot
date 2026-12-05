@@ -1,11 +1,11 @@
 //! Frozen Karamja boat-fare recovery and `Traversal.walkTo`, the `walk-to`
-//! [`crate::machine`] family.
+//! family's core.
 //!
 //! Frozen `Traversal.walkTo` (`Traversal.ts:80–95`): one `WalkExecutor`
 //! walk; on a `failed`/`unreachable` outcome `recoverBoatFare`
 //! (`karamjaRecovery.ts`), then one more walk. The baked leg of
 //! `walkResilient` is the same `Traversal.walkTo` (`Traversal.ts:160–170`),
-//! so [`crate::compat::walk::Resilient`] embeds [`Recover`] too.
+//! so [`super::walk::Resilient`] embeds [`Recover`] too.
 //!
 //! `WalkOptions` (`WalkExecutor.ts:113–139, 226–245`): `radius` defaults to
 //! 2 and `timeoutMs` to 300 s; teleports are `resolveWalkUseTeleports` (an
@@ -40,29 +40,31 @@
 //! (`primitives.ts:227–253, 276–318`), `driveChoice` / `driveUntil` /
 //! `useOnLoc` / `settleScene` (`prompts.ts:30–93, 316–345`), `pickBananas`
 //! (`karamja.ts:45–74`) and `searchBananaCrate` / `readCrateMessages`
-//! (`crate.ts:16–60`). `openDialogue`'s `Reach.entityOp` is [`NpcReach`].
+//! (`crate.ts:16–60`). `openDialogue`'s `Reach.entityOp` is the host's
+//! [`NpcLeg`] ([`Host::open_dialogue`]).
 //! `driveUntil`'s `prayerUpkeep` has no host quest-prayer state and is not
 //! called; `Sustain.run` is the embedding family's per-tick `sustain` pump.
 //! The host posts no chat-modal text, so the strict talk's no-match line cannot
 //! quote what the NPC said.
 
-use crate::compat::reach_entity::{
-    chat_mark, chat_state, npc_talkable, talk_row, NpcReach, NpcReachOpts, TalkExpect,
-};
-use crate::compat::walk::{
-    avoid_refusal, here, interrupted, last_outcome, outcome_for_walk, reset_executor_status,
+use super::hook::{LOG, SUSTAIN};
+use super::walk::{
+    avoid_refusal, here, interrupted, last_outcome, ours, outcome_for_walk, reset_executor_status,
     resolve_teleports, set_last_outcome, teleport_span_allows, Resilient, Walk,
     WalkExecutorOutcome, WalkOptions,
 };
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-use crate::scene::{observed, selected_data};
+use super::{with_reach_view, Host, NpcLeg, Poll, TileArg};
+use crate::hunt::scene::{with_scene, LocRef, Pages};
+use crate::interact::{InspectAvoidWire, InteractReq};
+use crate::quester::families::dialogue::DRIVE_STEPS;
+use crate::reach_rules::StandSearch;
+use crate::task::dialog::PAGE_ACK_MS;
+use crate::task::Start;
 use api::snapshot::WorldTile;
-use script::interact::{InspectAvoidWire, InteractReq};
-use script::reach_rules::StandSearch;
 use serde::Deserialize;
-use serde_json::json;
 use std::cell::Cell;
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -84,7 +86,7 @@ const PICK_MS: u64 = 4_000;
 const DRIVE_UNTIL_MS: u64 = 30_000;
 /// Frozen `driveChoice` / `talkChoosingBy` loop bounds.
 const CHOICE_PAGES: u32 = 60;
-const TALK_PAGES: u32 = crate::compat::dialog::DRIVE_STEPS;
+const TALK_PAGES: u32 = DRIVE_STEPS;
 
 thread_local! {
     /// Frozen module-level `recovering` (`karamjaRecovery.ts:22`).
@@ -161,9 +163,8 @@ struct BoatFacts {
 }
 
 impl BoatFacts {
-    fn selected() -> Result<Rc<Self>, String> {
-        let data = selected_data::selected_data()
-            .ok_or_else(|| selected_data::GAME_DATA_UNAVAILABLE.to_string())?;
+    fn selected(host: &dyn Host) -> Result<Rc<Self>, String> {
+        let data = host.selected_data().map_err(str::to_string)?;
         let facts = data.karamja().ok_or_else(|| {
             "Karamja recovery facts are unavailable for selected content".to_string()
         })?;
@@ -246,7 +247,7 @@ impl BoatFacts {
         }))
     }
 
-    fn is_fruiting_tree(&self, row: &observed::SceneRow) -> bool {
+    fn is_fruiting_tree(&self, row: &LocRef<'_>) -> bool {
         self.tree_actions
             .iter()
             .any(|tree| row.id == tree.id && has_op(row, &tree.action))
@@ -262,25 +263,29 @@ impl BoatFacts {
 
 /// Frozen `Inventory.countById(id)` from the posted backpack.
 fn held(id: i32) -> i32 {
-    observed::with(|scene| {
-        scene.since_login().inv().map_or(0, |rows| {
-            rows.iter()
-                .filter(|row| row.id == id)
-                .map(|row| row.count)
-                .sum()
-        })
+    with_scene(|scene| {
+        let mut count = 0;
+        scene.since_login().for_each_inv(&mut |row| {
+            if row.id == id {
+                count += row.count;
+            }
+            ControlFlow::Continue(())
+        });
+        count
     })
 }
 
 /// Frozen `Inventory.isFull()`.
 fn inventory_full() -> bool {
-    observed::with(|scene| {
+    with_scene(|scene| {
         let session = scene.since_login();
         let size = session.inv_size().unwrap_or(0);
-        let used = session.inv().map_or(0, |rows| {
-            rows.iter()
-                .filter(|row| row.name.as_deref().is_some_and(|name| !name.is_empty()))
-                .count()
+        let mut used = 0usize;
+        session.for_each_inv(&mut |row| {
+            if row.name.is_some_and(|name| !name.is_empty()) {
+                used += 1;
+            }
+            ControlFlow::Continue(())
         });
         size > 0 && used >= usize::try_from(size).unwrap_or(usize::MAX)
     })
@@ -289,17 +294,21 @@ fn inventory_full() -> bool {
 /// Whether the current failed walk reports the exact selected boat fare.
 fn missing_boat_fare(facts: &BoatFacts) -> bool {
     let coins_held = held(facts.coins);
-    observed::with(|scene| {
-        scene
-            .since_login()
-            .walk_missing_carry()
-            .is_some_and(|rows| {
-                matches!(
-                    rows.as_slice(),
-                    [row] if row.id == facts.coins
-                        && row.count == facts.coin_payout
-                        && row.count > coins_held
-                )
+    with_scene(|scene| {
+        let mut rows = 0usize;
+        let mut only = None;
+        scene.since_login().for_each_walk_missing_carry(&mut |row| {
+            rows += 1;
+            only = Some(row);
+            if rows > 1 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        rows == 1
+            && only.is_some_and(|row| {
+                row.id == facts.coins && row.count == facts.coin_payout && row.count > coins_held
             })
     })
 }
@@ -310,12 +319,13 @@ fn is_island_exit(dest: WorldTile) -> bool {
 }
 fn recovery_facts(
     dest: WorldTile,
+    host: &dyn Host,
     logs: &mut VecDeque<String>,
 ) -> Result<Option<Rc<BoatFacts>>, bool> {
     if !is_island_exit(dest) {
         return Ok(None);
     }
-    let facts = BoatFacts::selected().map_err(|error| {
+    let facts = BoatFacts::selected(host).map_err(|error| {
         logs.push_back(format!("boat fare recovery facts unavailable: {error}"));
         false
     })?;
@@ -332,30 +342,40 @@ struct LocHit {
 }
 
 /// Frozen `Locs.query()...within(within).nearest()` over the posted locs.
-fn nearest_loc(within: i32, keep: impl Fn(&observed::SceneRow) -> bool) -> Option<LocHit> {
-    observed::with(|scene| {
-        scene.since_login().locs().and_then(|rows| {
-            rows.iter()
-                .filter(|row| row.distance <= within && keep(row))
-                .min_by_key(|row| row.distance)
-                .map(|row| LocHit {
-                    id: row.id,
-                    name: row.name_or_empty().to_string(),
-                    x: row.x,
-                    z: row.z,
-                    level: row.level,
-                })
-        })
+fn nearest_loc(within: i32, keep: impl Fn(&LocRef<'_>) -> bool) -> Option<LocHit> {
+    with_scene(|scene| {
+        let mut nearest: Option<(i32, LocHit)> = None;
+        scene.since_login().for_each_loc(&mut |row| {
+            if row.distance <= within
+                && keep(&row)
+                && nearest
+                    .as_ref()
+                    .is_none_or(|(distance, _)| row.distance < *distance)
+            {
+                nearest = Some((
+                    row.distance,
+                    LocHit {
+                        id: row.id,
+                        name: row.name_or_empty().to_string(),
+                        x: row.x,
+                        z: row.z,
+                        level: row.level,
+                    },
+                ));
+            }
+            ControlFlow::Continue(())
+        });
+        nearest.map(|(_, hit)| hit)
     })
 }
 
-fn has_op(row: &observed::SceneRow, op: &str) -> bool {
+fn has_op(row: &LocRef<'_>, op: &str) -> bool {
     row.actions.iter().any(|have| have.eq_ignore_ascii_case(op))
 }
 
 /// Frozen `loc.interact` against the operation exposed by selected loc data.
-fn search(loc: &LocHit, action: &str, cx: &mut Cx<'_>) {
-    cx.emit(InteractReq::Loc {
+fn search(loc: &LocHit, action: &str, host: &mut dyn Host) {
+    host.emit(InteractReq::Loc {
         x: loc.x,
         z: loc.z,
         level: loc.level,
@@ -406,40 +426,90 @@ fn read_crate_messages(text: &str, capacity: i32) -> Option<CrateState> {
     rum.then_some(CrateState { rum, bananas: 0 })
 }
 
-/// The game lines since `mark`, joined (frozen `said().join(' ')`).
-fn said_since(mark: i32) -> String {
-    observed::with(|scene| {
-        scene
-            .since_login()
-            .chat_lines()
-            .map_or_else(String::new, |lines| {
-                lines
-                    .iter()
-                    .filter(|line| line.seq > mark)
-                    .map(|line| &*line.text)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
+/// The game lines since `mark`, joined by `separator` (frozen
+/// `said().join(' ')`).
+fn said_since(mark: i32, separator: &str) -> String {
+    with_scene(|scene| {
+        let mut said = String::new();
+        let mut first = true;
+        scene.since_login().for_each_chat_line(&mut |line| {
+            if line.seq > mark {
+                if !first {
+                    said.push_str(separator);
+                }
+                first = false;
+                said.push_str(line.text);
+            }
+            ControlFlow::Continue(())
+        });
+        said
+    })
+}
+
+/// The highest posted chat-line sequence (frozen `GameMessages.mark()`).
+fn chat_mark() -> i32 {
+    with_scene(|scene| {
+        let mut mark: Option<i32> = None;
+        scene.since_login().for_each_chat_line(&mut |line| {
+            mark = Some(mark.map_or(line.seq, |have| have.max(line.seq)));
+            ControlFlow::Continue(())
+        });
+        mark.unwrap_or(0)
+    })
+}
+
+/// The posted chat modal id and Continue flag.
+fn chat_state() -> (i32, bool) {
+    with_scene(|scene| {
+        let session = scene.since_login();
+        (
+            session.chat_modal_id().unwrap_or(-1),
+            session.chat_continue().unwrap_or(false),
+        )
+    })
+}
+
+/// Frozen `pickPreferred` (`script::task::dialog::pick_preferred`) over
+/// the borrowed option page: the first fragment (in order) that some
+/// option contains, case-insensitively; a matched empty option is no pick.
+fn pick_preferred(pages: &dyn Pages, prefer: &[String]) -> Option<usize> {
+    prefer.iter().find_map(|fragment| {
+        let want = fragment.to_lowercase();
+        let mut index = 0usize;
+        let mut found = None;
+        pages.for_each_chat_option(&mut |option| {
+            if option.to_lowercase().contains(&want) {
+                found = (!option.is_empty()).then_some(index);
+                return ControlFlow::Break(());
+            }
+            index += 1;
+            ControlFlow::Continue(())
+        });
+        found
     })
 }
 
 /// A resilient leg of the recovery: its own walks never recover again.
-fn leg(dest: WorldTile, radius: i32, cx: &mut Cx<'_>) -> Result<Resilient, bool> {
+fn leg(dest: WorldTile, radius: i32, host: &mut dyn Host) -> Result<Resilient, bool> {
     Resilient::new(dest, radius, LEG_MS, Some(LEG_ATTEMPTS), false)
         .without_boat_fare()
-        .start(cx)
+        .start(host)
 }
 
 /// Step a resilient leg, moving its log lines to `logs`.
-fn step_leg(walk: &mut Resilient, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
-    let done = walk.step(cx);
+fn step_leg(
+    walk: &mut Resilient,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Option<bool> {
+    let done = walk.step(host);
     while let Some(line) = walk.pop_log() {
         logs.push_back(line);
     }
     done
 }
 
-/// Page phases shared by [`Pages`].
+/// Page phases shared by [`DialogPages`].
 enum PagePhase {
     Head,
     /// Frozen `ChatDialog.continue` / `chooseOption` ack wait, then the
@@ -453,14 +523,14 @@ enum PagePhase {
 
 /// Frozen `talkChoosingBy(npc, [], prefer)`'s page loop (`strict`) or
 /// `driveChoice(prefer)` (`prompts.ts:40–64`).
-struct Pages {
+struct DialogPages {
     strict: bool,
     prefer: Vec<String>,
     pages: u32,
     phase: PagePhase,
 }
 
-impl Pages {
+impl DialogPages {
     fn new(strict: bool, prefer: &[String]) -> Self {
         Self {
             strict,
@@ -470,13 +540,13 @@ impl Pages {
         }
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
+    fn step(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
         loop {
             match std::mem::replace(&mut self.phase, PagePhase::Head) {
                 PagePhase::Ack { before, then } => {
                     let (modal, cont) = chat_state();
-                    self.phase = if modal != before || cont || cx.clock().bound_reached() {
-                        cx.clock().deadline = None;
+                    self.phase = if modal != before || cont || host.clock().bound_reached() {
+                        host.clock().deadline = None;
                         PagePhase::Ticks(then)
                     } else {
                         PagePhase::Ack { before, then }
@@ -488,12 +558,12 @@ impl Pages {
                     return None;
                 }
                 PagePhase::Ticks(_) => {}
-                PagePhase::Head => return self.head(cx, logs),
+                PagePhase::Head => return self.head(host, logs),
             }
         }
     }
 
-    fn head(&mut self, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
+    fn head(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
         let (modal, cont) = chat_state();
         let limit = if self.strict {
             TALK_PAGES
@@ -504,34 +574,39 @@ impl Pages {
             return Some(modal == -1);
         }
         self.pages += 1;
-        if self.strict && interrupted(cx) {
+        if self.strict && interrupted(host) {
             return Some(false);
         }
         if cont {
-            cx.emit(InteractReq::ContinueDialog { component_id: None });
-            cx.clock().arm(crate::compat::dialog::PAGE_ACK_MS);
+            host.emit(InteractReq::ContinueDialog { component_id: None });
+            host.clock().arm(PAGE_ACK_MS);
             self.phase = PagePhase::Ack {
                 before: modal,
                 then: 1,
             };
             return None;
         }
-        let pick = observed::with(|scene| {
-            let options = scene.since_login().chat_options()?;
-            if options.is_empty() {
+        let pick = with_scene(|scene| {
+            let session = scene.since_login();
+            let mut posted = false;
+            session.for_each_chat_option(&mut |_| {
+                posted = true;
+                ControlFlow::Break(())
+            });
+            if !posted {
                 return None;
             }
             Some(
-                crate::compat::dialog::pick_preferred(options, &self.prefer)
-                    .ok_or_else(|| options.join(" | ")),
+                pick_preferred(session, &self.prefer)
+                    .ok_or_else(|| session.chat_options().join(" | ")),
             )
         });
         match pick {
             Some(Ok(index)) => {
-                cx.emit(InteractReq::Answer {
+                host.emit(InteractReq::Answer {
                     option: i32::try_from(index + 1).unwrap_or(i32::MAX),
                 });
-                cx.clock().arm(crate::compat::dialog::PAGE_ACK_MS);
+                host.clock().arm(PAGE_ACK_MS);
                 self.phase = PagePhase::Ack {
                     before: modal,
                     then: 2,
@@ -557,50 +632,45 @@ impl Pages {
 
 /// Frozen strict Luthas dialogue using selected NPC identity and choices.
 enum Talk {
-    Open(Box<NpcReach>),
-    Drive(Pages),
+    Open(Box<dyn NpcLeg>),
+    Drive(DialogPages),
 }
 
 impl Talk {
     /// Frozen `openDialogue`'s synchronous head (`primitives.ts:228–237`).
-    fn start(facts: &BoatFacts, logs: &mut VecDeque<String>) -> Result<Self, bool> {
+    fn start(
+        facts: &BoatFacts,
+        host: &mut dyn Host,
+        logs: &mut VecDeque<String>,
+    ) -> Result<Self, bool> {
         let (modal, cont) = chat_state();
         if modal != -1 || cont {
-            return Ok(Self::Drive(Pages::new(true, &facts.preferences)));
+            return Ok(Self::Drive(DialogPages::new(true, &facts.preferences)));
         }
-        if !npc_talkable(&facts.luthas_name) {
+        if host.talk_target(&facts.luthas_name).is_none() {
             logs.push_back(format!("no '{}' nearby to talk to", facts.luthas_name));
             return Err(false);
         }
-        Ok(Self::Open(Box::new(NpcReach::new(
-            &facts.luthas_name,
-            NpcReachOpts {
-                expect: TalkExpect::DialogReady,
-                expect_ms: crate::compat::dialog::DIALOGUE_OPEN_MS,
-                retry_after_timeout: false,
-                probe_unreachable: true,
-                skip_click_when_expected: true,
-            },
-        ))))
+        Ok(Self::Open(host.open_dialogue(&facts.luthas_name)))
     }
 
     fn step(
         &mut self,
         facts: &BoatFacts,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> TalkProgress {
         match self {
             Self::Open(reach) => {
-                let status = reach.step(cx);
+                let status = host.step_npc_leg(&mut **reach);
                 while let Some(line) = reach.pop_log() {
                     logs.push_back(line);
                 }
                 match status {
                     None => TalkProgress::Pending,
                     Some("done") => {
-                        *self = Self::Drive(Pages::new(true, &facts.preferences));
-                        self.step(facts, cx, logs)
+                        *self = Self::Drive(DialogPages::new(true, &facts.preferences));
+                        self.step(facts, host, logs)
                     }
                     Some("unreachable") => TalkProgress::Failed(ApproachFailure::Reach),
                     Some("retry") => {
@@ -614,7 +684,7 @@ impl Talk {
                 }
             }
             Self::Drive(pages) => pages
-                .step(cx, logs)
+                .step(host, logs)
                 .map_or(TalkProgress::Pending, TalkProgress::Done),
         }
     }
@@ -670,10 +740,10 @@ enum SearchCratePhase {
 impl SearchCrate {
     fn start(
         facts: &BoatFacts,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Self, Option<CrateState>> {
-        match leg(facts.crate_tile, 2, cx) {
+        match leg(facts.crate_tile, 2, host) {
             Ok(walk) => Ok(Self {
                 phase: SearchCratePhase::Walk,
                 walk: Some(walk),
@@ -692,7 +762,7 @@ impl SearchCrate {
     fn step(
         &mut self,
         facts: &BoatFacts,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Option<Option<CrateState>> {
         match self.phase {
@@ -701,7 +771,7 @@ impl SearchCrate {
                     self.walk
                         .as_mut()
                         .expect("walking crate search retains its resilient walk"),
-                    cx,
+                    host,
                     logs,
                 )?;
                 match reached {
@@ -728,15 +798,15 @@ impl SearchCrate {
                     return Some(None);
                 };
                 let mark = chat_mark();
-                search(&crate_loc, &facts.crate_search, cx);
-                cx.clock().arm(CRATE_READ_MS);
+                search(&crate_loc, &facts.crate_search, host);
+                host.clock().arm(CRATE_READ_MS);
                 self.phase = SearchCratePhase::Read { mark };
                 None
             }
             SearchCratePhase::Read { mark } => {
-                let said = said_since(mark);
+                let said = said_since(mark, " ");
                 let state = read_crate_messages(&said, facts.crate_capacity);
-                if state.is_none() && !cx.clock().bound_reached() {
+                if state.is_none() && !host.clock().bound_reached() {
                     return None;
                 }
                 logs.push_back(match state {
@@ -744,22 +814,10 @@ impl SearchCrate {
                         "plantation crate: rum={} bananas={}",
                         state.rum, state.bananas
                     ),
-                    None => {
-                        let lines = observed::with(|scene| {
-                            scene
-                                .since_login()
-                                .chat_lines()
-                                .map_or_else(String::new, |lines| {
-                                    lines
-                                        .iter()
-                                        .filter(|line| line.seq > mark)
-                                        .map(|line| &*line.text)
-                                        .collect::<Vec<_>>()
-                                        .join(" | ")
-                                })
-                        });
-                        format!("plantation crate said nothing readable: [{lines}]")
-                    }
+                    None => format!(
+                        "plantation crate said nothing readable: [{}]",
+                        said_since(mark, " | ")
+                    ),
                 });
                 Some(state)
             }
@@ -786,13 +844,13 @@ impl Pick {
     fn start(
         facts: &BoatFacts,
         want: i32,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Self, i32> {
         if held(facts.banana) >= want {
             return Err(held(facts.banana));
         }
-        let (phase, walk) = match leg(facts.grove_tile, 4, cx) {
+        let (phase, walk) = match leg(facts.grove_tile, 4, host) {
             Ok(walk) => (PickPhase::Walk, Some(walk)),
             Err(true) => (PickPhase::Settle(SETTLE_TICKS), None),
             Err(false) => {
@@ -833,7 +891,7 @@ impl Pick {
     fn step(
         &mut self,
         facts: &BoatFacts,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Option<i32> {
         match self.phase {
@@ -842,7 +900,7 @@ impl Pick {
                     self.walk
                         .as_mut()
                         .expect("banana picker retains its resilient walk"),
-                    cx,
+                    host,
                     logs,
                 )?;
                 match reached {
@@ -870,16 +928,16 @@ impl Pick {
                     return Some(self.finish(facts, logs));
                 };
                 let before = held(facts.banana);
-                search(&tree, action, cx);
-                cx.clock().arm(PICK_MS);
+                search(&tree, action, host);
+                host.clock().arm(PICK_MS);
                 self.phase = PickPhase::Wait { before };
                 None
             }
             PickPhase::Wait { before } => {
-                if held(facts.banana) <= before && !cx.clock().bound_reached() {
+                if held(facts.banana) <= before && !host.clock().bound_reached() {
                     return None;
                 }
-                cx.clock().deadline = None;
+                host.clock().deadline = None;
                 self.attempt += 1;
                 self.next(facts, logs)
             }
@@ -892,7 +950,7 @@ impl Pick {
 struct DriveUntil {
     before: i32,
     deadline: std::time::Instant,
-    choice: Option<Pages>,
+    choice: Option<DialogPages>,
 }
 
 impl DriveUntil {
@@ -903,17 +961,17 @@ impl DriveUntil {
     fn step(
         &mut self,
         facts: &BoatFacts,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Option<bool> {
         if let Some(choice) = self.choice.as_mut() {
-            if !choice.step(cx, logs)? {
+            if !choice.step(host, logs)? {
                 return Some(self.expect(facts));
             }
             self.choice = None;
             return None;
         }
-        if cx.clock().now() >= self.deadline {
+        if host.clock().now() >= self.deadline {
             return Some(self.expect(facts));
         }
         if self.expect(facts) {
@@ -921,8 +979,8 @@ impl DriveUntil {
         }
         let (modal, cont) = chat_state();
         if modal != -1 || cont {
-            self.choice = Some(Pages::new(false, &[]));
-            return self.step(facts, cx, logs);
+            self.choice = Some(DialogPages::new(false, &[]));
+            return self.step(facts, host, logs);
         }
         None
     }
@@ -936,9 +994,9 @@ enum PackOne {
 }
 
 impl PackOne {
-    fn start(facts: &BoatFacts, cx: &mut Cx<'_>) -> Result<Self, bool> {
+    fn start(facts: &BoatFacts, host: &mut dyn Host) -> Result<Self, bool> {
         let before = held(facts.banana);
-        match leg(facts.crate_tile, 2, cx) {
+        match leg(facts.crate_tile, 2, host) {
             Ok(walk) => Ok(Self::Walk { before, walk }),
             Err(true) => Ok(Self::Settle {
                 before,
@@ -951,12 +1009,12 @@ impl PackOne {
     fn step(
         &mut self,
         facts: &BoatFacts,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Option<bool> {
         match self {
             Self::Walk { before, walk } => {
-                if !step_leg(walk, cx, logs)? {
+                if !step_leg(walk, host, logs)? {
                     return Some(false);
                 }
                 *self = Self::Settle {
@@ -972,15 +1030,16 @@ impl PackOne {
             Self::Settle { before, .. } => {
                 let before = *before;
                 let target = nearest_loc(6, |row| row.id == facts.crate_loc);
-                let item = observed::with(|scene| {
-                    scene.since_login().inv().and_then(|rows| {
-                        rows.iter().find(|row| row.id == facts.banana).map(|row| {
-                            (
-                                row.name.as_deref().unwrap_or_default().to_string(),
-                                row.slot,
-                            )
-                        })
-                    })
+                let item = with_scene(|scene| {
+                    let mut item = None;
+                    scene.since_login().for_each_inv(&mut |row| {
+                        if row.id == facts.banana {
+                            item = Some((row.name_or_empty().to_string(), row.slot));
+                            return ControlFlow::Break(());
+                        }
+                        ControlFlow::Continue(())
+                    });
+                    item
                 });
                 let (Some(target), Some((name, slot))) = (target, item) else {
                     logs.push_back(format!(
@@ -989,7 +1048,7 @@ impl PackOne {
                     ));
                     return Some(false);
                 };
-                cx.emit(InteractReq::UseOn {
+                host.emit(InteractReq::UseOn {
                     name,
                     kind: "loc".into(),
                     target_name: Some(target.name),
@@ -1004,12 +1063,12 @@ impl PackOne {
                 });
                 *self = Self::Drive(DriveUntil {
                     before,
-                    deadline: cx.clock().now() + Duration::from_millis(DRIVE_UNTIL_MS),
+                    deadline: host.clock().now() + Duration::from_millis(DRIVE_UNTIL_MS),
                     choice: None,
                 });
                 None
             }
-            Self::Drive(drive) => drive.step(facts, cx, logs),
+            Self::Drive(drive) => drive.step(facts, host, logs),
         }
     }
 }
@@ -1035,7 +1094,7 @@ enum FillPhase {
 impl Fill {
     fn start(
         facts: Rc<BoatFacts>,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Self, bool> {
         let mut fill = Self {
@@ -1045,15 +1104,15 @@ impl Fill {
             packed: 0,
             phase: FillPhase::Settle(0),
         };
-        match fill.pass_head(cx, logs) {
+        match fill.pass_head(host, logs) {
             Some(done) => Err(done),
             None => Ok(fill),
         }
     }
 
     /// The `for (pass < crate_capacity)` head, else the closing read.
-    fn pass_head(&mut self, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
-        let start = SearchCrate::start(&self.facts, cx, logs);
+    fn pass_head(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+        let start = SearchCrate::start(&self.facts, host, logs);
         if self.pass >= self.facts.crate_capacity {
             return match start {
                 Ok(search) => {
@@ -1075,33 +1134,33 @@ impl Fill {
     fn after_read(
         &mut self,
         state: CrateState,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Option<bool> {
         if state.bananas >= self.facts.crate_capacity {
             return Some(true);
         }
         self.want = self.facts.crate_capacity - state.bananas;
-        match Pick::start(&self.facts, self.want, cx, logs) {
+        match Pick::start(&self.facts, self.want, host, logs) {
             Ok(pick) => {
                 self.phase = FillPhase::Pick(pick);
                 None
             }
-            Err(picked) => self.after_pick(picked, cx, logs),
+            Err(picked) => self.after_pick(picked, host, logs),
         }
     }
 
     fn after_pick(
         &mut self,
         picked: i32,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Option<bool> {
         if picked == 0 {
             logs.push_back("the grove gave up no bananas".into());
             return Some(false);
         }
-        match leg(self.facts.crate_tile, 2, cx) {
+        match leg(self.facts.crate_tile, 2, host) {
             Ok(walk) => {
                 self.phase = FillPhase::WalkCrate(walk);
                 None
@@ -1115,34 +1174,34 @@ impl Fill {
     }
 
     /// The pack loop head (`packed < want && held(banana) > 0`).
-    fn pack_head(&mut self, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
+    fn pack_head(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
         if self.packed < self.want && held(self.facts.banana) > 0 {
-            if let Ok(pack) = PackOne::start(&self.facts, cx) {
+            if let Ok(pack) = PackOne::start(&self.facts, host) {
                 self.phase = FillPhase::Pack(pack);
                 return None;
             }
         }
         self.pass += 1;
-        self.pass_head(cx, logs)
+        self.pass_head(host, logs)
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
+    fn step(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
         match &mut self.phase {
-            FillPhase::Search(search) => match search.step(&self.facts, cx, logs)? {
+            FillPhase::Search(search) => match search.step(&self.facts, host, logs)? {
                 None => Some(false),
-                Some(state) => self.after_read(state, cx, logs),
+                Some(state) => self.after_read(state, host, logs),
             },
             FillPhase::Final(search) => Some(
                 search
-                    .step(&self.facts, cx, logs)?
+                    .step(&self.facts, host, logs)?
                     .is_some_and(|state| state.bananas >= self.facts.crate_capacity),
             ),
             FillPhase::Pick(pick) => {
-                let picked = pick.step(&self.facts, cx, logs)?;
-                self.after_pick(picked, cx, logs)
+                let picked = pick.step(&self.facts, host, logs)?;
+                self.after_pick(picked, host, logs)
             }
             FillPhase::WalkCrate(walk) => {
-                if !step_leg(walk, cx, logs)? {
+                if !step_leg(walk, host, logs)? {
                     return Some(false);
                 }
                 self.phase = FillPhase::Settle(SETTLE_TICKS);
@@ -1154,15 +1213,15 @@ impl Fill {
             }
             FillPhase::Settle(_) => {
                 self.packed = 0;
-                self.pack_head(cx, logs)
+                self.pack_head(host, logs)
             }
             FillPhase::Pack(pack) => {
-                if !pack.step(&self.facts, cx, logs)? {
+                if !pack.step(&self.facts, host, logs)? {
                     self.packed = self.want;
                 } else {
                     self.packed += 1;
                 }
-                self.pack_head(cx, logs)
+                self.pack_head(host, logs)
             }
         }
     }
@@ -1188,16 +1247,19 @@ impl TriedStands {
     }
 }
 
-fn next_talk_stand(npc: &str, tried: &TriedStands) -> Result<WorldTile, &'static str> {
-    let Some(row) = talk_row(npc) else {
+fn next_talk_stand(
+    host: &dyn Host,
+    npc: &str,
+    tried: &TriedStands,
+) -> Result<WorldTile, &'static str> {
+    let Some(target) = host.talk_target(npc) else {
         return Err("no posted talkable Luthas row");
     };
     let Some(from) = here() else {
         return Err("the observed player tile is unavailable");
     };
-    let search = crate::materialize::reach_query::with_view(|view| {
-        row.target()
-            .next_stand_in(Some(view), from, |stand| tried.contains(stand))
+    let search = with_reach_view(host, |view| {
+        target.next_stand_in(Some(view), from, |stand| tried.contains(stand))
     });
     match search {
         StandSearch::Found(stand) => Ok(stand),
@@ -1280,7 +1342,7 @@ enum Stage {
 
 /// Frozen `recoverBoatFare(dest, missing, log)` (`karamjaRecovery.ts:24–58`).
 /// `Some(true)` once the pack holds the fare.
-pub(crate) struct Recover {
+pub struct Recover {
     facts: Rc<BoatFacts>,
     stage: Stage,
     _guard: Guard,
@@ -1289,15 +1351,15 @@ pub(crate) struct Recover {
 impl Recover {
     /// Frozen `recoverBoatFare`'s gate and first talk leg. `Err(false)` when
     /// no recovery applies or it cannot start; log lines go to `logs`.
-    pub(crate) fn start(
+    pub fn start(
         dest: WorldTile,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Self, bool> {
-        if RECOVERING.with(Cell::get) || interrupted(cx) {
+        if RECOVERING.with(Cell::get) || interrupted(host) {
             return Err(false);
         }
-        let Some(facts) = recovery_facts(dest, logs)? else {
+        let Some(facts) = recovery_facts(dest, host, logs)? else {
             return Err(false);
         };
         if inventory_full() && held(facts.banana) == 0 {
@@ -1309,7 +1371,7 @@ impl Recover {
             "no boat fare: earning {} coins at {}'s plantation",
             facts.coin_payout, facts.luthas_name
         ));
-        let stage = Self::talk(&facts, false, 1, TriedStands::default(), cx, logs)?;
+        let stage = Self::talk(&facts, false, 1, TriedStands::default(), host, logs)?;
         Ok(Self {
             facts,
             stage,
@@ -1323,13 +1385,13 @@ impl Recover {
         second: bool,
         attempt: u32,
         tried_stands: TriedStands,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Stage, bool> {
-        if talk_row(&facts.luthas_name).is_none() {
-            return Self::locate_luthas(facts, second, attempt, tried_stands, cx, logs);
+        if host.talk_target(&facts.luthas_name).is_none() {
+            return Self::locate_luthas(facts, second, attempt, tried_stands, host, logs);
         }
-        Self::talk_posted(facts, second, attempt, tried_stands, cx, logs)
+        Self::talk_posted(facts, second, attempt, tried_stands, host, logs)
     }
 
     /// Walk to Luthas's spawn tile without interacting.
@@ -1338,12 +1400,12 @@ impl Recover {
         second: bool,
         mut attempt: u32,
         tried_stands: TriedStands,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Stage, bool> {
         let staging_tile = facts.luthas_anchor;
         loop {
-            if interrupted(cx) {
+            if interrupted(host) {
                 return Err(false);
             }
             match Walk::begin_compat_avoiding(
@@ -1352,7 +1414,7 @@ impl Recover {
                 TALK_WALK_MS,
                 false,
                 WalkOptions::default(),
-                cx,
+                host,
             ) {
                 Ok(walk) => {
                     return Ok(Stage::LocateLuthas {
@@ -1364,8 +1426,8 @@ impl Recover {
                     });
                 }
                 Err(true) => {
-                    if talk_row(&facts.luthas_name).is_some() {
-                        return Self::talk_posted(facts, second, attempt, tried_stands, cx, logs);
+                    if host.talk_target(&facts.luthas_name).is_some() {
+                        return Self::talk_posted(facts, second, attempt, tried_stands, host, logs);
                     }
                     let detail = "the staging walk ended without Luthas in view";
                     log_staging_failure(logs, attempt, staging_tile, detail);
@@ -1394,14 +1456,14 @@ impl Recover {
         second: bool,
         mut attempt: u32,
         mut tried_stands: TriedStands,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Stage, bool> {
         while attempt <= TALK_ATTEMPTS {
-            if interrupted(cx) {
+            if interrupted(host) {
                 return Err(false);
             }
-            let stand = match next_talk_stand(&facts.luthas_name, &tried_stands) {
+            let stand = match next_talk_stand(host, &facts.luthas_name, &tried_stands) {
                 Ok(stand) => stand,
                 Err(reason) => {
                     let detail = format!("no reachable stand: {reason}");
@@ -1423,7 +1485,7 @@ impl Recover {
                 TALK_WALK_MS,
                 false,
                 WalkOptions::default(),
-                cx,
+                host,
             ) {
                 Ok(walk) => {
                     return Ok(Stage::TalkWalk {
@@ -1440,7 +1502,7 @@ impl Recover {
                         attempt,
                         tried_stands,
                         stand,
-                        talk: Talk::start(facts, logs)?,
+                        talk: Talk::start(facts, host, logs)?,
                     });
                 }
                 Err(false) => {
@@ -1461,7 +1523,7 @@ impl Recover {
     }
 
     /// The op that stops the native walk this recovery has in flight.
-    pub(crate) fn release(&self) -> Option<InteractReq> {
+    pub fn release(&self) -> Option<InteractReq> {
         match &self.stage {
             Stage::TalkWalk { walk, .. } | Stage::LocateLuthas { walk, .. } => Some(walk.release()),
             Stage::WaitLuthas { .. } => None,
@@ -1492,10 +1554,10 @@ impl Recover {
     }
 
     /// `Some(fare_held)` once the recovery ended.
-    pub(crate) fn step(&mut self, cx: &mut Cx<'_>, logs: &mut VecDeque<String>) -> Option<bool> {
-        if interrupted(cx) {
+    pub fn step(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+        if interrupted(host) {
             if let Some(stop) = self.release() {
-                cx.emit(stop);
+                host.emit(stop);
             }
             return Some(false);
         }
@@ -1507,14 +1569,20 @@ impl Recover {
                 staging_tile,
                 walk,
             } => {
-                let settled = walk.step(cx)?;
-                if talk_row(&self.facts.luthas_name).is_some() {
-                    match Self::talk_posted(&self.facts, *second, *attempt, *tried_stands, cx, logs)
-                    {
+                let settled = walk.step(host)?;
+                if host.talk_target(&self.facts.luthas_name).is_some() {
+                    match Self::talk_posted(
+                        &self.facts,
+                        *second,
+                        *attempt,
+                        *tried_stands,
+                        host,
+                        logs,
+                    ) {
                         Ok(stage) => stage,
                         Err(done) => return Some(done),
                     }
-                } else if settled && crate::materialize::reach_query::arrived(*staging_tile, 2) {
+                } else if settled && host.arrived(*staging_tile, 2) {
                     let detail = "the staging walk ended without Luthas in view";
                     log_staging_failure(logs, *attempt, *staging_tile, detail);
                     Stage::WaitLuthas {
@@ -1534,7 +1602,7 @@ impl Recover {
                         *second,
                         *attempt + 1,
                         *tried_stands,
-                        cx,
+                        host,
                         logs,
                     ) {
                         Ok(stage) => stage,
@@ -1547,7 +1615,7 @@ impl Recover {
                 attempt,
                 tried_stands,
             } => {
-                if talk_row(&self.facts.luthas_name).is_some() {
+                if host.talk_target(&self.facts.luthas_name).is_some() {
                     if *attempt >= TALK_ATTEMPTS {
                         log_terminal_failure(
                             logs,
@@ -1561,7 +1629,7 @@ impl Recover {
                         *second,
                         *attempt + 1,
                         *tried_stands,
-                        cx,
+                        host,
                         logs,
                     ) {
                         Ok(stage) => stage,
@@ -1578,7 +1646,7 @@ impl Recover {
                         *second,
                         *attempt + 1,
                         *tried_stands,
-                        cx,
+                        host,
                         logs,
                     ) {
                         Ok(stage) => stage,
@@ -1593,7 +1661,7 @@ impl Recover {
                 stand,
                 walk,
             } => {
-                let arrived = walk.step(cx)?;
+                let arrived = walk.step(host)?;
                 if !arrived {
                     let detail = "the host walk did not reach the selected stand";
                     log_approach_failure(logs, *attempt, ApproachFailure::Walk, *stand, detail);
@@ -1605,7 +1673,7 @@ impl Recover {
                         log_terminal_failure(logs, *attempt, detail);
                         return Some(false);
                     }
-                    match Self::talk(&self.facts, *second, *attempt + 1, tried, cx, logs) {
+                    match Self::talk(&self.facts, *second, *attempt + 1, tried, host, logs) {
                         Ok(stage) => stage,
                         Err(done) => return Some(done),
                     }
@@ -1615,7 +1683,7 @@ impl Recover {
                         attempt: *attempt,
                         tried_stands: *tried_stands,
                         stand: *stand,
-                        talk: match Talk::start(&self.facts, logs) {
+                        talk: match Talk::start(&self.facts, host, logs) {
                             Ok(talk) => talk,
                             Err(done) => return Some(done),
                         },
@@ -1630,7 +1698,7 @@ impl Recover {
                 talk,
             } => {
                 let log_start = logs.len();
-                match talk.step(&self.facts, cx, logs) {
+                match talk.step(&self.facts, host, logs) {
                     TalkProgress::Pending => return None,
                     TalkProgress::Failed(cause) => {
                         let fallback = cause.fallback();
@@ -1648,7 +1716,7 @@ impl Recover {
                             log_terminal_failure(logs, *attempt, &detail);
                             return Some(false);
                         }
-                        match Self::talk(&self.facts, *second, *attempt + 1, tried, cx, logs) {
+                        match Self::talk(&self.facts, *second, *attempt + 1, tried, host, logs) {
                             Ok(stage) => stage,
                             Err(done) => return Some(done),
                         }
@@ -1676,10 +1744,10 @@ impl Recover {
                         if *second || coins >= self.facts.coin_payout {
                             return Some(coins >= self.facts.coin_payout);
                         }
-                        if interrupted(cx) {
+                        if interrupted(host) {
                             return Some(false);
                         }
-                        match Fill::start(self.facts.clone(), cx, logs) {
+                        match Fill::start(self.facts.clone(), host, logs) {
                             Ok(fill) => Stage::Fill(fill),
                             Err(_) => return Some(false),
                         }
@@ -1687,10 +1755,10 @@ impl Recover {
                 }
             }
             Stage::Fill(fill) => {
-                if !fill.step(cx, logs)? {
+                if !fill.step(host, logs)? {
                     return Some(false);
                 }
-                match Self::talk(&self.facts, true, 1, TriedStands::default(), cx, logs) {
+                match Self::talk(&self.facts, true, 1, TriedStands::default(), host, logs) {
                     Ok(stage) => stage,
                     Err(done) => return Some(done),
                 }
@@ -1699,14 +1767,6 @@ impl Recover {
         self.stage = next;
         None
     }
-}
-
-#[derive(Clone, Copy, Deserialize)]
-struct TileArg {
-    x: i32,
-    z: i32,
-    #[serde(default)]
-    level: i32,
 }
 
 /// Frozen `PathPolicy` (`types.ts:147–161`) as the shim marshals it:
@@ -1734,7 +1794,7 @@ struct WalkToPolicy {
 /// host input.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WalkToArgs {
+pub struct WalkToArgs {
     tile: TileArg,
     #[serde(default)]
     radius: Option<i32>,
@@ -1805,8 +1865,9 @@ enum WalkToPhase {
     Recover(Box<Recover>),
 }
 
-/// Frozen `Traversal.walkTo(dest, opts)` (`Traversal.ts:80–95`).
-pub(crate) struct WalkTo {
+/// Frozen `Traversal.walkTo(dest, opts)` (`Traversal.ts:80–95`): the
+/// `walk-to` family's core.
+pub struct WalkTo {
     dest: WorldTile,
     radius: i32,
     timeout_ms: u64,
@@ -1822,29 +1883,14 @@ pub(crate) struct WalkTo {
     waiting: bool,
 }
 
-const LOG: usize = 0;
-const SUSTAIN: usize = 1;
-
-impl Family for WalkTo {
-    const NAME: &'static str = "walk-to";
-    const WALKING_OPERATION: bool = true;
-    const CALLBACKS: &'static [&'static str] = &["log", "sustain"];
-    /// Frozen `log(...)` is not awaited; `await Sustain.run()` is.
-    const SYNC_HOOKS: &'static [usize] = &[LOG];
-    type Args = WalkToArgs;
-    type Output = bool;
-
-    fn begin(args: WalkToArgs, cx: &mut Cx<'_>) -> Begin<Self> {
+impl WalkTo {
+    pub fn begin(args: WalkToArgs, host: &mut dyn Host) -> Start<Self, bool> {
         reset_executor_status();
         if let Some(reason) = args.refusal() {
             set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Begin::Refuse(reason);
+            return Start::Refuse(reason);
         }
-        let dest = WorldTile {
-            x: args.tile.x,
-            z: args.tile.z,
-            level: args.tile.level,
-        };
+        let dest = args.tile.world();
         let radius = args.radius.unwrap_or(WALK_TO_RADIUS);
         let timeout_ms = args.timeout_ms.unwrap_or(WALK_TO_MS);
         let allow_teleports = args.allow_teleports(dest);
@@ -1861,9 +1907,9 @@ impl Family for WalkTo {
                 allow_prereq_dialogue: args.allow_prereq_dialogue,
                 allow_quest_start: args.allow_quest_start,
             },
-            cx,
+            host,
         ) {
-            Ok(walk) => Begin::Run(Self {
+            Ok(walk) => Start::Run(Self {
                 dest,
                 radius,
                 timeout_ms,
@@ -1887,62 +1933,58 @@ impl Family for WalkTo {
                 } else {
                     WalkExecutorOutcome::Failed
                 }));
-                Begin::Done(arrived)
+                Start::Done(arrived)
             }
         }
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
-        if cx.user_move_intent_interrupted() {
+    /// One `walk-to` family step; `threw` is whether the hook this row last
+    /// called rejected.
+    pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<bool> {
+        if host.user_move_intent_interrupted() {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
-            if let Some(stop) = Family::release(self) {
-                cx.emit(stop);
+            if let Some(stop) = self.release() {
+                host.emit(stop);
             }
-            return Step::Done(false);
+            return Poll::Done(false);
         }
-        if let Some(Reply::Threw(thrown)) = cx.reply() {
+        if threw {
             set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Step::Fail(thrown);
+            return Poll::Fail;
         }
         loop {
             if let Some(line) = self.logs.pop_front() {
-                if cx.has(LOG) {
-                    return Step::Call(Call {
-                        hook: LOG,
-                        args: vec![json!(line)],
-                    });
+                if host.has(LOG) {
+                    return Poll::Log(line);
                 }
                 continue;
             }
             if let Some(result) = self.result {
-                return Step::Done(result);
+                return Poll::Done(result);
             }
             if std::mem::take(&mut self.waiting) {
                 self.pumped = false;
-                return Step::Wait;
+                return Poll::Wait;
             }
             // Frozen follow pass: `EventSignal.pending()` ends the walk
             // before `Sustain.run()` (`WalkExecutor.ts:844–853, 359–362`),
             // the re-walk and the recovery included; the host route stops.
-            if interrupted(cx) {
-                self.interrupt(cx);
+            if interrupted(host) {
+                self.interrupt(host);
                 continue;
             }
             // Frozen `await Sustain.run()` on every follow pass
             // (`WalkExecutor.ts:844–853`) and at the recovery's points
             // (`karamja.ts:55, 91`; `Traversal.ts:130` in its resilient
             // legs), once a tick in every phase.
-            if !self.pumped && cx.has(SUSTAIN) {
+            if !self.pumped && host.has(SUSTAIN) {
                 self.pumped = true;
-                return Step::Call(Call {
-                    hook: SUSTAIN,
-                    args: Vec::new(),
-                });
+                return Poll::Sustain;
             }
-            self.advance(cx);
+            self.advance(host);
             if self.result.is_none() && self.logs.is_empty() {
                 self.pumped = false;
-                return Step::Wait;
+                return Poll::Wait;
             }
             if self.result.is_none() {
                 self.waiting = true;
@@ -1950,51 +1992,50 @@ impl Family for WalkTo {
         }
     }
 
-    fn release(&self) -> Option<InteractReq> {
+    pub fn release(&self) -> Option<InteractReq> {
         match &self.phase {
             WalkToPhase::Walking { walk, .. } => Some(walk.release()),
             WalkToPhase::Recover(recover) => recover.release(),
         }
     }
-}
 
-impl WalkTo {
     /// Frozen `'interrupted'`: the walk returns false and stops its walker.
-    fn interrupt(&mut self, cx: &mut Cx<'_>) {
-        if let Some(stop) = Family::release(self) {
-            cx.emit(stop);
+    fn interrupt(&mut self, host: &mut dyn Host) {
+        if let Some(stop) = self.release() {
+            host.emit(stop);
         }
         if matches!(self.phase, WalkToPhase::Walking { .. }) {
             self.logs
-                .push_back(format!("walk interrupted — {}", interrupt_cause(cx)));
+                .push_back(format!("walk interrupted — {}", interrupt_cause(host)));
         }
         set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
         self.result = Some(false);
     }
 
-    fn advance(&mut self, cx: &mut Cx<'_>) {
+    fn advance(&mut self, host: &mut dyn Host) {
         match &mut self.phase {
             WalkToPhase::Walking { walk, retried } => {
-                if crate::scene::walk_wait::take_repath() && !walk.repath(cx) {
-                    crate::scene::walk_wait::request_repath();
+                if host.take_repath() && !walk.repath(host) {
+                    host.request_repath();
                 }
-                let Some(value) = walk.step(cx) else {
+                let Some(value) = walk.step(host) else {
                     return;
                 };
-                let blocked = walk.blocked();
-                let no_path = walk.no_path();
+                let blocked = walk.blocked(host);
+                let no_path = walk.no_path(host);
                 set_last_outcome(Some(outcome_for_walk(
                     value,
                     blocked,
                     no_path,
                     self.dest,
                     self.radius,
+                    host,
                 )));
                 if value || *retried {
                     self.result = Some(value);
                     return;
                 }
-                match Recover::start(self.dest, cx, &mut self.logs) {
+                match Recover::start(self.dest, host, &mut self.logs) {
                     Ok(recover) => self.phase = WalkToPhase::Recover(Box::new(recover)),
                     Err(_) => {
                         if no_path {
@@ -2006,7 +2047,7 @@ impl WalkTo {
                     }
                 }
             }
-            WalkToPhase::Recover(recover) => match recover.step(cx, &mut self.logs) {
+            WalkToPhase::Recover(recover) => match recover.step(host, &mut self.logs) {
                 None => {}
                 Some(false) => {
                     if last_outcome() != Some("unreachable") {
@@ -2025,7 +2066,7 @@ impl WalkTo {
                         allow_prereq_dialogue: self.allow_prereq_dialogue,
                         allow_quest_start: self.allow_quest_start,
                     },
-                    cx,
+                    host,
                 ) {
                     Ok(walk) => {
                         self.phase = WalkToPhase::Walking {
@@ -2050,10 +2091,10 @@ impl WalkTo {
 /// Why frozen `'interrupted'` ended the walk, in the terms this machine can
 /// see: the player's own move, an owned random event, or the script's
 /// `EventSignal.pending()` / `setInterrupt` callback.
-fn interrupt_cause(cx: &Cx<'_>) -> &'static str {
-    if observed::with(|scene| scene.since_login().ours().unwrap_or(false)) {
+fn interrupt_cause(host: &dyn Host) -> &'static str {
+    if ours() {
         "a random event is being handled"
-    } else if cx.user_move_intent_interrupted() {
+    } else if host.user_move_intent_interrupted() {
         "the player moved"
     } else {
         "the script's interrupt callback"

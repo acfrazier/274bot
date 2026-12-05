@@ -1,5 +1,5 @@
-//! Frozen `createReturnToAnchorTask(...).execute` (`Anchor.ts:101–127`) as
-//! the `return-to-anchor` [`crate::machine`] family.
+//! Frozen `createReturnToAnchorTask(...).execute` (`Anchor.ts:101–127`): the
+//! `return-to-anchor` family's core.
 //!
 //! JavaScript sets the status, resolves the camp tile and awaits one run.
 //! Rust owns the order of the frozen legs:
@@ -20,27 +20,18 @@
 //! ladder run `Sustain.run()` each iteration (`WalkExecutor.ts:853`,
 //! `Traversal.ts:130`). Frozen `execute` resolves `void`.
 
-use crate::compat::walk::{here, interrupted, Resilient, Walk, WalkOpening, WalkOptions};
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
+use super::hook::{LOG, SUSTAIN};
+use super::walk::{here, interrupted, Resilient, Walk, WalkOpening, WalkOptions};
+use super::{Host, Poll, TileArg};
+use crate::task::Start;
 use api::snapshot::WorldTile;
 use serde::Deserialize;
-use serde_json::json;
 use std::collections::VecDeque;
 
 /// Frozen `opts.arriveRadius ?? 8` (`Anchor.ts:88`).
 const ARRIVE_RADIUS: i32 = 8;
 /// Frozen `opts.timeoutMs ?? 90_000` (`Anchor.ts:89`).
 const TIMEOUT_MS: u64 = 90_000;
-const LOG: usize = 0;
-const SUSTAIN: usize = 1;
-
-#[derive(Clone, Copy, Deserialize)]
-struct Tile {
-    x: i32,
-    z: i32,
-    #[serde(default)]
-    level: i32,
-}
 
 fn default_arrive_radius() -> i32 {
     ARRIVE_RADIUS
@@ -52,8 +43,8 @@ fn default_timeout_ms() -> u64 {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ReturnToAnchorArgs {
-    anchor: Tile,
+pub struct ReturnToAnchorArgs {
+    anchor: TileArg,
     #[serde(default = "default_arrive_radius")]
     arrive_radius: i32,
     #[serde(default = "default_timeout_ms")]
@@ -83,7 +74,7 @@ enum Leg {
 }
 
 /// One frozen return-to-anchor `execute`.
-pub(crate) struct ReturnToAnchor {
+pub struct ReturnToAnchor {
     anchor: WorldTile,
     arrive_radius: i32,
     timeout_ms: u64,
@@ -97,28 +88,14 @@ pub(crate) struct ReturnToAnchor {
     pumped: bool,
 }
 
-impl Family for ReturnToAnchor {
-    const NAME: &'static str = "return-to-anchor";
-    const CALLBACKS: &'static [&'static str] = &["log", "sustain"];
-    /// Frozen `host.log?.(m)` is not awaited; `await Sustain.run()` is.
-    const SYNC_HOOKS: &'static [usize] = &[LOG];
-    /// The first walk goes out in the caller's turn.
-    const KICK_ON_START: bool = true;
-    const WALKING_OPERATION: bool = true;
-    type Args = ReturnToAnchorArgs;
-    type Output = ();
-
-    fn begin(args: ReturnToAnchorArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
-        let anchor = WorldTile {
-            x: args.anchor.x,
-            z: args.anchor.z,
-            level: args.anchor.level,
-        };
+impl ReturnToAnchor {
+    pub fn begin(args: ReturnToAnchorArgs) -> Start<Self, ()> {
+        let anchor = args.anchor.world();
         // Already inside the arrive disk: do not micro-walk the pin.
         if here().is_some_and(|me| distance_to(anchor, me) <= args.arrive_radius) {
-            return Begin::Done(());
+            return Start::Done(());
         }
-        Begin::Run(Self {
+        Start::Run(Self {
             anchor,
             arrive_radius: args.arrive_radius,
             timeout_ms: args.timeout_ms,
@@ -138,62 +115,56 @@ impl Family for ReturnToAnchor {
         })
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>) -> Step<()> {
-        if cx.user_move_intent_interrupted() {
+    /// One family step; `threw` is whether the hook this row last called
+    /// rejected.
+    pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<()> {
+        if host.user_move_intent_interrupted() {
             match &self.leg {
                 Leg::Start => {}
                 Leg::Long(long) => {
                     if let Some(stop) = long.release() {
-                        cx.emit(stop);
+                        host.emit(stop);
                     }
                 }
-                Leg::Opening(opening) => opening.abort_walk(cx),
-                Leg::WalkTo(walk) => walk.abort(cx),
+                Leg::Opening(opening) => opening.abort_walk(host),
+                Leg::WalkTo(walk) => walk.abort(host),
             }
-            return Step::Done(());
+            return Poll::Done(());
         }
-        if let Some(Reply::Threw(thrown)) = cx.reply() {
-            return Step::Fail(thrown);
+        if threw {
+            return Poll::Fail;
         }
         loop {
             if let Some(line) = self.logs.pop_front() {
-                if cx.has(LOG) {
-                    return Step::Call(Call {
-                        hook: LOG,
-                        args: vec![json!(line)],
-                    });
+                if host.has(LOG) {
+                    return Poll::Log(line);
                 }
                 continue;
             }
             if self.done {
-                return Step::Done(());
+                return Poll::Done(());
             }
             if std::mem::take(&mut self.waiting) {
                 self.pumped = false;
-                return Step::Wait;
+                return Poll::Wait;
             }
-            if !self.pumped && cx.has(SUSTAIN) {
+            if !self.pumped && host.has(SUSTAIN) {
                 self.pumped = true;
-                return Step::Call(Call {
-                    hook: SUSTAIN,
-                    args: Vec::new(),
-                });
+                return Poll::Sustain;
             }
-            if self.advance(cx) {
+            if self.advance(host) {
                 self.done = true;
             } else if self.logs.is_empty() {
                 self.pumped = false;
-                return Step::Wait;
+                return Poll::Wait;
             } else {
                 self.waiting = true;
             }
         }
     }
-}
 
-impl ReturnToAnchor {
     /// `true` once the frozen `execute` returned.
-    fn advance(&mut self, cx: &mut Cx<'_>) -> bool {
+    fn advance(&mut self, host: &mut dyn Host) -> bool {
         match std::mem::replace(&mut self.leg, Leg::Start) {
             Leg::Start => {
                 let far = here().is_some_and(|me| {
@@ -201,7 +172,7 @@ impl ReturnToAnchor {
                         && distance_to(self.anchor, me) > self.long_range_tiles
                 });
                 if !far {
-                    return self.approach(cx);
+                    return self.approach(host);
                 }
                 let long = Resilient::new(
                     self.anchor,
@@ -210,16 +181,16 @@ impl ReturnToAnchor {
                     None,
                     false,
                 );
-                match long.start(cx) {
+                match long.start(host) {
                     Ok(long) => {
                         self.leg = Leg::Long(long);
                         false
                     }
-                    Err(_) => self.after_long(cx),
+                    Err(_) => self.after_long(host),
                 }
             }
             Leg::Long(mut long) => {
-                let out = long.step(cx);
+                let out = long.step(host);
                 while let Some(line) = long.pop_log() {
                     self.logs.push_back(format!("  {line}"));
                 }
@@ -227,10 +198,10 @@ impl ReturnToAnchor {
                     self.leg = Leg::Long(long);
                     return false;
                 }
-                self.after_long(cx)
+                self.after_long(host)
             }
             Leg::Opening(mut opening) => {
-                let out = opening.advance(cx);
+                let out = opening.advance(host);
                 while let Some(line) = opening.pop_log() {
                     self.logs.push_back(line);
                 }
@@ -243,13 +214,13 @@ impl ReturnToAnchor {
             Leg::WalkTo(walk) => {
                 // Frozen `followPath` yields to a pending event
                 // (`WalkExecutor.ts:845–847, 360–363`).
-                if interrupted(cx) {
-                    walk.abort(cx);
+                if interrupted(host) {
+                    walk.abort(host);
                     self.logs
                         .push_back("  walk interrupted — a random event is being handled".into());
                     return true;
                 }
-                if walk.step(cx).is_none() {
+                if walk.step(host).is_none() {
                     self.leg = Leg::WalkTo(walk);
                     return false;
                 }
@@ -260,19 +231,19 @@ impl ReturnToAnchor {
 
     /// Frozen `Anchor.ts:116–119`: the long leg that landed in the disk ends
     /// the task; otherwise the local approach follows.
-    fn after_long(&mut self, cx: &mut Cx<'_>) -> bool {
-        if interrupted(cx) {
+    fn after_long(&mut self, host: &mut dyn Host) -> bool {
+        if interrupted(host) {
             return true;
         }
         if here().is_some_and(|me| distance_to(self.anchor, me) <= self.arrive_radius) {
             return true;
         }
-        self.approach(cx)
+        self.approach(host)
     }
 
     /// Frozen `Anchor.ts:121–125`.
-    fn approach(&mut self, cx: &mut Cx<'_>) -> bool {
-        if interrupted(cx) {
+    fn approach(&mut self, host: &mut dyn Host) -> bool {
+        if interrupted(host) {
             return true;
         }
         if !self.obstacles.is_empty() {
@@ -281,7 +252,7 @@ impl ReturnToAnchor {
                 self.arrive_radius,
                 std::mem::take(&mut self.obstacles),
             ));
-            return self.advance(cx);
+            return self.advance(host);
         }
         match Walk::begin_compat_avoiding(
             self.anchor,
@@ -289,7 +260,7 @@ impl ReturnToAnchor {
             self.timeout_ms,
             false,
             WalkOptions::default(),
-            cx,
+            host,
         ) {
             Ok(walk) => {
                 self.leg = Leg::WalkTo(walk);

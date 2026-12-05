@@ -3,13 +3,13 @@
 //! a core's [`Tick`] onto a row's [`Step`].
 
 use crate::compat::modals::Close;
-use crate::compat::walk::Resilient;
 use crate::machine::{Begin, Call, Cx, Ended, Family, Reply, Step, Thrown};
 use crate::scene::observed::{self, ItemRow, QuestTab, Scene, SceneRow};
 use api::snapshot::WorldTile;
 use script::bank::ops::same_name;
 use script::interact::InteractReq;
 use script::task::{Children, Failure, Host, ResilientWalk, SceneView, Start, Tick};
+use script::travel::walk::Resilient;
 use serde_json::Value;
 use std::time::Instant;
 

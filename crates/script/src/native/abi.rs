@@ -415,7 +415,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Awaited,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$TS/api/combat/hunting/combat.ts:717; $JS/compat/hunt.rs:325-327; $JS/compat/walk.rs:1612-1619; $JS/compat/boat_fare.rs:1441-1448; $JS/compat/anchor_return.rs:175-180; $JS/compat/reach.rs:287-293; $JS/compat/reach_entity.rs:860-867,1512-1518",
+        "$TS/api/combat/hunting/combat.ts:717; $JS/compat/hunt.rs:325-327; $S/travel/walk.rs:1881-1883; $S/travel/boat_fare.rs:1980-1982; $S/travel/anchor_return.rs:151-153; $JS/compat/reach.rs:287-293; $JS/compat/reach_entity.rs:860-867,1512-1518",
     ),
     hook(
         &["bank_nearest", "periodic_bank"],
@@ -642,7 +642,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/walk.rs:1533-1536,1810-1812; $JS/compat/boat_fare.rs:1352-1357; $JS/compat/anchor_return.rs:101-104",
+        "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216",
     ),
     hook(
         &["bank_nearest"],

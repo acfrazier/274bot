@@ -85,6 +85,10 @@ pub mod survival;
 /// Surface-neutral task cores that surface step-machine hosts drive.
 pub mod task;
 pub mod trade_screen;
+/// Surface-neutral walk and travel gameplay: the `walkResilient` ladder,
+/// `walkOpening`, `DirectNavigator`, `Traversal.walkTo` with the boat-fare
+/// recovery, the tool-vendor walk and return-to-anchor (fence F09).
+pub mod travel;
 pub mod watchdog;
 pub mod work_admission;
 

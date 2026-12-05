@@ -13,8 +13,8 @@ use api::game_data::SelectedGameData;
 use api::line_of_sight::CollisionQuery;
 use script::combat::tables::CombatTables;
 use script::hunt::scene::{
-    ChatLineRef, ItemRef, LocRef, NpcRef, Pages, Projectile, Scene as HuntScene, Skill, Skills,
-    Surface, Tile, Varp,
+    CarryRef, ChatLineRef, DoorCrossingRef, ItemRef, LocRef, NpcRef, Pages, Projectile,
+    Scene as HuntScene, Skill, Skills, Surface, Tile, Varp,
 };
 use script::native::ActionError;
 use serde_json::Value;
@@ -86,6 +86,9 @@ fn loc_ref(row: &SceneRow) -> LocRef<'_> {
         z: row.z,
         level: row.level,
         distance: row.distance,
+        actions: row.actions.as_ref(),
+        shape: row.shape,
+        angle: row.angle,
     }
 }
 
@@ -190,6 +193,18 @@ impl Pages for ObservedPages<'_> {
         self.0.collision().cloned()
     }
 
+    fn door_crossing(&self) -> Option<DoorCrossingRef<'_>> {
+        self.0.door_crossing().map(|row| DoorCrossingRef {
+            request_id: row.request_id,
+            tile: Tile::from(row.tile),
+            name: &row.name,
+            open_sent: row.open_sent,
+            opened: row.opened,
+            stepped: row.stepped,
+            crossed: row.crossed,
+        })
+    }
+
     fn has_npcs(&self) -> bool {
         self.0.npcs().is_some()
     }
@@ -204,6 +219,10 @@ impl Pages for ObservedPages<'_> {
 
     fn has_inv(&self) -> bool {
         self.0.inv().is_some()
+    }
+
+    fn has_walk_missing_carry(&self) -> bool {
+        self.0.walk_missing_carry().is_some()
     }
 
     fn for_each_npc(&self, f: &mut dyn FnMut(NpcRef<'_>) -> ControlFlow<()>) {
@@ -333,6 +352,22 @@ impl Pages for ObservedPages<'_> {
             if f(Projectile {
                 spotanim: row.spotanim,
                 target_player_index: row.target_player_index,
+            })
+            .is_break()
+            {
+                break;
+            }
+        }
+    }
+
+    fn for_each_walk_missing_carry(&self, f: &mut dyn FnMut(CarryRef) -> ControlFlow<()>) {
+        let Some(rows) = self.0.walk_missing_carry() else {
+            return;
+        };
+        for row in rows {
+            if f(CarryRef {
+                id: row.id,
+                count: row.count,
             })
             .is_break()
             {

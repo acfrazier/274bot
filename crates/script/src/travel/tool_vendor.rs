@@ -1,27 +1,22 @@
-//! Frozen `walkToToolVendor` (`api/acquisition/ToolAcquire.ts:631-709`) as the `tool-vendor-walk` machine family.
+//! Frozen `walkToToolVendor` (`api/acquisition/ToolAcquire.ts:631-709`): the `tool-vendor-walk` family's core.
 //!
 //! The walk to a tool shopkeeper is up to three `Traversal.walkResilient` legs and, for the underground Nurmof
-//! (stand `z > 9000`), the surface trapdoor hop between the first two. Every leg is the `walk-resilient` family
-//! itself ([`WalkResilient`], begun and stepped as a child), so its ladder, outcomes, `log` and `sustain` calls
-//! are the ones `Traversal.walkResilient` has; this family adds only the decisions `walkToToolVendor` makes
+//! (stand `z > 9000`), the surface trapdoor hop between the first two. Every leg is the `walk-resilient` core
+//! itself ([`WalkResilient`], begun and stepped as a leg), so its ladder, outcomes, `log` and `sustain` calls
+//! are the ones `Traversal.walkResilient` has; this core adds only the decisions `walkToToolVendor` makes
 //! between legs and the trapdoor click, which is the native loc op `Loc.interact` sends (as `climb-ladder` and
 //! `walk-hops` send it). JavaScript passes the vendor and the caller's `log` and `sustain`.
 
-use crate::compat::reach_entity::find_loc;
-use crate::compat::walk::{
-    here, set_last_outcome, WalkExecutorOutcome, WalkResilient, WalkResilientArgs,
-};
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step, Thrown};
-use crate::scene::observed::{self, SceneRow};
+use super::hook::LOG;
+use super::walk::{here, set_last_outcome, WalkExecutorOutcome, WalkResilient};
+use super::{Host, Poll, TileArg};
+use crate::hunt::scene::{with_scene, LocRef};
+use crate::interact::InteractReq;
 use api::snapshot::WorldTile;
-use script::interact::InteractReq;
 use serde::Deserialize;
-use serde_json::json;
 use std::collections::VecDeque;
-use std::fmt;
-
-/// The `log` hook; the walk legs call the same index (`CALLBACKS` is `WalkResilient`'s own list).
-const LOG: usize = 0;
+use std::ops::ControlFlow;
+use std::rc::Rc;
 
 /// `z` from which a tile is underground (`ToolAcquire.ts:639,656,667,689,701`).
 const UNDERGROUND_Z: i32 = 9000;
@@ -41,28 +36,13 @@ const HOP_TRIES: u8 = 2;
 /// `delayUntilTicks(entered, 17)` after each click (`ToolAcquire.ts:693`).
 const ENTER_TICKS: u32 = 17;
 
-#[derive(Clone, Copy, Deserialize)]
-struct Tile {
-    x: i32,
-    z: i32,
-    #[serde(default)]
-    level: i32,
-}
-
-/// `Tile.toString()`: `(x, z, level)`.
-impl fmt::Display for Tile {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "({}, {}, {})", self.x, self.z, self.level)
-    }
-}
-
 /// The fields of a `ToolVendor` `walkToToolVendor` reads.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VendorArgs {
-    stand: Tile,
+    stand: TileArg,
     #[serde(default)]
-    hop_from: Option<Tile>,
+    hop_from: Option<TileArg>,
     #[serde(default)]
     hop_loc: Option<String>,
     #[serde(default)]
@@ -70,40 +50,63 @@ struct VendorArgs {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ToolVendorWalkArgs {
+pub struct ToolVendorWalkArgs {
     vendor: VendorArgs,
 }
 
 /// A whole surface hop: the frozen guard needs `hopFrom`, `hopLoc` and `hopAction` all truthy.
 struct Hop {
-    from: Tile,
+    from: TileArg,
     loc: String,
     action: String,
 }
 
 /// Frozen `needsToolVendorSurfaceHop` past its hop-fields guard (`ToolAcquire.ts:639-644`): an underground stand,
 /// the player above ground and more than [`HOP_DISTANCE`] tiles from it.
-fn needs_surface_hop(stand: Tile, here: WorldTile) -> bool {
+fn needs_surface_hop(stand: TileArg, here: WorldTile) -> bool {
     stand.z > UNDERGROUND_Z
         && here.z < UNDERGROUND_Z
         && here.x.abs_diff(stand.x).max(here.z.abs_diff(stand.z)) > HOP_DISTANCE
 }
 
-/// The ops a posted loc offers, without empty and `hidden` slots (the frozen `actions()`).
-fn present_ops(loc: &SceneRow) -> impl Iterator<Item = &str> {
-    loc.actions
-        .iter()
-        .map(|op| &**op)
-        .filter(|op| !op.is_empty() && *op != "hidden")
+/// The posted trapdoor the clicks use: the row's own copy, taken when found.
+struct Trap {
+    id: i32,
+    name: Option<String>,
+    x: i32,
+    z: i32,
+    level: i32,
+    actions: Vec<Rc<str>>,
+}
+
+impl Trap {
+    fn of(loc: &LocRef<'_>) -> Self {
+        Self {
+            id: loc.id,
+            name: loc.name.map(str::to_string),
+            x: loc.x,
+            z: loc.z,
+            level: loc.level,
+            actions: loc.actions.to_vec(),
+        }
+    }
+
+    /// The ops the loc offers, without empty and `hidden` slots (the frozen `actions()`).
+    fn present_ops(&self) -> impl Iterator<Item = &str> {
+        self.actions
+            .iter()
+            .map(|op| &**op)
+            .filter(|op| !op.is_empty() && *op != "hidden")
+    }
 }
 
 /// Frozen `trap.actions().includes(hopAction) ? hopAction : (trap.actions().find(a => /climb-down|enter|open/i
 /// .test(a)) ?? hopAction)` (`ToolAcquire.ts:683-686`).
-fn hop_op(trap: &SceneRow, hop_action: &str) -> String {
-    if present_ops(trap).any(|op| op == hop_action) {
+fn hop_op(trap: &Trap, hop_action: &str) -> String {
+    if trap.present_ops().any(|op| op == hop_action) {
         return hop_action.to_owned();
     }
-    present_ops(trap)
+    trap.present_ops()
         .find(|op| {
             let op = op.to_ascii_lowercase();
             ["climb-down", "enter", "open"]
@@ -116,61 +119,79 @@ fn hop_op(trap: &SceneRow, hop_action: &str) -> String {
 
 /// Frozen `findHop` (`ToolAcquire.ts:672-674`): the nearest loc named `hopLoc` offering `hopAction`, else the
 /// nearest named `hopLoc` (the action list can lag the scene).
-fn find_hop(hop: &Hop) -> Option<SceneRow> {
-    find_loc(&hop.loc, &hop.action, f64::MAX, None).or_else(|| {
-        let name = hop.loc.trim().to_lowercase();
-        observed::with(|scene| {
-            scene
-                .since_login()
-                .locs()?
+fn find_hop(hop: &Hop) -> Option<Trap> {
+    let name = hop.loc.trim().to_lowercase();
+    let op = hop.action.to_lowercase();
+    with_scene(|scene| {
+        let mut offering: Option<(i32, Trap)> = None;
+        let mut named: Option<(i32, Trap)> = None;
+        scene.since_login().for_each_loc(&mut |loc| {
+            if !loc
+                .name
+                .is_some_and(|have| have.trim().to_lowercase() == name)
+            {
+                return ControlFlow::Continue(());
+            }
+            let offers = loc
+                .actions
                 .iter()
-                .filter(|loc| {
-                    loc.name
-                        .as_deref()
-                        .is_some_and(|have| have.trim().to_lowercase() == name)
-                })
-                .min_by_key(|loc| loc.distance)
-                .cloned()
-        })
+                .any(|have| !have.is_empty() && &**have != "hidden" && have.to_lowercase() == op);
+            if offers
+                && offering
+                    .as_ref()
+                    .is_none_or(|(distance, _)| loc.distance < *distance)
+            {
+                offering = Some((loc.distance, Trap::of(&loc)));
+            }
+            if named
+                .as_ref()
+                .is_none_or(|(distance, _)| loc.distance < *distance)
+            {
+                named = Some((loc.distance, Trap::of(&loc)));
+            }
+            ControlFlow::Continue(())
+        });
+        offering.or(named).map(|(_, trap)| trap)
     })
 }
 
-/// One `Traversal.walkResilient` leg: a child `walk-resilient` row, or the answer it settled on at begin.
+/// One `Traversal.walkResilient` leg: a running `walk-resilient` core, or the answer it settled on at begin.
 enum Walk {
     Running(Box<WalkResilient>),
     Settled(bool),
 }
 
+/// A hook call a step hands the script.
+enum HookCall {
+    Log(String),
+    Sustain,
+}
+
 /// What driving a leg one step produced.
 enum Leg {
     Wait(Walk),
-    Call(Walk, Call),
+    Call(Walk, HookCall),
     Done(bool),
-    Fail(Thrown),
 }
 
 /// `walkResilient(dest, { radius, timeoutMs })`, begun the way `Traversal.walkResilient` starts the family.
-fn begin_walk(dest: Tile, radius: i32, timeout_ms: u64, cx: &mut Cx<'_>) -> Result<Walk, Thrown> {
-    let args: WalkResilientArgs = serde_json::from_value(json!({
-        "tile": { "x": dest.x, "z": dest.z, "level": dest.level },
-        "opts": { "radius": radius, "timeoutMs": timeout_ms },
-    }))
-    .map_err(|error| Thrown::not_implemented(format!("tool-vendor-walk: walk leg: {error}")))?;
-    match WalkResilient::begin(args, cx) {
-        Begin::Run(walk) => Ok(Walk::Running(Box::new(walk))),
-        Begin::Done(result) => Ok(Walk::Settled(result)),
-        Begin::Refuse(reason) => Err(Thrown::not_implemented(reason)),
+fn begin_walk(dest: TileArg, radius: i32, timeout_ms: u64, host: &mut dyn Host) -> Walk {
+    match WalkResilient::leg(dest.world(), radius, timeout_ms, host) {
+        Ok(walk) => Walk::Running(Box::new(walk)),
+        Err(result) => Walk::Settled(result),
     }
 }
 
-fn drive(walk: Walk, cx: &mut Cx<'_>) -> Leg {
+fn drive(walk: Walk, host: &mut dyn Host) -> Leg {
     match walk {
         Walk::Settled(result) => Leg::Done(result),
-        Walk::Running(mut running) => match Family::step(&mut *running, cx) {
-            Step::Wait => Leg::Wait(Walk::Running(running)),
-            Step::Call(call) => Leg::Call(Walk::Running(running), call),
-            Step::Done(result) => Leg::Done(result),
-            Step::Fail(thrown) => Leg::Fail(thrown),
+        // A leg never sees the reply the row's own step took.
+        Walk::Running(mut running) => match running.poll(host, false) {
+            Poll::Wait => Leg::Wait(Walk::Running(running)),
+            Poll::Log(line) => Leg::Call(Walk::Running(running), HookCall::Log(line)),
+            Poll::Sustain => Leg::Call(Walk::Running(running), HookCall::Sustain),
+            Poll::Done(result) => Leg::Done(result),
+            Poll::Fail => unreachable!("a walk leg is polled without a reply"),
         },
     }
 }
@@ -195,48 +216,35 @@ enum Transition {
     /// `phase` is set to the next thing to run this tick.
     Continue,
     Wait,
-    Fail(Thrown),
 }
 
 enum Advance {
     Wait,
-    Call(Call),
+    Call(HookCall),
     Done(bool),
-    Fail(Thrown),
 }
 
 /// One `walkToToolVendor(vendor, log)`.
-pub(crate) struct ToolVendorWalk {
-    stand: Tile,
+pub struct ToolVendorWalk {
+    stand: TileArg,
     hop: Option<Hop>,
     phase: Phase,
     /// The trapdoor the clicks use, as found (the frozen `trap`).
-    trap: Option<SceneRow>,
+    trap: Option<Trap>,
     /// The op the clicks use (the frozen `op`).
     op: String,
     /// The click in progress (the frozen `tryHop`).
     try_hop: u8,
     logs: VecDeque<String>,
     /// A call the next step makes once the queued logs were written.
-    call: Option<Call>,
+    call: Option<HookCall>,
     result: Option<bool>,
     /// This tick's advance ended waiting (logs were written after).
     waiting: bool,
 }
 
-impl Family for ToolVendorWalk {
-    const NAME: &'static str = "tool-vendor-walk";
-    /// The walk legs call these hooks by their own indices: [`WalkResilient`]'s `log` and `sustain`.
-    const CALLBACKS: &'static [&'static str] = &["log", "sustain"];
-    /// Frozen `log(...)` is not awaited; `await Sustain.run()` is.
-    const SYNC_HOOKS: &'static [usize] = &[LOG];
-    /// The first walk goes out in the caller's turn.
-    const KICK_ON_START: bool = true;
-    const WALKING_OPERATION: bool = true;
-    type Args = ToolVendorWalkArgs;
-    type Output = bool;
-
-    fn begin(args: ToolVendorWalkArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
+impl ToolVendorWalk {
+    pub fn begin(args: ToolVendorWalkArgs) -> Self {
         let vendor = args.vendor;
         let hop = match (vendor.hop_from, vendor.hop_loc, vendor.hop_action) {
             (Some(from), Some(loc), Some(action)) if !loc.is_empty() && !action.is_empty() => {
@@ -244,7 +252,7 @@ impl Family for ToolVendorWalk {
             }
             _ => None,
         };
-        Begin::Run(Self {
+        Self {
             stand: vendor.stand,
             hop,
             phase: Phase::Start,
@@ -255,91 +263,87 @@ impl Family for ToolVendorWalk {
             call: None,
             result: None,
             waiting: false,
-        })
+        }
     }
 
     /// A superseded or ended row stops the walk leg it armed.
-    fn release(&self) -> Option<InteractReq> {
+    pub fn release(&self) -> Option<InteractReq> {
         match &self.phase {
             Phase::HopWalk(Walk::Running(walk))
             | Phase::CloseIn(Walk::Running(walk))
-            | Phase::Stand(Walk::Running(walk)) => Family::release(&**walk),
+            | Phase::Stand(Walk::Running(walk)) => walk.release(),
             _ => None,
         }
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
-        if cx.user_move_intent_interrupted() {
+    /// One family step; `threw` is whether the hook this row last called
+    /// rejected.
+    pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<bool> {
+        if host.user_move_intent_interrupted() {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
             if let Some(stop) = self.release() {
-                cx.emit(stop);
+                host.emit(stop);
             }
-            return Step::Done(false);
+            return Poll::Done(false);
         }
-        if let Some(Reply::Threw(thrown)) = cx.reply() {
+        if threw {
             set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Step::Fail(thrown);
+            return Poll::Fail;
         }
         loop {
             if let Some(line) = self.logs.pop_front() {
-                if cx.has(LOG) {
-                    return Step::Call(Call {
-                        hook: LOG,
-                        args: vec![json!(line)],
-                    });
+                if host.has(LOG) {
+                    return Poll::Log(line);
                 }
                 continue;
             }
             if let Some(call) = self.call.take() {
-                return Step::Call(call);
+                return match call {
+                    HookCall::Log(line) => Poll::Log(line),
+                    HookCall::Sustain => Poll::Sustain,
+                };
             }
             if let Some(result) = self.result {
-                return Step::Done(result);
+                return Poll::Done(result);
             }
             if std::mem::take(&mut self.waiting) {
-                return Step::Wait;
+                return Poll::Wait;
             }
-            match self.advance(cx) {
+            match self.advance(host) {
                 Advance::Wait => self.waiting = true,
                 Advance::Call(call) => self.call = Some(call),
                 Advance::Done(result) => self.result = Some(result),
-                Advance::Fail(thrown) => return Step::Fail(thrown),
             }
         }
     }
-}
 
-impl ToolVendorWalk {
     /// Run decisions and legs until one needs a tick, asks for a hook call or the walk ends.
-    fn advance(&mut self, cx: &mut Cx<'_>) -> Advance {
+    fn advance(&mut self, host: &mut dyn Host) -> Advance {
         loop {
             let next = match std::mem::replace(&mut self.phase, Phase::Over) {
-                Phase::Start => self.start(cx),
-                Phase::HopWalk(walk) => match drive(walk, cx) {
+                Phase::Start => self.start(host),
+                Phase::HopWalk(walk) => match drive(walk, host) {
                     Leg::Wait(walk) => return self.keep(Phase::HopWalk(walk), Advance::Wait),
                     Leg::Call(walk, call) => {
                         return self.keep(Phase::HopWalk(walk), Advance::Call(call))
                     }
-                    Leg::Fail(thrown) => return Advance::Fail(thrown),
                     // `if (!(await walkResilient(hopFrom, ...))) return false;`
                     Leg::Done(false) => return Advance::Done(false),
-                    Leg::Done(true) => self.after_hop_walk(cx),
+                    Leg::Done(true) => self.after_hop_walk(host),
                 },
-                Phase::CloseIn(walk) => match drive(walk, cx) {
+                Phase::CloseIn(walk) => match drive(walk, host) {
                     Leg::Wait(walk) => return self.keep(Phase::CloseIn(walk), Advance::Wait),
                     Leg::Call(walk, call) => {
                         return self.keep(Phase::CloseIn(walk), Advance::Call(call))
                     }
-                    Leg::Fail(thrown) => return Advance::Fail(thrown),
-                    Leg::Done(_) => self.after_close_in(cx),
+                    Leg::Done(_) => self.after_close_in(host),
                 },
-                Phase::Entering { ticks_left } => self.entering(ticks_left, cx),
-                Phase::Stand(walk) => match drive(walk, cx) {
+                Phase::Entering { ticks_left } => self.entering(ticks_left, host),
+                Phase::Stand(walk) => match drive(walk, host) {
                     Leg::Wait(walk) => return self.keep(Phase::Stand(walk), Advance::Wait),
                     Leg::Call(walk, call) => {
                         return self.keep(Phase::Stand(walk), Advance::Call(call))
                     }
-                    Leg::Fail(thrown) => return Advance::Fail(thrown),
                     Leg::Done(result) => return Advance::Done(result),
                 },
                 Phase::Over => return Advance::Done(false),
@@ -347,7 +351,6 @@ impl ToolVendorWalk {
             match next {
                 Transition::Continue => {}
                 Transition::Wait => return Advance::Wait,
-                Transition::Fail(thrown) => return Advance::Fail(thrown),
             }
         }
     }
@@ -361,30 +364,25 @@ impl ToolVendorWalk {
     fn go(
         &mut self,
         wrap: fn(Walk) -> Phase,
-        dest: Tile,
+        dest: TileArg,
         radius: i32,
         timeout_ms: u64,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
     ) -> Transition {
-        match begin_walk(dest, radius, timeout_ms, cx) {
-            Ok(walk) => {
-                self.phase = wrap(walk);
-                Transition::Continue
-            }
-            Err(thrown) => Transition::Fail(thrown),
-        }
+        self.phase = wrap(begin_walk(dest, radius, timeout_ms, host));
+        Transition::Continue
     }
 
-    fn walk_to_stand(&mut self, cx: &mut Cx<'_>) -> Transition {
-        self.go(Phase::Stand, self.stand, STAND_RADIUS, STAND_MS, cx)
+    fn walk_to_stand(&mut self, host: &mut dyn Host) -> Transition {
+        self.go(Phase::Stand, self.stand, STAND_RADIUS, STAND_MS, host)
     }
 
     /// The top of `walkToToolVendor`: underground already, the surface hop, or straight to the stand.
-    fn start(&mut self, cx: &mut Cx<'_>) -> Transition {
+    fn start(&mut self, host: &mut dyn Host) -> Transition {
         let here = here();
         // Already underground (Nurmof stand plane), skip the surface hop.
         if here.is_some_and(|here| self.stand.z > UNDERGROUND_Z && here.z > UNDERGROUND_Z) {
-            return self.walk_to_stand(cx);
+            return self.walk_to_stand(host);
         }
         let hop = self
             .hop
@@ -393,36 +391,36 @@ impl ToolVendorWalk {
             .filter(|(_, here)| needs_surface_hop(self.stand, *here))
             .map(|(hop, _)| (hop.from, hop.loc.clone()));
         let Some((from, loc)) = hop else {
-            return self.walk_to_stand(cx);
+            return self.walk_to_stand(host);
         };
         self.logs.push_back(format!("acquire: hop {loc} @ {from}"));
-        self.go(Phase::HopWalk, from, HOP_RADIUS, HOP_MS, cx)
+        self.go(Phase::HopWalk, from, HOP_RADIUS, HOP_MS, host)
     }
 
     /// The hop walk arrived: the trapdoor, or the stand when the walk already went underground.
-    fn after_hop_walk(&mut self, cx: &mut Cx<'_>) -> Transition {
+    fn after_hop_walk(&mut self, host: &mut dyn Host) -> Transition {
         // The walk may already have pathed underground; go straight to the stand.
         if here().is_some_and(|here| here.z > UNDERGROUND_Z) {
             self.logs.push_back(
                 "acquire: already underground after hop walk — skipping trapdoor".into(),
             );
-            return self.walk_to_stand(cx);
+            return self.walk_to_stand(host);
         }
         self.trap = self.hop.as_ref().and_then(find_hop);
         if self.trap.is_some() {
-            return self.begin_clicks(cx);
+            return self.begin_clicks(host);
         }
         // Close in one more step on the hop pin, then re-query.
         let Some(from) = self.hop.as_ref().map(|hop| hop.from) else {
-            return self.walk_to_stand(cx);
+            return self.walk_to_stand(host);
         };
-        self.go(Phase::CloseIn, from, CLOSE_IN_RADIUS, CLOSE_IN_MS, cx)
+        self.go(Phase::CloseIn, from, CLOSE_IN_RADIUS, CLOSE_IN_MS, host)
     }
 
-    fn after_close_in(&mut self, cx: &mut Cx<'_>) -> Transition {
+    fn after_close_in(&mut self, host: &mut dyn Host) -> Transition {
         self.trap = self.hop.as_ref().and_then(find_hop);
         if self.trap.is_some() {
-            return self.begin_clicks(cx);
+            return self.begin_clicks(host);
         }
         if let Some(hop) = &self.hop {
             self.logs.push_back(format!(
@@ -430,32 +428,34 @@ impl ToolVendorWalk {
                 hop.loc
             ));
         }
-        self.walk_to_stand(cx)
+        self.walk_to_stand(host)
     }
 
     /// The trapdoor is posted: pick the op once, then click.
-    fn begin_clicks(&mut self, cx: &mut Cx<'_>) -> Transition {
+    fn begin_clicks(&mut self, host: &mut dyn Host) -> Transition {
         let (Some(trap), Some(hop)) = (&self.trap, &self.hop) else {
-            return self.walk_to_stand(cx);
+            return self.walk_to_stand(host);
         };
         self.op = hop_op(trap, &hop.action);
         self.try_hop = 0;
-        self.click(cx)
+        self.click(host)
     }
 
     /// One pass of the `tryHop` loop: log, `await trap.interact(op)`, then the 17-tick entry wait.
-    fn click(&mut self, cx: &mut Cx<'_>) -> Transition {
+    fn click(&mut self, host: &mut dyn Host) -> Transition {
         let (Some(trap), Some(hop)) = (&self.trap, &self.hop) else {
-            return self.walk_to_stand(cx);
+            return self.walk_to_stand(host);
         };
         let retry = if self.try_hop > 0 { " (retry)" } else { "" };
         let name = trap.name.as_deref().unwrap_or(&hop.loc);
         self.logs
             .push_back(format!("acquire: {} {name}{retry}", self.op));
         // `Loc.interact(op)` sends nothing when the posted loc does not offer the op.
-        let offered = present_ops(trap).any(|have| have.to_lowercase() == self.op.to_lowercase());
+        let offered = trap
+            .present_ops()
+            .any(|have| have.to_lowercase() == self.op.to_lowercase());
         if offered {
-            cx.emit(InteractReq::Loc {
+            host.emit(InteractReq::Loc {
                 x: trap.x,
                 z: trap.z,
                 level: trap.level,
@@ -470,9 +470,9 @@ impl ToolVendorWalk {
     }
 
     /// One tick of `delayUntilTicks(() => Game.tile()?.z >= 9000, 17)`: a check each tick, the last on the 17th.
-    fn entering(&mut self, ticks_left: u32, cx: &mut Cx<'_>) -> Transition {
+    fn entering(&mut self, ticks_left: u32, host: &mut dyn Host) -> Transition {
         if here().is_some_and(|here| here.z >= UNDERGROUND_Z) {
-            return self.after_clicks(cx);
+            return self.after_clicks(host);
         }
         let ticks_left = ticks_left.saturating_sub(1);
         if ticks_left > 0 {
@@ -482,16 +482,16 @@ impl ToolVendorWalk {
         // Not entered: `trap = findHop() ?? trap`, then the next click, if any.
         self.try_hop += 1;
         if self.try_hop >= HOP_TRIES {
-            return self.after_clicks(cx);
+            return self.after_clicks(host);
         }
         if let Some(found) = self.hop.as_ref().and_then(find_hop) {
             self.trap = Some(found);
         }
-        self.click(cx)
+        self.click(host)
     }
 
     /// After the loop: say so when the player is still above ground, then walk to the stand.
-    fn after_clicks(&mut self, cx: &mut Cx<'_>) -> Transition {
+    fn after_clicks(&mut self, host: &mut dyn Host) -> Transition {
         if here().is_none_or(|here| here.z < UNDERGROUND_Z) {
             if let Some(hop) = &self.hop {
                 self.logs.push_back(format!(
@@ -500,6 +500,6 @@ impl ToolVendorWalk {
                 ));
             }
         }
-        self.walk_to_stand(cx)
+        self.walk_to_stand(host)
     }
 }

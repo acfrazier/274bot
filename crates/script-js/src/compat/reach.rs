@@ -13,7 +13,6 @@
 //! existing FlatBuffer walk, loc and npc verbs.
 
 use crate::compat::reach_entity::{NpcReach, NpcReachOpts, TalkExpect};
-use crate::compat::walk::Resilient;
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, Ops, Scene, Text};
 use crate::scene::walk_wait;
@@ -21,6 +20,7 @@ use crate::wire::Snapshot;
 use api::snapshot::WorldTile;
 use script::interact::InteractReq;
 use script::reach_rules::Target;
+use script::travel::walk::Resilient;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::Cell;

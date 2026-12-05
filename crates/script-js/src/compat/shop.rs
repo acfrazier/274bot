@@ -12,13 +12,13 @@
 //! before each batch (for sellAll, each click). A queued click is not
 //! a transfer: a batch is only counted once the posted container counts moved.
 
-use crate::compat::walk::{Resilient, HOP_ATTEMPTS};
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, ItemRow, Scene, Text};
 use api::WorldTile;
 use script::interact::InteractReq;
 use script::reach_rules::flood;
 use script::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
+use script::travel::walk::{Resilient, HOP_ATTEMPTS};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -65,8 +65,8 @@ fn trace(event: &str, tick: Option<u64>, detail: std::fmt::Arguments<'_>) {
 
 /// Bound of the nav walk to an unreachable keeper: the frozen
 /// `walkResilient` baked timeout and hop attempts the other approach walks
-/// use ([`crate::compat::walk::BAKED_TIMEOUT_MS`], [`crate::compat::walk::HOP_ATTEMPTS`]).
-const KEEPER_WALK_MS: u64 = crate::compat::walk::BAKED_TIMEOUT_MS;
+/// use ([`script::travel::walk::BAKED_TIMEOUT_MS`], [`script::travel::walk::HOP_ATTEMPTS`]).
+const KEEPER_WALK_MS: u64 = script::travel::walk::BAKED_TIMEOUT_MS;
 
 /// One posted container row (stock, shop player pack or backpack).
 #[derive(Debug, Clone, PartialEq, Eq)]
