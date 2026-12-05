@@ -52,6 +52,16 @@ struct HoldPhase {
     fresh: bool,
 }
 
+/// The bundled inputs of one Ent guard pass: the latch to advance, the
+/// snapshot and content data to read, and the two pass flags.
+pub(super) struct EntPass<'a> {
+    pub(super) latch: &'a mut Option<EntLatch>,
+    pub(super) snap: &'a GameSnapshot,
+    pub(super) game_data: Option<&'a SelectedGameData>,
+    pub(super) enabled: bool,
+    pub(super) fresh: bool,
+}
+
 /// The live Ent guard: the latched slot, the fresh ticks it has held and
 /// whether its stop step went out. It is host work, so it lives in the
 /// Guardian's active event; only the expired-slot exclusion ([`EntGuard`])
@@ -79,15 +89,14 @@ impl EntGuard {
     /// Retain the exact slot of `latch` until reversion or the 60-tick
     /// content bound; only fresh ticks send or retry. Returns whether the
     /// guard holds the slot this pass.
-    pub(super) fn tick<D: Driver>(
-        &mut self,
-        latch: &mut Option<EntLatch>,
-        driver: &mut D,
-        snap: &GameSnapshot,
-        game_data: Option<&SelectedGameData>,
-        enabled: bool,
-        fresh: bool,
-    ) -> bool {
+    pub(super) fn tick<D: Driver>(&mut self, pass: EntPass<'_>, driver: &mut D) -> bool {
+        let EntPass {
+            latch,
+            snap,
+            game_data,
+            enabled,
+            fresh,
+        } = pass;
         if self.expired_visible(snap, game_data) {
             *latch = None;
             return false;

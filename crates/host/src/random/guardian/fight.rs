@@ -5,6 +5,7 @@
 //! and answers with the escape solver it always had when the fight cannot go
 //! on. It never reads a script's mind: a result is a typed value with a token,
 //! and a result of another token changes nothing.
+use super::evade::{flee_step, EVADE_GIVE_UP_TICKS};
 use super::*;
 
 mod fold;
