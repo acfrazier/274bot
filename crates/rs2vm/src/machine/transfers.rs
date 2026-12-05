@@ -1,132 +1,23 @@
-use super::execute::{engine, known, pop, pop_text, unsupported, Exec, ExecResult};
+use super::execute::{engine, known, pop, unsupported, Exec, ExecResult};
 use super::*;
 use crate::world::{Tri, WorldError};
 
+mod varops;
+
 impl Exec<'_, '_> {
+    /// CoreOps.ts:25-106,288-296. No secondary player store is modelled.
     pub(super) fn var(&mut self, st: &mut State, name: &str, operand: i32) -> ExecResult<()> {
-        // CoreOps.ts:25-106,288-296. No secondary player store is modelled.
         if operand & 0x1_0000 != 0 {
             return Err(unsupported(st.at, "secondary var opcode").into());
         }
-        let id = operand as u16;
         match name {
-            "PUSH_VARP" => {
-                let value = self.var_read(st, VarpId(id))?;
-                match value {
-                    Stored::Int(v) => self.push(st, v)?,
-                    Stored::Str(t) => self.push_text(st, t)?,
-                }
-            }
-            "POP_VARP" => {
-                let varp = self
-                    .machine
-                    .program
-                    .packs
-                    .varps
-                    .get(&VarpId(id))
-                    .ok_or_else(|| engine(st.at, "invalid varp"))?;
-                if varp.protect && !st.protected {
-                    return Err(engine(st.at, "protected varp write without access").into());
-                }
-                let value = if varp.string {
-                    Stored::Str(pop_text(st)?)
-                } else {
-                    Stored::Int(pop(st)?)
-                };
-                let saved = self.clone_stored(&value, st.at)?;
-                self.store(st, VarpId(id), saved)?;
-                self.effect(
-                    st,
-                    Effect::VarWrite {
-                        varp: VarpId(id),
-                        bits: None,
-                        value,
-                    },
-                )?;
-            }
-            "PUSH_VARBIT" => {
-                let bit = self
-                    .machine
-                    .program
-                    .packs
-                    .varbits
-                    .get(&id)
-                    .ok_or_else(|| engine(st.at, "invalid varbit"))?;
-                let (base, lo, hi) = (bit.base, bit.lo, bit.hi);
-                let Stored::Int(value) = self.var_read(st, base)? else {
-                    return Err(engine(st.at, "varbit has string backing varp").into());
-                };
-                let value = self.bits(st, value, lo, hi)?;
-                self.push(st, value)?;
-            }
-            "POP_VARBIT" => {
-                let bit = self
-                    .machine
-                    .program
-                    .packs
-                    .varbits
-                    .get(&id)
-                    .ok_or_else(|| engine(st.at, "invalid varbit"))?;
-                let (base, lo, hi) = (bit.base, bit.lo, bit.hi);
-                let varp = self
-                    .machine
-                    .program
-                    .packs
-                    .varps
-                    .get(&base)
-                    .ok_or_else(|| engine(st.at, "varbit backing varp missing"))?;
-                if varp.protect && !st.protected {
-                    return Err(engine(st.at, "protected varbit write without access").into());
-                }
-                let mut value = pop(st)?;
-                let mask = domains::mask(lo, hi);
-                if let Some(n) = known(st, &self.arena, value) {
-                    value = Value::Known(if n < 0 || n as u32 > mask { 0 } else { n });
-                }
-                let Stored::Int(old) = self.var_read(st, base)? else {
-                    return Err(engine(st.at, "varbit has string backing varp").into());
-                };
-                let next = self.with_bits(st, old, lo, hi, value)?;
-                let stored = Stored::Int(next);
-                self.store(st, base, stored.clone())?;
-                self.effect(
-                    st,
-                    Effect::VarWrite {
-                        varp: base,
-                        bits: Some((lo, hi)),
-                        value: stored,
-                    },
-                )?;
-            }
-            "PUSH_VARN" | "PUSH_VARS" => {
-                if name == "PUSH_VARN" && st.active_npc[0].is_none() {
-                    return Err(engine(st.at, "no active NPC for varn").into());
-                }
-                let table = if name == "PUSH_VARN" {
-                    &self.machine.program.packs.varns
-                } else {
-                    &self.machine.program.packs.varss
-                };
-                let string = table
-                    .get(&id)
-                    .copied()
-                    .ok_or_else(|| engine(st.at, "invalid live variable"))?;
-                if string {
-                    self.push_text(st, Text::Unknown(st.at))?;
-                } else {
-                    let v = self.observe(
-                        st,
-                        AtomKind::Live(if name == "PUSH_VARN" { "varn" } else { "vars" }),
-                        CondClass::Live,
-                        (i32::MIN, i32::MAX),
-                        true,
-                    )?;
-                    self.push(st, v)?;
-                }
-            }
-            _ => return Err(unsupported(st.at, "unsupported variable opcode").into()),
+            "PUSH_VARP" => self.var_push(st, operand as u16),
+            "POP_VARP" => self.var_pop(st, operand as u16),
+            "PUSH_VARBIT" => self.varbit_push(st, operand as u16),
+            "POP_VARBIT" => self.varbit_pop(st, operand as u16),
+            "PUSH_VARN" | "PUSH_VARS" => self.live_var_push(st, name, operand as u16),
+            _ => Err(unsupported(st.at, "unsupported variable opcode").into()),
         }
-        Ok(())
     }
     fn store(&mut self, st: &mut State, id: VarpId, value: Stored) -> ExecResult<()> {
         if let Some((_, v)) = st.vars.iter_mut().find(|(key, _)| *key == id) {
@@ -182,23 +73,19 @@ impl Exec<'_, '_> {
         let Value::Sym(of) = value else {
             return Ok(Value::Opaque(st.at));
         };
-        if let Some(Expr::WithBits {
-            of: old,
-            lo: l,
-            hi: h,
-            to,
-        }) = self.arena.expr(of)
-        {
-            if lo == *l && hi == *h {
-                return Ok(*to);
-            }
-            if hi < *l || lo > *h {
-                let old = *old;
-                return self.bits(st, Value::Sym(old), lo, hi);
-            }
-            return Ok(Value::Opaque(st.at));
+        match self.arena.expr(of) {
+            Some(Expr::WithBits {
+                to, lo: l, hi: h, ..
+            }) if lo == *l && hi == *h => Ok(*to),
+            Some(Expr::WithBits {
+                of: old,
+                lo: l,
+                hi: h,
+                ..
+            }) if hi < *l || lo > *h => self.bits(st, Value::Sym(*old), lo, hi),
+            Some(Expr::WithBits { .. }) => Ok(Value::Opaque(st.at)),
+            _ => Ok(self.expr(Expr::Bits { of, lo, hi }, st.at)?),
         }
-        Ok(self.expr(Expr::Bits { of, lo, hi }, st.at)?)
     }
     pub(super) fn with_bits(
         &mut self,
@@ -226,37 +113,15 @@ impl Exec<'_, '_> {
         };
         Ok(self.expr(Expr::WithBits { of, lo, hi, to }, st.at)?)
     }
+    /// PlayerOps.ts:359-380; Player.ts:2173-2182,2212-2221; ScriptIterators.ts:331-343,377-382.
+    /// Both delay rows use this transfer.
     pub(super) fn suspend(&mut self, st: &mut State, ticks: u32, possible: bool) -> ExecResult<()> {
-        // PlayerOps.ts:359-380; Player.ts:2173-2182,2212-2221;
-        // ScriptIterators.ts:331-343,377-382. Both delay rows use this transfer.
         if !st.protected {
             return Err(unsupported(st.at, "suspension without protected player access").into());
         }
-        st.ticks.min = st
-            .ticks
-            .min
-            .saturating_add(if possible { 0 } else { ticks });
-        st.ticks.max = st.ticks.max.saturating_add(ticks);
-        st.epoch = st.epoch.saturating_add(1);
-        st.suspended = if possible && st.suspended != Suspension::Yes {
-            Suspension::Maybe
-        } else {
-            Suspension::Yes
-        };
-        st.vars.retain(|(id, _)| {
-            self.machine
-                .program
-                .packs
-                .varps
-                .get(id)
-                .is_some_and(|v| v.protect)
-        });
-        if let Some(iter) = &mut st.loc_iter {
-            iter.age = age(iter.age, possible);
-        }
-        if let Some(iter) = &mut st.npc_iter {
-            iter.age = age(iter.age, possible);
-        }
+        delay_clock(st, ticks, possible);
+        st.vars.retain(|(id, _)| self.varp_kept(id));
+        age_iters(st, possible);
         self.overlay(st, |world, w, budget| {
             world.age_bounded(
                 w,
@@ -278,8 +143,8 @@ impl Exec<'_, '_> {
         )?;
         Ok(())
     }
+    /// Player.ts:760-813. Never execute cancelled script tails or ignore a callback.
     pub(super) fn close(&mut self, st: &mut State, clear_weak: bool) -> ExecResult<()> {
-        // Player.ts:760-813. Never execute cancelled script tails or ignore a callback.
         if clear_weak {
             self.effect(st, Effect::WeakQueueCleared)?;
         }
@@ -314,8 +179,8 @@ impl Exec<'_, '_> {
         }
         Ok(())
     }
+    /// Player.ts:2222-2229. An end close never clears the weak queue.
     pub(super) fn finish(&mut self, st: &mut State) -> ExecResult<()> {
-        // Player.ts:2222-2229. An end close never clears the weak queue.
         if st.modal.main.is_none() {
             match st.suspended {
                 Suspension::Yes => {
@@ -342,17 +207,7 @@ impl Exec<'_, '_> {
             };
         }
         let valid = match value {
-            Value::Sym(id) => match self.arena.expr(id) {
-                Some(Expr::CoordPlus { of, .. }) => {
-                    self.validate_coord(st, Value::Sym(*of)).is_ok()
-                }
-                Some(Expr::Atom(atom)) => self.arena.atom(*atom).is_some_and(|a| match &a.kind {
-                    AtomKind::Stand => true,
-                    AtomKind::Live(n) => *n == "npc_coord",
-                    _ => false,
-                }),
-                _ => false,
-            },
+            Value::Sym(id) => self.coord_proof_expr(st, id),
             Value::Opaque(site) => self.arena.near.contains(&site),
             _ => false,
         };
@@ -362,6 +217,17 @@ impl Exec<'_, '_> {
             Err(unsupported(st.at, "coordinate validation needs a proof"))
         }
     }
+    fn coord_proof_expr(&self, st: &State, id: ExprId) -> bool {
+        match self.arena.expr(id) {
+            Some(Expr::CoordPlus { of, .. }) => self.validate_coord(st, Value::Sym(*of)).is_ok(),
+            Some(Expr::Atom(atom)) => self.arena.atom(*atom).is_some_and(|a| match &a.kind {
+                AtomKind::Stand => true,
+                AtomKind::Live(n) => *n == "npc_coord",
+                _ => false,
+            }),
+            _ => false,
+        }
+    }
     pub(super) fn move_to(
         &mut self,
         st: &mut State,
@@ -369,87 +235,110 @@ impl Exec<'_, '_> {
         kind: MoveKind,
     ) -> ExecResult<super::execute::Step> {
         self.validate_coord(st, value)?;
-        let pos = if let Some(n) = known(st, &self.arena, value) {
-            PlayerPos::Tile(Coord(n))
-        } else {
-            match value {
-                Value::Sym(id) => match self.arena.expr(id) {
-                    Some(Expr::Atom(atom))
-                        if self
-                            .arena
-                            .atom(*atom)
-                            .is_some_and(|a| a.kind == AtomKind::Stand) =>
-                    {
-                        PlayerPos::Rel {
-                            dx: 0,
-                            dlevel: 0,
-                            dz: 0,
-                        }
-                    }
-                    Some(Expr::CoordPlus { of, dx, dlevel, dz })
-                        if self
-                            .arena
-                            .atom_of(Value::Sym(*of))
-                            .is_some_and(|a| a.kind == AtomKind::Stand) =>
-                    {
-                        PlayerPos::Rel {
-                            dx: *dx,
-                            dlevel: *dlevel,
-                            dz: *dz,
-                        }
-                    }
-                    _ => PlayerPos::Unknown(value),
-                },
-                Value::Opaque(site) => PlayerPos::Near(site),
-                _ => return Err(unsupported(st.at, "unknown move destination").into()),
-            }
-        };
+        let pos = self.move_pos(st, value)?;
         if let PlayerPos::Tile(to) = pos {
-            let allocation = self.machine.world.zone_alloc(to);
-            if allocation.on_members == Tri::Unknown {
-                return Err(unsupported(st.at, "destination zone allocation is unknown").into());
-            }
-            if allocation.on_members == Tri::No {
-                self.no_move(st, to)?;
-                return Ok(super::execute::Step::Next);
-            }
-            let stand_members = if let PlayerPos::Tile(stand) = st.player {
-                self.machine.world.zone_alloc(stand).on_free == Tri::No
-            } else {
-                false
-            };
-            if allocation.on_free != Tri::Yes && !stand_members {
-                let members = self.atom(Atom {
-                    kind: AtomKind::Members,
-                    epoch: 0,
-                    nth: 0,
-                    site: Site::default(),
-                    class: CondClass::Requirement,
-                    bounds: (0, 1),
-                })?;
-                let mut children = self.split(
-                    st,
-                    Pred::Cmp {
-                        lhs: members,
-                        op: CmpOp::Eq,
-                        rhs: Value::Known(1),
-                    },
-                )?;
-                for child in &mut children {
-                    if pop(child)? == Value::Known(1) {
-                        self.record_move(child, pos, kind)?;
-                    } else if allocation.on_free == Tri::No {
-                        self.no_move(child, to)?;
-                    } else {
-                        child.forced_end =
-                            Some(unsupported(st.at, "free-world zone allocation is unknown"));
-                    }
-                }
-                return Ok(super::execute::Step::Split(children));
-            }
+            return self.move_tile(st, to, pos, kind);
         }
         self.record_move(st, pos, kind)?;
         Ok(super::execute::Step::Next)
+    }
+    fn move_pos(&mut self, st: &State, value: Value) -> ExecResult<PlayerPos> {
+        if let Some(n) = known(st, &self.arena, value) {
+            return Ok(PlayerPos::Tile(Coord(n)));
+        }
+        Ok(match value {
+            Value::Sym(id) => match self.arena.expr(id) {
+                Some(Expr::Atom(atom))
+                    if self
+                        .arena
+                        .atom(*atom)
+                        .is_some_and(|a| a.kind == AtomKind::Stand) =>
+                {
+                    PlayerPos::Rel {
+                        dx: 0,
+                        dlevel: 0,
+                        dz: 0,
+                    }
+                }
+                Some(Expr::CoordPlus { of, dx, dlevel, dz })
+                    if self
+                        .arena
+                        .atom_of(Value::Sym(*of))
+                        .is_some_and(|a| a.kind == AtomKind::Stand) =>
+                {
+                    PlayerPos::Rel {
+                        dx: *dx,
+                        dlevel: *dlevel,
+                        dz: *dz,
+                    }
+                }
+                _ => PlayerPos::Unknown(value),
+            },
+            Value::Opaque(site) => PlayerPos::Near(site),
+            _ => return Err(unsupported(st.at, "unknown move destination").into()),
+        })
+    }
+    fn move_tile(
+        &mut self,
+        st: &mut State,
+        to: Coord,
+        pos: PlayerPos,
+        kind: MoveKind,
+    ) -> ExecResult<super::execute::Step> {
+        let allocation = self.machine.world.zone_alloc(to);
+        if allocation.on_members == Tri::Unknown {
+            return Err(unsupported(st.at, "destination zone allocation is unknown").into());
+        }
+        if allocation.on_members == Tri::No {
+            self.no_move(st, to)?;
+            return Ok(super::execute::Step::Next);
+        }
+        let stand_members = if let PlayerPos::Tile(stand) = st.player {
+            self.machine.world.zone_alloc(stand).on_free == Tri::No
+        } else {
+            false
+        };
+        if allocation.on_free != Tri::Yes && !stand_members {
+            return self.move_split(st, to, allocation.on_free, pos, kind);
+        }
+        self.record_move(st, pos, kind)?;
+        Ok(super::execute::Step::Next)
+    }
+    fn move_split(
+        &mut self,
+        st: &mut State,
+        to: Coord,
+        on_free: Tri,
+        pos: PlayerPos,
+        kind: MoveKind,
+    ) -> ExecResult<super::execute::Step> {
+        let members = self.atom(Atom {
+            kind: AtomKind::Members,
+            epoch: 0,
+            nth: 0,
+            site: Site::default(),
+            class: CondClass::Requirement,
+            bounds: (0, 1),
+        })?;
+        let mut children = self.split(
+            st,
+            Pred::Cmp {
+                lhs: members,
+                op: CmpOp::Eq,
+                rhs: Value::Known(1),
+            },
+        )?;
+        for child in &mut children {
+            if pop(child)? == Value::Known(1) {
+                self.record_move(child, pos, kind)?;
+            } else if on_free == Tri::No {
+                self.no_move(child, to)?;
+            } else {
+                child.forced_end =
+                    Some(unsupported(st.at, "free-world zone allocation is unknown"));
+            }
+        }
+        Ok(super::execute::Step::Split(children))
     }
     fn no_move(&mut self, st: &mut State, to: Coord) -> ExecResult<()> {
         self.effect(st, Effect::NoMove { to })?;
@@ -473,8 +362,37 @@ fn age(old: IterAge, possible: bool) -> IterAge {
         IterAge::MaybeStale
     }
 }
+fn delay_clock(st: &mut State, ticks: u32, possible: bool) {
+    st.ticks.min = st
+        .ticks
+        .min
+        .saturating_add(if possible { 0 } else { ticks });
+    st.ticks.max = st.ticks.max.saturating_add(ticks);
+    st.epoch = st.epoch.saturating_add(1);
+    st.suspended = if possible && st.suspended != Suspension::Yes {
+        Suspension::Maybe
+    } else {
+        Suspension::Yes
+    };
+}
+fn age_iters(st: &mut State, possible: bool) {
+    if let Some(iter) = &mut st.loc_iter {
+        iter.age = age(iter.age, possible);
+    }
+    if let Some(iter) = &mut st.npc_iter {
+        iter.age = age(iter.age, possible);
+    }
+}
 pub(super) fn world_end(site: Site, error: WorldError) -> End {
-    let reason = match error {
+    let reason = world_end_reason(&error);
+    if error.is_engine_fault() {
+        engine(site, reason)
+    } else {
+        unsupported(site, reason)
+    }
+}
+fn world_end_reason(error: &WorldError) -> &'static str {
+    match error {
         WorldError::InvalidCoordinate { .. } => "invalid location coordinate",
         WorldError::InvalidLocType { .. } => "invalid location type",
         WorldError::InvalidLocShape { .. } => "invalid location shape",
@@ -482,6 +400,11 @@ pub(super) fn world_end(site: Site, error: WorldError) -> End {
         WorldError::InvalidDuration { .. } => "invalid location duration",
         WorldError::InvalidTickRange { .. } => "invalid elapsed tick range",
         WorldError::InvalidZoneKey { .. } => "invalid world zone key",
+        _ => world_end_reason_rest(error),
+    }
+}
+fn world_end_reason_rest(error: &WorldError) -> &'static str {
+    match error {
         WorldError::InvalidWorldPlacement { .. } => "invalid world placement",
         WorldError::DuplicatePlacedId { .. } => "duplicate world placement",
         WorldError::InvalidWorldZoneList { .. } => "invalid world zone list",
@@ -489,14 +412,15 @@ pub(super) fn world_end(site: Site, error: WorldError) -> End {
         WorldError::UnknownZoneState { .. } => "unknown location zone state",
         WorldError::MissingPlacedObject { .. } => "missing placed location",
         WorldError::MissingCreatedObject { .. } => "missing created location",
+        _ => world_end_reason_tail(error),
+    }
+}
+fn world_end_reason_tail(error: &WorldError) -> &'static str {
+    match error {
         WorldError::ObjectNotInZone { .. } => "location is not in its zone",
         WorldError::CreatedIdExhausted => "created location ids exhausted",
         WorldError::ListStampExhausted { .. } => "location list stamp exhausted",
         WorldError::ByteLimit { .. } => "entry byte limit",
-    };
-    if error.is_engine_fault() {
-        engine(site, reason)
-    } else {
-        unsupported(site, reason)
+        _ => unreachable!(),
     }
 }
