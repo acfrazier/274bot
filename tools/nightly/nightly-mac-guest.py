@@ -783,7 +783,14 @@ def guest_engine_slot_mapping(raw: str) -> Tuple[str, str, int]:
                 f"NIGHTLY_MAC_ENGINE_SLOTS entry {token!r} port out of range"
             )
         guest_http = host_http + 1000 if host_http < 1024 else host_http
-        if guest_http in (1080, 1180) or guest_http in seen_guest_ports or game_port in seen_guest_ports:
+        reserved = (1080, 1180, 44594, 44694)
+        if (
+            game_port == guest_http
+            or game_port in reserved
+            or guest_http in reserved
+            or guest_http in seen_guest_ports
+            or game_port in seen_guest_ports
+        ):
             raise NightlyError(
                 f"NIGHTLY_MAC_ENGINE_SLOTS entry {token!r} collides with another guest port"
             )
@@ -912,6 +919,7 @@ class Settings:
             raise NightlyError(f"NIGHTLY_MAC_MIN_FREE_GIB cannot be below {MIN_FREE_GIB}")
         self.min_free_bytes = self.min_free_gib * GIB
         self.lock_dir = self.root / ".mac-nightly.lock"
+
     @classmethod
     def from_environment(cls, env: Dict[str, str]) -> "Settings":
         return cls(env)
@@ -2061,6 +2069,7 @@ class NightlyOrchestrator:
                 str(self.settings.parallel or self.settings.engine_slot_count or 4)
                 if main else "1"
             ),
+            "NIGHTLY_TARGET_CAP_GB": "32",
             "NIGHTLY_MIN_FREE_GB": "35",
             "NIGHTLY_JOB": job,
             "NIGHTLY_STEPS": ",".join(step_list),

@@ -2223,6 +2223,7 @@ def engine_check() -> tuple[bool, str]:
         return False, detail
     return True, f"{ENGINE_LABEL} at {detail}, /crc sha256 {digest[:16]}"
 
+
 def remote_engine_failure(detail: str) -> str:
     """Keep an answered HTTP identity mismatch separate from an unreachable engine."""
     if detail.startswith("identity mismatch:"):
@@ -2535,6 +2536,7 @@ def tui_cmd(binary: Path, cell: str, gate: str | None = None,
            "--catalog", str(CATALOG), "--live", f"script_{cell}"]
     return cmd + [gate] if gate else cmd
 
+
 def run_tui(cmd: list[str], env: dict, cwd: Path, stderr_path: Path, cap_s: float
             ) -> tuple[int, bool, str, bool]:
     """Run tui-play on a pseudo-terminal and keep stderr apart.
@@ -2654,6 +2656,7 @@ def panel_cmd(binary: Path, cell: str, game_port: int | None = None,
             *engine_flags(game_port, http_port=http_port, host=engine_host),
             "--engine", str(ENGINE_RUN / "engine"),
             "--catalog", str(CATALOG), "--live", f"script_{cell}"]
+
 
 def run_panel(cmd: list[str], env: dict, cwd: Path, stdout_path: Path, stderr_path: Path,
               cap_s: float) -> tuple[int, bool, bool]:

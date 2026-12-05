@@ -2068,6 +2068,10 @@ class MacEngineSlotMappingTests(unittest.TestCase):
             nightly.guest_engine_slot_mapping("43596:80")  # collides with 1080
         with self.assertRaises(nightly.NightlyError):
             nightly.guest_engine_slot_mapping("43596:82,43596:83")  # duplicate game port
+        with self.assertRaises(nightly.NightlyError):
+            nightly.guest_engine_slot_mapping("2000:2000")  # game == http
+        with self.assertRaises(nightly.NightlyError):
+            nightly.guest_engine_slot_mapping("1080:82")  # collides with reserved 1080
 
 
 if __name__ == "__main__":
