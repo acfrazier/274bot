@@ -2053,5 +2053,22 @@ class TartSupervisorIncrementalLogTests(unittest.TestCase):
             )
         self.assertEqual(output.getvalue().count("nightly start:"), 1)
 
+class MacEngineSlotMappingTests(unittest.TestCase):
+    def test_privileged_http_ports_map_above_1024_for_guest_reverse_forwards(self):
+        guest_slots, forwards, count = nightly.guest_engine_slot_mapping(
+            "43596:82,43597:83,43620:2086"
+        )
+        self.assertEqual(count, 3)
+        self.assertEqual(guest_slots, "43596:1082,43597:1083,43620:2086")
+        self.assertEqual(
+            forwards,
+            "43596:43596,1082:82,43597:43597,1083:83,43620:43620,2086:2086",
+        )
+        with self.assertRaises(nightly.NightlyError):
+            nightly.guest_engine_slot_mapping("43596:80")  # collides with 1080
+        with self.assertRaises(nightly.NightlyError):
+            nightly.guest_engine_slot_mapping("43596:82,43596:83")  # duplicate game port
+
+
 if __name__ == "__main__":
     unittest.main()

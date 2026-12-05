@@ -4366,5 +4366,92 @@ class CellSchedulingTests(unittest.TestCase):
             self.assertTrue(all("cutoff" in row.reason for row in rows if row.cell != "long"))
 
 
+class EngineSlotPoolTests(unittest.TestCase):
+    def test_parse_engine_slots_accepts_pairs_and_hosts_and_rejects_bad_input(self):
+        self.assertEqual(
+            rn.parse_engine_slots("43596:82, 127.0.0.2:43597:83", "127.0.0.1"),
+            [("127.0.0.1", 43596, 82), ("127.0.0.2", 43597, 83)],
+        )
+        self.assertEqual(rn.parse_engine_slots("   "), [])
+        for bad in ("43596:82,43596:82", "43596", "43596:0", "43596:abc", "43596:82,"):
+            with self.assertRaises(ValueError, msg=bad):
+                rn.parse_engine_slots(bad)
+
+    def test_engine_flags_distinguishes_dedicated_slot_from_latency_proxy(self):
+        with mock.patch.object(rn, "ENGINE_HOST", "127.0.0.1"), \
+                mock.patch.object(rn, "GAME_PORT", 44594), \
+                mock.patch.object(rn, "HTTP_PORT", 1080):
+            self.assertEqual(
+                rn.engine_flags(43596, http_port=82, host="127.0.0.1"),
+                ["--host", "127.0.0.1", "--port", "43596", "--asset-host", "127.0.0.1", "--http-port", "82"],
+            )
+            self.assertEqual(
+                rn.engine_flags(49999),
+                ["--host", "127.0.0.1", "--port", "49999", "--asset-host", "127.0.0.1", "--http-port", "1080"],
+            )
+
+    def test_engine_check_verifies_every_configured_slot_and_fails_closed(self):
+        slots = [("127.0.0.1", 43596, 82), ("127.0.0.1", 43597, 83)]
+        with mock.patch.object(rn, "ENGINE_SLOTS", slots), \
+                mock.patch.object(rn, "ENGINE_LABEL", "Engine A"):
+            with mock.patch.object(
+                rn, "_check_engine_endpoint",
+                side_effect=[(True, "127.0.0.1:43596/82", "abcd" * 16), (True, "127.0.0.1:43597/83", "abcd" * 16)],
+            ):
+                ok, detail = rn.engine_check()
+            self.assertTrue(ok)
+            self.assertIn("2 slots", detail)
+            self.assertIn("127.0.0.1:43597/83", detail)
+
+            with mock.patch.object(
+                rn, "_check_engine_endpoint",
+                side_effect=[(True, "127.0.0.1:43596/82", "abcd" * 16), (False, "127.0.0.1:43597: refused", "")],
+            ):
+                ok, detail = rn.engine_check()
+            self.assertFalse(ok)
+            self.assertIn("43597", detail)
+
+    def test_run_cells_leases_exclusive_slots_and_caps_parallelism_to_slot_count(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            slots = [("127.0.0.1", 43596, 82), ("127.0.0.1", 43597, 83)]
+            lock = threading.Lock()
+            active_slots: set[tuple[str, int, int]] = set()
+            seen_slots: list[tuple[str, int, int]] = []
+            max_active = 0
+            base = rn.CellResult(
+                cell="", result="NOT_RUN", branch="dev", commit="abcdef123",
+                platform="macOS",
+            )
+
+            def run_cell(cell, *_args, **kwargs):
+                nonlocal max_active
+                slot = (kwargs["engine_host"], kwargs["game_port"], kwargs["http_port"])
+                with lock:
+                    self.assertNotIn(slot, active_slots, f"slot {slot} double-leased")
+                    active_slots.add(slot)
+                    seen_slots.append(slot)
+                    max_active = max(max_active, len(active_slots))
+                time.sleep(0.02)
+                with lock:
+                    active_slots.remove(slot)
+                return rn.CellResult(
+                    cell=cell, result="PASS", branch="dev", commit="abcdef123",
+                    platform="macOS", wall_s=0.1,
+                )
+
+            with mock.patch.object(rn, "cutoff_reached", return_value=False), \
+                    mock.patch.object(rn, "run_cell", side_effect=run_cell):
+                rows = rn.run_cells(
+                    "tui", root / "tui-play", ["a", "b", "c", "d"],
+                    root / "run", root / "work", base, 6, time.monotonic() + 60, "dev",
+                    engine_slots=slots,
+                )
+
+            self.assertEqual(len(rows), 4)
+            self.assertEqual(max_active, 2)
+            self.assertEqual(set(seen_slots), set(slots))
+
+
 if __name__ == "__main__":
     unittest.main()

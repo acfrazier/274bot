@@ -751,6 +751,50 @@ def pin_sources(source_url: str, branches: Sequence[str], input_root: Path) -> D
     return commits
 
 
+def guest_engine_slot_mapping(raw: str) -> Tuple[str, str, int]:
+    """Map host `game_port:http_port` engine slots to non-privileged guest reverse forwards.
+
+    Returns `(guest_slots_csv, extra_forwards_csv, slot_count)`. HTTP ports below
+    1024 are mapped to `http_port + 1000` inside the macOS guest so non-root sshd
+    can bind every reverse forward cleanly.
+    """
+    text = raw.strip()
+    if not text:
+        return "", "", 0
+    guest_slots: List[str] = []
+    forwards: List[str] = []
+    seen_guest_ports: set[int] = set()
+    for item in text.split(","):
+        token = item.strip()
+        parts = token.split(":")
+        if len(parts) != 2:
+            raise NightlyError(
+                f"NIGHTLY_MAC_ENGINE_SLOTS entry {token!r} must be game_port:http_port"
+            )
+        try:
+            game_port = int(parts[0].strip())
+            host_http = int(parts[1].strip())
+        except ValueError as error:
+            raise NightlyError(
+                f"NIGHTLY_MAC_ENGINE_SLOTS entry {token!r} has a non-integer port"
+            ) from error
+        if not (1024 <= game_port <= 65535 and 1 <= host_http <= 65535):
+            raise NightlyError(
+                f"NIGHTLY_MAC_ENGINE_SLOTS entry {token!r} port out of range"
+            )
+        guest_http = host_http + 1000 if host_http < 1024 else host_http
+        if guest_http in (1080, 1180) or guest_http in seen_guest_ports or game_port in seen_guest_ports:
+            raise NightlyError(
+                f"NIGHTLY_MAC_ENGINE_SLOTS entry {token!r} collides with another guest port"
+            )
+        seen_guest_ports.add(game_port)
+        seen_guest_ports.add(guest_http)
+        guest_slots.append(f"{game_port}:{guest_http}")
+        forwards.append(f"{game_port}:{game_port}")
+        forwards.append(f"{guest_http}:{host_http}")
+    return ",".join(guest_slots), ",".join(forwards), len(guest_slots)
+
+
 class Settings:
     REQUIRED = (
         "NIGHTLY_MAC_RUNNER", "NIGHTLY_MAC_ROOT", "NIGHTLY_MAC_RUNS",
@@ -840,6 +884,26 @@ class Settings:
             self.cells = self.cells.strip()
             if not self.cells:
                 raise NightlyError("NIGHTLY_MAC_CELLS cannot be empty")
+        self.engine_slots = (values.get("NIGHTLY_MAC_ENGINE_SLOTS") or "").strip()
+        self.guest_engine_slots, self.extra_forwards, self.engine_slot_count = (
+            guest_engine_slot_mapping(self.engine_slots) if self.engine_slots else ("", "", 0)
+        )
+        self.parallel: Optional[int] = None
+        if values.get("NIGHTLY_MAC_PARALLEL"):
+            try:
+                self.parallel = int(values["NIGHTLY_MAC_PARALLEL"])
+            except ValueError as error:
+                raise NightlyError("NIGHTLY_MAC_PARALLEL must be an integer") from error
+            if self.parallel < 1:
+                raise NightlyError("NIGHTLY_MAC_PARALLEL must be at least 1")
+        self.panel_parallel: Optional[int] = None
+        if values.get("NIGHTLY_MAC_PANEL_PARALLEL"):
+            try:
+                self.panel_parallel = int(values["NIGHTLY_MAC_PANEL_PARALLEL"])
+            except ValueError as error:
+                raise NightlyError("NIGHTLY_MAC_PANEL_PARALLEL must be an integer") from error
+            if self.panel_parallel < 1:
+                raise NightlyError("NIGHTLY_MAC_PANEL_PARALLEL must be at least 1")
         try:
             self.min_free_gib = int(values.get("NIGHTLY_MAC_MIN_FREE_GIB", str(MIN_FREE_GIB)))
         except ValueError as error:
@@ -848,7 +912,6 @@ class Settings:
             raise NightlyError(f"NIGHTLY_MAC_MIN_FREE_GIB cannot be below {MIN_FREE_GIB}")
         self.min_free_bytes = self.min_free_gib * GIB
         self.lock_dir = self.root / ".mac-nightly.lock"
-
     @classmethod
     def from_environment(cls, env: Dict[str, str]) -> "Settings":
         return cls(env)
@@ -936,18 +999,23 @@ class TartVM:
             f"{VM_MEMORY_MB // 1024} GiB RAM, {VM_DISK_GB} GB disk)")
         blocked_signals = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}
         old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, blocked_signals)
+        extra_forwards = getattr(self.settings, "extra_forwards", "")
+        popen_kwargs: Dict[str, Any] = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "start_new_session": True,
+            # Exec preserves the mask, so clear it for the helper and its children.
+            "preexec_fn": lambda: signal.pthread_sigmask(
+                signal.SIG_SETMASK, set()
+            ),
+        }
+        if extra_forwards:
+            start_env = os.environ.copy()
+            start_env["NIGHTLY_MAC_EXTRA_FORWARDS"] = extra_forwards
+            popen_kwargs["env"] = start_env
         try:
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=True,
-                # Exec preserves the mask, so clear it for the helper and its children.
-                preexec_fn=lambda: signal.pthread_sigmask(
-                    signal.SIG_SETMASK, set()
-                ),
-            )
+            process = subprocess.Popen(command, **popen_kwargs)
             self.start_process = process
         except BaseException:
             self.session_id = None
@@ -1988,9 +2056,11 @@ class NightlyOrchestrator:
             "NIGHTLY_ENGINE": "remote" if main else "local",
             "NIGHTLY_ENGINE_HOST": "127.0.0.1",
             "NIGHTLY_TZ": "America/New_York",
-            "NIGHTLY_PANEL_PARALLEL": "3" if main else "1",
-            "NIGHTLY_PARALLEL": "4" if main else "1",
-            "NIGHTLY_TARGET_CAP_GB": "32",
+            "NIGHTLY_PANEL_PARALLEL": str(self.settings.panel_parallel or 3) if main else "1",
+            "NIGHTLY_PARALLEL": (
+                str(self.settings.parallel or self.settings.engine_slot_count or 4)
+                if main else "1"
+            ),
             "NIGHTLY_MIN_FREE_GB": "35",
             "NIGHTLY_JOB": job,
             "NIGHTLY_STEPS": ",".join(step_list),
@@ -2007,6 +2077,10 @@ class NightlyOrchestrator:
             "NIGHTLY_PANEL_NAME_PREFIX": "nmp" if main else "nqp",
             "NIGHTLY_RUN_ID": self.run_id,
         }
+        if main and self.settings.engine_slots:
+            env["NIGHTLY_ENGINE_SLOTS"] = (
+                self.settings.engine_slots if host else self.settings.guest_engine_slots
+            )
         if self.cutoff_at is not None:
             env["NIGHTLY_CUTOFF_AT"] = self.cutoff_at.isoformat(timespec="seconds")
         if not host and self.previous_runs_root is not None:
