@@ -72,6 +72,10 @@ name = "upstream_tier1"
 
 [[test]]
 name = "crypto_stub"
+[[test]]
+name = "v8_builder_memory"
+harness = false
+required-features = ["test-hooks"]
 
 [[example]]
 name = "catalog_inventory"

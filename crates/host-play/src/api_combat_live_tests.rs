@@ -47,6 +47,9 @@ const CHICKEN_STANDS: [(i32, i32); 3] = [(3231, 3298), (3233, 3298), (3232, 3299
 #[cfg(feature = "luau")]
 const THICK_SKIN_VARP: i32 = 83;
 const SHRIMP_ID: i32 = 315;
+/// R289 content `pack/obj.pack:557` (airrune) and `:559` (mindrune).
+const AIR_RUNE_ID: i32 = 556;
+const MIND_RUNE_ID: i32 = 558;
 /// The whole cell, from login to verdict.
 #[cfg(feature = "luau")]
 const CELL_DEADLINE: Duration = Duration::from_secs(420);
@@ -95,6 +98,9 @@ struct Observed {
     hitpoints: i32,
     hitpoints_base: i32,
     shrimps: i32,
+    /// Carried Air and Mind runes, latest frame.
+    air_runes: i32,
+    mind_runes: i32,
     /// An NPC is in combat and targets this account.
     npc_on_us: bool,
     /// Varp 172. Zero is auto-retaliate on.
@@ -179,12 +185,17 @@ fn frame(
     state.local_animation = snapshot
         .local_player()
         .map_or(-1, |local| local.player.actor.animation);
-    state.shrimps = snapshot
-        .inventory()
-        .iter()
-        .filter(|item| item.def.id == SHRIMP_ID)
-        .map(|item| item.count)
-        .sum();
+    let carried = |id: i32| -> i32 {
+        snapshot
+            .inventory()
+            .iter()
+            .filter(|item| item.def.id == id)
+            .map(|item| item.count)
+            .sum()
+    };
+    state.shrimps = carried(SHRIMP_ID);
+    state.air_runes = carried(AIR_RUNE_ID);
+    state.mind_runes = carried(MIND_RUNE_ID);
     state.side_tabs = snapshot
         .side_tabs()
         .iter()
@@ -1189,11 +1200,16 @@ fn live_api_combat_ranged_unready_tutorial_aborts_with_readiness_reason() {
     );
 }
 
-/// Magic on its own: one manual spell from carried runes.
+/// Magic on its own: one manual spell from carried runes. No staff is worn,
+/// so the native machine resolves `CastMode::Manual` and sends every cast as
+/// `cast::target_request` (`UseWidgetOn` onto the cow). Each Wind Strike costs
+/// one Mind and one Air rune and gives base Magic XP on every cast, hit or
+/// splash (`magic_combat_spells.dbrow:1-9`), so the checks need no lucky roll.
 #[cfg(feature = "luau")]
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_api_combat_magic_casts_wind_strike_on_a_cow() {
+    const RUNES: i32 = 200;
     let mut cell = start_cell(
         "magic",
         274_279_215,
@@ -1201,22 +1217,39 @@ fn live_api_combat_magic_casts_wind_strike_on_a_cow() {
             "setstat magic 30".into(),
             "setstat defence 20".into(),
             "setstat hitpoints 20".into(),
-            "give airrune 200".into(),
-            "give mindrune 200".into(),
+            format!("give airrune {RUNES}"),
+            format!("give mindrune {RUNES}"),
         ],
         Vec::new(),
         |snapshot| {
+            let carried = |id: i32| -> i32 {
+                snapshot
+                    .inventory()
+                    .iter()
+                    .filter(|item| item.def.id == id)
+                    .map(|item| item.count)
+                    .sum()
+            };
             snapshot
                 .stats()
                 .iter()
                 .any(|stat| stat.index == 6 && stat.base >= 30)
-                && snapshot.inventory().len() >= 2
+                && carried(AIR_RUNE_ID) >= RUNES
+                && carried(MIND_RUNE_ID) >= RUNES
         },
     );
     let (outcome, phases, before, after) = cell.fight(&format!(
         "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, radius = 30, style = 'magic', spells = {{ 'wind_strike' }}, budgetTicks = 300 }}"
     ));
     let magic = xp(&after, 6) - xp(&before, 6);
+    let air_used = before.air_runes - after.air_runes;
+    let mind_used = before.mind_runes - after.mind_runes;
+    let casts = outcome["value"]["report"]["casts"].as_u64().unwrap_or(0);
+    let right_hand = before
+        .equipment
+        .iter()
+        .find(|(slot, _, _)| *slot == api::spell_requirements::RIGHT_HAND_SLOT)
+        .map(|(_, id, _)| *id);
     cell.receipt(
         "api-combat-magic-receipt.json",
         serde_json::json!({
@@ -1224,15 +1257,29 @@ fn live_api_combat_magic_casts_wind_strike_on_a_cow() {
             "account": cell.account,
             "outcome": outcome,
             "phases": phases,
+            "right_hand_before": right_hand,
             "xp_gained": { "magic": magic },
+            "runes": {
+                "air": { "before": before.air_runes, "after": after.air_runes, "used": air_used },
+                "mind": { "before": before.mind_runes, "after": after.mind_runes, "used": mind_used },
+            },
         }),
     );
-    assert_eq!(outcome["value"]["end"], "fought", "{outcome}");
-    assert!(
-        outcome["value"]["report"]["casts"].as_u64().unwrap_or(0) >= 1,
-        "{outcome}"
+    assert_eq!(
+        right_hand, None,
+        "a wielded right-hand item could select autocast; the cell proves the manual branch"
     );
+    assert_eq!(outcome["value"]["end"], "fought", "{outcome}");
+    assert!(casts >= 1, "{outcome}");
     assert!(magic > 0, "magic XP: {magic}");
+    assert!(
+        mind_used >= 1 && air_used == mind_used,
+        "each Wind Strike consumes one Air and one Mind rune: air {air_used}, mind {mind_used}"
+    );
+    assert!(
+        u64::try_from(mind_used).is_ok_and(|used| used <= casts),
+        "{mind_used} Mind runes consumed by {casts} manual casts: {outcome}"
+    );
 }
 
 /// Cow emergency line: danger 1 + 1. The old unknown-danger line for 40 HP is 20.

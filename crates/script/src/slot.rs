@@ -501,10 +501,13 @@ pub struct SlotScript {
     recovery_hints: Arc<RecoveryHintsCell>,
 }
 
-// Keep this layout check active in both production and test-hooks Linux builds;
+// Keep this layout check active in both production and test-hooks builds;
 // integration tests enable test-hooks through a dev-dependency.
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 const _: () = assert!(std::mem::size_of::<SlotScript>() <= 1624 + 64);
+// macOS aarch64 measured 1672 B (1688 B with test-hooks) on 2026-12-05.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const _: () = assert!(std::mem::size_of::<SlotScript>() <= 1672 + 64);
 
 /// Borrowed sources used to assemble one seat page for a lent surface wake.
 struct SlotPageSources<'a> {
