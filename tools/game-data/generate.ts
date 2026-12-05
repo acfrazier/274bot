@@ -53,6 +53,7 @@ const dropContentFiles = [
     'scripts/drop tables/scripts/moss_giant.rs2',
     'scripts/drop tables/scripts/fire_giant.rs2',
     'scripts/drop tables/scripts/green_dragon.rs2',
+    'scripts/drop tables/scripts/red_dragon.rs2',
     'scripts/drop tables/scripts/kalphite_queen.rs2',
     'scripts/drop tables/scripts/shared_droptables.rs2',
 ];
@@ -1443,6 +1444,7 @@ export function extractDropFacts(content: string, items: ObjType[], npcs: NpcTyp
         { alias: 'mossgiant', block: 'ai_queue3:mossgiant' },
         { alias: 'firegiant', block: 'ai_queue3:firegiant' },
         { alias: 'green_dragon', block: 'ai_queue3:green_dragon' },
+        { alias: 'red_dragon', block: 'ai_queue3:red_dragon' },
         { alias: 'kalphite_flyingqueen', block: 'ai_queue3:kalphite_flyingqueen', explicit: true },
     ];
     const blocks = parseDropBlocks(content, revision);

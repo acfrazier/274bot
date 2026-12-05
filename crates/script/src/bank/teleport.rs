@@ -62,6 +62,17 @@ pub const MAGIC_UNPOSTED: &str = "Skills.effective";
 
 /// `cast`'s callbacks: `log` is called, `sustain` awaited.
 pub const CAST_CALLBACKS: &[&str] = &["log", "sustain"];
+/// `executeTeleportHop`'s callback: `log` is called synchronously.
+pub const HOP_CALLBACKS: &[&str] = &["log"];
+/// Jewellery ids in upstream `teleportCatalog.ts:141-206`: refused until jewellery hops are native.
+const JEWELLERY_IDS: [&str; 6] = [
+    "dueling_arena",
+    "games_burthorpe",
+    "glory_edgeville",
+    "glory_karamja",
+    "glory_draynor",
+    "glory_alkharid",
+];
 const LOG: usize = 0;
 const SUSTAIN: usize = 1;
 
@@ -632,6 +643,178 @@ impl Cast {
                     return Ok(Tick::Done(true));
                 }
             }
+        }
+    }
+}
+
+// ---- hop (event/webwalk/teleportExecute.ts) ----
+
+#[derive(Clone, Copy, Deserialize)]
+struct HopTile {
+    x: i32,
+    z: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HopArgs {
+    #[serde(default)]
+    teleport_id: Option<String>,
+    #[serde(default)]
+    loc_name: Option<String>,
+    #[serde(default)]
+    to_tile: Option<HopTile>,
+    #[serde(default)]
+    to_level: Option<i32>,
+}
+
+enum HopPhase {
+    CastStart,
+    Cast,
+    Landing,
+    Settle { from: u64 },
+}
+
+enum HopKind {
+    Spell {
+        entry: &'static Entry,
+        before: Option<WorldTile>,
+        to_tile: Option<HopTile>,
+        to_level: Option<i32>,
+        phase: HopPhase,
+    },
+    Unknown {
+        label: String,
+    },
+}
+
+/// `executeTeleportHop(transport, log)` (`teleportExecute.ts:52-131`): native spell branch,
+/// honest refusal on jewellery ids, and upstream's unknown-id log/false return.
+pub struct Hop {
+    kind: HopKind,
+}
+
+impl Hop {
+    pub fn begin<H: Host>(args: HopArgs, host: &H) -> Start<Self, bool> {
+        let id = args.teleport_id.as_deref().unwrap_or("");
+        if let Some(entry) = CATALOG.iter().find(|entry| entry.id == id) {
+            return Start::Run(Self {
+                kind: HopKind::Spell {
+                    entry,
+                    before: host.observe(SceneView::here),
+                    to_tile: args.to_tile,
+                    to_level: args.to_level,
+                    phase: HopPhase::CastStart,
+                },
+            });
+        }
+        if JEWELLERY_IDS.contains(&id) {
+            return Start::Refuse("jewellery teleport hops are not implemented".into());
+        }
+        let label = if !id.is_empty() {
+            id.to_owned()
+        } else {
+            args.loc_name.unwrap_or_else(|| "undefined".to_owned())
+        };
+        Start::Run(Self {
+            kind: HopKind::Unknown { label },
+        })
+    }
+
+    fn near_landing<H: Host>(
+        host: &H,
+        before: Option<WorldTile>,
+        to_tile: Option<HopTile>,
+        to_level: Option<i32>,
+    ) -> bool {
+        let Some(tile) = host.observe(SceneView::here) else {
+            return false;
+        };
+        if let Some(dest) = to_tile {
+            let level_ok = to_level.is_none_or(|level| tile.level == level);
+            return level_ok && (tile.x - dest.x).abs().max((tile.z - dest.z).abs()) <= LAND_RADIUS;
+        }
+        before.is_some_and(|prev| tile != prev)
+    }
+
+    fn emit_log<H: Host>(host: &mut H, msg: String) -> Result<(), H::Halt> {
+        if host.has(LOG) {
+            host.ask(LOG, &[json!(msg)])?;
+        }
+        Ok(())
+    }
+
+    pub fn step<H: Host, T: TeleportChild<H>>(
+        &mut self,
+        host: &mut H,
+        teleport: &mut T,
+    ) -> Ticked<bool, H> {
+        if let Some(Err(thrown)) = host.reply() {
+            return Ok(Tick::thrown(thrown));
+        }
+        match &mut self.kind {
+            HopKind::Unknown { label } => {
+                Self::emit_log(host, format!("teleport hop {label}: unknown id — repath"))?;
+                Ok(Tick::Done(false))
+            }
+            HopKind::Spell {
+                entry,
+                before,
+                to_tile,
+                to_level,
+                phase,
+            } => match phase {
+                HopPhase::CastStart => {
+                    Self::emit_log(host, format!("casting {} teleport…", entry.name))?;
+                    match teleport.start(host, entry.name) {
+                        Start::Run(()) => {
+                            *phase = HopPhase::Cast;
+                            Ok(Tick::Wait)
+                        }
+                        Start::Done(_) => {
+                            Self::emit_log(host, format!("{} teleport cast failed", entry.name))?;
+                            Ok(Tick::Done(false))
+                        }
+                        Start::Refuse(reason) => Ok(Tick::not_implemented(format!(
+                            "not impl: Game.teleport: {reason}"
+                        ))),
+                    }
+                }
+                HopPhase::Cast => match teleport.step(host) {
+                    Tick::Done(true) => {
+                        host.arm(LAND_WAIT_MS);
+                        *phase = HopPhase::Landing;
+                        Ok(Tick::Wait)
+                    }
+                    Tick::Done(false) => {
+                        Self::emit_log(host, format!("{} teleport cast failed", entry.name))?;
+                        Ok(Tick::Done(false))
+                    }
+                    Tick::Wait => Ok(Tick::Wait),
+                    Tick::Call { hook, args } => Ok(Tick::Call { hook, args }),
+                    Tick::Fail(failure) => Ok(Tick::Fail(failure)),
+                },
+                HopPhase::Landing => {
+                    if Self::near_landing(host, *before, *to_tile, *to_level) {
+                        *phase = HopPhase::Settle {
+                            from: posted_tick(host),
+                        };
+                        return Ok(Tick::Wait);
+                    }
+                    if host.bound_reached() {
+                        Self::emit_log(host, format!("{} teleport did not land", entry.name))?;
+                        return Ok(Tick::Done(false));
+                    }
+                    Ok(Tick::Wait)
+                }
+                HopPhase::Settle { from } => {
+                    if posted_tick(host) < *from + SETTLE_TICKS {
+                        return Ok(Tick::Wait);
+                    }
+                    Self::emit_log(host, format!("{} teleport ok", entry.name))?;
+                    Ok(Tick::Done(true))
+                }
+            },
         }
     }
 }

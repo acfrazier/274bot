@@ -1,7 +1,3 @@
-// Hunting supply: a name map over the Rust hunt families (`crate::compat::hunt`)
-// and the hunting helpers (`crate::compat::hunt_catalog`). Rust owns the loops,
-// walks, ops, waits and the bank-trip policy; the flask plans are declared
-// data.
 import { runMachine, notImpl } from '../../../shim/_kernel.js';
 import { Sustain } from '../../sustain/Sustain.js';
 import { EnterLair, bankRoutine as huntBank, hooksOf, leaveLair, siteArgs } from './combat.js';
@@ -29,7 +25,6 @@ export function doseToDrink(count, doses = ANTIPOISON_DOSES) {
 export const escapeRunesFor = (teleportId) => logic('escapeRunesFor', teleportId);
 export const inCell = () => logic('inCell');
 
-// One EnterLair session per site key.
 const enters = new Map();
 function enterFor(h, site) {
     let enter = enters.get(site.key);
@@ -44,7 +39,6 @@ export async function enterLair(h, site) {
     return enterFor(h, site).execute();
 }
 
-// Frozen module-level `feePaidFor`, kept by Rust across ResetSession.
 export function feePrepaid(site) {
     return globalThis.__rs2b0t_hunt('feePrepaid', 'hunt-enter', String(site?.key ?? '')) === true;
 }
@@ -56,7 +50,6 @@ export async function acquireKey(h, site) {
     return out.kind === 'done' ? out.value : logic('keyState', site.keyItem?.id ?? null);
 }
 
-// Frozen `leaveCell` only opens the cell door from inside.
 export async function leaveCell(h) {
     const out = await runMachine('hunt-cell', { site: siteArgs({ key: 'leave-cell' }, { leaveOnly: true }) }, hooksOf(h, null));
     return out.kind === 'done' && out.value === true;
@@ -67,13 +60,11 @@ export async function teleportOut(h, site) {
     return out.kind === 'done' ? out.value : 'the cast never landed';
 }
 
-// Frozen `waitFed`: `cond` each tick, pumping Sustain between polls.
 export async function waitFed(cond, ms) {
     const out = await runMachine('hunt-wait-fed', { ms: Number(ms) }, { cond, sustain: () => Sustain.run() });
     return out.kind === 'done' && out.value === true;
 }
 
-// Frozen `BankOpts` cross as they are; Rust owns the defaults and the math.
 export async function bankRoutine(h, site, opts) {
     await huntBank(h, site, opts);
 }

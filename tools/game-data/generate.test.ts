@@ -1443,6 +1443,9 @@ param=death_drop,big_bones
 [green_dragon]
 name=Green dragon
 param=death_drop,dragon_bones
+[red_dragon]
+name=Red dragon
+param=death_drop,dragon_bones
 `);
 fs.writeFileSync(path.join(kqConfigs, 'kalphite.npc'), `[kalphite_flyingqueen]
 name=Kalphite Queen
@@ -1464,6 +1467,10 @@ fs.writeFileSync(path.join(dropScripts, 'green_dragon.rs2'), `[ai_queue3,green_d
 obj_add(npc_coord, npc_param(death_drop), 1, 100);
 obj_add(npc_coord, dragonhide_green, 1, 100);
 `);
+fs.writeFileSync(path.join(dropScripts, 'red_dragon.rs2'), `[ai_queue3,red_dragon]
+obj_add(npc_coord, npc_param(death_drop), 1, 100);
+obj_add(npc_coord, dragonhide_red, 1, 100);
+`);
 fs.writeFileSync(path.join(dropScripts, 'kalphite_queen.rs2'), `[ai_queue3,kalphite_flyingqueen]
 obj_add(npc_coord, rune_spear, 1, 100);
 `);
@@ -1483,6 +1490,7 @@ const dropItems = [
     { id: 987, debugname: 'keyhalf2', name: 'Half of a key', cost: 0, stackable: false, members: true, certlink: -1, certtemplate: -1, wearpos: -1, wearpos2: -1, wearpos3: -1 },
     { id: 1247, debugname: 'rune_spear', name: 'Rune spear', cost: 0, stackable: false, members: true, certlink: -1, certtemplate: -1, wearpos: 3, wearpos2: -1, wearpos3: -1 },
     { id: 1753, debugname: 'dragonhide_green', name: 'Dragonhide', cost: 0, stackable: false, members: true, certlink: -1, certtemplate: -1, wearpos: -1, wearpos2: -1, wearpos3: -1 },
+    { id: 1749, debugname: 'dragonhide_red', name: 'Dragonhide', cost: 0, stackable: false, members: true, certlink: -1, certtemplate: -1, wearpos: -1, wearpos2: -1, wearpos3: -1 },
     { id: 443, debugname: 'silver_ore', name: 'Silver ore', cost: 0, stackable: false, members: false, certlink: -1, certtemplate: -1, wearpos: -1, wearpos2: -1, wearpos3: -1 },
 ];
 const dropNpcs = [
@@ -1490,10 +1498,11 @@ const dropNpcs = [
     { id: 110, debugname: 'mossgiant', name: 'Moss giant' },
     { id: 112, debugname: 'firegiant', name: 'Fire giant' },
     { id: 941, debugname: 'green_dragon', name: 'Green dragon' },
+    { id: 53, debugname: 'red_dragon', name: 'Red dragon' },
     { id: 1160, debugname: 'kalphite_flyingqueen', name: 'Kalphite Queen' },
 ];
 const drops = extractDropFacts(dropContent, dropItems, dropNpcs);
-assert.equal(drops.length, 5);
+assert.equal(drops.length, 6);
 assert.deepEqual(drops.find((row) => row.name === 'Giant')?.display_names, ['Big bones', 'Coins', 'Half of a key', 'Rune spear']);
 assert.deepEqual(
     drops.find((row) => row.name === 'Giant')?.items.filter((item) => item.name === 'Half of a key').map((item) => [item.alias, item.id]),
@@ -1505,6 +1514,7 @@ assert.deepEqual(drops.find((row) => row.name === 'Fire giant')?.items, [
     { alias: 'silver_ore', id: 443, name: 'Silver ore' },
 ]);
 assert.deepEqual(drops.find((row) => row.name === 'Green dragon')?.display_names, ['Dragon bones', 'Dragonhide']);
+assert.deepEqual(drops.find((row) => row.name === 'Red dragon')?.display_names, ['Dragon bones', 'Dragonhide']);
 assert.deepEqual(drops.find((row) => row.name === 'Kalphite Queen')?.display_names, ['Rune spear']);
 
 const drop377Content = fs.mkdtempSync(path.join(os.tmpdir(), 'game-data-drop377-fixture-'));
