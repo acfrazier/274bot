@@ -419,14 +419,14 @@ impl Exec<'_, '_> {
                 false
             };
             if allocation.on_free != Tri::Yes && !stand_members {
-                let members = self.atom(
-                    AtomKind::Members,
-                    0,
-                    0,
-                    Site::default(),
-                    CondClass::Requirement,
-                    (0, 1),
-                )?;
+                let members = self.atom(Atom {
+                    kind: AtomKind::Members,
+                    epoch: 0,
+                    nth: 0,
+                    site: Site::default(),
+                    class: CondClass::Requirement,
+                    bounds: (0, 1),
+                })?;
                 let mut children = self.split(
                     st,
                     Pred::Cmp {

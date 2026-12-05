@@ -49,14 +49,14 @@ impl Exec<'_, '_> {
                     .generation
                     .checked_add(1)
                     .ok_or_else(|| unsupported(st.at, "layout generation overflow"))?;
-                let pages = self.atom(
-                    AtomKind::Layout(LayoutKind::Pages),
-                    st.epoch,
-                    st.layout.generation,
-                    st.at,
-                    CondClass::Opaque,
-                    (1, i32::MAX),
-                )?;
+                let pages = self.atom(Atom {
+                    kind: AtomKind::Layout(LayoutKind::Pages),
+                    epoch: st.epoch,
+                    nth: st.layout.generation,
+                    site: st.at,
+                    class: CondClass::Opaque,
+                    bounds: (1, i32::MAX),
+                })?;
                 st.layout.lines_per_page = Some(lines);
                 st.layout.pages = Some(pages);
                 st.layout.mesanim_may_exist = match text {
@@ -166,18 +166,18 @@ impl Exec<'_, '_> {
             .atom_of(pages)
             .ok_or_else(|| unsupported(st.at, "layout origin missing"))?;
         let (epoch, nth, site) = (init.epoch, init.nth, init.site);
-        Ok(self.atom(
-            AtomKind::Layout(LayoutKind::Lines(page)),
+        Ok(self.atom(Atom {
+            kind: AtomKind::Layout(LayoutKind::Lines(page)),
             epoch,
             nth,
             site,
-            CondClass::Opaque,
-            (
+            class: CondClass::Opaque,
+            bounds: (
                 1,
                 st.layout
                     .lines_per_page
                     .ok_or_else(|| unsupported(st.at, "lines per page missing"))?,
             ),
-        )?)
+        })?)
     }
 }

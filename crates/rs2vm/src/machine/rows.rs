@@ -461,14 +461,14 @@ impl Exec<'_, '_> {
             PlayerPos::Near(site) => Value::Opaque(site),
             PlayerPos::Unknown(v) => v,
             PlayerPos::Rel { dx, dlevel, dz } => {
-                let base = self.atom(
-                    AtomKind::Stand,
-                    0,
-                    0,
-                    Site::default(),
-                    CondClass::Input,
-                    (i32::MIN, i32::MAX),
-                )?;
+                let base = self.atom(Atom {
+                    kind: AtomKind::Stand,
+                    epoch: 0,
+                    nth: 0,
+                    site: Site::default(),
+                    class: CondClass::Input,
+                    bounds: (i32::MIN, i32::MAX),
+                })?;
                 if dx == 0 && dlevel == 0 && dz == 0 {
                     base
                 } else {
