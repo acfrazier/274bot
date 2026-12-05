@@ -251,9 +251,7 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         card_name,
     } = inputs;
     let source = crate::shim::remap_catalog_imports(source);
-    crate::compat::shop::configure(game_data.clone());
     crate::scene::selected_data::configure(game_data.clone());
-    crate::compat::duel::configure(game_data.as_deref());
     crate::compat::bank_teleport::configure(std::sync::Arc::clone(&wilderness_rules));
     host_functions::install(runtime, game_data.clone(), wilderness_rules)
         .map_err(|e| format!("host functions: {e}"))?;

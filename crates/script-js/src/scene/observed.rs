@@ -38,6 +38,7 @@ use flatbuffers::{ForwardsUOffset, Vector};
 use script::api_progress::{
     JournalEvidence as ApiJournalEvidence, ProgressPage, QuestProgressRow as ApiQuestProgressRow,
 };
+use script::economy::scene::MakeButton;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
@@ -487,12 +488,6 @@ pub struct ChatLine {
     pub seq: i32,
     /// Shared, not interned: readers clone the `Rc`, never the text.
     pub text: Text,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MakeButton {
-    pub qty: i32,
-    pub com_id: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

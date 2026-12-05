@@ -328,6 +328,24 @@ globs = [
   "crates/script-js/src/compat/entrana.rs",
   "crates/script-js/src/compat/sherlock.rs",
   "crates/script/src/clue.rs",
+  # Economy and skilling moved into crates/script/src/economy (T3e); keep the
+  # removed compat paths classified so a diff across the move still resolves.
+  # compat/production.rs and compat/dialog.rs stay in the test-purge list
+  # below.
+  "crates/script-js/src/compat/shop.rs",
+  "crates/script-js/src/compat/duel.rs",
+  "crates/script-js/src/compat/fire.rs",
+  "crates/script-js/src/compat/trade.rs",
+  "crates/script-js/src/compat/drive_partner_trade.rs",
+  "crates/script-js/src/compat/partner_trade.rs",
+  # The ChatDialog and dialogue cores moved with T3e from compat/production.rs
+  # and compat/dialog.rs, which are in the test-purge list below without a
+  # live cell. Their new paths keep that classification. Product changes in
+  # these files need live coverage.
+  "crates/script/src/economy/production/**",
+  "crates/script/src/economy/dialog/**",
+  "crates/script-js/src/compat/economy/production.rs",
+  "crates/script-js/src/compat/economy/dialog.rs",
   # Profile and map-cache diagnostics do not start gameplay slots.
   "crates/host-play/examples/map_footprint.rs",
   "crates/host-play/examples/profile_check.rs",
@@ -1309,13 +1327,22 @@ globs = [
   "crates/script-js/src/scene/observed.rs",
   "crates/script/src/native/snapshot_source.rs",
   "crates/script-js/src/compat/cake_stall/runtime.rs",
-  "crates/script-js/src/compat/drive_partner_trade.rs",
-  "crates/script-js/src/compat/duel.rs",
+  "crates/script/src/economy/duel/**",
+  "crates/script/src/economy/trade/mod.rs",
+  "crates/script/src/economy/trade/screen.rs",
+  "crates/script/src/economy/trade/drive/**",
+  "crates/script/src/economy/mod.rs",
+  "crates/script/src/economy/scene.rs",
+  "crates/script/src/economy/js.rs",
+  "crates/script-js/src/compat/economy/mod.rs",
+  "crates/script-js/src/compat/economy/duel.rs",
+  "crates/script-js/src/compat/economy/trade.rs",
+  "crates/script-js/src/compat/economy_host.rs",
+  "crates/script-js/src/compat/trade_host.rs",
   "crates/script-js/src/compat/mod.rs",
   "crates/script-js/src/compat/modals.rs",
   "crates/script-js/src/compat/reach.rs",
   "crates/script-js/src/compat/teleport.rs",
-  "crates/script-js/src/compat/trade.rs",
   "crates/script-js/src/scene/attack_clock.rs",
   "crates/script-js/src/scene/events.rs",
   "crates/script-js/src/scene/inspect_wait.rs",
@@ -1434,13 +1461,13 @@ cells = [
 
 
 [[cover]]
-globs = ["crates/script-js/src/compat/fire.rs", "crates/script-js/src/shim/firemaking.js", "crates/script-js/src/materialize/fire_v8.rs", "crates/script-js/src/runtime/bindings.rs", "crates/scenario/src/scenarios/production/firemaking.rs"]
+globs = ["crates/script/src/economy/fire/**", "crates/script-js/src/compat/economy/fire.rs", "crates/script/src/economy/mod.rs", "crates/script/src/economy/scene.rs", "crates/script/src/economy/js.rs", "crates/script-js/src/compat/economy/mod.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/shim/firemaking.js", "crates/script-js/src/materialize/fire_v8.rs", "crates/script-js/src/runtime/bindings.rs", "crates/scenario/src/scenarios/production/firemaking.rs"]
 cells = [
   "scenario.firemaker-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_firemaker|--locked -p tui --lib",
 ]
 
 [[cover]]
-globs = ["crates/script/src/native_shop.rs", "crates/script-js/src/compat/shop.rs", "crates/script/src/shop_open.rs", "crates/script-js/src/shim/shop.js", "crates/script-js/src/shim/shop_types.js", "crates/script-js/src/shim/shopdb.js", "crates/api/data/shops/**", "crates/scenario/src/scenarios/shop/**"]
+globs = ["crates/script/src/native_shop.rs", "crates/script/src/economy/shop/**", "crates/script-js/src/compat/economy/shop.rs", "crates/script/src/economy/mod.rs", "crates/script/src/economy/scene.rs", "crates/script/src/economy/js.rs", "crates/script-js/src/compat/economy/mod.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/compat/trade_host.rs", "crates/script/src/shop_open.rs", "crates/script-js/src/shim/shop.js", "crates/script-js/src/shim/shop_types.js", "crates/script-js/src/shim/shopdb.js", "crates/api/data/shops/**", "crates/scenario/src/scenarios/shop/**"]
 cells = [
   "scenario.shop-buyout-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_shop_buyout|--locked -p tui --lib",
 ]
@@ -2205,7 +2232,16 @@ globs = [
   "crates/script/src/trade_screen.rs",
   "crates/script-js/src/materialize/partner_trade_v8.rs",
   "crates/script-js/src/shim/drive_partner_trade.js",
-  "crates/script-js/src/compat/partner_trade.rs",
+  "crates/script/src/economy/trade/partner.rs",
+  "crates/script/src/economy/trade/mod.rs",
+  "crates/script/src/economy/trade/drive/**",
+  "crates/script/src/economy/mod.rs",
+  "crates/script/src/economy/scene.rs",
+  "crates/script/src/economy/js.rs",
+  "crates/script-js/src/compat/economy/mod.rs",
+  "crates/script-js/src/compat/economy/trade.rs",
+  "crates/script-js/src/compat/economy_host.rs",
+  "crates/script-js/src/compat/trade_host.rs",
 ]
 cells = [
   "compat_v1_trade_engine_l|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} RS2B0T=${CATALOG_ROOT:?} COMPAT_W2_PRODUCT_COMMIT=$(git rev-parse HEAD) LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test compat_v1_trade_live -- --ignored --exact compat_v1_trade_engine_l --nocapture --test-threads=1",

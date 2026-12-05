@@ -2,11 +2,11 @@
 //! native call each: `__rs2b0t_firemaking(op, ...args)`.
 //!
 //! - `localFirePlot(Tile, origin, half)`: the frozen `±half` box around the
-//!   origin (half-width policy in [`crate::compat::fire::local_fire_half`]).
+//!   origin (half-width policy in [`script::economy::fire::plots::local_fire_half`]).
 //! - `runInDir(from, plot, dir, occupied, walkable, canStep, cap)`: the frozen
 //!   lane walk, calling the caller's `occupied.has`, `walkable(cur)` and
 //!   `canStep(cur, next)` once per visited tile in the frozen order.
-//! - `noLight*`: the `NoLightTiles` set held in Rust ([`crate::compat::fire`]); the JS
+//! - `noLight*`: the `NoLightTiles` set held in Rust ([`script::economy::fire::plots`]); the JS
 //!   instance passes only its slot.
 //! - The pure parsing, log-level, spot-selection and local-plot helpers are
 //!   native operations over the existing Firemaking/content facts.
@@ -14,8 +14,10 @@
 use super::callback_v8::{
     self as cb, get, not_impl, number, Callback, Flow, ForOf, JsResult, Poll,
 };
-use crate::compat::fire;
+use crate::compat::economy_host::scene_lens;
 use crate::runtime::v8_runtime::Runtime;
+use script::economy::fire::lanes::{self, LaneQuery};
+use script::economy::fire::plots;
 use std::collections::HashSet;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -80,28 +82,28 @@ fn run<'s>(
                 directions: args.get(8),
             },
         ),
-        "noLightNew" => Ok(cb::num(scope, fire::no_light_new() as f64)),
+        "noLightNew" => Ok(cb::num(scope, plots::no_light_new() as f64)),
         "noLightAdd" => {
             let slot = slot(scope, args.get(1))?;
             let key = registry_key(scope, args.get(2))?;
-            fire::no_light_add(slot, key).ok_or_else(|| bad_slot(scope))?;
+            plots::no_light_add(slot, key).ok_or_else(|| bad_slot(scope))?;
             Ok(v8::undefined(scope).into())
         }
         "noLightHas" => {
             let slot = slot(scope, args.get(1))?;
             let key = registry_key(scope, args.get(2))?;
-            let has = fire::no_light_has(slot, &key).ok_or_else(|| bad_slot(scope))?;
+            let has = plots::no_light_has(slot, &key).ok_or_else(|| bad_slot(scope))?;
             Ok(v8::Boolean::new(scope, has).into())
         }
         "noLightSize" => {
             let slot = slot(scope, args.get(1))?;
-            let size = fire::no_light_size(slot).ok_or_else(|| bad_slot(scope))?;
+            let size = plots::no_light_size(slot).ok_or_else(|| bad_slot(scope))?;
             Ok(cb::num(scope, size as f64))
         }
         "noLightMerge" => no_light_merge(scope, args.get(1), args.get(2)),
         "noLightClear" => {
             let slot = slot(scope, args.get(1))?;
-            fire::no_light_clear(slot).ok_or_else(|| bad_slot(scope))?;
+            plots::no_light_clear(slot).ok_or_else(|| bad_slot(scope))?;
             Ok(v8::undefined(scope).into())
         }
         _ => Err(not_impl(scope, "Firemaking")),
@@ -126,7 +128,7 @@ fn local_fire_plot<'s>(
     } else {
         Some(number(scope, half)?)
     };
-    let h = cb::num(scope, fire::local_fire_half(half));
+    let h = cb::num(scope, plots::local_fire_half(half));
     let x = get(scope, origin, "x")?;
     let z = get(scope, origin, "z")?;
     let level = get(scope, origin, "level")?;
@@ -171,8 +173,8 @@ fn normalized_string<'s>(
 fn burn_mode_options<'s>(
     scope: &mut v8::PinScope<'s, '_>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let array = v8::Array::new(scope, fire::BURN_MODE_OPTIONS.len() as i32);
-    for (index, mode) in fire::BURN_MODE_OPTIONS.iter().enumerate() {
+    let array = v8::Array::new(scope, plots::BURN_MODE_OPTIONS.len() as i32);
+    for (index, mode) in plots::BURN_MODE_OPTIONS.iter().enumerate() {
         let value = cb::string(scope, mode);
         array
             .set_index(scope, index as u32, value)
@@ -191,7 +193,7 @@ fn parse_burn_mode<'s>(
         "Firemaking.parseBurnMode.trim",
         "Firemaking.parseBurnMode.toLowerCase",
     )?;
-    Ok(cb::string(scope, fire::parse_burn_mode(&label)))
+    Ok(cb::string(scope, plots::parse_burn_mode(&label)))
 }
 
 fn logs_for_tree<'s>(
@@ -204,7 +206,7 @@ fn logs_for_tree<'s>(
         "Firemaking.logsForTree.trim",
         "Firemaking.logsForTree.toLowerCase",
     )?;
-    Ok(cb::string(scope, fire::logs_for_tree(&tree_name)))
+    Ok(cb::string(scope, plots::logs_for_tree(&tree_name)))
 }
 
 fn firemaking_level_for_logs<'s>(
@@ -212,7 +214,7 @@ fn firemaking_level_for_logs<'s>(
     log_name: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let log_name = cb::to_string(scope, log_name)?;
-    Ok(match fire::firemaking_level_for_logs(&log_name) {
+    Ok(match plots::firemaking_level_for_logs(&log_name) {
         Some(level) => cb::num(scope, f64::from(level)),
         None => v8::undefined(scope).into(),
     })
@@ -233,11 +235,13 @@ fn should_burn_full_load<'s>(
     let zero = cb::num(scope, 0.0);
     let log_count_positive = cb::gt(scope, log_count, zero)?;
     let has_tinderbox = cb::truthy(scope, has_tinderbox);
-    Ok(v8::Boolean::new(
-        scope,
-        fire::should_burn_full_load(mode_matches, true, log_count_positive, has_tinderbox),
-    )
-    .into())
+    let load = plots::BurnLoad {
+        mode_matches,
+        inventory_full: true,
+        log_count_positive,
+        has_tinderbox,
+    };
+    Ok(v8::Boolean::new(scope, load.burns()).into())
 }
 
 fn resolve_fire_spot<'s>(
@@ -251,7 +255,7 @@ fn resolve_fire_spot<'s>(
         "Firemaking.resolveFireSpot.trim",
         "Firemaking.resolveFireSpot.toLowerCase",
     )?;
-    let Some(spot) = fire::resolve_fire_spot(&name) else {
+    let Some(spot) = plots::resolve_fire_spot(&name) else {
         return Ok(v8::null(scope).into());
     };
     let plot = get(scope, fire_spots, spot.name)?;
@@ -268,7 +272,7 @@ fn nearest_fire_spot<'s>(
     let x = number(scope, x)?;
     let z = get(scope, from, "z")?;
     let z = number(scope, z)?;
-    let Some(spot) = fire::nearest_fire_spot(x, z) else {
+    let Some(spot) = plots::nearest_fire_spot(x, z) else {
         return Ok(v8::null(scope).into());
     };
     let plot = get(scope, fire_spots, spot.name)?;
@@ -305,7 +309,7 @@ fn expand_local_fire_plot<'s>(
     } else {
         number(scope, grow_by)?
     };
-    let next = fire::expanded_local_fire_half(half_x, half_z, grow_by);
+    let next = plots::expanded_local_fire_half(half_x, half_z, grow_by);
     let max_half = if max_half.is_undefined() {
         cb::num(scope, 24.0)
     } else {
@@ -432,8 +436,14 @@ fn find_burn_lane_from_snapshot<'s>(
     let here = snapshot_tile(scope, args.here)?;
     let refused = snapshot_occupied(scope, args.occupied)?;
     let directions = snapshot_directions(scope, args.directions)?;
-    let selected =
-        fire::find_burn_lane_from_snapshot(plot, here, &refused, need as i32, &directions);
+    let query = LaneQuery {
+        plot,
+        here,
+        refused: &refused,
+        want: need as i32,
+        directions: &directions,
+    };
+    let selected = scene_lens(|scene| lanes::find_burn_lane(scene.since_login(), &query));
     let Some(selected) = selected.map_err(|reason| not_impl(scope, reason))? else {
         return Ok(v8::null(scope).into());
     };
@@ -452,7 +462,7 @@ fn find_burn_lane_from_snapshot<'s>(
 fn snapshot_plot<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     plot: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, fire::Plot> {
+) -> JsResult<'s, lanes::Plot> {
     let x0 = get(scope, plot, "x0")?;
     let x0 = integer_coordinate(scope, x0)?;
     let x1 = get(scope, plot, "x1")?;
@@ -468,7 +478,7 @@ fn snapshot_plot<'s>(
     } else {
         integer_coordinate(scope, level)?
     };
-    Ok(fire::Plot {
+    Ok(lanes::Plot {
         x0,
         x1,
         z0,
@@ -869,7 +879,7 @@ fn no_light_merge<'s>(
             }
         }
     }
-    let refused = fire::no_light_keys(slot).ok_or_else(|| bad_slot(scope))?;
+    let refused = plots::no_light_keys(slot).ok_or_else(|| bad_slot(scope))?;
     for key in refused {
         let key = cb::string(scope, &key);
         cb::catching(scope, |s| all.add(s, key))?;

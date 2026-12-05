@@ -42,7 +42,7 @@ pub struct Clue {
     last_hook: Option<usize>,
     resume: Option<bool>,
     /// The 3554 Duel Arena crossing, while it runs.
-    duel_travel: Option<crate::compat::duel::Travel>,
+    duel_travel: Option<script::economy::duel::travel::Travel>,
     duel_crossed: bool,
 }
 
@@ -90,7 +90,9 @@ impl Family for Clue {
 
     /// A superseded trail stops the crossing walk it armed.
     fn release(&self) -> Option<script::interact::InteractReq> {
-        self.duel_travel.as_ref().and_then(Family::release)
+        self.duel_travel
+            .as_ref()
+            .and_then(script::economy::duel::travel::Travel::release)
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
@@ -172,7 +174,9 @@ impl Family for Clue {
                     else {
                         return Step::Done(json!({ "kind": "aborted", "reason": "clue-duel" }));
                     };
-                    self.duel_travel = Some(crate::compat::duel::Travel::clue(x, z, level, radius));
+                    self.duel_travel = Some(script::economy::duel::travel::Travel::clue(
+                        x, z, level, radius,
+                    ));
                     if let Some(step) = self.drive_travel(cx) {
                         return step;
                     }

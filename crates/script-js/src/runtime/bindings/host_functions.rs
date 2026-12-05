@@ -551,7 +551,7 @@ fn combat_style_modes<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: 
 
 fn duel<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
     dispatch(scope, &args, rv, |_, request| {
-        crate::compat::duel::dispatch(request)
+        crate::compat::economy::duel::dispatch(request)
     });
 }
 
@@ -585,7 +585,7 @@ fn clue_paint<'s>(scope: &mut v8::PinScope<'s, '_>, _: Args<'s>, rv: v8::ReturnV
 
 fn fire<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
     dispatch(scope, &args, rv, |_, request| {
-        crate::compat::fire::dispatch(request)
+        crate::compat::economy::fire::dispatch(request)
     });
 }
 

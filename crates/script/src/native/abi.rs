@@ -470,7 +470,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/shop/Shop.ts:124; $JS/compat/shop.rs:550-554; crates/script-js/tests/shop.rs:468",
+        "$TS/api/shop/Shop.ts:124; $JS/compat/economy/shop.rs:18-22; crates/script-js/tests/shop.rs:468",
     ),
     hook(
         &["trade"],
@@ -479,7 +479,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/Trade.ts:99,114; $JS/compat/trade.rs:407-411; crates/script-js/tests/trade.rs:777",
+        "$TS/api/trade/Trade.ts:99,114; $JS/compat/economy/trade.rs:16-20; crates/script-js/tests/trade.rs:777",
     ),
     hook(
         &["periodic_bank"],
@@ -551,7 +551,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240",
+        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -560,7 +560,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240",
+        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -569,7 +569,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240",
+        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -578,7 +578,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240",
+        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -587,7 +587,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240",
+        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -596,7 +596,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240",
+        "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["cake_stall"],
@@ -642,7 +642,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216",
+        "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216",
     ),
     hook(
         &["bank_nearest"],
@@ -678,7 +678,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/drive_partner_trade.rs:201-203,214-240",
+        "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -687,7 +687,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/drive_partner_trade.rs:201-203,214-240",
+        "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -696,7 +696,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/drive_partner_trade.rs:201-203,214-240",
+        "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -705,7 +705,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/drive_partner_trade.rs:201-203,214-240",
+        "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["partner-trade"],
@@ -714,7 +714,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::CallSync,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/drive_partner_trade.rs:201-203,214-240",
+        "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66",
     ),
     hook(
         &["cake_stall"],
@@ -1049,7 +1049,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/duel.rs:963-989,136-141",
+        "$S/economy/duel/travel.rs:263-270; $S/economy/duel/handshake.rs:55-64",
     ),
     hook(
         &["clue_duel_handshake"],
@@ -1058,7 +1058,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/duel.rs:506-527,316-331",
+        "$S/economy/duel/handshake.rs:341-348,55-64",
     ),
     hook(
         &["clue_duel_helper"],
@@ -1067,7 +1067,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Ignored,
         NO_DISCREPANCY,
-        "$JS/compat/duel.rs:631-662,697-700",
+        "$S/economy/duel/travel.rs:99-104; $S/economy/duel/handshake.rs:55-64",
     ),
     hook(
         &["clue"],

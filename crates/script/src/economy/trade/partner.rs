@@ -1,6 +1,6 @@
 //! v1 `PartnerTrade.js` predicates and first-screen decisions: partner-name
 //! matching, settings parsers and the receiver/giver offer-screen answer.
-//! Trade HUD actions stay on the Trade family and `drive_partner_trade`.
+//! Trade HUD actions stay on the `Trade` family and [`super::drive`].
 
 /// Frozen `DEFAULT_TRADE_RANGE`.
 pub const DEFAULT_TRADE_RANGE: i32 = 2;
@@ -141,6 +141,8 @@ pub enum ReceiverOfferDecision {
     Accept,
 }
 
+/// Frozen `decideReceiverOfferScreen`. `<= 0` is false for NaN in JS, so
+/// an unknown product count falls through to accept.
 pub fn decide_receiver_offer_screen(
     partner_header: Option<&str>,
     partners: &[String],
@@ -156,7 +158,6 @@ pub fn decide_receiver_offer_screen(
     if my_offer_slots > 0.0 {
         return ReceiverOfferDecision::Decline("safety: own offer not empty".to_string());
     }
-    // `<= 0` is false for NaN in JS, so an unknown count falls through to accept.
     if their_product_count <= 0.0 {
         return ReceiverOfferDecision::WaitOffer;
     }

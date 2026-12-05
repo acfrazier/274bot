@@ -1288,7 +1288,7 @@ pub(crate) fn talk_row(npc: &str) -> Option<TalkRow> {
             .filter_map(|row| {
                 let tile = Tile::from(row.network_tile()?);
                 let distance = footprint_distance(here, tile, row.size)?;
-                let op = crate::compat::dialog::talk_op(&row.actions)?;
+                let op = script::task::dialog::talk_op(&row.actions)?;
                 Some((row, op, tile, distance))
             })
             .filter(|(row, _, _, _)| npc_name_matches(row.name.as_deref(), want))

@@ -15576,7 +15576,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/shop/Shop.ts:124; $JS/compat/shop.rs:550-554; crates/script-js/tests/shop.rs:468"
+      "evidence": "$TS/api/shop/Shop.ts:124; $JS/compat/economy/shop.rs:18-22; crates/script-js/tests/shop.rs:468"
     },
     {
       "family_id": "trade",
@@ -15593,7 +15593,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/Trade.ts:99,114; $JS/compat/trade.rs:407-411; crates/script-js/tests/trade.rs:777"
+      "evidence": "$TS/api/trade/Trade.ts:99,114; $JS/compat/economy/trade.rs:16-20; crates/script-js/tests/trade.rs:777"
     },
     {
       "family_id": "tasks",
@@ -15729,7 +15729,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240"
+      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -15746,7 +15746,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240"
+      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -15763,7 +15763,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240"
+      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -15780,7 +15780,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240"
+      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -15797,7 +15797,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240"
+      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -15814,7 +15814,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/drive_partner_trade.rs:214-240"
+      "evidence": "$TS/api/trade/drivePartnerTrade.ts; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "thieving",
@@ -15899,7 +15899,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "bank",
@@ -15916,7 +15916,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "bank",
@@ -15933,7 +15933,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "bank",
@@ -15950,7 +15950,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "bank",
@@ -15967,7 +15967,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "bank",
@@ -15984,7 +15984,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "quests",
@@ -16001,7 +16001,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "walking",
@@ -16018,7 +16018,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "walking",
@@ -16035,7 +16035,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "walking",
@@ -16052,7 +16052,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "walking",
@@ -16069,7 +16069,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "walking",
@@ -16086,7 +16086,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "walking",
@@ -16103,7 +16103,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "tasks",
@@ -16120,7 +16120,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "quests",
@@ -16137,7 +16137,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $JS/compat/dialog.rs:160-163,323-327,355-358; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
+      "evidence": "$TS/api/bank/Bank.ts:86-94,322-327,395-406,428-445; $TS/api/bank/Banking.ts:53-59,209-235; $TS/api/tasks/PeriodicBank.ts:45-60; $S/bank/seat_open.rs; $S/bank/seat_transfer.rs; $S/economy/dialog/mod.rs:130-133,206-214; $JS/compat/economy/dialog.rs:20; $JS/compat/reach.rs:202-205,260-268; $JS/compat/reach_entity.rs:483-489,526-544,849-858,1496-1504; $JS/compat/travel.rs:59-60,131-132,190-191,215-216"
     },
     {
       "family_id": "bank",
@@ -16205,7 +16205,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/drive_partner_trade.rs:201-203,214-240"
+      "evidence": "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -16222,7 +16222,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/drive_partner_trade.rs:201-203,214-240"
+      "evidence": "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -16239,7 +16239,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/drive_partner_trade.rs:201-203,214-240"
+      "evidence": "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -16256,7 +16256,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/drive_partner_trade.rs:201-203,214-240"
+      "evidence": "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "trade",
@@ -16273,7 +16273,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/drive_partner_trade.rs:201-203,214-240"
+      "evidence": "$S/economy/trade/drive/mod.rs:244-246; $JS/compat/economy/trade.rs:40-66"
     },
     {
       "family_id": "thieving",
@@ -23246,7 +23246,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/duel.rs:963-989,136-141"
+      "evidence": "$S/economy/duel/travel.rs:263-270; $S/economy/duel/handshake.rs:55-64"
     },
     {
       "family_id": "duel",
@@ -23263,7 +23263,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/duel.rs:506-527,316-331"
+      "evidence": "$S/economy/duel/handshake.rs:341-348,55-64"
     },
     {
       "family_id": "duel",
@@ -23280,7 +23280,7 @@
       "frozen_path": {
         "status": "matches-frozen-call-form"
       },
-      "evidence": "$JS/compat/duel.rs:631-662,697-700"
+      "evidence": "$S/economy/duel/travel.rs:99-104; $S/economy/duel/handshake.rs:55-64"
     },
     {
       "family_id": "clues",

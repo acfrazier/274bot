@@ -1,8 +1,8 @@
 //! Typed V8 marshalling for v1 `PartnerTrade.js`: one native call per export
-//! (`__rs2b0t_partner_trade(name, …args)`), deciding in `crate::compat::partner_trade`.
+//! (`__rs2b0t_partner_trade(name, …args)`), deciding in `script::economy::trade::partner`.
 
-use crate::compat::partner_trade::{self as pt, MuleMode, OfferSlot, ReceiverOfferDecision};
 use crate::runtime::v8_runtime::Runtime;
+use script::economy::trade::partner::{self as pt, MuleMode, OfferSlot, ReceiverOfferDecision};
 use script::trade_screen::{ScreenKind, StableClosedPoll};
 const PENDING: &str = "__pending__";
 

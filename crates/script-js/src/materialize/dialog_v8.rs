@@ -1,6 +1,6 @@
 //! Quest `pickPreferred(options, prefer)` as one native call:
 //! `__rs2b0t_pick_preferred(options, prefer)` returns the index of the
-//! frozen pick ([`crate::compat::dialog::pick_preferred`]) or `-1`. JavaScript
+//! frozen pick ([`script::task::dialog::pick_preferred`]) or `-1`. JavaScript
 //! passes the option and fragment strings and maps the index back.
 
 use super::callback_v8;
@@ -23,7 +23,7 @@ fn pick_preferred<'s>(
     let prefer = value_v8::from_v8::<Vec<String>>(scope, args.get(1));
     let result = match (options, prefer) {
         (Ok(options), Ok(prefer)) => {
-            let index = crate::compat::dialog::pick_preferred(&options, &prefer);
+            let index = script::task::dialog::pick_preferred(&options, &prefer);
             Ok(callback_v8::num(scope, index.map_or(-1.0, |i| i as f64)))
         }
         _ => Err(callback_v8::type_error(
@@ -41,10 +41,10 @@ fn pick_by_line<'s>(
 ) {
     let lines = value_v8::from_v8::<Vec<String>>(scope, args.get(0));
     let options = value_v8::from_v8::<Vec<String>>(scope, args.get(1));
-    let rules = value_v8::from_v8::<Vec<crate::compat::dialog::LineRule>>(scope, args.get(2));
+    let rules = value_v8::from_v8::<Vec<script::task::dialog::LineRule>>(scope, args.get(2));
     let result = match (lines, options, rules) {
         (Ok(lines), Ok(options), Ok(rules)) => {
-            let value = match crate::compat::dialog::pick_by_line(&lines, &options, &rules) {
+            let value = match script::task::dialog::pick_by_line(&lines, &options, &rules) {
                 Some(index) => callback_v8::string(scope, &options[index]),
                 None => v8::null(scope).into(),
             };
