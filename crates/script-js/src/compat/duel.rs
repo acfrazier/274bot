@@ -15,11 +15,11 @@ use api::snapshot::WorldTile;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::compat::walk::Resilient;
 use crate::machine::{Begin, Cx, Family, Step};
 use crate::scene::observed::{self, SceneRow, Tile};
 use script::duel_arena::{duel_name, duel_partner_name};
 use script::interact::InteractReq;
+use script::travel::walk::Resilient;
 
 /// Frozen `CLUE_DUEL_OPTIONS`: obstacles only.
 const RULES: i32 = 1024;

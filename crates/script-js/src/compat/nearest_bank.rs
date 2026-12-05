@@ -1,6 +1,5 @@
 //! Nearest-bank production setup. Selection, walk, and access stay native.
 
-use super::walk::{here, Resilient};
 use crate::machine::{Begin, Cx, Family, NativeBankChild, Step, Thrown};
 use crate::scene::bank_select;
 use api::named_banks::NamedBank;
@@ -9,6 +8,7 @@ use script::bank::request::{
 };
 use script::interact::InteractReq;
 use script::native_bank::bank_value;
+use script::travel::walk::{here, Resilient};
 use serde::Deserialize;
 use serde_json::{json, Value};
 

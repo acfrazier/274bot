@@ -1,5 +1,6 @@
 //! The posted-scene lens and isolate services a hunt reads (ADR 0009,
-//! ADR 0016 item 5).
+//! ADR 0016 item 5). The walk and travel suite ([`crate::travel`]) reads
+//! the same lens.
 //! The hunt policy owns what it reads: which page, which row fields and
 //! which default each observation fills. This module names that surface:
 //! the [`Scene`] lens over the isolate's posted pages and the [`Surface`]
@@ -9,10 +10,10 @@
 //! isolate type.
 //!
 //! The row pages are borrowed, never copied: [`Pages`] hands out
-//! [`NpcRef`], [`LocRef`], [`ItemRef`] and [`ChatLineRef`] views whose
-//! strings point into the isolate's interned rows, so a hot-path scan
-//! allocates nothing and an observation converts each row at most once,
-//! straight into its own owned fields.
+//! [`NpcRef`], [`LocRef`], [`ItemRef`], [`ChatLineRef`], [`CarryRef`] and
+//! [`DoorCrossingRef`] views whose strings point into the isolate's
+//! interned rows, so a hot-path scan allocates nothing and an observation
+//! converts each row at most once, straight into its own owned fields.
 
 use crate::combat::tables::CombatTables;
 use crate::native::ActionError;
@@ -137,6 +138,12 @@ pub struct LocRef<'a> {
     pub z: i32,
     pub level: i32,
     pub distance: i32,
+    /// The posted op labels, slot order (empty and `hidden` slots included).
+    pub actions: &'a [Rc<str>],
+    /// Placed loc wall shape; zero for rows that are not locs.
+    pub shape: u8,
+    /// Placed loc wall angle; zero for rows that are not locs.
+    pub angle: u8,
 }
 
 impl LocRef<'_> {
@@ -159,6 +166,27 @@ impl LocRef<'_> {
 pub struct ChatLineRef<'a> {
     pub seq: i32,
     pub text: &'a str,
+}
+
+/// One posted walk-missing-carry row: an item a failed route still needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CarryRef {
+    pub id: i32,
+    pub count: i32,
+}
+
+/// The latest measured door crossing, borrowed from the page like
+/// [`ItemRef`]: the walk request it belongs to, the door and the ticks of
+/// its Open, open, step and cross.
+#[derive(Clone, Copy, Debug)]
+pub struct DoorCrossingRef<'a> {
+    pub request_id: u64,
+    pub tile: Tile,
+    pub name: &'a str,
+    pub open_sent: u64,
+    pub opened: u64,
+    pub stepped: u64,
+    pub crossed: u64,
 }
 
 /// One posted skill row: only the levels machines read.
@@ -229,6 +257,8 @@ pub trait Pages {
     fn withdraw_x_result(&self) -> Option<bool>;
     fn stats(&self) -> Option<Skills>;
     fn collision(&self) -> Option<CollisionQuery>;
+    /// The latest measured door crossing, when posted.
+    fn door_crossing(&self) -> Option<DoorCrossingRef<'_>>;
 
     /// Whether the npc page was posted.
     fn has_npcs(&self) -> bool;
@@ -238,6 +268,8 @@ pub trait Pages {
     fn has_varps(&self) -> bool;
     /// Whether the pack page was posted.
     fn has_inv(&self) -> bool;
+    /// Whether the walk-missing-carry page was posted.
+    fn has_walk_missing_carry(&self) -> bool;
 
     /// Scan the posted npc rows.
     fn for_each_npc(&self, f: &mut dyn FnMut(NpcRef<'_>) -> ControlFlow<()>);
@@ -261,6 +293,8 @@ pub trait Pages {
     fn for_each_varp(&self, f: &mut dyn FnMut(Varp) -> ControlFlow<()>);
     /// Scan the posted projectiles.
     fn for_each_projectile(&self, f: &mut dyn FnMut(Projectile) -> ControlFlow<()>);
+    /// Scan the posted walk-missing-carry rows.
+    fn for_each_walk_missing_carry(&self, f: &mut dyn FnMut(CarryRef) -> ControlFlow<()>);
 
     /// The posted chat options, one owned copy each; an unposted page
     /// reads as none. Convenience for the observations that keep their

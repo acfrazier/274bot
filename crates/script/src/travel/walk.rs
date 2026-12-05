@@ -50,7 +50,7 @@
 //! - Backoff 2–16 ticks (`walkLadder.ts:30–31, 39–40`).
 //! - The baked leg is frozen `Traversal.walkTo` (`Traversal.ts:160–170`),
 //!   whose failed walk runs `recoverBoatFare` (`Traversal.ts:80–95`) before
-//!   its one re-walk: [`crate::compat::boat_fare::Recover`] after a baked pass that
+//!   its one re-walk: [`super::boat_fare::Recover`] after a baked pass that
 //!   did not arrive, then the ladder goes on as frozen does.
 //! - Options (`Traversal.ts:19–35, 102–112, 160–170`): `sceneRadius`
 //!   (default `radius + 1`) bounds the scene step; the teleport choice is
@@ -74,19 +74,23 @@
 //!   outcome, which ends the ladder true. Any other settle is re-checked
 //!   with `isArrived`.
 
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-use crate::scene::observed::{self, SceneRow};
-use crate::scene::walk_wait;
+use super::hook::{LOG, SUSTAIN};
+use super::{with_reach_view, Host, Poll, TileArg};
+use crate::hunt::scene::{with_scene, LocRef, Tile};
+use crate::interact::{InspectAvoidWire, InteractReq};
+use crate::reach_rules;
+use crate::task::Start;
 use api::line_of_sight::CollisionQuery;
 use api::query::SceneQuery;
 use api::snapshot::{SceneView, WorldTile};
-use script::interact::{InspectAvoidWire, InteractReq};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WalkExecutorOutcome {
+pub enum WalkExecutorOutcome {
     Arrived,
     Closest,
     Blocked,
@@ -97,7 +101,7 @@ pub(crate) enum WalkExecutorOutcome {
 }
 
 impl WalkExecutorOutcome {
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Arrived => "arrived",
             Self::Closest => "closest",
@@ -115,24 +119,26 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-pub(crate) fn last_outcome() -> Option<&'static str> {
+/// Frozen `WalkExecutor.lastOutcome`.
+pub fn last_outcome() -> Option<&'static str> {
     LAST_OUTCOME.with(|outcome| outcome.get().map(WalkExecutorOutcome::as_str))
 }
 
-pub(crate) fn set_last_outcome(outcome: Option<WalkExecutorOutcome>) {
+pub fn set_last_outcome(outcome: Option<WalkExecutorOutcome>) {
     LAST_OUTCOME.with(|last| last.set(outcome));
 }
 
-pub(crate) fn reset_executor_status() {
+pub fn reset_executor_status() {
     set_last_outcome(None);
 }
 
-pub(crate) fn outcome_for_walk(
+pub fn outcome_for_walk(
     result: bool,
     blocked: bool,
     no_path: bool,
     dest: WorldTile,
     radius: i32,
+    host: &dyn Host,
 ) -> WalkExecutorOutcome {
     if blocked {
         WalkExecutorOutcome::Blocked
@@ -142,7 +148,7 @@ pub(crate) fn outcome_for_walk(
         } else {
             WalkExecutorOutcome::Failed
         }
-    } else if crate::materialize::reach_query::arrived(dest, radius) {
+    } else if host.arrived(dest, radius) {
         WalkExecutorOutcome::Arrived
     } else {
         WalkExecutorOutcome::Closest
@@ -150,7 +156,7 @@ pub(crate) fn outcome_for_walk(
 }
 
 /// Frozen `opts.timeoutMs ?? 90000` (`Traversal.ts:107`).
-pub(crate) const BAKED_TIMEOUT_MS: u64 = 90_000;
+pub const BAKED_TIMEOUT_MS: u64 = 90_000;
 /// Frozen `SCENE_TIMEOUT_MS` (`Traversal.ts:37,176–178`).
 const SCENE_TIMEOUT_MS: u64 = 6_000;
 /// Frozen direct-scene re-click interval (`DirectNavigator.ts:43–47`).
@@ -158,7 +164,7 @@ const SCENE_RECLICK_MS: u64 = 2_400;
 const SCENE_CHECK_TICKS: u8 = 2;
 const SCENE_CLAMP_TILES: i32 = 48;
 /// Frozen `walkWithHops` / hop approach `attempts: 3`.
-pub(crate) const HOP_ATTEMPTS: u32 = 3;
+pub const HOP_ATTEMPTS: u32 = 3;
 /// Frozen `UNREACHABLE_PASSES` (`walkLadder.ts:33`).
 const UNREACHABLE_PASSES: u32 = 3;
 /// Frozen `PATH_REQUEST_TIMEOUT_MS` (`WalkExecutor.ts:95`), the bound of
@@ -196,26 +202,8 @@ const OPEN_WAIT_MS: u64 = 4_000;
 /// Frozen approach `walkTo` bound (`walkOpening.ts:136`).
 const OPENING_DOOR_WALK_MS: u64 = 45_000;
 
-fn scene_now(cx: &mut Cx<'_>) -> Instant {
-    cx.clock().now()
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-struct Tile {
-    x: i32,
-    z: i32,
-    #[serde(default)]
-    level: i32,
-}
-
-impl Tile {
-    fn world(self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
-    }
+fn scene_now(host: &mut dyn Host) -> Instant {
+    host.clock().now()
 }
 
 /// Frozen `WalkOptions.policy` fields the host walk reads (`types.ts:154`).
@@ -258,8 +246,8 @@ struct WalkResilientOpts {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct WalkResilientArgs {
-    tile: Tile,
+pub struct WalkResilientArgs {
+    tile: TileArg,
     #[serde(default)]
     opts: WalkResilientOpts,
 }
@@ -270,14 +258,14 @@ const MAX_AVOID: usize = 16;
 
 /// Frozen ids accepted for compat `avoidZones`; their geometry is resolved
 /// by host-play once the walk's endpoints and combat level are known.
-pub(crate) fn known_avoid_catalog_id(id: &str) -> bool {
-    script::native::AVOID_CATALOG_IDS.contains(&id)
+pub fn known_avoid_catalog_id(id: &str) -> bool {
+    crate::native::AVOID_CATALOG_IDS.contains(&id)
 }
 
 /// Why `avoid` cannot route, if it cannot: an unknown catalog id, a
 /// rectangle with inverted bounds or a level off 0–3, or more than
 /// [`MAX_AVOID`] raw entries. The host rechecks the expanded rectangle bound.
-pub(crate) fn avoid_refusal(avoid: &[InspectAvoidWire]) -> Option<String> {
+pub fn avoid_refusal(avoid: &[InspectAvoidWire]) -> Option<String> {
     if avoid.len() > MAX_AVOID {
         return Some("avoidZones: more than 16 entries".into());
     }
@@ -306,7 +294,7 @@ pub(crate) fn avoid_refusal(avoid: &[InspectAvoidWire]) -> Option<String> {
 /// false wins, then an explicit true. Unset falls to the global
 /// `navTeleports` toggle, which the host does not have; its frozen default
 /// is off.
-pub(crate) fn resolve_teleports(catalog: Option<bool>, policy: Option<bool>) -> bool {
+pub fn resolve_teleports(catalog: Option<bool>, policy: Option<bool>) -> bool {
     if catalog == Some(false) || policy == Some(false) {
         return false;
     }
@@ -315,7 +303,7 @@ pub(crate) fn resolve_teleports(catalog: Option<bool>, policy: Option<bool>) -> 
 
 /// Frozen `teleportAllowedByPolicy`'s span gate (`policy.ts:61–67`) with
 /// `routeSpanChebyshev` (`policy.ts:72–74`, levels ignored).
-pub(crate) fn teleport_span_allows(min_span: i32, from: WorldTile, to: WorldTile) -> bool {
+pub fn teleport_span_allows(min_span: i32, from: WorldTile, to: WorldTile) -> bool {
     min_span <= 0 || (from.x - to.x).abs().max((from.z - to.z).abs()) >= min_span
 }
 
@@ -329,30 +317,28 @@ fn walk_chebyshev(a: WorldTile, b: WorldTile) -> i32 {
     }
 }
 
-pub(crate) fn here() -> Option<WorldTile> {
-    observed::with(|scene| {
-        scene.since_login().here().map(|t| WorldTile {
-            x: t.x,
-            z: t.z,
-            level: t.level,
-        })
-    })
+fn world(tile: Tile) -> WorldTile {
+    WorldTile {
+        x: tile.x,
+        z: tile.z,
+        level: tile.level,
+    }
+}
+
+/// The posted player tile since the login.
+pub fn here() -> Option<WorldTile> {
+    with_scene(|scene| scene.since_login().here().map(world))
+}
+
+/// Whether the posted session marks an owned random event (`ours`).
+pub(super) fn ours() -> bool {
+    with_scene(|scene| scene.since_login().ours().unwrap_or(false))
 }
 
 /// Whether this walking operation has a runtime event or user-movement
 /// intent pending. Guardian `hold` freezes the row rather than interrupting.
-pub(crate) fn interrupted(cx: &Cx<'_>) -> bool {
-    crate::scene::event_signal::pending()
-        || observed::with(|scene| scene.since_login().ours().unwrap_or(false))
-        || cx.user_move_intent_interrupted()
-}
-
-/// Frozen `isArrived` over the cached reach view — the compatibility ladder
-/// has no loc identity, so its arrival gate intentionally remains tile-anchored.
-/// This is the same helper `walk_wait` uses (`posted_here` + flood origin +
-/// `canReachAdjacent`).
-fn arrived(dest: WorldTile, radius: i32) -> bool {
-    crate::materialize::reach_query::arrived(dest, radius)
+pub fn interrupted(host: &dyn Host) -> bool {
+    host.event_pending() || ours() || host.user_move_intent_interrupted()
 }
 
 /// Frozen `backoffTicks` (`walkLadder.ts:39–40`).
@@ -360,11 +346,7 @@ fn backoff_ticks(no_progress_passes: u32) -> u32 {
     BACKOFF_MAX.min(BACKOFF_MIN + 2 * no_progress_passes.saturating_sub(1))
 }
 
-fn locs() -> Vec<SceneRow> {
-    observed::with(|scene| scene.since_login().locs().cloned().unwrap_or_default())
-}
-
-fn loc_world(loc: &SceneRow) -> WorldTile {
+fn loc_world(loc: &LocRef<'_>) -> WorldTile {
     WorldTile {
         x: loc.x,
         z: loc.z,
@@ -373,30 +355,79 @@ fn loc_world(loc: &SceneRow) -> WorldTile {
 }
 
 /// Posted ops, without empty and `hidden` slots (frozen `actions()`).
-fn loc_ops(loc: &SceneRow) -> impl Iterator<Item = &str> {
+fn loc_ops<'a>(loc: &LocRef<'a>) -> impl Iterator<Item = &'a str> {
     loc.actions
         .iter()
         .map(|op| &**op)
         .filter(|op| !op.is_empty() && *op != "hidden")
 }
 
-fn op_starting(loc: &SceneRow, prefix: &str) -> Option<String> {
-    loc_ops(loc)
-        .find(|op| {
-            op.get(..prefix.len())
-                .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-        })
-        .map(str::to_string)
+fn op_starting<'a>(loc: &LocRef<'a>, prefix: &str) -> Option<&'a str> {
+    loc_ops(loc).find(|op| {
+        op.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    })
 }
 
 /// Frozen `isOpenableBarrier` (`doorCrossing.ts:190–192`).
-fn openable_barrier(loc: &SceneRow) -> bool {
-    let name = loc.name_or_empty().to_ascii_lowercase();
-    (name.contains("door") || name.contains("gate")) && op_starting(loc, "open").is_some()
+fn openable_barrier(loc: &LocRef<'_>) -> bool {
+    let name = loc.name_or_empty();
+    (contains_ignore_ascii_case(name, "door") || contains_ignore_ascii_case(name, "gate"))
+        && op_starting(loc, "open").is_some()
+}
+
+/// Whether `haystack` contains `needle` with ASCII case folded (frozen
+/// `toLowerCase().includes`), without a lowered copy of either.
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    let (haystack, needle) = (haystack.as_bytes(), needle.as_bytes());
+    needle.is_empty()
+        || haystack
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+/// A posted door or gate the ladder may open: the row's own copy, taken
+/// once when the door is chosen.
+struct Door {
+    id: i32,
+    name: String,
+    tile: WorldTile,
+    shape: u8,
+    angle: u8,
+    /// The first posted op starting `Open`.
+    open: Option<String>,
+}
+
+impl Door {
+    fn of(loc: &LocRef<'_>) -> Self {
+        Self {
+            id: loc.id,
+            name: loc.name_or_empty().to_string(),
+            tile: loc_world(loc),
+            shape: loc.shape,
+            angle: loc.angle,
+            open: op_starting(loc, "open").map(str::to_string),
+        }
+    }
+}
+
+/// The posted locs `keep` selects, each as its own [`Door`] copy, in page
+/// order.
+fn doors(keep: impl Fn(&LocRef<'_>) -> bool) -> Vec<Door> {
+    with_scene(|scene| {
+        let mut doors = Vec::new();
+        scene.since_login().for_each_loc(&mut |loc| {
+            if keep(&loc) {
+                doors.push(Door::of(&loc));
+            }
+            ControlFlow::Continue(())
+        });
+        doors
+    })
 }
 
 fn posted_collision() -> Option<CollisionQuery> {
-    observed::with(|scene| scene.since_login().collision().cloned())
+    with_scene(|scene| scene.since_login().collision())
 }
 
 fn scene_from_collision(c: &CollisionQuery) -> Option<SceneView> {
@@ -426,7 +457,7 @@ fn clear_collision_bits(scene: &mut SceneView, x: i32, z: i32, bits: i32) {
     }
 }
 
-fn clear_door_tile(scene: &mut SceneView, door: &SceneRow) {
+fn clear_door_tile(scene: &mut SceneView, door: &Door) {
     // Client `CollisionMap.add_wall` / `del_wall` and `LocShape` /
     // `LocAngle` (`collision_map.rs:186–232,283–329`).
     const WALL_STRAIGHT: i32 = 0;
@@ -446,10 +477,10 @@ fn clear_door_tile(scene: &mut SceneView, door: &SceneRow) {
     const SOUTH_WEST: i32 = 0x40;
     const WEST_EDGE: i32 = 0x80;
 
-    if door.level != scene.level {
+    if door.tile.level != scene.level {
         return;
     }
-    let (x, z) = (door.x, door.z);
+    let (x, z) = (door.tile.x, door.tile.z);
     match (i32::from(door.shape), i32::from(door.angle)) {
         (WALL_STRAIGHT, WEST) => {
             clear_collision_bits(scene, x, z, WEST_EDGE);
@@ -618,17 +649,17 @@ fn pick_helpful_door(
     me: WorldTile,
     dest: WorldTile,
     radius: i32,
-    candidates: Vec<SceneRow>,
-) -> Option<SceneRow> {
+    candidates: Vec<Door>,
+) -> Option<Door> {
     if candidates.is_empty() {
         return None;
     }
     let collision = posted_collision()?;
     let base_scene = scene_from_collision(&collision)?;
     let base = flood_score(&base_scene, me, dest, radius)?;
-    let mut best: Option<(SceneRow, bool, i32, u16, i32)> = None;
+    let mut best: Option<(Door, bool, i32, u16, i32)> = None;
     for door in candidates {
-        let tile = loc_world(&door);
+        let tile = door.tile;
         let mut opened = base_scene.clone();
         clear_door_tile(&mut opened, &door);
         let Some(score) = flood_score(&opened, me, dest, radius) else {
@@ -671,29 +702,38 @@ fn pick_helpful_door(
     best.map(|(door, _, _, _, _)| door)
 }
 
-fn unstick_candidates(me: WorldTile) -> Vec<SceneRow> {
-    locs()
-        .into_iter()
-        .filter(|loc| {
-            !DESERT_MINING_CAMP_SCRIPTED_DOOR_IDS.contains(&loc.id)
-                && openable_barrier(loc)
-                && walk_chebyshev(me, loc_world(loc)) <= UNSTICK_RADIUS
-        })
-        .collect()
-}
-
-fn barrier_still_shut(tile: WorldTile, name: &str) -> bool {
-    locs().into_iter().any(|loc| {
-        loc.x == tile.x && loc.z == tile.z && loc.name_or_empty() == name && openable_barrier(&loc)
+fn unstick_candidates(me: WorldTile) -> Vec<Door> {
+    doors(|loc| {
+        !DESERT_MINING_CAMP_SCRIPTED_DOOR_IDS.contains(&loc.id)
+            && openable_barrier(loc)
+            && walk_chebyshev(me, loc_world(loc)) <= UNSTICK_RADIUS
     })
 }
 
-fn can_step(from: WorldTile, to: WorldTile) -> bool {
-    crate::materialize::reach_query::with_view(|view| view.can_step(from, to))
+fn barrier_still_shut(tile: WorldTile, name: &str) -> bool {
+    with_scene(|scene| {
+        let mut shut = false;
+        scene.since_login().for_each_loc(&mut |loc| {
+            if loc.x == tile.x
+                && loc.z == tile.z
+                && loc.name_or_empty() == name
+                && openable_barrier(&loc)
+            {
+                shut = true;
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
+        shut
+    })
+}
+
+fn can_step(host: &dyn Host, from: WorldTile, to: WorldTile) -> bool {
+    with_reach_view(host, |view| view.can_step(from, to))
 }
 
 /// Frozen `pickUnstickStep` (`walkLadder.ts:96–104`).
-fn pick_unstick_step(me: WorldTile, start_dir: u8) -> Option<(i32, i32)> {
+fn pick_unstick_step(host: &dyn Host, me: WorldTile, start_dir: u8) -> Option<(i32, i32)> {
     for i in 0..UNSTICK_DIRS.len() {
         let (dx, dz) = UNSTICK_DIRS[(usize::from(start_dir) + i) % UNSTICK_DIRS.len()];
         let to = WorldTile {
@@ -701,63 +741,121 @@ fn pick_unstick_step(me: WorldTile, start_dir: u8) -> Option<(i32, i32)> {
             z: me.z + dz,
             level: me.level,
         };
-        if can_step(me, to) {
+        if can_step(host, me, to) {
             return Some((dx, dz));
         }
     }
     None
 }
 
-fn emit_loc_open(loc: &SceneRow, op: &str, cx: &mut Cx<'_>) {
-    cx.emit(InteractReq::Loc {
-        x: loc.x,
-        z: loc.z,
-        level: loc.level,
+fn emit_loc_open(door: &Door, op: &str, host: &mut dyn Host) {
+    host.emit(InteractReq::Loc {
+        x: door.tile.x,
+        z: door.tile.z,
+        level: door.tile.level,
         action: op.to_string(),
-        id: Some(loc.id),
+        id: Some(door.id),
     });
 }
 
+/// Whether the player can stand where the engine operates the wall `door`
+/// (`script::reach_rules::wall_stand_reachable`).
+fn door_approachable(host: &dyn Host, door: &Door) -> bool {
+    with_reach_view(host, |view| {
+        reach_rules::wall_stand_reachable(
+            view,
+            door.tile,
+            i32::from(door.shape),
+            i32::from(door.angle),
+        )
+    })
+}
+
+/// The capability's door rule from the player's posted tile
+/// (`script::reach_rules::door_walk`): `None` when the player operates the door
+/// now, else the tile and radius to walk to first. With no posted tile
+/// nothing is operable, and the walk goes to the door at radius one.
+fn door_walk(host: &dyn Host, door: &Door) -> Option<(WorldTile, i32)> {
+    let Some(here) = here() else {
+        return Some((door.tile, 1));
+    };
+    with_reach_view(host, |view| {
+        reach_rules::door_walk(
+            Some(view),
+            here,
+            door.tile,
+            i32::from(door.shape),
+            i32::from(door.angle),
+        )
+    })
+    .map(|(stand, radius)| (stand, i32::from(radius)))
+}
+
 /// Frozen `isOpenableObstacle` (`walkOpening.ts:79–82`).
-fn openable_obstacle(loc: &SceneRow, obstacles: &[String]) -> bool {
-    let name = loc.name_or_empty().to_ascii_lowercase();
+fn openable_obstacle(loc: &LocRef<'_>, obstacles: &[String]) -> bool {
+    let name = loc.name_or_empty();
     obstacles
         .iter()
-        .any(|key| !key.is_empty() && name.contains(&key.to_ascii_lowercase()))
+        .any(|key| !key.is_empty() && contains_ignore_ascii_case(name, key))
         && op_starting(loc, "open").is_some()
 }
 
 fn pick_opening_door(
+    host: &dyn Host,
     me: WorldTile,
     dest: WorldTile,
     radius: i32,
     obstacles: &[String],
-) -> Option<SceneRow> {
-    let in_range: Vec<SceneRow> = locs()
-        .into_iter()
-        .filter(|loc| {
-            openable_obstacle(loc, obstacles)
-                && walk_chebyshev(me, loc_world(loc)) <= ESCAPE_RADIUS
-                && crate::compat::reach_entity::door_approachable(loc)
-        })
-        .collect();
+) -> Option<Door> {
+    let mut in_range = doors(|loc| {
+        openable_obstacle(loc, obstacles) && walk_chebyshev(me, loc_world(loc)) <= ESCAPE_RADIUS
+    });
+    in_range.retain(|door| door_approachable(host, door));
     pick_helpful_door(me, dest, radius, in_range)
 }
 
-fn shut_obstacle_at(door: WorldTile, obstacles: &[String]) -> Option<SceneRow> {
-    locs()
-        .into_iter()
-        .filter(|loc| loc.x == door.x && loc.z == door.z && openable_obstacle(loc, obstacles))
-        .min_by_key(|loc| loc.distance)
+/// The nearest posted shut obstacle on `door`'s tile.
+fn shut_obstacle_at(door: WorldTile, obstacles: &[String]) -> Option<Door> {
+    with_scene(|scene| {
+        let mut nearest: Option<(i32, Door)> = None;
+        scene.since_login().for_each_loc(&mut |loc| {
+            if loc.x == door.x
+                && loc.z == door.z
+                && openable_obstacle(&loc, obstacles)
+                && nearest
+                    .as_ref()
+                    .is_none_or(|(distance, _)| loc.distance < *distance)
+            {
+                nearest = Some((loc.distance, Door::of(&loc)));
+            }
+            ControlFlow::Continue(())
+        });
+        nearest.map(|(_, door)| door)
+    })
+}
+
+/// Whether any posted obstacle on `door`'s tile is still shut.
+fn obstacle_still_shut(door: WorldTile, obstacles: &[String]) -> bool {
+    with_scene(|scene| {
+        let mut shut = false;
+        scene.since_login().for_each_loc(&mut |loc| {
+            if loc.x == door.x && loc.z == door.z && openable_obstacle(&loc, obstacles) {
+                shut = true;
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
+        shut
+    })
 }
 
 /// Request-level walk overrides: avoid/cross zones and the two consent overrides.
 #[derive(Default)]
-pub(crate) struct WalkOptions {
-    pub(crate) avoid: Vec<InspectAvoidWire>,
-    pub(crate) cross: Vec<String>,
-    pub(crate) allow_prereq_dialogue: Option<bool>,
-    pub(crate) allow_quest_start: Option<bool>,
+pub struct WalkOptions {
+    pub avoid: Vec<InspectAvoidWire>,
+    pub cross: Vec<String>,
+    pub allow_prereq_dialogue: Option<bool>,
+    pub allow_quest_start: Option<bool>,
 }
 
 impl WalkOptions {
@@ -782,7 +880,7 @@ struct WalkBegin {
 
 /// One native walk: arrival check, then the settled outcome. Frozen
 /// `walkResilient`'s baked `walkTo`; `walk-hops` and `walk-resilient` share it.
-pub(crate) struct Walk {
+pub struct Walk {
     token: u64,
     dest: WorldTile,
     radius: i32,
@@ -794,13 +892,13 @@ pub(crate) struct Walk {
 
 impl Walk {
     /// Compat `Traversal` walks preserve a walkable requested tile as route end.
-    pub(crate) fn begin_compat_avoiding(
+    pub fn begin_compat_avoiding(
         dest: WorldTile,
         radius: i32,
         timeout_ms: u64,
         allow_teleports: bool,
         options: WalkOptions,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
     ) -> Result<Self, bool> {
         Self::begin_with_intent(
             WalkBegin {
@@ -812,7 +910,7 @@ impl Walk {
                 compat_tile_intent: true,
                 track_door_crossing: false,
             },
-            cx,
+            host,
         )
     }
 
@@ -821,9 +919,9 @@ impl Walk {
         radius: i32,
         timeout_ms: u64,
         compat_tile_intent: bool,
-        cx: &mut Cx<'_>,
+        host: &mut dyn Host,
     ) -> Result<Self, bool> {
-        let track_door_crossing = cx.has(LOG);
+        let track_door_crossing = host.has(LOG);
         Self::begin_with_intent(
             WalkBegin {
                 dest,
@@ -834,11 +932,11 @@ impl Walk {
                 compat_tile_intent,
                 track_door_crossing,
             },
-            cx,
+            host,
         )
     }
 
-    fn begin_with_intent(begin: WalkBegin, cx: &mut Cx<'_>) -> Result<Self, bool> {
+    fn begin_with_intent(begin: WalkBegin, host: &mut dyn Host) -> Result<Self, bool> {
         let WalkBegin {
             dest,
             radius,
@@ -848,26 +946,27 @@ impl Walk {
             compat_tile_intent,
             track_door_crossing,
         } = begin;
-        walk_wait::take_repath();
+        host.take_repath();
         if here().is_none() {
             return Err(false);
         }
 
-        if crate::materialize::reach_query::arrived(dest, radius) {
+        if host.arrived(dest, radius) {
             return Err(true);
         }
 
-        let token = walk_wait::dispatch(&json!({
-            "op": "begin",
-            "x": dest.x,
-            "z": dest.z,
-            "level": dest.level,
-            "radius": radius,
-            "allow_teleports": allow_teleports,
-            "intent_baseline": cx.user_move_intent_baseline(),
-        }))
-        .as_u64()
-        .unwrap_or(0);
+        let token = host
+            .walk_wait(&json!({
+                "op": "begin",
+                "x": dest.x,
+                "z": dest.z,
+                "level": dest.level,
+                "radius": radius,
+                "allow_teleports": allow_teleports,
+                "intent_baseline": host.user_move_intent_baseline(),
+            }))
+            .as_u64()
+            .unwrap_or(0);
         let options = (!options.is_empty()).then(|| Box::new(options));
         let walk = Self {
             token,
@@ -878,37 +977,38 @@ impl Walk {
             compat_tile_intent,
             track_door_crossing,
         };
-        cx.emit(walk.request());
-        cx.clock().arm(timeout_ms);
+        host.emit(walk.request());
+        host.clock().arm(timeout_ms);
         Ok(walk)
     }
     /// Stop the old follow and submit a fresh route request while preserving
     /// the walk's overall deadline.
-    pub(crate) fn repath(&mut self, cx: &mut Cx<'_>) -> bool {
+    pub fn repath(&mut self, host: &mut dyn Host) -> bool {
         if here().is_none() {
             return false;
         }
         let WorldTile { x, z, level } = self.dest;
-        let token = walk_wait::dispatch(&json!({
-            "op": "begin",
-            "x": x,
-            "z": z,
-            "level": level,
-            "radius": self.radius,
-            "allow_teleports": self.allow_teleports,
-            "intent_baseline": cx.user_move_intent_baseline(),
-        }))
-        .as_u64()
-        .unwrap_or(0);
+        let token = host
+            .walk_wait(&json!({
+                "op": "begin",
+                "x": x,
+                "z": z,
+                "level": level,
+                "radius": self.radius,
+                "allow_teleports": self.allow_teleports,
+                "intent_baseline": host.user_move_intent_baseline(),
+            }))
+            .as_u64()
+            .unwrap_or(0);
         if token == 0 {
             return false;
         }
         let previous = self.token;
         self.token = token;
-        cx.emit(InteractReq::AbortWalk {
+        host.emit(InteractReq::AbortWalk {
             request_id: previous,
         });
-        cx.emit(self.request());
+        host.emit(self.request());
         true
     }
 
@@ -916,30 +1016,31 @@ impl Walk {
     /// stops the host follow (as a returned frozen `walkResilient` has
     /// stopped its walker). The bool is the wait's value, not `isArrived`:
     /// a closest terminal is true here and the ladder re-checks arrival.
-    pub(crate) fn step(&self, cx: &mut Cx<'_>) -> Option<bool> {
-        walk_wait::update_baseline(self.token, cx.user_move_intent_baseline());
-        let settled = walk_wait::dispatch(&json!({ "op": "settled", "token": self.token }))
+    pub fn step(&self, host: &mut dyn Host) -> Option<bool> {
+        host.walk_wait_update_baseline(self.token, host.user_move_intent_baseline());
+        let settled = host
+            .walk_wait(&json!({ "op": "settled", "token": self.token }))
             .as_bool()
             .unwrap_or(false);
         if settled {
             return Some(
-                walk_wait::dispatch(&json!({ "op": "value", "token": self.token }))
+                host.walk_wait(&json!({ "op": "value", "token": self.token }))
                     .as_bool()
                     .unwrap_or(false),
             );
         }
-        if walk_wait::take_rearm(self.token) {
-            cx.emit(self.request());
+        if host.walk_wait_take_rearm(self.token) {
+            host.emit(self.request());
         }
-        if !cx.clock().bound_reached() {
+        if !host.clock().bound_reached() {
             return None;
         }
-        self.abort(cx);
+        self.abort(host);
         Some(false)
     }
 
-    pub(crate) fn abort(&self, cx: &mut Cx<'_>) {
-        cx.emit(self.release());
+    pub fn abort(&self, host: &mut dyn Host) {
+        host.emit(self.release());
     }
 
     /// The host walk this wait is for.
@@ -993,21 +1094,21 @@ impl Walk {
     }
 
     /// The op that stops this walk's host follow.
-    pub(crate) fn release(&self) -> InteractReq {
+    pub fn release(&self) -> InteractReq {
         InteractReq::AbortWalk {
             request_id: self.token,
         }
     }
 
-    pub(crate) fn no_path(&self) -> bool {
-        walk_wait::dispatch(&json!({ "op": "no-path", "token": self.token }))
+    pub fn no_path(&self, host: &dyn Host) -> bool {
+        host.walk_wait(&json!({ "op": "no-path", "token": self.token }))
             .as_bool()
             .unwrap_or(false)
     }
     /// The settled walk ended frozen `'blocked'`: the host follow stood next
     /// to a route end the live scene refuses (`WalkExecutor.ts:1092–1094`).
-    pub(crate) fn blocked(&self) -> bool {
-        walk_wait::dispatch(&json!({ "op": "blocked", "token": self.token }))
+    pub fn blocked(&self, host: &dyn Host) -> bool {
+        host.walk_wait(&json!({ "op": "blocked", "token": self.token }))
             .as_bool()
             .unwrap_or(false)
     }
@@ -1050,11 +1151,11 @@ enum Phase {
     },
     /// Frozen `Traversal.walkTo`'s `recoverBoatFare` (`Traversal.ts:89`)
     /// after a failed baked walk.
-    BoatFare(Box<crate::compat::boat_fare::Recover>),
+    BoatFare(Box<super::boat_fare::Recover>),
 }
 
 /// Frozen walkResilient ladder over baked [`Walk`]s. Shared by `walk-hops`.
-pub(crate) struct Resilient {
+pub struct Resilient {
     dest: WorldTile,
     radius: i32,
     scene_radius: i32,
@@ -1086,7 +1187,7 @@ pub(crate) struct Resilient {
 }
 
 impl Resilient {
-    pub(crate) fn new(
+    pub fn new(
         dest: WorldTile,
         radius: i32,
         timeout_ms: u64,
@@ -1120,21 +1221,21 @@ impl Resilient {
 
     /// The recovery's own legs: frozen `recovering` makes a nested
     /// `recoverBoatFare` answer false (`karamjaRecovery.ts:26`).
-    pub(crate) fn without_boat_fare(mut self) -> Self {
+    pub fn without_boat_fare(mut self) -> Self {
         self.recover = false;
         self
     }
 
     /// Frozen `opts.avoidZones` (`Traversal.ts:34, 166`).
-    pub(crate) fn with_avoid(mut self, avoid: Vec<InspectAvoidWire>) -> Self {
+    pub fn with_avoid(mut self, avoid: Vec<InspectAvoidWire>) -> Self {
         self.avoid = avoid;
         self
     }
-    pub(crate) fn with_cross(mut self, cross: Vec<String>) -> Self {
+    pub fn with_cross(mut self, cross: Vec<String>) -> Self {
         self.cross = cross.into_boxed_slice();
         self
     }
-    pub(crate) fn with_prereq_permissions(
+    pub fn with_prereq_permissions(
         mut self,
         allow_prereq_dialogue: Option<bool>,
         allow_quest_start: Option<bool>,
@@ -1160,7 +1261,7 @@ impl Resilient {
     /// owner that ends or is dropped before the ladder does sends it, so
     /// the host follow does not resume after a hold (as a returned frozen
     /// walk has stopped its walker).
-    pub(crate) fn release(&self) -> Option<InteractReq> {
+    pub fn release(&self) -> Option<InteractReq> {
         match &self.phase {
             Phase::Walking(walk) => Some(walk.release()),
             Phase::BoatFare(recover) => recover.release(),
@@ -1170,13 +1271,13 @@ impl Resilient {
 
     /// Whether the ladder ended as frozen `WalkExecutor.lastOutcome ===
     /// 'unreachable'` (`Traversal.ts:201–204`): a dead verify probe.
-    pub(crate) fn unreachable(&self) -> bool {
+    pub fn unreachable(&self) -> bool {
         self.unreachable
     }
 
     /// Issue the first baked walk. `Err(done)` if no walk was needed.
-    pub(crate) fn start(mut self, cx: &mut Cx<'_>) -> Result<Self, bool> {
-        if interrupted(cx) {
+    pub fn start(mut self, host: &mut dyn Host) -> Result<Self, bool> {
+        if interrupted(host) {
             self.logs
                 .push_back("walk interrupted by a runtime event — yielding to the runtime".into());
             return Err(false);
@@ -1184,33 +1285,33 @@ impl Resilient {
         let Some(_) = here() else {
             return Err(false);
         };
-        if arrived(self.dest, self.radius) {
+        if host.arrived(self.dest, self.radius) {
             return Err(true);
         }
-        match self.kick_walk(cx) {
+        match self.kick_walk(host) {
             None => Ok(self),
             Some(done) => Err(done),
         }
     }
 
-    pub(crate) fn pop_log(&mut self) -> Option<String> {
+    pub fn pop_log(&mut self) -> Option<String> {
         self.logs.pop_front()
     }
 
     /// `Some(result)` once the ladder ended; `None` waits.
-    pub(crate) fn step(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    pub fn step(&mut self, host: &mut dyn Host) -> Option<bool> {
         // Frozen: EventSignal.pending before isArrived (Traversal.ts:131,
         // walkLadder.ts:48–52).
-        if interrupted(cx) {
+        if interrupted(host) {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
             if let Some(stop) = self.release() {
-                cx.emit(stop);
+                host.emit(stop);
             }
             self.logs
                 .push_back("walk interrupted by a runtime event — yielding to the runtime".into());
             return Some(false);
         }
-        if arrived(self.dest, self.radius) {
+        if host.arrived(self.dest, self.radius) {
             set_last_outcome(Some(WalkExecutorOutcome::Arrived));
             return Some(true);
         }
@@ -1224,10 +1325,10 @@ impl Resilient {
             }
         }
         match std::mem::replace(&mut self.phase, Phase::NeedWalk) {
-            Phase::NeedWalk => self.kick_walk(cx),
+            Phase::NeedWalk => self.kick_walk(host),
             Phase::Scene(mut scene) => {
-                if arrived(self.dest, self.scene_radius) || cx.clock().bound_reached() {
-                    self.after_scene(cx)
+                if host.arrived(self.dest, self.scene_radius) || host.clock().bound_reached() {
+                    self.after_scene(host)
                 } else if scene.delay_left > 1 {
                     scene.delay_left -= 1;
                     self.phase = Phase::Scene(scene);
@@ -1236,9 +1337,9 @@ impl Resilient {
                     let Some(current) = here() else {
                         return Some(false);
                     };
-                    let now = scene_now(cx);
+                    let now = scene_now(host);
                     if scene.should_reclick(current, now) {
-                        self.emit_scene_walk(current, cx);
+                        self.emit_scene_walk(current, host);
                         scene.last_issued = now;
                     }
                     scene.last_tile = current;
@@ -1253,8 +1354,8 @@ impl Resilient {
                 // reachable, so that clause would skip the wait and the Open
                 // would not land. Wait for the shut leaf to leave, else the
                 // 5000 ms bound.
-                if !barrier_still_shut(tile, &name) || cx.clock().bound_reached() {
-                    self.kick_unstick_step(cx)
+                if !barrier_still_shut(tile, &name) || host.clock().bound_reached() {
+                    self.kick_unstick_step(host)
                 } else {
                     self.phase = Phase::UnstickDoor { tile, name };
                     None
@@ -1264,19 +1365,19 @@ impl Resilient {
                 let Some(current) = here() else {
                     return Some(false);
                 };
-                if current == step.target || cx.clock().bound_reached() {
-                    self.after_unstick_step(cx)
+                if current == step.target || host.clock().bound_reached() {
+                    self.after_unstick_step(host)
                 } else if step.delay_left > 1 {
                     step.delay_left -= 1;
                     self.phase = Phase::UnstickStep(step);
                     None
                 } else {
-                    let now = scene_now(cx);
+                    let now = scene_now(host);
                     if current == step.last_tile
                         || now.saturating_duration_since(step.last_issued)
                             >= Duration::from_millis(SCENE_RECLICK_MS)
                     {
-                        cx.emit(InteractReq::WalkTo {
+                        host.emit(InteractReq::WalkTo {
                             x: step.target.x,
                             z: step.target.z,
                             level: step.target.level,
@@ -1296,71 +1397,74 @@ impl Resilient {
                     None
                 } else {
                     self.delay_left = 0;
-                    self.kick_walk(cx)
+                    self.kick_walk(host)
                 }
             }
             Phase::Walking(mut walk) => {
-                if walk_wait::take_repath() && !walk.repath(cx) {
-                    walk_wait::request_repath();
+                if host.take_repath() && !walk.repath(host) {
+                    host.request_repath();
                 }
-                let owns_wait = walk_wait::owns(walk.token);
-                match walk.step(cx) {
+                let owns_wait = host.walk_wait_owns(walk.token);
+                match walk.step(host) {
                     None => {
                         self.phase = Phase::Walking(walk);
                         None
                     }
                     Some(value) if owns_wait => {
-                        let blocked = walk.blocked();
-                        let no_path = walk.no_path();
+                        let blocked = walk.blocked(host);
+                        let no_path = walk.no_path(host);
                         set_last_outcome(Some(outcome_for_walk(
                             value,
                             blocked,
                             no_path,
                             self.dest,
                             self.radius,
+                            host,
                         )));
                         if blocked {
                             Some(true)
                         } else {
-                            self.after_baked(cx)
+                            self.after_baked(host)
                         }
                     }
-                    Some(_) => self.after_displaced_walk(cx),
+                    Some(_) => self.after_displaced_walk(host),
                 }
             }
             Phase::Verify { token } => {
-                let settled = crate::scene::inspect_wait::dispatch(&json!({
-                    "op": "settled",
-                    "token": token,
-                }))
-                .as_bool()
-                .unwrap_or(false);
+                let settled = host
+                    .inspect_wait(&json!({
+                        "op": "settled",
+                        "token": token,
+                    }))
+                    .as_bool()
+                    .unwrap_or(false);
                 if !settled {
                     self.phase = Phase::Verify { token };
                     return None;
                 }
-                let routed = crate::scene::inspect_wait::dispatch(&json!({
-                    "op": "value",
-                    "token": token,
-                }))
-                .get("ok")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false);
-                self.after_verify(routed, cx)
+                let routed = host
+                    .inspect_wait(&json!({
+                        "op": "value",
+                        "token": token,
+                    }))
+                    .get("ok")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                self.after_verify(routed, host)
             }
-            Phase::BoatFare(mut recover) => match recover.step(cx, &mut self.logs) {
+            Phase::BoatFare(mut recover) => match recover.step(host, &mut self.logs) {
                 None => {
                     self.phase = Phase::BoatFare(recover);
                     None
                 }
                 // Frozen `return WalkExecutor.walkTo(dest, opts)`.
-                Some(true) => self.kick_walk(cx),
-                Some(false) => self.after_baked_ladder(cx),
+                Some(true) => self.kick_walk(host),
+                Some(false) => self.after_baked_ladder(host),
             },
         }
     }
 
-    fn kick_walk(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn kick_walk(&mut self, host: &mut dyn Host) -> Option<bool> {
         let allow_teleports = self.allow_teleports
             && here().is_some_and(|me| teleport_span_allows(self.teleport_min_span, me, self.dest));
         match Walk::begin_compat_avoiding(
@@ -1374,7 +1478,7 @@ impl Resilient {
                 allow_prereq_dialogue: self.allow_prereq_dialogue,
                 allow_quest_start: self.allow_quest_start,
             },
-            cx,
+            host,
         ) {
             Ok(walk) => {
                 self.phase = Phase::Walking(walk);
@@ -1405,25 +1509,25 @@ impl Resilient {
         }
     }
 
-    fn emit_scene_walk(&self, current: WorldTile, cx: &mut Cx<'_>) {
+    fn emit_scene_walk(&self, current: WorldTile, host: &mut dyn Host) {
         let target = self.scene_walk_target(current);
-        cx.emit(InteractReq::WalkTo {
+        host.emit(InteractReq::WalkTo {
             x: target.x,
             z: target.z,
             level: target.level,
         });
     }
 
-    fn kick_scene(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
-        if arrived(self.dest, self.scene_radius) {
-            return self.after_scene(cx);
+    fn kick_scene(&mut self, host: &mut dyn Host) -> Option<bool> {
+        if host.arrived(self.dest, self.scene_radius) {
+            return self.after_scene(host);
         }
         let Some(current) = here() else {
             return Some(false);
         };
-        self.emit_scene_walk(current, cx);
-        let last_issued = scene_now(cx);
-        cx.clock().arm(SCENE_TIMEOUT_MS);
+        self.emit_scene_walk(current, host);
+        let last_issued = scene_now(host);
+        host.clock().arm(SCENE_TIMEOUT_MS);
         self.phase = Phase::Scene(SceneStep {
             last_issued,
             last_tile: current,
@@ -1432,31 +1536,29 @@ impl Resilient {
         None
     }
 
-    fn after_baked(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_baked(&mut self, host: &mut dyn Host) -> Option<bool> {
         // Frozen next-loop order: pending, then withinRadius (N5/N6).
-        if interrupted(cx) {
+        if interrupted(host) {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
             self.logs
                 .push_back("walk interrupted by a runtime event — yielding to the runtime".into());
             return Some(false);
         }
-        if arrived(self.dest, self.radius) {
+        if host.arrived(self.dest, self.radius) {
             set_last_outcome(Some(WalkExecutorOutcome::Arrived));
             return Some(true);
         }
         if self.recover {
-            if let Ok(recover) =
-                crate::compat::boat_fare::Recover::start(self.dest, cx, &mut self.logs)
-            {
+            if let Ok(recover) = super::boat_fare::Recover::start(self.dest, host, &mut self.logs) {
                 self.phase = Phase::BoatFare(Box::new(recover));
                 return None;
             }
         }
-        self.after_baked_ladder(cx)
+        self.after_baked_ladder(host)
     }
 
     /// The ladder's next action after a baked pass that did not arrive.
-    fn after_baked_ladder(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_baked_ladder(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(here) = here() else {
             return Some(false);
         };
@@ -1464,16 +1566,16 @@ impl Resilient {
         if cur < self.best_dist {
             self.best_dist = cur;
             self.no_progress = 0;
-            return self.kick_walk(cx);
+            return self.kick_walk(host);
         }
         // A low-level settled route may be frozen `'closest'`
         // (`WalkExecutor.ts:316–325`), but frozen resilient arrival is only
         // `isArrived` (`Traversal.ts:118–142`). With no progress,
         // `walkLadder.ts:73–77` advances baked → scene.
-        self.kick_scene(cx)
+        self.kick_scene(host)
     }
 
-    fn after_scene(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_scene(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(here) = here() else {
             return Some(false);
         };
@@ -1481,44 +1583,42 @@ impl Resilient {
         if cur < self.best_dist {
             self.best_dist = cur;
             self.no_progress = 0;
-            return self.kick_walk(cx);
+            return self.kick_walk(host);
         }
 
         // Frozen follows scene with a door / nearby-step unstick
         // (`Traversal.ts:179–189`, `walkLadder.ts:79–86`).
-        self.kick_unstick(cx)
+        self.kick_unstick(host)
     }
 
-    fn kick_unstick(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn kick_unstick(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(me) = here() else {
             return Some(false);
         };
         if let Some(door) = pick_helpful_door(me, self.dest, self.radius, unstick_candidates(me)) {
-            let Some(op) = op_starting(&door, "open") else {
-                return self.kick_unstick_step(cx);
+            let Some(op) = door.open.as_deref() else {
+                return self.kick_unstick_step(host);
             };
             self.logs.push_back(format!(
                 "stalled next to closed '{}' at ({},{}) — opening it",
-                door.name_or_empty(),
-                door.x,
-                door.z
+                door.name, door.tile.x, door.tile.z
             ));
-            emit_loc_open(&door, &op, cx);
-            cx.clock().arm(UNSTICK_DOOR_MS);
+            emit_loc_open(&door, op, host);
+            host.clock().arm(UNSTICK_DOOR_MS);
             self.phase = Phase::UnstickDoor {
-                tile: loc_world(&door),
-                name: door.name_or_empty().to_string(),
+                tile: door.tile,
+                name: door.name,
             };
             return None;
         }
-        self.kick_unstick_step(cx)
+        self.kick_unstick_step(host)
     }
 
-    fn kick_unstick_step(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn kick_unstick_step(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(me) = here() else {
-            return self.after_no_progress_pass(cx);
+            return self.after_no_progress_pass(host);
         };
-        let step = pick_unstick_step(me, self.unstick_dir);
+        let step = pick_unstick_step(host, me, self.unstick_dir);
         self.unstick_dir = (self.unstick_dir + 3) % 8;
         if let Some((dx, dz)) = step {
             let target = WorldTile {
@@ -1526,13 +1626,13 @@ impl Resilient {
                 z: me.z + dz,
                 level: me.level,
             };
-            cx.emit(InteractReq::WalkTo {
+            host.emit(InteractReq::WalkTo {
                 x: target.x,
                 z: target.z,
                 level: target.level,
             });
-            let last_issued = scene_now(cx);
-            cx.clock().arm(UNSTICK_STEP_MS);
+            let last_issued = scene_now(host);
+            host.clock().arm(UNSTICK_STEP_MS);
             self.phase = Phase::UnstickStep(UnstickStep {
                 target,
                 last_issued,
@@ -1541,10 +1641,10 @@ impl Resilient {
             });
             return None;
         }
-        self.after_unstick_step(cx)
+        self.after_unstick_step(host)
     }
 
-    fn after_unstick_step(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_unstick_step(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(current) = here() else {
             return Some(false);
         };
@@ -1552,21 +1652,21 @@ impl Resilient {
         if distance < self.best_dist {
             self.best_dist = distance;
             self.no_progress = 0;
-            self.kick_walk(cx)
+            self.kick_walk(host)
         } else {
-            self.after_no_progress_pass(cx)
+            self.after_no_progress_pass(host)
         }
     }
 
-    fn after_displaced_walk(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_displaced_walk(&mut self, host: &mut dyn Host) -> Option<bool> {
         // Another native walk replaced this wait before its deadline. The
         // timed-out Walk emitted only its fenced AbortWalk; skip the unfenced
         // scene click for this pass. The legacy pass/backoff behavior below
         // may later re-arm, exactly as it did before this scene phase existed.
-        self.after_no_progress_pass(cx)
+        self.after_no_progress_pass(host)
     }
 
-    fn after_no_progress_pass(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_no_progress_pass(&mut self, host: &mut dyn Host) -> Option<bool> {
         self.no_progress += 1;
         if let Some(max) = self.attempts {
             if self.no_progress >= max {
@@ -1577,7 +1677,7 @@ impl Resilient {
             }
         }
         if self.no_progress >= UNREACHABLE_PASSES {
-            return self.kick_verify(cx);
+            return self.kick_verify(host);
         }
         self.delay_left = backoff_ticks(self.no_progress);
         self.phase = Phase::Backoff;
@@ -1587,24 +1687,25 @@ impl Resilient {
     /// Frozen `WalkExecutor.probeDest(dest, maxBudget)`
     /// (`Traversal.ts:193–194`, `WalkExecutor.ts:799–816`): one path request
     /// from here with the default policy.
-    fn kick_verify(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn kick_verify(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(me) = here() else {
-            return self.after_verify(false, cx);
+            return self.after_verify(false, host);
         };
-        let token = crate::scene::inspect_wait::dispatch(&json!({
-            "op": "begin",
-            "from": { "x": me.x, "z": me.z, "level": me.level },
-            "to": { "x": self.dest.x, "z": self.dest.z, "level": self.dest.level },
-            "allow_teleports": false,
-            "allow_wilderness": true,
-            "allow_bank_fetch": false,
-            "avoid": self.avoid,
-            "cross": self.cross.as_ref(),
-            "timeout_ms": PROBE_TIMEOUT_MS,
-        }))
-        .as_u64()
-        .unwrap_or(0);
-        cx.emit(InteractReq::InspectRoute {
+        let token = host
+            .inspect_wait(&json!({
+                "op": "begin",
+                "from": { "x": me.x, "z": me.z, "level": me.level },
+                "to": { "x": self.dest.x, "z": self.dest.z, "level": self.dest.level },
+                "allow_teleports": false,
+                "allow_wilderness": true,
+                "allow_bank_fetch": false,
+                "avoid": self.avoid,
+                "cross": self.cross.as_ref(),
+                "timeout_ms": PROBE_TIMEOUT_MS,
+            }))
+            .as_u64()
+            .unwrap_or(0);
+        host.emit(InteractReq::InspectRoute {
             x: self.dest.x,
             z: self.dest.z,
             level: self.dest.level,
@@ -1627,7 +1728,7 @@ impl Resilient {
     /// (`Traversal.ts:195–200`), then the next `advance` (`walkLadder.ts:
     /// 55–59, 66–70`): progress rebakes, a dead probe is unreachable, a
     /// fresh one backs off `backoffTicks(1)` with the passes reset.
-    fn after_verify(&mut self, routed: bool, cx: &mut Cx<'_>) -> Option<bool> {
+    fn after_verify(&mut self, routed: bool, host: &mut dyn Host) -> Option<bool> {
         // The host router settles on `dest` itself: a routed probe's
         // terminal is `dest`.
         let terminal = routed.then_some(self.dest);
@@ -1647,7 +1748,7 @@ impl Resilient {
             if cur < self.best_dist {
                 self.best_dist = cur;
                 self.no_progress = 0;
-                return self.kick_walk(cx);
+                return self.kick_walk(host);
             }
         }
         if !fresh {
@@ -1666,45 +1767,62 @@ impl Resilient {
     }
 }
 
-/// Frozen `Traversal.walkResilient(dest, opts)`.
-pub(crate) struct WalkResilient {
+/// Frozen `Traversal.walkResilient(dest, opts)`: the `walk-resilient`
+/// family's core.
+pub struct WalkResilient {
     drive: Resilient,
     pumped: bool,
     result: Option<bool>,
     waiting: bool,
 }
 
-impl Family for WalkResilient {
-    const NAME: &'static str = "walk-resilient";
-    const CALLBACKS: &'static [&'static str] = &["log", "sustain"];
-    /// Frozen `log(...)` is not awaited; `await Sustain.run()` is.
-    const SYNC_HOOKS: &'static [usize] = &[LOG];
-    /// The first baked walk goes out in the caller's turn.
-    const KICK_ON_START: bool = true;
-    const WALKING_OPERATION: bool = true;
-    type Args = WalkResilientArgs;
-    type Output = bool;
-
-    fn begin(args: WalkResilientArgs, cx: &mut Cx<'_>) -> Begin<Self> {
+impl WalkResilient {
+    pub fn begin(args: WalkResilientArgs, host: &mut dyn Host) -> Start<Self, bool> {
         reset_executor_status();
-        let opts = args.opts;
-        if let Some(reason) = avoid_refusal(&opts.avoid_zones) {
+        if let Some(reason) = avoid_refusal(&args.opts.avoid_zones) {
             set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Begin::Refuse(reason);
+            return Start::Refuse(reason);
         }
-        if interrupted(cx) {
+        match Self::open(args.tile.world(), args.opts, host) {
+            Ok(walk) => Start::Run(walk),
+            Err(done) => Start::Done(done),
+        }
+    }
+
+    /// `walkResilient(dest, { radius, timeoutMs })`, begun the way
+    /// `Traversal.walkResilient` starts the family: a leg another family
+    /// drives.
+    pub(super) fn leg(
+        dest: WorldTile,
+        radius: i32,
+        timeout_ms: u64,
+        host: &mut dyn Host,
+    ) -> Result<Self, bool> {
+        reset_executor_status();
+        Self::open(
+            dest,
+            WalkResilientOpts {
+                radius,
+                timeout_ms: Some(timeout_ms),
+                ..WalkResilientOpts::default()
+            },
+            host,
+        )
+    }
+
+    fn open(dest: WorldTile, opts: WalkResilientOpts, host: &mut dyn Host) -> Result<Self, bool> {
+        if interrupted(host) {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
-            return Begin::Done(false);
+            return Err(false);
         }
-        let dest = args.tile.world();
         let radius = opts.radius;
         if here().is_none() {
             set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Begin::Done(false);
+            return Err(false);
         }
-        if arrived(dest, radius) {
+        if host.arrived(dest, radius) {
             set_last_outcome(Some(WalkExecutorOutcome::Arrived));
-            return Begin::Done(true);
+            return Err(true);
         }
         let drive = Resilient::new(
             dest,
@@ -1718,7 +1836,7 @@ impl Family for WalkResilient {
         .with_cross(opts.cross_zones)
         .with_prereq_permissions(opts.allow_prereq_dialogue, opts.allow_quest_start)
         .with_avoid(opts.avoid_zones);
-        Begin::Run(Self {
+        Ok(Self {
             drive,
             pumped: false,
             result: None,
@@ -1726,57 +1844,50 @@ impl Family for WalkResilient {
         })
     }
 
-    fn release(&self) -> Option<InteractReq> {
+    pub fn release(&self) -> Option<InteractReq> {
         self.drive.release()
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
-        if cx.user_move_intent_interrupted() {
+    /// One family step; `threw` is whether the hook this row last called
+    /// rejected.
+    pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<bool> {
+        if host.user_move_intent_interrupted() {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
             if let Some(stop) = self.drive.release() {
-                cx.emit(stop);
+                host.emit(stop);
             }
-            return Step::Done(false);
+            return Poll::Done(false);
         }
-        if let Some(Reply::Threw(thrown)) = cx.reply() {
+        if threw {
             set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Step::Fail(thrown);
+            return Poll::Fail;
         }
         loop {
             if let Some(line) = self.drive.pop_log() {
-                if cx.has(LOG) {
-                    return Step::Call(Call {
-                        hook: LOG,
-                        args: vec![json!(line)],
-                    });
+                if host.has(LOG) {
+                    return Poll::Log(line);
                 }
                 continue;
             }
             if let Some(result) = self.result {
-                return Step::Done(result);
+                return Poll::Done(result);
             }
             if std::mem::take(&mut self.waiting) {
                 self.pumped = false;
-                return Step::Wait;
+                return Poll::Wait;
             }
             // Frozen `await Sustain.run()` (`Traversal.ts:130`); hunt-wait-fed
             // pumps the same hook so cards that eat during walks keep eating.
-            if !self.pumped && cx.has(SUSTAIN) {
+            if !self.pumped && host.has(SUSTAIN) {
                 self.pumped = true;
-                return Step::Call(Call {
-                    hook: SUSTAIN,
-                    args: Vec::new(),
-                });
+                return Poll::Sustain;
             }
-            match self.drive.step(cx) {
+            match self.drive.step(host) {
                 Some(result) => {
                     if result {
                         if last_outcome() != Some("blocked") {
                             set_last_outcome(Some(
-                                if crate::materialize::reach_query::arrived(
-                                    self.drive.dest,
-                                    self.drive.radius,
-                                ) {
+                                if host.arrived(self.drive.dest, self.drive.radius) {
                                     WalkExecutorOutcome::Arrived
                                 } else {
                                     WalkExecutorOutcome::Closest
@@ -1792,7 +1903,7 @@ impl Family for WalkResilient {
                 }
                 None if self.drive.logs.is_empty() => {
                     self.pumped = false;
-                    return Step::Wait;
+                    return Poll::Wait;
                 }
                 None => self.waiting = true,
             }
@@ -1802,7 +1913,7 @@ impl Family for WalkResilient {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProbeDestArgs {
+pub struct ProbeDestArgs {
     #[serde(default)]
     dest: Value,
     #[serde(default)]
@@ -1836,40 +1947,39 @@ fn probe_dest_max_expansions(value: &Value) -> Option<u64> {
         .then_some(number as u64)
 }
 
-pub(crate) struct ProbeDest {
+/// Frozen `WalkExecutor.probeDest(dest, maxExpansions)`: the
+/// `walk-probe-dest` family's core.
+pub struct ProbeDest {
     token: u64,
 }
 
-impl Family for ProbeDest {
-    const NAME: &'static str = "walk-probe-dest";
-    type Args = ProbeDestArgs;
-    type Output = Value;
-
-    fn begin(args: ProbeDestArgs, cx: &mut Cx<'_>) -> Begin<Self> {
+impl ProbeDest {
+    pub fn begin(args: ProbeDestArgs, host: &mut dyn Host) -> Start<Self, Value> {
         let (Some(dest), Some(_), Some(from)) = (
             probe_dest_tile(&args.dest),
             probe_dest_max_expansions(&args.max_expansions),
             here(),
         ) else {
-            return Begin::Done(json!({"ok": false, "terminal": null}));
+            return Start::Done(json!({"ok": false, "terminal": null}));
         };
         // The count is accepted at the API boundary, but native routing uses
         // NODE_BUDGET just like the walk verifier.
-        let token = crate::scene::inspect_wait::dispatch(&json!({
-            "op": "begin",
-            "from": { "x": from.x, "z": from.z, "level": from.level },
-            "to": { "x": dest.x, "z": dest.z, "level": dest.level },
-            "allow_teleports": false,
-            "allow_wilderness": true,
-            "allow_bank_fetch": false,
-            "timeout_ms": PROBE_TIMEOUT_MS,
-        }))
-        .as_u64()
-        .unwrap_or(0);
+        let token = host
+            .inspect_wait(&json!({
+                "op": "begin",
+                "from": { "x": from.x, "z": from.z, "level": from.level },
+                "to": { "x": dest.x, "z": dest.z, "level": dest.level },
+                "allow_teleports": false,
+                "allow_wilderness": true,
+                "allow_bank_fetch": false,
+                "timeout_ms": PROBE_TIMEOUT_MS,
+            }))
+            .as_u64()
+            .unwrap_or(0);
         if token == 0 {
-            return Begin::Done(json!({"ok": false, "terminal": null}));
+            return Start::Done(json!({"ok": false, "terminal": null}));
         }
-        cx.emit(InteractReq::InspectRoute {
+        host.emit(InteractReq::InspectRoute {
             x: dest.x,
             z: dest.z,
             level: dest.level,
@@ -1884,20 +1994,21 @@ impl Family for ProbeDest {
             cross: Vec::new(),
             request_id: token,
         });
-        Begin::Run(Self { token })
+        Start::Run(Self { token })
     }
 
-    fn step(&mut self, _cx: &mut Cx<'_>) -> Step<Value> {
-        let settled = crate::scene::inspect_wait::dispatch(&json!({
-            "op": "settled",
-            "token": self.token,
-        }))
-        .as_bool()
-        .unwrap_or(false);
+    pub fn poll(&mut self, host: &mut dyn Host) -> Poll<Value> {
+        let settled = host
+            .inspect_wait(&json!({
+                "op": "settled",
+                "token": self.token,
+            }))
+            .as_bool()
+            .unwrap_or(false);
         if !settled {
-            return Step::Wait;
+            return Poll::Wait;
         }
-        let route = crate::scene::inspect_wait::dispatch(&json!({
+        let route = host.inspect_wait(&json!({
             "op": "value",
             "token": self.token,
         }));
@@ -1907,14 +2018,14 @@ impl Family for ProbeDest {
         } else {
             Value::Null
         };
-        Step::Done(json!({"ok": ok, "terminal": terminal}))
+        Poll::Done(json!({"ok": ok, "terminal": terminal}))
     }
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WalkOpeningArgs {
-    dest: Tile,
+pub struct WalkOpeningArgs {
+    dest: TileArg,
     #[serde(default)]
     radius: i32,
     #[serde(default)]
@@ -1942,7 +2053,7 @@ enum OpeningPhase {
 /// path-relevant counterfactual as unstick (toward-dest is weaker).
 /// The route-less fallback leaves the opened passage to the next segment.
 /// Positive `doorStepTicks` requests are refused: the native traveller does not delay the step.
-pub(crate) struct WalkOpening {
+pub struct WalkOpening {
     dest: WorldTile,
     radius: i32,
     obstacles: Vec<String>,
@@ -1956,7 +2067,7 @@ pub(crate) struct WalkOpening {
 
 impl WalkOpening {
     /// A walk-opening leg another family drives (frozen `Anchor.ts:121–124`).
-    pub(crate) fn new(dest: WorldTile, radius: i32, obstacles: Vec<String>) -> Self {
+    pub fn new(dest: WorldTile, radius: i32, obstacles: Vec<String>) -> Self {
         Self {
             dest,
             radius,
@@ -1970,14 +2081,38 @@ impl WalkOpening {
         }
     }
 
-    pub(crate) fn abort_walk(&self, cx: &mut Cx<'_>) {
+    /// The `walk-opening` family's begin.
+    pub fn begin(args: WalkOpeningArgs, host: &mut dyn Host) -> Start<Self, bool> {
+        if args
+            .opts
+            .and_then(|opts| opts.door_step_ticks)
+            .is_some_and(|ticks| ticks > 0.0)
+        {
+            return Start::Refuse(
+                "positive doorStepTicks is not supported by the native traveller".into(),
+            );
+        }
+        if interrupted(host) {
+            return Start::Done(false);
+        }
+        let dest = args.dest.world();
+        let Some(_) = here() else {
+            return Start::Done(false);
+        };
+        if host.arrived(dest, args.radius) {
+            return Start::Done(true);
+        }
+        Start::Run(Self::new(dest, args.radius, args.obstacles))
+    }
+
+    pub fn abort_walk(&self, host: &mut dyn Host) {
         match &self.phase {
-            OpeningPhase::Walking(walk) | OpeningPhase::Approach { walk, .. } => walk.abort(cx),
+            OpeningPhase::Walking(walk) | OpeningPhase::Approach { walk, .. } => walk.abort(host),
             _ => {}
         }
     }
 
-    pub(crate) fn pop_log(&mut self) -> Option<String> {
+    pub fn pop_log(&mut self) -> Option<String> {
         self.logs.pop_front()
     }
 
@@ -1986,9 +2121,8 @@ impl WalkOpening {
             OpeningPhase::Walking(walk) | OpeningPhase::Approach { walk, .. } => walk.token,
             _ => return,
         };
-        observed::with(|scene| {
-            let lens = scene.since_login();
-            let Some(row) = lens.door_crossing() else {
+        with_scene(|scene| {
+            let Some(row) = scene.since_login().door_crossing() else {
                 return;
             };
             let key = (row.request_id, row.open_sent);
@@ -2011,32 +2145,32 @@ impl WalkOpening {
     }
 
     /// `Some(result)` once the frozen `walkOpening` returned; `None` waits.
-    pub(crate) fn advance(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
-        if interrupted(cx) {
-            self.abort_walk(cx);
+    pub fn advance(&mut self, host: &mut dyn Host) -> Option<bool> {
+        if interrupted(host) {
+            self.abort_walk(host);
             self.logs
                 .push_back("walk interrupted by a runtime event — yielding to the runtime".into());
             return Some(false);
         }
         // The arrival page can also carry the crossing that finished this segment.
-        if cx.has(LOG) {
+        if host.has(LOG) {
             self.queue_measured_crossing();
         }
-        if arrived(self.dest, self.radius) {
+        if host.arrived(self.dest, self.radius) {
             return Some(true);
         }
         loop {
             match std::mem::replace(&mut self.phase, OpeningPhase::NeedWalk) {
                 OpeningPhase::NeedWalk => {
                     if self.segment >= OPENING_SEGMENTS {
-                        return Some(arrived(self.dest, self.radius));
+                        return Some(host.arrived(self.dest, self.radius));
                     }
                     match Walk::begin_opening_segment(
                         self.dest,
                         self.radius,
                         BAKED_TIMEOUT_MS,
                         true,
-                        cx,
+                        host,
                     ) {
                         Ok(walk) => {
                             self.phase = OpeningPhase::Walking(walk);
@@ -2045,38 +2179,35 @@ impl WalkOpening {
                         Err(done) => return Some(done),
                     }
                 }
-                OpeningPhase::Walking(walk) => match walk.step(cx) {
+                OpeningPhase::Walking(walk) => match walk.step(host) {
                     None => {
                         self.phase = OpeningPhase::Walking(walk);
                         return None;
                     }
                     Some(_) => {
-                        if arrived(self.dest, self.radius) {
+                        if host.arrived(self.dest, self.radius) {
                             return Some(true);
                         }
                         let Some(me) = here() else {
                             return Some(false);
                         };
                         let Some(door) =
-                            pick_opening_door(me, self.dest, self.radius, &self.obstacles)
+                            pick_opening_door(host, me, self.dest, self.radius, &self.obstacles)
                         else {
                             return Some(false);
                         };
-                        let tile = loc_world(&door);
-                        if let Some((stand, radius)) = crate::compat::reach_entity::door_walk(&door)
-                        {
+                        let tile = door.tile;
+                        if let Some((stand, radius)) = door_walk(host, &door) {
                             self.logs.push_back(format!(
                                 "walking to {} at {},{} to open it",
-                                door.name_or_empty(),
-                                tile.x,
-                                tile.z
+                                door.name, tile.x, tile.z
                             ));
                             match Walk::begin_opening_segment(
                                 stand,
                                 radius,
                                 OPENING_DOOR_WALK_MS,
                                 false,
-                                cx,
+                                host,
                             ) {
                                 Ok(walk) => {
                                     self.phase = OpeningPhase::Approach { door: tile, walk };
@@ -2092,7 +2223,7 @@ impl WalkOpening {
                         }
                     }
                 },
-                OpeningPhase::Approach { door, walk } => match walk.step(cx) {
+                OpeningPhase::Approach { door, walk } => match walk.step(host) {
                     None => {
                         self.phase = OpeningPhase::Approach { door, walk };
                         return None;
@@ -2104,25 +2235,19 @@ impl WalkOpening {
                         self.segment += 1;
                         continue;
                     };
-                    let Some(op) = op_starting(&shut, "open") else {
+                    let Some(op) = shut.open.as_deref() else {
                         self.segment += 1;
                         continue;
                     };
-                    self.logs.push_back(format!(
-                        "opening {} at {},{}",
-                        shut.name_or_empty(),
-                        door.x,
-                        door.z
-                    ));
-                    emit_loc_open(&shut, &op, cx);
-                    cx.clock().arm(OPEN_WAIT_MS);
+                    self.logs
+                        .push_back(format!("opening {} at {},{}", shut.name, door.x, door.z));
+                    emit_loc_open(&shut, op, host);
+                    host.clock().arm(OPEN_WAIT_MS);
                     self.phase = OpeningPhase::Wait { door };
                     return None;
                 }
                 OpeningPhase::Wait { door } => {
-                    if shut_obstacle_at(door, &self.obstacles).is_none()
-                        || cx.clock().bound_reached()
-                    {
+                    if !obstacle_still_shut(door, &self.obstacles) || host.clock().bound_reached() {
                         self.segment += 1;
                         continue;
                     }
@@ -2132,67 +2257,32 @@ impl WalkOpening {
             }
         }
     }
-}
 
-impl Family for WalkOpening {
-    const NAME: &'static str = "walk-opening";
-    const CALLBACKS: &'static [&'static str] = &["log"];
-    const SYNC_HOOKS: &'static [usize] = &[LOG];
-    const KICK_ON_START: bool = true;
-    const WALKING_OPERATION: bool = true;
-    type Args = WalkOpeningArgs;
-    type Output = bool;
-
-    fn begin(args: WalkOpeningArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
-        if args
-            .opts
-            .and_then(|opts| opts.door_step_ticks)
-            .is_some_and(|ticks| ticks > 0.0)
-        {
-            return Begin::Refuse(
-                "positive doorStepTicks is not supported by the native traveller".into(),
-            );
+    /// One `walk-opening` family step.
+    pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<bool> {
+        if host.user_move_intent_interrupted() {
+            self.abort_walk(host);
+            return Poll::Done(false);
         }
-        if interrupted(_cx) {
-            return Begin::Done(false);
-        }
-        let dest = args.dest.world();
-        let Some(_) = here() else {
-            return Begin::Done(false);
-        };
-        if arrived(dest, args.radius) {
-            return Begin::Done(true);
-        }
-        Begin::Run(Self::new(dest, args.radius, args.obstacles))
-    }
-
-    fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
-        if cx.user_move_intent_interrupted() {
-            self.abort_walk(cx);
-            return Step::Done(false);
-        }
-        if let Some(Reply::Threw(thrown)) = cx.reply() {
-            return Step::Fail(thrown);
+        if threw {
+            return Poll::Fail;
         }
         loop {
             if let Some(line) = self.pop_log() {
-                if cx.has(LOG) {
-                    return Step::Call(Call {
-                        hook: LOG,
-                        args: vec![json!(line)],
-                    });
+                if host.has(LOG) {
+                    return Poll::Log(line);
                 }
                 continue;
             }
             if let Some(result) = self.result {
-                return Step::Done(result);
+                return Poll::Done(result);
             }
             if std::mem::take(&mut self.waiting) {
-                return Step::Wait;
+                return Poll::Wait;
             }
-            match self.advance(cx) {
+            match self.advance(host) {
                 Some(result) => self.result = Some(result),
-                None if self.logs.is_empty() => return Step::Wait,
+                None if self.logs.is_empty() => return Poll::Wait,
                 None => self.waiting = true,
             }
         }
@@ -2203,7 +2293,7 @@ impl Family for WalkOpening {
 /// target to 48 tiles around the player, `toLocal` it against the posted
 /// scene window (false when there is no player tile or it falls outside),
 /// and one scene click on the player's plane (`Input.walk(lx, lz)`).
-fn scene_click(dest: WorldTile, cx: &mut Cx<'_>) -> bool {
+fn scene_click(dest: WorldTile, host: &mut dyn Host) -> bool {
     let Some(me) = here() else {
         return false;
     };
@@ -2218,7 +2308,7 @@ fn scene_click(dest: WorldTile, cx: &mut Cx<'_>) -> bool {
         z: clamp(dest.z, me.z),
         level: me.level,
     };
-    let in_scene = crate::materialize::reach_query::with_view(|view| {
+    let in_scene = with_reach_view(host, |view| {
         let lx = target.x - view.base_x;
         let lz = target.z - view.base_z;
         view.available && lx >= 0 && lz >= 0 && lx < view.width && lz < view.height
@@ -2226,7 +2316,7 @@ fn scene_click(dest: WorldTile, cx: &mut Cx<'_>) -> bool {
     if !in_scene {
         return false;
     }
-    cx.emit(InteractReq::WalkTo {
+    host.emit(InteractReq::WalkTo {
         x: target.x,
         z: target.z,
         level: target.level,
@@ -2235,25 +2325,14 @@ fn scene_click(dest: WorldTile, cx: &mut Cx<'_>) -> bool {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct DirectClickArgs {
-    dest: Tile,
+pub struct DirectClickArgs {
+    dest: TileArg,
 }
 
-/// Frozen synchronous `DirectNavigator.walk(dest)`: settles in its begin.
-pub(crate) struct DirectClick;
-
-impl Family for DirectClick {
-    const NAME: &'static str = "direct-walk-click";
-    type Args = DirectClickArgs;
-    type Output = bool;
-
-    fn begin(args: DirectClickArgs, cx: &mut Cx<'_>) -> Begin<Self> {
-        Begin::Done(scene_click(args.dest.world(), cx))
-    }
-
-    fn step(&mut self, _cx: &mut Cx<'_>) -> Step<bool> {
-        Step::Done(false)
-    }
+/// Frozen synchronous `DirectNavigator.walk(dest)`: the
+/// `direct-walk-click` family, settled in its begin.
+pub fn direct_click(args: DirectClickArgs, host: &mut dyn Host) -> bool {
+    scene_click(args.dest.world(), host)
 }
 
 /// Frozen `DirectNavigator.walkTo` positional defaults (`DirectNavigator.ts:28`).
@@ -2267,8 +2346,8 @@ fn direct_timeout_ms() -> u64 {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct DirectWalkArgs {
-    dest: Tile,
+pub struct DirectWalkArgs {
+    dest: TileArg,
     #[serde(default = "direct_radius")]
     radius: i32,
     #[serde(default = "direct_timeout_ms")]
@@ -2279,7 +2358,7 @@ pub(crate) struct DirectWalkArgs {
 /// (`DirectNavigator.ts:28–54`): until the deadline, every two ticks,
 /// arrival (`isArrived`) ends true; otherwise the scene click is reissued
 /// when 2400 ms passed or the player did not move.
-pub(crate) struct DirectWalk {
+pub struct DirectWalk {
     dest: WorldTile,
     radius: i32,
     last_issued: Option<Instant>,
@@ -2289,14 +2368,14 @@ pub(crate) struct DirectWalk {
 
 impl DirectWalk {
     /// One frozen loop body after the deadline check.
-    fn iterate(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
+    fn iterate(&mut self, host: &mut dyn Host) -> Option<bool> {
         let Some(me) = here() else {
             return Some(false);
         };
-        if arrived(self.dest, self.radius) {
+        if host.arrived(self.dest, self.radius) {
             return Some(true);
         }
-        let now = scene_now(cx);
+        let now = scene_now(host);
         let stalled = self
             .last_tile
             .is_some_and(|last| last.x == me.x && last.z == me.z);
@@ -2304,30 +2383,23 @@ impl DirectWalk {
             now.saturating_duration_since(at) > Duration::from_millis(SCENE_RECLICK_MS)
         });
         if due || stalled {
-            scene_click(self.dest, cx);
+            scene_click(self.dest, host);
             self.last_issued = Some(now);
         }
         self.last_tile = Some(me);
         self.delay_left = SCENE_CHECK_TICKS;
         None
     }
-}
 
-impl Family for DirectWalk {
-    const NAME: &'static str = "direct-walk";
-    const WALKING_OPERATION: bool = true;
-    type Args = DirectWalkArgs;
-    type Output = bool;
-
-    fn begin(args: DirectWalkArgs, cx: &mut Cx<'_>) -> Begin<Self> {
-        if interrupted(cx) {
-            return Begin::Done(false);
+    pub fn begin(args: DirectWalkArgs, host: &mut dyn Host) -> Start<Self, bool> {
+        if interrupted(host) {
+            return Start::Done(false);
         }
         // `while (performance.now() < deadline)` never runs a zero bound.
         if args.timeout_ms == 0 {
-            return Begin::Done(false);
+            return Start::Done(false);
         }
-        cx.clock().arm(args.timeout_ms);
+        host.clock().arm(args.timeout_ms);
         let mut walk = Self {
             dest: args.dest.world(),
             radius: args.radius,
@@ -2335,29 +2407,26 @@ impl Family for DirectWalk {
             last_tile: here(),
             delay_left: 0,
         };
-        match walk.iterate(cx) {
-            Some(done) => Begin::Done(done),
-            None => Begin::Run(walk),
+        match walk.iterate(host) {
+            Some(done) => Start::Done(done),
+            None => Start::Run(walk),
         }
     }
 
-    fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
-        if interrupted(cx) {
-            return Step::Done(false);
+    pub fn poll(&mut self, host: &mut dyn Host) -> Poll<bool> {
+        if interrupted(host) {
+            return Poll::Done(false);
         }
         if self.delay_left > 1 {
             self.delay_left -= 1;
-            return Step::Wait;
+            return Poll::Wait;
         }
-        if cx.clock().bound_reached() {
-            return Step::Done(false);
+        if host.clock().bound_reached() {
+            return Poll::Done(false);
         }
-        match self.iterate(cx) {
-            Some(done) => Step::Done(done),
-            None => Step::Wait,
+        match self.iterate(host) {
+            Some(done) => Poll::Done(done),
+            None => Poll::Wait,
         }
     }
 }
-
-const LOG: usize = 0;
-const SUSTAIN: usize = 1;

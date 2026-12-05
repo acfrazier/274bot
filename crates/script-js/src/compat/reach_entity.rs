@@ -12,10 +12,10 @@
 //! through open passages, ladder hops and every wait. Game actions are
 //! the native loc and walk ops.
 
-use crate::compat::walk::{Resilient, BAKED_TIMEOUT_MS, HOP_ATTEMPTS};
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, SceneRow};
 use script::interact::InteractReq;
+use script::travel::walk::{Resilient, BAKED_TIMEOUT_MS, HOP_ATTEMPTS};
 
 use api::snapshot::WorldTile;
 use script::reach_rules::{self, Target};
