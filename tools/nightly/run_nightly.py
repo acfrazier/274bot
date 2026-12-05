@@ -289,6 +289,46 @@ ENGINE_SCRIPT_REVISION = os.environ.get(
 ENGINE_HOST = os.environ.get("NIGHTLY_ENGINE_HOST", JOB_DEFAULTS["host"])
 GAME_PORT = int(os.environ.get("NIGHTLY_GAME_PORT", str(JOB_DEFAULTS["game_port"])))
 HTTP_PORT = int(os.environ.get("NIGHTLY_HTTP_PORT", str(JOB_DEFAULTS["http_port"])))
+
+
+def parse_engine_slots(raw: str, default_host: str = "127.0.0.1") -> list[tuple[str, int, int]]:
+    """Parse comma-separated `game_port:http_port` or `host:game_port:http_port` slots."""
+    text = raw.strip()
+    if not text:
+        return []
+    slots: list[tuple[str, int, int]] = []
+    seen: set[tuple[str, int, int]] = set()
+    for item in text.split(","):
+        token = item.strip()
+        if not token:
+            raise ValueError(f"empty engine slot entry in {raw!r}")
+        parts = token.split(":")
+        if len(parts) == 2:
+            host, game_raw, http_raw = default_host, parts[0].strip(), parts[1].strip()
+        elif len(parts) == 3:
+            host, game_raw, http_raw = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        else:
+            raise ValueError(f"invalid engine slot {token!r}; expected game:http or host:game:http")
+        if not host:
+            raise ValueError(f"empty host in engine slot {token!r}")
+        try:
+            game_p = int(game_raw)
+            http_p = int(http_raw)
+        except ValueError as error:
+            raise ValueError(f"non-integer port in engine slot {token!r}") from error
+        if not (1 <= game_p <= 65535 and 1 <= http_p <= 65535):
+            raise ValueError(f"port out of range in engine slot {token!r}")
+        slot = (host, game_p, http_p)
+        if slot in seen:
+            raise ValueError(f"duplicate engine slot {token!r}")
+        seen.add(slot)
+        slots.append(slot)
+    return slots
+
+
+ENGINE_SLOTS: list[tuple[str, int, int]] = parse_engine_slots(
+    os.environ.get("NIGHTLY_ENGINE_SLOTS", ""), ENGINE_HOST
+)
 # The 289 engine's 40-byte /crc identity (ENGINE.md); empty skips the comparison.
 ENGINE_CRC_SHA256 = os.environ.get("NIGHTLY_ENGINE_CRC_SHA256", DEFAULTS["engine_crc_sha256"])
 ENGINE_LABEL = os.environ.get("NIGHTLY_ENGINE_LABEL", JOB_DEFAULTS["label"])
@@ -2142,24 +2182,46 @@ def write_source_manifest(run_dir: Path) -> None:
 # ---------------------------------------------------------------- engine and session
 
 
-def engine_check() -> tuple[bool, str]:
-    """A running engine answers /crc with its identity and accepts the game port."""
-    url = f"http://{ENGINE_HOST}:{HTTP_PORT}/crc"
+def _check_engine_endpoint(host: str, game_port: int, http_port: int) -> tuple[bool, str, str]:
+    """Check one engine endpoint's /crc identity and game TCP port."""
+    url = f"http://{host}:{http_port}/crc"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(url, timeout=15) as response:
             body = response.read()
     except OSError as error:
-        return False, f"{url}: {error}"
+        return False, f"{url}: {error}", ""
     digest = hashlib.sha256(body).hexdigest()
     if ENGINE_CRC_SHA256 and (len(body) != 40 or digest != ENGINE_CRC_SHA256):
         return False, (f"identity mismatch: {url}: {len(body)} bytes, sha256 {digest}, "
-                       f"expected 40 bytes {ENGINE_CRC_SHA256}")
+                       f"expected 40 bytes {ENGINE_CRC_SHA256}"), digest
     try:
-        socket.create_connection((ENGINE_HOST, GAME_PORT), timeout=15).close()
+        socket.create_connection((host, game_port), timeout=15).close()
     except OSError as error:
-        return False, f"{ENGINE_HOST}:{GAME_PORT}: {error}"
-    return True, f"{ENGINE_LABEL} at {ENGINE_HOST}:{GAME_PORT}/{HTTP_PORT}, /crc sha256 {digest[:16]}"
+        return False, f"{host}:{game_port}: {error}", digest
+    return True, f"{host}:{game_port}/{http_port}", digest
+
+
+def engine_check() -> tuple[bool, str]:
+    """A running engine (or every configured slot) answers /crc with its identity and game port."""
+    if ENGINE_SLOTS:
+        checked: list[str] = []
+        first_digest = ""
+        for host, game_port, http_port in ENGINE_SLOTS:
+            ok, detail, digest = _check_engine_endpoint(host, game_port, http_port)
+            if not ok:
+                return False, detail
+            if not first_digest:
+                first_digest = digest
+            checked.append(detail)
+        return True, (
+            f"{ENGINE_LABEL} ({len(checked)} slots: {', '.join(checked)}), "
+            f"/crc sha256 {first_digest[:16]}"
+        )
+    ok, detail, digest = _check_engine_endpoint(ENGINE_HOST, GAME_PORT, HTTP_PORT)
+    if not ok:
+        return False, detail
+    return True, f"{ENGINE_LABEL} at {detail}, /crc sha256 {digest[:16]}"
 
 
 def remote_engine_failure(detail: str) -> str:
@@ -2443,7 +2505,15 @@ def cell_env(home: Path, tmp: Path, evidence: Path, cell: str, prefix: str,
     return env
 
 
-def engine_flags(game_port: int | None = None) -> list[str]:
+def engine_flags(game_port: int | None = None, http_port: int | None = None,
+                 host: str | None = None) -> list[str]:
+    if http_port is not None or host is not None:
+        # Dedicated engine slot: both game and HTTP asset endpoints target the slot.
+        slot_host = host or ENGINE_HOST
+        slot_game = GAME_PORT if game_port is None else game_port
+        slot_http = HTTP_PORT if http_port is None else http_port
+        return ["--host", slot_host, "--port", str(slot_game), "--asset-host", slot_host,
+                "--http-port", str(slot_http)]
     if game_port is not None:
         # The latency proxy listens on loopback on this host. The asset
         # endpoint stays on the real engine, so the HTTP cache path and
@@ -2458,8 +2528,10 @@ def engine_flags(game_port: int | None = None) -> list[str]:
 
 
 def tui_cmd(binary: Path, cell: str, gate: str | None = None,
-            game_port: int | None = None) -> list[str]:
-    cmd = [str(binary), "--profile", launch_profile(), *engine_flags(game_port),
+            game_port: int | None = None, http_port: int | None = None,
+            engine_host: str | None = None) -> list[str]:
+    cmd = [str(binary), "--profile", launch_profile(),
+           *engine_flags(game_port, http_port=http_port, host=engine_host),
            "--engine", str(ENGINE_RUN / "engine"),
            "--catalog", str(CATALOG), "--live", f"script_{cell}"]
     return cmd + [gate] if gate else cmd
@@ -2578,8 +2650,10 @@ def run_tui_conpty(cmd: list[str], env: dict, cwd: Path, stderr_path: Path, cap_
     return (code if code is not None else -1), timed_out, tty_text, quiet_stopped
 
 
-def panel_cmd(binary: Path, cell: str, game_port: int | None = None) -> list[str]:
-    return [str(binary), "--profile", launch_profile(), *engine_flags(game_port),
+def panel_cmd(binary: Path, cell: str, game_port: int | None = None,
+              http_port: int | None = None, engine_host: str | None = None) -> list[str]:
+    return [str(binary), "--profile", launch_profile(),
+            *engine_flags(game_port, http_port=http_port, host=engine_host),
             "--engine", str(ENGINE_RUN / "engine"),
             "--catalog", str(CATALOG), "--live", f"script_{cell}"]
 
@@ -2643,7 +2717,8 @@ def read_catalog_start_witness(path: Path) -> dict | None:
 
 def run_cell(cell: str, frontend: str, binary: Path, run_dir: Path, work: Path, base: CellResult,
              deadline: float, game_port: int | None = None, name_prefix: str | None = None,
-             root_name: str | None = None, step: str | None = None) -> CellResult:
+             root_name: str | None = None, step: str | None = None,
+             http_port: int | None = None, engine_host: str | None = None) -> CellResult:
     result = CellResult(**{**asdict(base), "cell": cell, "frontend": frontend,
                            "renderer": "gpu" if GPU_CELLS.search(cell) else "cpu"})
     cell_dir = (run_dir / root_name / cell) if root_name else cells_root(run_dir, frontend) / cell
@@ -2676,12 +2751,18 @@ def run_cell(cell: str, frontend: str, binary: Path, run_dir: Path, work: Path, 
         env = cell_env(home, tmp, cell_dir / "evidence", cell, prefix, game_port=game_port)
         env["BOT_LIVE_CATALOG_WITNESS"] = str(scratch / "catalog-start.jsonl")
         if frontend == "tui":
-            cmd = isolated_command(tui_cmd(binary, cell, gate, game_port=game_port))
+            cmd = isolated_command(tui_cmd(
+                binary, cell, gate, game_port=game_port,
+                http_port=http_port, engine_host=engine_host,
+            ))
             wtext(cell_dir / "command.txt", " ".join(cmd) + "\n")
             exit_code, timed_out, out_text, quiet_stopped = run_tui(
                 cmd, env, scratch, cell_dir / "stderr.log", cap)
         else:
-            cmd = isolated_command(panel_cmd(binary, cell, game_port=game_port))
+            cmd = isolated_command(panel_cmd(
+                binary, cell, game_port=game_port,
+                http_port=http_port, engine_host=engine_host,
+            ))
             wtext(cell_dir / "command.txt", " ".join(cmd) + "\n")
             exit_code, timed_out, quiet_stopped = run_panel(
                 cmd, env, scratch, cell_dir / stdout_name, cell_dir / "stderr.log", cap)
@@ -2827,10 +2908,16 @@ def schedule_cells(cells: list[str], frontend: str) -> list[str]:
 def run_cells(frontend: str, binary: Path, cells: list[str], run_dir: Path, work: Path, base: CellResult,
               parallel: int, deadline: float, branch: str, label: str | None = None,
               game_port: int | None = None, name_prefix: str | None = None,
-              root_name: str | None = None, step: str | None = None) -> list[CellResult]:
+              root_name: str | None = None, step: str | None = None,
+              engine_slots: list[tuple[str, int, int]] | None = None) -> list[CellResult]:
     results = []
     label = label or frontend
-    log(f"{branch}: {label}: running {len(cells)} cells, {parallel} in parallel")
+    slots = list(ENGINE_SLOTS) if (engine_slots is None and game_port is None) else list(engine_slots or ())
+    effective_parallel = min(parallel, len(slots)) if slots else parallel
+    if slots:
+        log(f"{branch}: {label}: running {len(cells)} cells, {effective_parallel} in parallel across {len(slots)} engine slots")
+    else:
+        log(f"{branch}: {label}: running {len(cells)} cells, {effective_parallel} in parallel")
 
     def not_run_at_cutoff(cell: str) -> CellResult:
         row = CellResult(**{
@@ -2842,13 +2929,14 @@ def run_cells(frontend: str, binary: Path, cells: list[str], run_dir: Path, work
         cell_dir.mkdir(parents=True, exist_ok=True)
         return write_cell(cell_dir, row)
 
-    pending = {}
+    pending: dict[concurrent.futures.Future, tuple[str, tuple[str, int, int] | None]] = {}
+    free_slots: list[tuple[str, int, int]] = list(slots)
     remaining = iter(schedule_cells(cells, frontend))
     exhausted = False
     stopped = False
-    with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, effective_parallel)) as pool:
         while pending or not exhausted:
-            while not stopped and not exhausted and len(pending) < parallel:
+            while not stopped and not exhausted and len(pending) < effective_parallel:
                 try:
                     cell = next(remaining)
                 except StopIteration:
@@ -2861,19 +2949,30 @@ def run_cells(frontend: str, binary: Path, cells: list[str], run_dir: Path, work
                     results.extend(not_run_at_cutoff(rest) for rest in remaining)
                     exhausted = True
                     break
+                leased = free_slots.pop(0) if free_slots else None
+                call_kwargs: dict[str, object] = {
+                    "game_port": leased[1] if leased is not None else game_port,
+                    "name_prefix": name_prefix,
+                    "root_name": root_name,
+                    "step": step,
+                }
+                if leased is not None:
+                    call_kwargs["http_port"] = leased[2]
+                    call_kwargs["engine_host"] = leased[0]
                 pending[pool.submit(
                     run_cell, cell, frontend, binary, run_dir, work, base, deadline,
-                    game_port=game_port, name_prefix=name_prefix,
-                    root_name=root_name, step=step,
-                )] = cell
+                    **call_kwargs,
+                )] = (cell, leased)
             if not pending:
                 break
             completed, _ = concurrent.futures.wait(
                 pending, return_when=concurrent.futures.FIRST_COMPLETED
             )
             for future in completed:
+                _cell, leased = pending.pop(future)
+                if leased is not None:
+                    free_slots.append(leased)
                 outcome = future.result()
-                pending.pop(future)
                 results.append(outcome)
                 log(f"{branch}: {label}: {outcome.cell} {outcome.result} ({fmt_s(outcome.wall_s)})")
     return results
@@ -4552,7 +4651,15 @@ def main() -> int:
                         help="file with one cell name per line (default NIGHTLY_CELLS_FILE; "
                              "a relative path is read beside this script; --cells wins)")
     parser.add_argument("--lanes", help="comma-separated CI lane names (default: every lane)")
-    parser.add_argument("--parallel", type=int, default=int(os.environ.get("NIGHTLY_PARALLEL", "4")))
+    parser.add_argument(
+        "--parallel", type=int,
+        default=int(os.environ.get("NIGHTLY_PARALLEL", str(len(ENGINE_SLOTS) if ENGINE_SLOTS else 4))),
+    )
+    parser.add_argument(
+        "--engine-slots",
+        help="comma-separated dedicated engine slots (game_port:http_port or host:game_port:http_port; "
+             "default NIGHTLY_ENGINE_SLOTS)",
+    )
     parser.add_argument("--latency-bands",
                         help="comma-separated RTT bands in ms for the latency lane, "
                              "for example 50,100,150 (default NIGHTLY_LATENCY_BANDS; "
@@ -4562,6 +4669,11 @@ def main() -> int:
     parser.add_argument("--catch-up", action="store_true",
                         help="at logon: if the last scheduled night never started, write it as UNAVAILABLE")
     args = parser.parse_args()
+    if args.engine_slots is not None:
+        try:
+            ENGINE_SLOTS[:] = parse_engine_slots(args.engine_slots, ENGINE_HOST)
+        except ValueError as error:
+            parser.error(f"--engine-slots: {error}")
     latency_bands: list[int] | None = None
     if args.latency_bands is not None:
         try:
