@@ -1,4 +1,4 @@
-use rs2vm::program::{Operand, Program};
+use rs2vm::program::{Instruction, Operand, Program, Script};
 use rs2vm::{ScriptId, Site};
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -18,6 +18,31 @@ fn main() -> ExitCode {
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
+    let DisArgs {
+        engine,
+        content,
+        client_varbits_path,
+        query,
+    } = parse_dis_args(args)?;
+    let client_varbits = fs::read(&client_varbits_path)
+        .map_err(|error| format!("could not read {}: {error}", client_varbits_path.display()))?;
+    let program =
+        Program::load(&engine, &content, &client_varbits).map_err(|error| error.to_string())?;
+    let id = resolve_script(&program, &query)?;
+    let script = program
+        .script(id)
+        .ok_or_else(|| format!("script {} disappeared after lookup", id.0))?;
+    disassemble(&program, script, id)
+}
+
+struct DisArgs {
+    engine: PathBuf,
+    content: PathBuf,
+    client_varbits_path: PathBuf,
+    query: String,
+}
+
+fn parse_dis_args(args: impl IntoIterator<Item = OsString>) -> Result<DisArgs, String> {
     let mut args = args.into_iter();
     let Some(command) = args.next() else {
         return Err(USAGE.to_owned());
@@ -25,7 +50,6 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
     if command.as_os_str() != OsStr::new("dis") {
         return Err(USAGE.to_owned());
     }
-
     let engine = required_path(&mut args, "ENGINE")?;
     let content = required_path(&mut args, "CONTENT")?;
     let client_varbits_path = required_path(&mut args, "CLIENT_VARBIT_DAT")?;
@@ -36,16 +60,15 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
     if args.next().is_some() {
         return Err(USAGE.to_owned());
     }
+    Ok(DisArgs {
+        engine,
+        content,
+        client_varbits_path,
+        query,
+    })
+}
 
-    let client_varbits = fs::read(&client_varbits_path)
-        .map_err(|error| format!("could not read {}: {error}", client_varbits_path.display()))?;
-    let program =
-        Program::load(&engine, &content, &client_varbits).map_err(|error| error.to_string())?;
-    let id = resolve_script(&program, &query)?;
-    let script = program
-        .script(id)
-        .ok_or_else(|| format!("script {} disappeared after lookup", id.0))?;
-
+fn disassemble(program: &Program, script: &Script, id: ScriptId) -> Result<(), String> {
     println!(
         "script {} {:?} source={} lookup={} args=int:{} string:{} locals=int:{} string:{}",
         id.0,
@@ -58,19 +81,29 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
         script.string_locals,
     );
     for (index, instruction) in script.code.iter().enumerate() {
-        let pc = u32::try_from(index).map_err(|_| "program counter exceeds u32".to_owned())?;
-        let opcode = program
-            .opcode(instruction.opcode)
-            .ok_or_else(|| format!("opcode {} has no engine name", instruction.opcode))?;
-        let operand = match &instruction.operand {
-            Operand::Int(value) => value.to_string(),
-            Operand::Text(value) => format!("{value:?}"),
-        };
-        println!(
-            "{}: {opcode} {operand}",
-            program.format_site(Site { script: id, pc })
-        );
+        print_instruction(program, id, index, instruction)?;
     }
+    Ok(())
+}
+
+fn print_instruction(
+    program: &Program,
+    id: ScriptId,
+    index: usize,
+    instruction: &Instruction,
+) -> Result<(), String> {
+    let pc = u32::try_from(index).map_err(|_| "program counter exceeds u32".to_owned())?;
+    let opcode = program
+        .opcode(instruction.opcode)
+        .ok_or_else(|| format!("opcode {} has no engine name", instruction.opcode))?;
+    let operand = match &instruction.operand {
+        Operand::Int(value) => value.to_string(),
+        Operand::Text(value) => format!("{value:?}"),
+    };
+    println!(
+        "{}: {opcode} {operand}",
+        program.format_site(Site { script: id, pc })
+    );
     Ok(())
 }
 

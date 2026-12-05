@@ -5,6 +5,7 @@ use super::transfers::world_end;
 use super::*;
 use crate::program::ConfigValue;
 use crate::world::{LocInfo, Tri};
+use crate::{Coord, LocTypeId};
 
 mod command;
 mod layout;

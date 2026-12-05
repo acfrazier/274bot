@@ -3,6 +3,7 @@ use super::super::execute::{
 };
 use super::*;
 use crate::program::{ConfigValue, Enum};
+use crate::Coord;
 
 impl Exec<'_, '_> {
     pub(super) fn command_family(

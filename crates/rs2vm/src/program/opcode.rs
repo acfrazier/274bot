@@ -4,7 +4,6 @@ use std::path::Path;
 use super::bytes;
 use super::LoadError;
 
-// Mirrors the numeric members used by src/engine/script/ScriptOpcode.ts and ServerTriggerType.ts.
 pub(super) struct OpcodeTable {
     pub(super) by_number: BTreeMap<u16, Box<str>>,
     pub(super) string_operand: u16,
@@ -75,6 +74,28 @@ pub(super) fn parse_numeric_enum(
             "comment masking produced invalid UTF-8",
         )
     })?;
+    let (body_start, body) = enum_body(path, source, declaration)?;
+    let mut members = Members::default();
+    let mut line_offset = body_start;
+    for line in body.split_inclusive('\n') {
+        parse_enum_line(path, line, line_offset, &mut members)?;
+        line_offset += line.len();
+    }
+    if members.entries.is_empty() {
+        return Err(LoadError::invalid(
+            path,
+            body_start,
+            "enum body has no members",
+        ));
+    }
+    Ok(members.entries)
+}
+
+fn enum_body<'a>(
+    path: &Path,
+    source: &'a str,
+    declaration: &str,
+) -> Result<(usize, &'a str), LoadError> {
     let start = find_declaration(path, source, declaration)?;
     let mut brace = start + declaration.len();
     while source
@@ -111,30 +132,7 @@ pub(super) fn parse_numeric_enum(
             "unexpected nested enum brace",
         ));
     }
-
-    let mut entries = BTreeMap::new();
-    let mut numbers = BTreeSet::new();
-    let mut next_number = None;
-    let mut line_offset = body_start;
-    for line in body.split_inclusive('\n') {
-        parse_enum_line(
-            path,
-            line,
-            line_offset,
-            &mut entries,
-            &mut numbers,
-            &mut next_number,
-        )?;
-        line_offset += line.len();
-    }
-    if entries.is_empty() {
-        return Err(LoadError::invalid(
-            path,
-            body_start,
-            "enum body has no members",
-        ));
-    }
-    Ok(entries)
+    Ok((body_start, body))
 }
 
 fn find_declaration(path: &Path, source: &str, declaration: &str) -> Result<usize, LoadError> {
@@ -159,9 +157,7 @@ fn parse_enum_line(
     path: &Path,
     line: &str,
     line_offset: usize,
-    entries: &mut BTreeMap<Box<str>, u32>,
-    numbers: &mut BTreeSet<u32>,
-    next_number: &mut Option<u32>,
+    members: &mut Members,
 ) -> Result<(), LoadError> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -180,8 +176,18 @@ fn parse_enum_line(
             "enum member must be one name and optional value",
         ));
     }
+    let (name, number) = member_name_value(entry, offset, path, members.next_number)?;
+    members.add(path, offset, name, number)?;
+    Ok(())
+}
 
-    let (name, number) = match entry.split_once('=') {
+fn member_name_value<'a>(
+    entry: &'a str,
+    offset: usize,
+    path: &Path,
+    next_number: Option<u32>,
+) -> Result<(&'a str, u32), LoadError> {
+    match entry.split_once('=') {
         Some((name, value)) if !value.contains('=') => {
             let name = name.trim();
             let value_offset = entry.len() - value.len() + value.len() - value.trim_start().len();
@@ -196,15 +202,13 @@ fn parse_enum_line(
                     "enum value must be an unsigned integer",
                 )
             })?;
-            (name, number)
+            Ok((name, number))
         }
-        Some(_) => {
-            return Err(LoadError::invalid(
-                path,
-                offset,
-                "enum member has more than one assignment",
-            ))
-        }
+        Some(_) => Err(LoadError::invalid(
+            path,
+            offset,
+            "enum member has more than one assignment",
+        )),
         None => {
             if !is_identifier(entry) {
                 return Err(LoadError::invalid(
@@ -220,30 +224,46 @@ fn parse_enum_line(
                     "first enum member must have an explicit value",
                 )
             })?;
-            (entry, number)
+            Ok((entry, number))
         }
-    };
+    }
+}
 
-    let next = number
-        .checked_add(1)
-        .ok_or_else(|| LoadError::invalid(path, offset, "enum value cannot be incremented"))?;
-    if entries.contains_key(name) {
-        return Err(LoadError::invalid(
-            path,
-            offset,
-            format!("duplicate enum member {name}"),
-        ));
+#[derive(Default)]
+struct Members {
+    entries: BTreeMap<Box<str>, u32>,
+    numbers: BTreeSet<u32>,
+    next_number: Option<u32>,
+}
+impl Members {
+    fn add(
+        &mut self,
+        path: &Path,
+        offset: usize,
+        name: &str,
+        number: u32,
+    ) -> Result<(), LoadError> {
+        let next = number
+            .checked_add(1)
+            .ok_or_else(|| LoadError::invalid(path, offset, "enum value cannot be incremented"))?;
+        if self.entries.contains_key(name) {
+            return Err(LoadError::invalid(
+                path,
+                offset,
+                format!("duplicate enum member {name}"),
+            ));
+        }
+        if !self.numbers.insert(number) {
+            return Err(LoadError::invalid(
+                path,
+                offset,
+                format!("duplicate enum value {number}"),
+            ));
+        }
+        self.entries.insert(name.into(), number);
+        self.next_number = Some(next);
+        Ok(())
     }
-    if !numbers.insert(number) {
-        return Err(LoadError::invalid(
-            path,
-            offset,
-            format!("duplicate enum value {number}"),
-        ));
-    }
-    entries.insert(name.into(), number);
-    *next_number = Some(next);
-    Ok(())
 }
 
 fn parse_enum_number(value: &str) -> Option<u32> {
