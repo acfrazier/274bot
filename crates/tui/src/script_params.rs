@@ -1005,8 +1005,7 @@ impl Widget for ParamsPane<'_> {
             crate::settings::draw_wrapped(
                 buf,
                 hint_area,
-                hint_area.y,
-                hint_area.bottom(),
+                hint_area.y..hint_area.bottom(),
                 &hint,
                 ratatui::style::Style::default(),
             );
