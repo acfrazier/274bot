@@ -74,11 +74,13 @@ fn headed_frame<B: ratatui::backend::Backend>(
                 let available_presets = session.core.server_roster_available_presets();
                 app.draw_servers_overlay(
                     frame,
-                    session.core.server_roster(),
-                    &available_presets,
-                    session.core.server_roster_pending(),
-                    session.core.server_roster_status(),
-                    session.core.server_roster_error(),
+                    crate::app::ServersOverlay {
+                        roster: session.core.server_roster(),
+                        available_presets: &available_presets,
+                        pending: session.core.server_roster_pending(),
+                        status: session.core.server_roster_status(),
+                        error: session.core.server_roster_error(),
+                    },
                 );
             }
             app.draw_params_overlay(frame, session.loadouts.store(), params_data.as_deref());
