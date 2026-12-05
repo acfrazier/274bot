@@ -990,7 +990,7 @@ pub(super) fn materialize_settings_bag(
     bag: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<(), String> {
     crate::scene::bank_select::settings(bag);
-    crate::compat::duel::settings(bag);
+    script::economy::duel::settings(bag);
     crate::runtime::v8_runtime::scope!(scope, runtime);
     let global = scope.get_current_context().global(scope);
     let host_key = js_string(scope, "__rs2b0t_host")?;

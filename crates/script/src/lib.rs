@@ -27,6 +27,7 @@ pub mod content;
 pub mod ctx;
 
 pub mod duel_arena;
+pub mod economy;
 /// Script-side Ent tile lookup over caller-supplied rows.
 pub mod ent;
 pub mod escape_runes;

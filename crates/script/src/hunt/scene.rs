@@ -37,6 +37,15 @@ impl Tile {
     pub fn equals(self, other: Tile) -> bool {
         self.x == other.x && self.z == other.z && self.level == other.level
     }
+
+    /// The same tile as a host world tile.
+    pub fn world(self) -> api::snapshot::WorldTile {
+        api::snapshot::WorldTile {
+            x: self.x,
+            z: self.z,
+            level: self.level,
+        }
+    }
 }
 
 /// Decode an actor's posted south-west path head, never its rendered tile.
@@ -66,15 +75,17 @@ pub fn network_distance(from: Tile, to: Tile) -> i32 {
     )
 }
 
-/// One posted item row (pack, bank, side pack or equipment), borrowed from
-/// the page: the name and the op labels point into the isolate's
-/// interned rows, so scanning a page allocates nothing.
+/// One posted item row (pack, bank, side pack, equipment, shop, trade or
+/// make panel), borrowed from the page: the name and the op labels point
+/// into the isolate's interned rows, so scanning a page allocates nothing.
 #[derive(Clone, Copy, Debug)]
 pub struct ItemRef<'a> {
     pub id: i32,
     pub count: i32,
     pub name: Option<&'a str>,
     pub slot: Option<i32>,
+    /// The posted interface component, `None` when the row omitted it.
+    pub component: Option<i32>,
     pub ops: &'a [Rc<str>],
     pub noted: bool,
 }
@@ -88,6 +99,11 @@ impl<'a> ItemRef<'a> {
     /// The posted slot, or the reader's `-1` default.
     pub fn slot_or_unset(self) -> i32 {
         self.slot.unwrap_or(-1)
+    }
+
+    /// The posted component, or the reader's `-1` default.
+    pub fn component_or_unset(self) -> i32 {
+        self.component.unwrap_or(-1)
     }
 }
 
@@ -110,6 +126,8 @@ pub struct NpcRef<'a> {
     pub actions: &'a [Rc<str>],
     pub target_kind: i32,
     pub target_index: i32,
+    /// The primary animation id, `-1` for none.
+    pub animation: i32,
 }
 
 impl NpcRef<'_> {

@@ -900,8 +900,9 @@ script starts.
 5. Run the tool on the change. Confirm that it lists the new cell and no changed live path remains uncovered.
 
 Use the Rust module names from `cargo test ... -- --list` for exact selectors.
-A `#[path = "compat/dialog.rs"] mod dialog` declaration names `dialog::...`,
-not `compat::dialog::...`. The source directory is not a module prefix.
+A `#[path = "compat/economy/dialog.rs"] mod dialog` declaration names
+`dialog::...`, not `compat::economy::dialog::...`. The source directory is not
+a module prefix.
 A zero-test selector is not proof, even when Cargo exits successfully.
 
 An explicit exception in `not_live.exceptions` keeps a path live only when it
@@ -925,7 +926,7 @@ native Sheep spinning do not exercise these adapters.
 
 Keep both limits in the W6 report. W5 also adds its direct makeOne game cell;
 that cell does not prove the Make-X count/menu waits. The retained **3 s / 3 s /
-5 s wall-clock waits** in `compat/production.rs` are an open item for the compat
+5 s wall-clock waits** in `script/src/economy/production/mod.rs` are an open item for the compat
 track, in the same class as its queued `WaitChoiceAck` and Main-doc 3000 ms
 waits. That track must count these waits in observed ticks. This mapping does
 not fix or retire the timing debt.

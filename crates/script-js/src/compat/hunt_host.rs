@@ -35,7 +35,7 @@ impl From<observed::Tile> for Tile {
 /// [`Pages`]. The row scans below borrow the interned pages and hand the
 /// core borrowed row views; every other getter passes the page's value
 /// through.
-struct ObservedPages<'a>(Lens<'a>);
+pub(crate) struct ObservedPages<'a>(pub(crate) Lens<'a>);
 
 fn convert_skill(row: Option<observed::Skill>) -> Option<Skill> {
     row.map(|skill| Skill {
@@ -44,13 +44,14 @@ fn convert_skill(row: Option<observed::Skill>) -> Option<Skill> {
     })
 }
 
-/// The core's borrowed view of one interned pack row.
-fn item_ref(row: &ItemRow) -> ItemRef<'_> {
+/// The core's borrowed view of one interned item row.
+pub(crate) fn item_ref(row: &ItemRow) -> ItemRef<'_> {
     ItemRef {
         id: row.id,
         count: row.count,
         name: row.name.as_deref(),
         slot: row.slot,
+        component: row.component_id,
         ops: row.ops.as_ref(),
         noted: row.noted,
     }
@@ -74,6 +75,7 @@ fn npc_ref(row: &EntityRow) -> NpcRef<'_> {
         actions: row.actions.as_ref(),
         target_kind: row.target_kind,
         target_index: row.target_index,
+        animation: row.animation,
     }
 }
 
@@ -380,14 +382,14 @@ impl Pages for ObservedPages<'_> {
 /// The whole isolate scene as the core's [`HuntScene`]: its epochs and its
 /// three page sets, built once per read.
 pub struct HuntSceneLens<'a> {
-    scene: &'a Scene,
-    latest: ObservedPages<'a>,
-    login: ObservedPages<'a>,
+    pub(crate) scene: &'a Scene,
+    pub(crate) latest: ObservedPages<'a>,
+    pub(crate) login: ObservedPages<'a>,
     logout: ObservedPages<'a>,
 }
 
 impl<'a> HuntSceneLens<'a> {
-    fn new(scene: &'a Scene) -> Self {
+    pub(crate) fn new(scene: &'a Scene) -> Self {
         Self {
             scene,
             latest: ObservedPages(scene.latest()),

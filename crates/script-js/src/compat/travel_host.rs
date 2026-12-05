@@ -9,7 +9,6 @@
 //! [`NpcReach`]: the boat-fare core holds it as an [`NpcLeg`] and steps it
 //! through the row that holds the core.
 
-use crate::compat::dialog::DIALOGUE_OPEN_MS;
 use crate::compat::reach_entity::{talk_row, NpcReach, NpcReachOpts, TalkExpect};
 use crate::machine::Cx;
 use crate::materialize::reach_query;
@@ -17,6 +16,7 @@ use crate::scene::{event_signal, inspect_wait, selected_data, walk_wait};
 use api::game_data::SelectedGameData;
 use api::query::ReachQueryView;
 use api::snapshot::WorldTile;
+use script::economy::dialog::DIALOGUE_OPEN_MS;
 use script::hunt::InstantTaskClock;
 use script::interact::InteractReq;
 use script::reach_rules::Target;

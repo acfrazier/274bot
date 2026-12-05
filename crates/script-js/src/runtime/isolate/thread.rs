@@ -2577,7 +2577,7 @@ fn tick_loop(
                     script::hunt::cell::on_reset();
                     script::hunt::bank::on_reset();
                     script::clue::on_reset();
-                    crate::compat::duel::on_reset();
+                    script::economy::duel::on_reset();
                 }
                 crate::machine::set_execution(execution);
                 crate::scene::event_signal::clear();

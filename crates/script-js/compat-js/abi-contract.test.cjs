@@ -37,6 +37,7 @@ const nativeFamilyFamilies = deriveNativeFamilyFamilies(callbackSnapshot, regist
 const navFamilies = frozenRoot ? deriveNavFamilies({
     frozenSourceRoot: path.join(frozenRoot, 'src'),
     nativeSourceRoots: [path.join(crate, '../script/src'), path.join(crate, 'src')],
+    scriptModuleRoot: path.join(crate, '../script/src'),
     nativeFamilyFamilies,
     registry,
 }) : null;
@@ -817,7 +818,7 @@ test('the real generator rejects a walking backend without callback rows', { ski
             path.join(coreCopy, 'tests/fixtures/abi-callbacks.json'),
         );
         fs.symlinkSync(path.join(here, 'node_modules'), path.join(crateCopy, 'compat-js/node_modules'), 'dir');
-        const fire = path.join(crateCopy, 'src/compat/fire.rs');
+        const fire = path.join(crateCopy, 'src/compat/economy/fire.rs');
         const source = fs.readFileSync(fire, 'utf8');
         assert.doesNotMatch(source, /use script::travel::walk::Resilient;/);
         const seeded = source.replace(

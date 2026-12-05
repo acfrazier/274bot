@@ -799,6 +799,7 @@ async function main() {
         const navFamilies = deriveNavFamilies({
             frozenSourceRoot: path.join(frozen, 'src'),
             nativeSourceRoots: [path.join(crate, '../script/src'), path.join(crate, 'src')],
+            scriptModuleRoot: path.join(crate, '../script/src'),
             nativeFamilyFamilies,
             registry,
         });

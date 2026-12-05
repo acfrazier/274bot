@@ -635,7 +635,34 @@ function rustFamilySources(root, nativeFamilies) {
     return result;
 }
 
-function deriveNavFamilies({ frozenSourceRoot, nativeSourceRoots, nativeFamilyFamilies, registry }) {
+const SCRIPT_USE = /\buse\s+script::([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g;
+
+// A thin row runs a core it imports from the `script` crate, so the code
+// evidence for its family also covers the deepest `script` module each
+// `use script::...` path names (the module file and, for a directory
+// module, every file below it).
+function importedScriptSources(scriptRoot, source, cache) {
+    const sources = [];
+    for (const match of source.matchAll(SCRIPT_USE)) {
+        let parent = scriptRoot;
+        let files = [];
+        for (const segment of match[1].split('::')) {
+            const next = path.join(parent, segment);
+            const isDir = fs.existsSync(next) && fs.statSync(next).isDirectory();
+            const isFile = fs.existsSync(`${next}.rs`);
+            if (!isDir && !isFile) break;
+            files = [...(isFile ? [`${next}.rs`] : []), ...(isDir ? rustSources(next) : [])];
+            parent = next;
+        }
+        for (const file of files) {
+            if (!cache.has(file)) cache.set(file, rustProductionSource(fs.readFileSync(file, 'utf8')));
+            sources.push(cache.get(file));
+        }
+    }
+    return sources;
+}
+
+function deriveNavFamilies({ frozenSourceRoot, nativeSourceRoots, nativeFamilyFamilies, registry, scriptModuleRoot = null }) {
     const navFamilies = frozenSourceNavFamilies(frozenSourceRoot, registry);
     const nativeFamilies = new Set(nativeFamilyFamilies.keys());
     const nativeFamilySources = new Map();
@@ -647,9 +674,12 @@ function deriveNavFamilies({ frozenSourceRoot, nativeSourceRoots, nativeFamilyFa
             nativeFamilySources.set(nativeFamily, sources);
         }
     }
+    const coreSources = new Map();
+    const usesNav = ({ source }) => NAV_RUST_USE.test(source) || (scriptModuleRoot !== null
+        && importedScriptSources(scriptModuleRoot, source, coreSources).some(core => NAV_RUST_USE.test(core)));
     for (const [nativeFamily, familyId] of nativeFamilyFamilies) {
         const sources = nativeFamilySources.get(nativeFamily) || [];
-        if (sources.some(source => NAV_RUST_USE.test(source.source))) navFamilies.add(familyId);
+        if (sources.some(usesNav)) navFamilies.add(familyId);
     }
     return navFamilies;
 }
