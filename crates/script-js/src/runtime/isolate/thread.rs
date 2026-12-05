@@ -1545,7 +1545,7 @@ fn sync_work_freeze(applied: &mut bool, frozen: bool) {
         script::hunt::cell::on_pause();
         script::hunt::bank::on_pause();
         crate::compat::quest_journal::on_pause();
-        crate::compat::clue::on_pause();
+        script::clue::on_pause();
     } else {
         crate::compat::periodic_bank::on_resume();
         crate::compat::cake_stall::on_resume();
@@ -1559,7 +1559,7 @@ fn sync_work_freeze(applied: &mut bool, frozen: bool) {
         script::hunt::cell::on_resume();
         script::hunt::bank::on_resume();
         crate::compat::quest_journal::on_resume();
-        crate::compat::clue::on_resume();
+        script::clue::on_resume();
     }
     // Frozen `ScriptContext.resume` shifts parked waits by the paused span
     // (`ScriptContext.ts:101-117`).
@@ -1755,7 +1755,7 @@ fn tick_loop(
                             script::hunt::cell::on_hold(host_hold);
                             script::hunt::bank::on_hold(host_hold);
                             crate::compat::quest_journal::on_hold(host_hold);
-                            crate::compat::clue::on_hold(host_hold);
+                            script::clue::on_hold(host_hold);
                         }
                         if let Err(e) = materialize_snapshot(&mut runtime, &snap, host_hold) {
                             let _ = out.send(ThreadMsg::Log(format!("snapshot: {e}")));
@@ -2576,7 +2576,7 @@ fn tick_loop(
                     script::hunt::key::on_reset();
                     script::hunt::cell::on_reset();
                     script::hunt::bank::on_reset();
-                    crate::compat::clue::on_reset();
+                    script::clue::on_reset();
                     crate::compat::duel::on_reset();
                 }
                 crate::machine::set_execution(execution);

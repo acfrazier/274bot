@@ -1,5 +1,31 @@
+//! The Entrana strip and restore: the monk's restriction in front of the box
+//! row's own arms, and the reclaim the collect's exit owes.
+
 use super::*;
-use crate::compat::entrana::restricted_item;
+use std::ops::ControlFlow;
+
+/// The monk's restriction from `content/scripts/areas/area_port_sarim/scripts/monk_of_entrana.rs2:26-50`.
+/// Categories at lines 27–49 apply to both the pack and worn equipment;
+/// the `cannon_parts` category at line 50 applies to the pack alone.
+pub fn restricted_item(selected: Option<&SelectedGameData>, id: i32, pack: bool) -> bool {
+    let Some(category) = selected
+        .and_then(|data| data.item_by_id(id))
+        .and_then(|item| item.category.as_deref())
+    else {
+        return false;
+    };
+    match category {
+        "armour_hands" | "weapon_staff" | "armour_helmet" | "armour_body" | "armour_legs"
+        | "armour_shield" | "armour_cape" | "armour_godcape" | "weapon_slash" | "weapon_blunt"
+        | "weapon_stab" | "weapon_crossbow" | "weapon_axe" | "weapon_pickaxe"
+        | "weapon_javelin" | "weapon_2h_sword" | "weapon_spear" | "weapon_spiked"
+        | "weapon_thrown" | "weapon_scythe" | "weapon_bow" | "weapon_claws" | "weapon_polearm" => {
+            true
+        }
+        "cannon_parts" => pack,
+        _ => false,
+    }
+}
 
 /// The cap's Entrana box: membership is the identified row's own selected
 /// `trail_coord`, decoded the landed way, inside this square on level 0 — the
@@ -66,23 +92,29 @@ pub(super) struct Worn<'a> {
 }
 
 /// The first posted worn row whose selected item's category is restricted, in
-/// posted order. The page is the wrapper's marshalling of
-/// `host().snapshot.equipment`, the raw rows with their own `slot`, and never
-/// `Equipment.items()` — which drops the slot — and never a scan of the item
-/// table.
+/// posted order. The page is the host's marshalling of the worn rows with
+/// their own slot, and never `Equipment.items()` — which drops the slot — and
+/// never a scan of the item table.
 pub(super) fn pick_worn<'a>(
     selected: Option<&SelectedGameData>,
-    input: &'a Value,
+    pages: &'a dyn Pages,
 ) -> Option<Worn<'a>> {
-    input
-        .get("equipment")
-        .and_then(Value::as_array)?
-        .iter()
-        .find_map(|row| {
-            let id = posted_i32(row, "id")?;
-            let name = row.get("name").and_then(Value::as_str)?;
-            restricted_item(selected, id, false).then_some(Worn { name })
-        })
+    let mut found = None;
+    pages.for_each_worn(&mut |row| {
+        let Some(id) = row.id else {
+            return ControlFlow::Continue(());
+        };
+        let Some(name) = row.name else {
+            return ControlFlow::Continue(());
+        };
+        if restricted_item(selected, id, false) {
+            found = Some(Worn { name });
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    found
 }
 
 /// The first posted pack row whose selected item's category is restricted: the
@@ -90,18 +122,27 @@ pub(super) fn pick_worn<'a>(
 /// and its posted display name for the host's deposit action.
 pub(super) fn pick_pack_restricted(
     selected: Option<&SelectedGameData>,
-    input: &Value,
+    pages: &dyn Pages,
 ) -> Option<String> {
-    input
-        .get("inv")
-        .and_then(Value::as_array)?
-        .iter()
-        .find_map(|row| {
-            let id = posted_i32(row, "id")?;
-            let name = row.get("name").and_then(Value::as_str)?;
-            let count = posted_i32(row, "count")?;
-            (count > 0 && restricted_item(selected, id, true)).then(|| name.to_string())
-        })
+    let mut found = None;
+    pages.for_each_inv(&mut |row| {
+        let Some(id) = row.id else {
+            return ControlFlow::Continue(());
+        };
+        let Some(name) = row.name else {
+            return ControlFlow::Continue(());
+        };
+        let Some(count) = row.count else {
+            return ControlFlow::Continue(());
+        };
+        if count > 0 && restricted_item(selected, id, true) {
+            found = Some(name.to_string());
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    found
 }
 
 /// The frozen make-room deposit's own row pick over this call's posted pack
@@ -119,137 +160,99 @@ pub(super) fn pick_pack_restricted(
 /// makes no room it cannot check.
 pub(super) fn make_room_row(
     selected: Option<&SelectedGameData>,
-    input: &Value,
+    pages: &dyn Pages,
     listed: &[String],
     tried: &[String],
 ) -> Option<String> {
     let facts = selected?.trails()?;
-    input
-        .get("inv")
-        .and_then(Value::as_array)?
-        .iter()
-        .find_map(|row| {
-            let name = row.get("name").and_then(Value::as_str)?;
-            let id = posted_i32(row, "id")?;
-            if posted_i32(row, "count")? <= 0 {
-                return None;
-            }
-            if listed
-                .iter()
-                .any(|listed| listed.eq_ignore_ascii_case(name))
-            {
-                return None;
-            }
-            if tried.iter().any(|tried| tried.eq_ignore_ascii_case(name)) {
-                return None;
-            }
-            if facts.rows.iter().any(|row| row.id == id) {
-                return None;
-            }
-            if facts.challenge_answers.iter().any(|row| row.id == id) {
-                return None;
-            }
-            Some(name.to_string())
-        })
+    let mut found = None;
+    pages.for_each_inv(&mut |row| {
+        let Some(name) = row.name else {
+            return ControlFlow::Continue(());
+        };
+        let Some(id) = row.id else {
+            return ControlFlow::Continue(());
+        };
+        if !row.count.is_some_and(|count| count > 0) {
+            return ControlFlow::Continue(());
+        }
+        if listed
+            .iter()
+            .any(|listed| listed.eq_ignore_ascii_case(name))
+        {
+            return ControlFlow::Continue(());
+        }
+        if tried.iter().any(|tried| tried.eq_ignore_ascii_case(name)) {
+            return ControlFlow::Continue(());
+        }
+        if facts.rows.iter().any(|row| row.id == id) {
+            return ControlFlow::Continue(());
+        }
+        if facts.challenge_answers.iter().any(|row| row.id == id) {
+            return ControlFlow::Continue(());
+        }
+        found = Some(name.to_string());
+        ControlFlow::Break(())
+    });
+    found
 }
 
 /// Whether this call's posted pack page holds a row with this display name and
 /// a positive count: the observation the strip's deposit and the restore's
 /// claim both read. A page that posted no such row holds nothing.
-pub(super) fn pack_holds_name(input: &Value, name: &str) -> bool {
-    input
-        .get("inv")
-        .and_then(Value::as_array)
-        .is_some_and(|rows| {
-            rows.iter().any(|row| {
-                row.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|posted| posted.eq_ignore_ascii_case(name))
-                    && posted_i32(row, "count").is_some_and(|count| count > 0)
-            })
-        })
+pub(super) fn pack_holds_name(pages: &dyn Pages, name: &str) -> bool {
+    let mut found = false;
+    pages.for_each_inv(&mut |row| {
+        found = row
+            .name
+            .is_some_and(|posted| posted.eq_ignore_ascii_case(name))
+            && row.count.is_some_and(|count| count > 0);
+        if found {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    found
 }
 
 /// Whether this call's posted worn page holds a row with this display name: the
 /// restore's own completion read, one listed name at a time.
-pub(super) fn worn_name(input: &Value, name: &str) -> bool {
-    input
-        .get("equipment")
-        .and_then(Value::as_array)
-        .is_some_and(|rows| {
-            rows.iter().any(|row| {
-                row.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|posted| posted.eq_ignore_ascii_case(name))
-            })
-        })
-}
-
-/// The posted nearest Use-quickly booth: the identity the strip's and the
-/// restore's own `open-booth` click rides, exactly as the wrapper marshalled
-/// it. Rust-native Sherlock may also post authoritative operability/stand facts;
-/// a missing `approach` key is the compatibility caller's legacy page.
-pub(super) struct Booth<'a> {
-    pub(super) x: i32,
-    pub(super) z: i32,
-    pub(super) level: i32,
-    pub(super) id: i32,
-    pub(super) name: Option<&'a str>,
-    pub(super) action: Option<&'a str>,
-    approach_present: bool,
-    approach: Option<BoothApproach>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BoothApproach {
-    can_operate: bool,
-    dest: Option<Tile>,
-}
-
-pub(super) fn nearest_booth(input: &Value) -> Option<Booth<'_>> {
-    let row = input.get("nearest_booth")?;
-    let approach_page = row.get("approach");
-    Some(Booth {
-        x: posted_i32(row, "x")?,
-        z: posted_i32(row, "z")?,
-        level: posted_i32(row, "level")?,
-        id: posted_i32(row, "id")?,
-        name: row.get("name").and_then(Value::as_str),
-        action: row.get("op").and_then(Value::as_str),
-        approach_present: approach_page.is_some(),
-        approach: approach_page.and_then(|facts| {
-            Some(BoothApproach {
-                can_operate: facts.get("can_operate")?.as_bool()?,
-                dest: facts.get("dest").and_then(posted_tile),
-            })
-        }),
-    })
-}
-
-/// Whether this call's posted `here` stands on the posted booth's own level
-/// inside the frozen `ARRIVE_RADIUS`: the same arrival rule every walk arm here
-/// reads, applied to the booth page rather than to a decoded tile.
-pub(super) fn booth_arrival(booth: &Booth<'_>, input: &Value) -> Arrival {
-    let Some(here) = input.get("here").and_then(posted_tile) else {
-        return Arrival::Unknown;
-    };
-    let tile = Tile {
-        x: booth.x,
-        z: booth.z,
-        level: booth.level,
-    };
-    if here.level != booth.level || chebyshev(here, tile) > i64::from(ARRIVE_RADIUS) {
-        Arrival::Walking
-    } else {
-        Arrival::Arrived
-    }
+pub(super) fn worn_name(pages: &dyn Pages, name: &str) -> bool {
+    let mut found = false;
+    pages.for_each_worn(&mut |row| {
+        found = row
+            .name
+            .is_some_and(|posted| posted.eq_ignore_ascii_case(name));
+        if found {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    found
 }
 
 /// This call's posted bank interface. Only a posted `true` is an open one: an
 /// omitted slot is unobserved rather than closed, so no deposit or claim is
 /// ever sent on an invented open bank.
-pub(super) fn bank_open(input: &Value) -> bool {
-    input.get("bank_open").and_then(Value::as_bool) == Some(true)
+pub(super) fn bank_open(pages: &dyn Pages) -> bool {
+    pages.bank_open() == Some(true)
+}
+
+/// Whether this call's posted `here` stands on the posted booth's own level
+/// inside the frozen `ARRIVE_RADIUS`: the same arrival rule every walk arm here
+/// reads, applied to the booth page rather than to a decoded tile.
+pub(super) fn booth_arrival(booth: &BoothRef<'_>, pages: &dyn Pages) -> Arrival {
+    let Some(here) = pages.here() else {
+        return Arrival::Unknown;
+    };
+    let tile = booth.tile();
+    if here.level != booth.level || chebyshev(here, tile) > i64::from(ARRIVE_RADIUS) {
+        Arrival::Walking
+    } else {
+        Arrival::Arrived
+    }
 }
 
 /// The landed `unequip` step: the host's worn-row `Remove` by resolved display
@@ -308,7 +311,7 @@ pub(super) fn close_verb(token: u64) -> Value {
 /// when the page posted them — name and action, the way the landed bank
 /// helpers enqueue it. Nothing about it is invented and no stand is picked
 /// here.
-pub(super) fn open_booth_verb(booth: &Booth<'_>, token: u64) -> Value {
+pub(super) fn open_booth_verb(booth: &BoothRef<'_>, token: u64) -> Value {
     let mut step = json!({
         "kind": "open-booth",
         "token": token,
@@ -332,7 +335,6 @@ pub(super) fn open_booth_verb(booth: &Booth<'_>, token: u64) -> Value {
 pub(super) fn restore_incomplete(names: &str) -> String {
     format!("{RESTORE_INCOMPLETE}: could not re-equip {names} — will retry")
 }
-
 impl ClueRuntime {
     /// The Entrana restore the collect's exit owes while `strippedGear` is
     /// non-empty: the frozen `restoreStrippedGear`, one verb per call over this
@@ -357,7 +359,7 @@ impl ClueRuntime {
     pub(super) fn restore(
         &mut self,
         selected: Option<&SelectedGameData>,
-        input: &Value,
+        pages: &dyn Pages,
     ) -> Option<Value> {
         if self.stripped.is_empty() {
             return None;
@@ -365,7 +367,7 @@ impl ClueRuntime {
         // Every listed name is worn again: the frozen list empties and the
         // caller's own completion step may go out. Read before the attempt, so
         // a page that came back on its own needs no verb at all.
-        if self.stripped.iter().all(|name| worn_name(input, name)) {
+        if self.stripped.iter().all(|name| worn_name(pages, name)) {
             self.stripped.clear();
             self.restore = None;
             self.clock.deadline = None;
@@ -388,11 +390,11 @@ impl ClueRuntime {
         if let Some(name) = self
             .stripped
             .iter()
-            .find(|name| !worn_name(input, name) && pack_holds_name(input, name))
+            .find(|name| !worn_name(pages, name) && pack_holds_name(pages, name))
             .cloned()
         {
             if self.clock.bound_reached() {
-                return Some(self.incomplete(input));
+                return Some(self.incomplete(pages));
             }
             self.restore = Some(state);
             return Some(wear_verb(&name, self.token));
@@ -402,7 +404,7 @@ impl ClueRuntime {
         // missing has landed, and one that is still missing was not observed to
         // land, so this attempt gives up on that name. The next attempt starts
         // with an empty tried list and claims it again.
-        let missing = |name: &String| !worn_name(input, name) && !pack_holds_name(input, name);
+        let missing = |name: &String| !worn_name(pages, name) && !pack_holds_name(pages, name);
         if let Some(sent) = state.sent.clone() {
             if !missing(&sent) {
                 state.sent = None;
@@ -421,7 +423,7 @@ impl ClueRuntime {
                 // The bank this claim needs is the shared approach: the walk to
                 // the nearest stand, the posted booth's own open, and then the
                 // claim itself.
-                if let Some(step) = self.bank_approach(&mut state.bank, input) {
+                if let Some(step) = self.bank_approach(&mut state.bank, pages) {
                     if step.get("kind").and_then(Value::as_str) != Some("aborted") {
                         self.restore = Some(state);
                     }
@@ -431,7 +433,7 @@ impl ClueRuntime {
                 // claim: a pack that cannot take the withdrawn name banks what
                 // the frozen predicate takes first, so a pack that filled up
                 // over the trail does not make the reclaim wait forever.
-                if let Some(step) = self.make_room(selected, &mut state, input) {
+                if let Some(step) = self.make_room(selected, &mut state, pages) {
                     self.restore = Some(state);
                     return Some(step);
                 }
@@ -439,7 +441,7 @@ impl ClueRuntime {
                 self.restore = Some(state);
                 Some(withdraw_verb(&name, self.token))
             }
-            None if bank_open(input) => {
+            None if bank_open(pages) => {
                 // Nothing left to claim and the interface is still up: the close
                 // is this call's verb, and the names that did not come back are
                 // read on the call after it.
@@ -448,7 +450,7 @@ impl ClueRuntime {
             }
             // Nothing left to claim with the interface down: the attempt is
             // over and the names that are still missing are the named log.
-            None => Some(self.incomplete(input)),
+            None => Some(self.incomplete(pages)),
         }
     }
 
@@ -456,8 +458,8 @@ impl ClueRuntime {
     /// open bank and the claim: while this call's posted pack has fewer free
     /// slots than the listed names its pages do not hold, one posted pack row
     /// the frozen predicate takes goes to the bank, so the gear about to be
-    /// claimed has somewhere to land. Without it a pack that filled up over the
-    /// trail never takes a claim: the recoverable path that reaches the exit
+    /// claimed has somewhere to land. Without it a pack that filled up over
+    /// the trail never takes a claim: the recoverable path that reaches the exit
     /// with a full pack is a real one — the casket reward fills it — and the
     /// reclaim would retry against the same full pack forever, holding the
     /// finish latch and starving the sibling grind.
@@ -478,25 +480,25 @@ impl ClueRuntime {
         &self,
         selected: Option<&SelectedGameData>,
         state: &mut Restore,
-        input: &Value,
+        pages: &dyn Pages,
     ) -> Option<Value> {
         // The row this attempt's deposit went out for: a page that still holds
         // it did not observe it land, so this attempt does not send it again.
         if let Some(sent) = state.room_sent.take() {
-            if pack_holds_name(input, &sent) {
+            if pack_holds_name(pages, &sent) {
                 state.room_tried.push(sent);
             }
         }
-        let free = i64::from(input.get("inv_size").and_then(i32_of)?) - occupied(input);
+        let free = i64::from(pages.inv_size()?) - occupied(pages);
         let missing = self
             .stripped
             .iter()
-            .filter(|name| !worn_name(input, name) && !pack_holds_name(input, name))
+            .filter(|name| !worn_name(pages, name) && !pack_holds_name(pages, name))
             .count();
         if free >= missing as i64 {
             return None;
         }
-        let name = make_room_row(selected, input, &self.stripped, &state.room_tried)?;
+        let name = make_room_row(selected, pages, &self.stripped, &state.room_tried)?;
         state.room_sent = Some(name.clone());
         Some(deposit_verb(&name, self.token))
     }
@@ -507,11 +509,11 @@ impl ClueRuntime {
     /// keeps them, so the finish latch stays blocked and nothing downstream ever
     /// reads the reclaim as done. A log through `callback.log` and never a
     /// machine kind.
-    pub(super) fn incomplete(&mut self, input: &Value) -> Value {
+    pub(super) fn incomplete(&mut self, pages: &dyn Pages) -> Value {
         let names: Vec<&str> = self
             .stripped
             .iter()
-            .filter(|name| !worn_name(input, name))
+            .filter(|name| !worn_name(pages, name))
             .map(String::as_str)
             .collect();
         self.restore = None;
@@ -546,7 +548,7 @@ impl ClueRuntime {
     pub(super) fn strip(
         &mut self,
         row: &TrailMembershipRow,
-        input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
     ) -> Option<Value> {
         if !entrana_coord(row) {
@@ -567,7 +569,7 @@ impl ClueRuntime {
         // page — the host fails closed on an item that is already gone — and a
         // whole window of that is the frozen `still holding …` line with a
         // fresh attempt behind it.
-        if let Some(worn) = pick_worn(selected, input) {
+        if let Some(worn) = pick_worn(selected, pages) {
             if self.clock.bound_reached() {
                 self.clock.arm(ENTRANA_WAIT_MS);
                 return Some(json!({
@@ -582,8 +584,8 @@ impl ClueRuntime {
         }
         // The deposit pass selects every posted pack row in a restricted
         // category, whether it was just unequipped or was already carried.
-        if let Some(name) = pick_pack_restricted(selected, input) {
-            if let Some(step) = self.bank_approach(&mut state.bank, input) {
+        if let Some(name) = pick_pack_restricted(selected, pages) {
+            if let Some(step) = self.bank_approach(&mut state.bank, pages) {
                 if step.get("kind").and_then(Value::as_str) != Some("aborted") {
                     self.strip = Some(state);
                 }
@@ -602,7 +604,7 @@ impl ClueRuntime {
         }
         // The exit: the interface closes once while it is up, and then the row's
         // own arms run for the rest of the step.
-        if bank_open(input) {
+        if bank_open(pages) {
             self.strip = Some(state);
             return Some(close_verb(self.token));
         }
@@ -625,9 +627,9 @@ impl ClueRuntime {
     pub(super) fn bank_approach(
         &mut self,
         bank: &mut BankApproach,
-        input: &Value,
+        pages: &dyn Pages,
     ) -> Option<Value> {
-        if bank_open(input) {
+        if bank_open(pages) {
             if !bank.opened {
                 bank.opened = true;
                 self.clock.arm(ENTRANA_WAIT_MS);
@@ -640,12 +642,12 @@ impl ClueRuntime {
             bank.opened = false;
             bank.open_issued = false;
             bank.approach_dest = None;
-            self.clock.arm(script::bank::compat::WALK_BOUND_MS);
+            self.clock.arm(crate::bank::compat::WALK_BOUND_MS);
         }
-        let booth = nearest_booth(input);
+        let booth = pages.nearest_booth();
         if !bank.started {
             bank.started = true;
-            self.clock.arm(script::bank::compat::WALK_BOUND_MS);
+            self.clock.arm(crate::bank::compat::WALK_BOUND_MS);
             if !booth.as_ref().is_some_and(|booth| booth.approach_present) {
                 return Some(walk_nearest_bank_verb(self.token));
             }
@@ -661,7 +663,7 @@ impl ClueRuntime {
                 if let Some(approach) = booth.approach {
                     if approach.can_operate {
                         bank.open_issued = true;
-                        self.clock.arm(script::bank::compat::BANK_READY_MS);
+                        self.clock.arm(crate::bank::compat::BANK_READY_MS);
                         return Some(open_booth_verb(&booth, self.token));
                     }
                     if let Some(dest) = approach.dest {
@@ -671,12 +673,12 @@ impl ClueRuntime {
                         }
                     }
                 }
-            } else if booth_arrival(&booth, input) == Arrival::Arrived {
+            } else if booth_arrival(&booth, pages) == Arrival::Arrived {
                 // Older compatibility pages do not carry the native-only
                 // approach projection. Keep their existing admission rule,
                 // but still latch and bound the one open request.
                 bank.open_issued = true;
-                self.clock.arm(script::bank::compat::BANK_READY_MS);
+                self.clock.arm(crate::bank::compat::BANK_READY_MS);
                 return Some(open_booth_verb(&booth, self.token));
             }
         }

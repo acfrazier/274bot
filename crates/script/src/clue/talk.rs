@@ -1,3 +1,6 @@
+//! The talk arm: the selected `talk_key.talk` step an identified membership
+//! row owns, and the challenge-scroll seam onto its parent step.
+
 use super::*;
 
 /// The selected talk step an identified membership row owns: the
@@ -21,10 +24,10 @@ pub(super) fn talk_step(selected: Option<&SelectedGameData>, id: i32) -> Option<
 /// parent the talk family does not publish are all `none-held`.
 pub(super) fn challenge_step<'a>(
     selected: Option<&'a SelectedGameData>,
-    input: &Value,
+    pages: &dyn Pages,
 ) -> Option<&'a TrailMembershipRow> {
     let facts = selected?.trails()?;
-    for (id, count) in posted_page(input) {
+    for (id, count) in held_pairs(pages) {
         if count <= 0 {
             continue;
         }
@@ -73,6 +76,7 @@ pub(super) fn challenge_answer(
     }
     None
 }
+
 impl ClueRuntime {
     /// `Steady` on an identified talk membership: the selected
     /// `talk_key.talk` row this held step owns, walked to and then Talk-to'd,
@@ -97,10 +101,10 @@ impl ClueRuntime {
     pub(super) fn talk(
         &mut self,
         talk: &TalkKeyTalkRow,
-        input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
     ) -> Value {
-        if count_open(input) {
+        if count_open(pages) {
             // The count dialog this step's own challenge scroll opens: the
             // selected answer, never a computed or remembered one. A step the
             // pin answered nothing for waits the tick out.
@@ -113,17 +117,17 @@ impl ClueRuntime {
                 None => self.emit("wait"),
             };
         }
-        if dialog_ready(input) {
+        if dialog_ready(pages) {
             // Owned open chat: no walk and no Talk-to goes out behind it, the
             // same way the landed dialog sequencer refuses to press a second
             // option. The token lives and the next call re-reads the page.
             return self.emit("wait");
         }
-        let Some(page) = input.get("npcs").and_then(Value::as_array) else {
+        if !pages.has_npcs() {
             // No posted npc page this call: no spawn can be observed, so there
             // is nothing to Talk-to.
             return self.emit("wait");
-        };
+        }
         match &talk.spawn {
             Some(spawn) => {
                 let tile = Tile {
@@ -131,7 +135,7 @@ impl ClueRuntime {
                     z: spawn.z,
                     level: spawn.plane,
                 };
-                match arrival(tile, input) {
+                match arrival(tile, pages) {
                     Arrival::Unknown => self.emit("wait"),
                     Arrival::Walking => self.walk(tile, None),
                     Arrival::Arrived => {
@@ -139,7 +143,7 @@ impl ClueRuntime {
                             id: talk.npc.id,
                             name: &talk.npc.name,
                         };
-                        match pick_at_spawn(&npc, page, tile, posted_here(input)) {
+                        match pick_at_spawn(&npc, pages, tile, pages.here()) {
                             Some(pick) => self.npc_verb(&pick),
                             // Arrived with no posted row of this identity on the
                             // tile: stay there and wait, never chase a wanderer and
@@ -150,7 +154,7 @@ impl ClueRuntime {
                 }
             }
             None => {
-                let Some(here) = posted_here(input) else {
+                let Some(here) = pages.here() else {
                     // No posted tile: there is no arrival claim to make and no
                     // distance to measure a posted row by, so this tick waits
                     // rather than walking blind.
@@ -160,7 +164,7 @@ impl ClueRuntime {
                     id: talk.npc.id,
                     name: &talk.npc.name,
                 };
-                match pick_talk(&npc, page, here) {
+                match pick_talk(&npc, pages, here) {
                     Some(pick) if pick.distance <= i64::from(ARRIVE_RADIUS) => self.npc_verb(&pick),
                     // Posted but out of reach: walk to the row's own posted
                     // tile and re-pick from the arrival. A row that posted no

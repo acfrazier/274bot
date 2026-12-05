@@ -1,12 +1,15 @@
 //! Compiled solve-clue card (`Sherlock`): play, identify, dispatch.
 //!
-//! The clue machine is [`crate::compat::clue`] — the same token / identify / phase /
+//! The clue machine is [`crate::clue`] — the same token / identify / phase /
 //! clock machine the frozen JS wrapper calls through `__rs2b0t_clue`, running
-//! on this slot's pump thread. This module owns no second solver: no
+//! on this slot's pump thread. This card owns no second solver: no
 //! membership table, no trail table, no classify, no phase and no clock of
 //! its own. It owns the two things that wrapper owned besides the machine:
-//! marshalling the observed frame onto the machine's payload, and mapping the
-//! machine's own verbs onto this slot's interact queue.
+//! lending the observed frame to the machine as its
+//! [`Pages`](crate::clue::scene::Pages) — the borrowed row views below hand
+//! the machine the frame's own npc, loc, ground, pack, worn, shop and board
+//! rows, so a pass marshals nothing — and mapping the machine's own verbs
+//! onto this slot's interact queue.
 //!
 //! One [`Script::tick`] is one wrapper `execute()` iteration:
 //!
@@ -34,8 +37,8 @@
 //!   answer ends too, on the machine's own reason: `none-held` is the landed
 //!   abort and not a finished clue, and it counts nothing.
 //! * Native death observation uses the shared `DeathLatch` chat signal. HP
-//!   zero alone freezes this card before it can emit work, but does not end the
-//!   clue; a newly latched death chat ends the live token without advancing
+//!   zero alone freezes this card before it can emit work, but does not end
+//!   the clue; a newly latched death chat ends the live token without advancing
 //!   `solved`, even if HP has already recovered. The shared clue machine's
 //!   explicit observation input is supplied only by native callers, so
 //!   compatibility callers keep their existing HP-based behavior.
@@ -51,45 +54,44 @@
 //!
 //! Out of scope for this card, on purpose: keyboard, the duel `3554` family,
 //! honor-SETTINGS and loadout provisioning.
+use super::*;
 
+use crate::native::{
+    ActionError, ActionHandle, CompiledCard, ConfigError, Interrupt, NativeOutput, NativePhase,
+    NativeTick, PrepareContext, PreparedConfig, RetainedMemory, Script, ScriptFailure, ScriptFlow,
+    ScriptStatus, SettingsApply, SettingsBag, StartError, StatusField, StatusValue, WalkAttempt,
+    WalkEnd, WalkReceipt, WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame,
+};
 use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, SnapshotView, WorldTile};
-use serde_json::{json, Map, Value};
 
 use std::sync::{Arc, LazyLock};
 
-use crate::compat::clue::{Delegation, Outcome};
-use api::selected::RunKey;
-use script::card::SettingDef;
-use script::combat::{
+use crate::card::SettingDef;
+use crate::combat::{
     begin_clear_owned_prayers, ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene,
     RaisedPrayers,
 };
-use script::interact::InteractReq;
-use script::native::death::hitpoints_zero;
-use script::native::{ledger::AfterHold, walk::Walk};
-use script::native::{
-    ActionError, ActionHandle, CompiledCard, ConfigError, HostFrame, Interrupt, NativeOutput,
-    NativePhase, NativeTick, PrepareContext, PreparedConfig, RetainedMemory, Script, ScriptFailure,
-    ScriptFlow, ScriptStatus, SettingsApply, SettingsBag, StartError, StatusField, StatusValue,
-    WalkAttempt, WalkEnd, WalkReceipt, WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame,
-};
-use script::paint::{host_control_buttons, ScriptPaint};
-use script::reach_rules::Target;
-use script::registry::CompiledId;
+use crate::native::death::hitpoints_zero;
+use crate::native::ledger::AfterHold;
+use crate::native::walk::Walk;
+use crate::paint::{host_control_buttons, ScriptPaint};
+use crate::reach_rules::Target;
+use crate::registry::CompiledId;
+use api::selected::RunKey;
 use std::task::Poll;
 
-static CLUE_LIFECYCLE: script::native::CardLifecycle = script::native::CardLifecycle {
-    on_stop: crate::compat::clue::on_stop,
-    on_reset: crate::compat::clue::on_reset,
-    on_resume: crate::compat::clue::on_resume,
-    on_pause: crate::compat::clue::on_pause,
-    on_hold: crate::compat::clue::on_hold,
+static CLUE_LIFECYCLE: crate::native::CardLifecycle = crate::native::CardLifecycle {
+    on_stop,
+    on_reset,
+    on_resume,
+    on_pause,
+    on_hold,
 };
 
-/// The canonical compiled card for the JS-backed clue adapter.
+/// The canonical compiled card for the clue machine.
 pub const CARD: CompiledCard = CompiledCard {
     id: CompiledId("Sherlock"),
-    native_kind: script::native::request::NativeKind::Clue,
+    native_kind: crate::native::request::NativeKind::Clue,
     name: "Sherlock",
     description: "Rust-native clue trail solver — waits for a clue and solves it.",
     category: "Treasure Trails",
@@ -102,7 +104,7 @@ pub const CARD: CompiledCard = CompiledCard {
     lifecycle: Some(&CLUE_LIFECYCLE),
 };
 
-/// The canonical slice installed by hosts that include the clue adapter.
+/// The canonical slice installed by hosts that include the clue card.
 pub static CARDS: [CompiledCard; 1] = [CARD];
 
 #[derive(serde::Deserialize)]
@@ -213,7 +215,7 @@ fn create(
         revision: config.revision(),
         dirty: true,
         hygiene_pending: false,
-        death: script::native::death::DeathLatch::from_watermark(retained.death_seq()),
+        death: crate::native::death::DeathLatch::from_watermark(retained.death_seq()),
         death_pending: retained.death_pending(),
         tables,
         ..Default::default()
@@ -297,7 +299,7 @@ impl ClueWalk {
             return self.finish();
         }
         let (target, radius, loc_id) = self.target;
-        let request = script::quester::families::reach::walk_request(
+        let request = crate::quester::families::reach::walk_request(
             target,
             radius,
             loc_id,
@@ -339,7 +341,7 @@ pub struct Sherlock {
     dirty: bool,
     /// Sequence-aware chat death observation. The slot retains its watermark
     /// across watchdog recreation so a death in the gap is still observed.
-    death: script::native::death::DeathLatch,
+    death: crate::native::death::DeathLatch,
     /// A latched death waiting for the interaction sink to become available.
     death_pending: bool,
     fight: Option<Fight>,
@@ -475,7 +477,7 @@ impl Script for Sherlock {
                         Arc::clone(&request),
                         Arc::clone(tables),
                         tick.pvp_globals
-                            .unwrap_or_else(script::native::PvpGlobals::fail_closed),
+                            .unwrap_or_else(crate::native::PvpGlobals::fail_closed),
                     ),
                     &mut tick.cx,
                 ) {
@@ -537,6 +539,358 @@ impl Script for Sherlock {
             Some(Fight::Combat(handle)) => handle.prayer_cleanup(),
             _ => self.hygiene_owned,
         }
+    }
+}
+
+/// The observed frame as the clue machine's [`Pages`]: every row scan below
+/// borrows the snapshot's own rows and hands the machine borrowed views, so
+/// one pass marshals nothing. A frame without a snapshot posts no pages at
+/// all, exactly the page set the wrapper left absent.
+struct SherlockPages<'a> {
+    here: Option<(i32, i32, i32)>,
+    hold: bool,
+    selected: Option<&'a SelectedGameData>,
+    snapshot: Option<&'a GameSnapshot>,
+    names: Option<&'a api::obj_names::ObjNames>,
+    view: SnapshotView<'a>,
+}
+
+impl<'a> SherlockPages<'a> {
+    /// Lend this tick's observed frame: the borrow below extracts the
+    /// frame's own long-lived rows, so the lens never keeps the tick itself
+    /// borrowed.
+    fn new(tick: &NativeTick<'a>) -> Self {
+        let frame = tick.frame();
+        Self {
+            here: frame.here(),
+            hold: frame.compiled().hold,
+            selected: frame.compiled().selected,
+            snapshot: frame.snapshot(),
+            names: frame.obj_names(),
+            view: tick.cx.snapshot(),
+        }
+    }
+
+    /// The frame's own object-name table, when it has one.
+    fn name(&self, id: i32) -> Option<&'a str> {
+        self.names.and_then(|names| names.name(id))
+    }
+}
+
+impl Pages for SherlockPages<'_> {
+    fn here(&self) -> Option<Tile> {
+        self.here.map(|(x, z, level)| Tile { x, z, level })
+    }
+
+    fn hold(&self) -> bool {
+        self.hold
+    }
+
+    fn inv_size(&self) -> Option<i32> {
+        Some(self.snapshot?.inventory_size())
+    }
+
+    fn self_slot(&self) -> Option<i32> {
+        Some(self.snapshot?.self_slot())
+    }
+
+    fn main_modal_id(&self) -> Option<i32> {
+        Some(self.snapshot?.modals().main)
+    }
+
+    fn chat_modal_id(&self) -> Option<i32> {
+        Some(self.snapshot?.modals().chat)
+    }
+
+    fn chat_continue(&self) -> Option<bool> {
+        Some(self.snapshot?.chat_continue_component_id() != -1)
+    }
+
+    fn count_dialog_open(&self) -> Option<bool> {
+        Some(self.snapshot?.count_dialog_open())
+    }
+
+    fn bank_open(&self) -> Option<bool> {
+        Some(self.snapshot?.bank_component_id() != -1)
+    }
+
+    fn shop_open(&self) -> Option<bool> {
+        Some(self.snapshot?.shop().open)
+    }
+
+    fn hitpoints_zero(&self) -> bool {
+        hitpoints_zero(self.snapshot.map(|snapshot| snapshot.stats()))
+    }
+
+    fn nearest_booth(&self) -> Option<BoothRef<'_>> {
+        let loc = self.snapshot?.nearest_use_quickly_booth()?;
+        let mut booth = BoothRef {
+            x: loc.tile.x,
+            z: loc.tile.z,
+            level: loc.tile.level,
+            id: loc.id,
+            name: loc.name.as_deref().filter(|name| !name.is_empty()),
+            action: loc
+                .actions
+                .iter()
+                .flatten()
+                .find(|action| action.eq_ignore_ascii_case("Use-quickly"))
+                .map(String::as_str),
+            // Native pages always carry the approach projection; the reach
+            // flood itself never crosses the lens.
+            approach_present: true,
+            approach: None,
+        };
+        if let Some(facts) = Target::loc(loc).stand_facts(self.view) {
+            booth.approach = Some(BoothApproach {
+                can_operate: facts.ready,
+                dest: facts.stand.map(|dest| Tile {
+                    x: dest.x,
+                    z: dest.z,
+                    level: dest.level,
+                }),
+            });
+        }
+        Some(booth)
+    }
+
+    fn puzzle_board(&self) -> Option<BoardPage> {
+        let board = self.snapshot?.puzzle_board();
+        Some(BoardPage {
+            component_id: board.component_id,
+            size: board.size,
+            generation: Some(board.generation),
+        })
+    }
+
+    fn has_held(&self) -> bool {
+        true
+    }
+
+    fn has_npcs(&self) -> bool {
+        true
+    }
+
+    fn has_locs(&self) -> bool {
+        true
+    }
+
+    fn has_ground(&self) -> bool {
+        true
+    }
+
+    fn has_inv(&self) -> bool {
+        true
+    }
+
+    fn has_worn(&self) -> bool {
+        true
+    }
+
+    fn has_chat_options(&self) -> bool {
+        self.snapshot.is_some_and(|snapshot| {
+            snapshot
+                .chat_options()
+                .iter()
+                .any(|row| !row.text.is_empty())
+        })
+    }
+
+    fn has_shop_stock(&self) -> bool {
+        self.snapshot.is_some_and(|snapshot| snapshot.shop().open)
+    }
+
+    fn has_missing_carry(&self) -> bool {
+        // The native card never posts the navigator's carry vector: the
+        // toll intercept is the compatibility isolate's own.
+        false
+    }
+
+    fn for_each_held(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for item in snapshot.inventory() {
+            if f(item.def.id, item.count).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_npc<'a>(&'a self, f: &mut dyn FnMut(NpcRef<'a>) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for npc in snapshot.npcs() {
+            let (target_kind, target_index) = wire_target(npc.target);
+            let row = NpcRef {
+                index: Some(npc.index as i32),
+                id: Some(npc.r#type.map_or(-1, |kind| kind as i32)),
+                name: npc.name.as_deref(),
+                level: Some(npc.network.level),
+                network: network_tile(npc.network.x, npc.network.z, npc.network.level, npc.size),
+                actions: Actions::Slots(&npc.actions),
+                target_kind: Some(target_kind),
+                target_index: Some(target_index),
+            };
+            if f(row).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_loc<'a>(&'a self, f: &mut dyn FnMut(LocRef<'a>) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for loc in snapshot.locs() {
+            let row = LocRef {
+                id: Some(loc.id),
+                tile: Some(Tile {
+                    x: loc.tile.x,
+                    z: loc.tile.z,
+                    level: loc.tile.level,
+                }),
+                actions: Actions::Slots(&loc.actions),
+                can_operate_here: self.loc_operable_here(loc),
+            };
+            if f(row).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_ground<'a>(&'a self, f: &mut dyn FnMut(GroundRef<'a>) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for item in snapshot.ground_items() {
+            let row = GroundRef {
+                id: Some(item.def.id),
+                name: self.name(item.def.id),
+                tile: Some(Tile {
+                    x: item.tile.x,
+                    z: item.tile.z,
+                    level: item.tile.level,
+                }),
+                actions: Actions::Slots(&item.actions),
+            };
+            if f(row).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_inv<'a>(&'a self, f: &mut dyn FnMut(ItemRef<'a>) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for item in snapshot.inventory() {
+            let row = ItemRef {
+                id: Some(item.def.id),
+                name: self.name(item.def.id).or(item.def.name.as_deref()),
+                count: Some(item.count),
+            };
+            if f(row).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_worn<'a>(&'a self, f: &mut dyn FnMut(ItemRef<'a>) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for item in snapshot.equipment() {
+            let row = ItemRef {
+                id: Some(item.def.id),
+                name: self
+                    .name(item.def.id)
+                    .or(item.def.name.as_deref())
+                    .filter(|name| !name.is_empty()),
+                count: Some(item.count),
+            };
+            if f(row).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_chat_option<'a>(
+        &'a self,
+        f: &mut dyn FnMut(Option<i32>, &'a str) -> ControlFlow<()>,
+    ) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        for (index, option) in snapshot.chat_options().iter().enumerate() {
+            // The empty rows keep the original 1-based slots so a dropped row
+            // does not renumber the ones around it.
+            if !option.text.is_empty() && f(Some(index as i32 + 1), &option.text).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_shop_stock<'a>(&'a self, f: &mut dyn FnMut(StockRef<'a>) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        if !snapshot.shop().open {
+            return;
+        }
+        for item in snapshot.shop().stock.iter() {
+            let row = StockRef {
+                id: Some(item.def.id),
+                name: item.def.name.as_deref().filter(|name| !name.is_empty()),
+                slot: Some(item.slot),
+                component: Some(item.component_id),
+            };
+            if f(row).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_missing_carry(&self, _f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {}
+
+    fn for_each_puzzle_piece(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {
+        let Some(snapshot) = self.snapshot else {
+            return;
+        };
+        let board = snapshot.puzzle_board();
+        for item in board.items {
+            if f(item.slot, item.def.id).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn observe_chat_death(&self, _latch: &mut crate::native::death::DeathLatch) -> bool {
+        // Native death authority is the typed `death_observed` argument the
+        // card passes to `next_native`; the machine never runs the
+        // compatibility chat scan on a native call.
+        false
+    }
+}
+
+impl SherlockPages<'_> {
+    /// Native-only approach proof for a clue loc near the player: the reach
+    /// capability's operate verdict for a footprint loc
+    /// (`Target::footprint_operable`). Keep it off distant rows (outside the
+    /// clue arrival radius the page is read at) and omit unknown geometry
+    /// rather than posting a guessed false.
+    fn loc_operable_here(&self, loc: &api::snapshot::LocView) -> Option<bool> {
+        let (x, z, level) = self.here?;
+        if loc.tile.level != level
+            || (i64::from(loc.tile.x) - i64::from(x))
+                .abs()
+                .max((i64::from(loc.tile.z) - i64::from(z)).abs())
+                > i64::from(ARRIVE_RADIUS)
+        {
+            return None;
+        }
+        Target::loc(loc).footprint_operable(self.view)
     }
 }
 
@@ -622,7 +976,8 @@ impl Sherlock {
             return false;
         };
         let previous = (self.token, self.solved);
-        self.pump(tick, &mut sink, death_observed);
+        let pages = SherlockPages::new(tick);
+        self.pump(tick, &pages, &mut sink, death_observed);
         self.dirty |= previous != (self.token, self.solved);
         tick.frame_mut().compiled_mut().interacts = Some(sink);
         true
@@ -659,7 +1014,7 @@ impl Sherlock {
                     value: StatusValue::Integer(i64::from(self.solved)),
                 },
             ]),
-            survival: script::survival::SurvivalReport::default(),
+            survival: crate::survival::SurvivalReport::default(),
             failure: None,
         });
         output.paint(Arc::new(ScriptPaint {
@@ -672,19 +1027,25 @@ impl Sherlock {
             ..Default::default()
         }));
     }
+
     /// One pump iteration: the `begin` call while there is no live session,
     /// then one `execute()` iteration over it.
     fn pump(
         &mut self,
         tick: &mut NativeTick<'_>,
+        pages: &SherlockPages<'_>,
         sink: &mut Vec<InteractReq>,
         death_observed: bool,
     ) {
-        let selected = tick.frame().compiled().selected;
+        let selected = pages.selected;
         let token = match self.token {
             Some(token) => token,
             None => {
-                let begin = crate::compat::clue::dispatch(selected, &begin_payload(tick.frame()));
+                let begin = dispatch(
+                    selected,
+                    &json!({ "op": "begin", "generation": GENERATION }),
+                    pages,
+                );
                 let Some(started) = answered_token(&begin) else {
                     return;
                 };
@@ -692,9 +1053,14 @@ impl Sherlock {
                 started
             }
         };
-        let combat = self.outcome.take().map(Outcome::page);
-        let page = next_payload(tick.frame(), tick.cx.snapshot(), token, combat);
-        self.iterate(tick, page, sink, death_observed);
+        let combat = self.outcome.take();
+        let page = json!({
+            "op": "next",
+            "token": token,
+            "generation": GENERATION,
+            "combat_driver": true,
+        });
+        self.iterate(tick, pages, page, sink, death_observed, combat);
         if self.block_user_input {
             self.block_user_input = false;
             self.blocked = Some(ScriptFailure {
@@ -707,11 +1073,13 @@ impl Sherlock {
     fn iterate(
         &mut self,
         tick: &mut NativeTick<'_>,
+        pages: &SherlockPages<'_>,
         mut page: Value,
         sink: &mut Vec<InteractReq>,
         death_observed: bool,
+        combat: Option<Outcome>,
     ) {
-        let selected = tick.frame().compiled().selected;
+        let selected = pages.selected;
         let mut resume = false;
         for _ in 0..CALLBACK_HANDOFFS {
             let Some(fields) = page.as_object_mut() else {
@@ -722,11 +1090,13 @@ impl Sherlock {
             } else {
                 fields.remove("resume");
             }
-            let answer = crate::compat::clue::next_native(
+            let answer = next_native(
                 selected,
                 &page,
+                pages,
                 death_observed,
                 tick.cx.evidence().tick,
+                combat.as_ref(),
             );
             resume = false;
             let kind = answer.get("kind").and_then(Value::as_str).unwrap_or("");
@@ -754,7 +1124,7 @@ impl Sherlock {
                 "aborted" => {
                     let reason = answer.get("reason").and_then(Value::as_str).unwrap_or("");
                     self.end(reason);
-                    let bank_failure = reason == crate::compat::clue::BANK_APPROACH_FAILED;
+                    let bank_failure = reason == BANK_APPROACH_FAILED;
                     if reason.starts_with("combat-") || bank_failure {
                         self.blocked = Some(ScriptFailure {
                             code: Arc::from(reason),
@@ -797,7 +1167,7 @@ impl Sherlock {
                 Arc::new(d.request()),
                 Arc::clone(tables),
                 tick.pvp_globals
-                    .unwrap_or_else(script::native::PvpGlobals::fail_closed),
+                    .unwrap_or_else(crate::native::PvpGlobals::fail_closed),
             ),
             &mut tick.cx,
         ) {
@@ -845,7 +1215,7 @@ impl Sherlock {
     /// Abort action authorities after the chat latch confirms death. The clue
     /// machine receives the terminal signal separately so this cannot be
     /// mistaken for a combat result or a solved clue.
-    fn cancel_for_death(&mut self, actions: &mut script::native::NativeActions) {
+    fn cancel_for_death(&mut self, actions: &mut crate::native::NativeActions) {
         if let Some(fight) = self.fight.take() {
             match fight {
                 Fight::Combat(handle) => actions.cancel(handle),
@@ -862,6 +1232,7 @@ impl Sherlock {
         self.outcome = None;
         self.block_user_input = false;
     }
+
     /// End the live session and clear its token. The machine's own `done` —
     /// the abort a finished collect dies on — is the one end this card counts
     /// locally; a `none-held` abort, a terminal `dead`, `abandon` or
@@ -877,350 +1248,6 @@ impl Sherlock {
     }
 }
 
-/// The `begin` call's payload: the required page, and nothing else.
-fn begin_payload(ctx: &HostFrame<'_>) -> Value {
-    json!({
-        "op": "begin",
-        "generation": GENERATION,
-        "held": held_page(ctx),
-    })
-}
-
-/// The `next` page set is the adapter's: required keys always, optional
-/// chat / bank / shop / overlay slots only when this frame carried them.
-/// Native death authority is a separate Rust argument to `next_native`, not
-/// a page field. Compatibility retains its posted-HP rule. `view` is the same
-/// frame with its reach flood, which the reach facts are read through.
-fn next_payload(
-    ctx: &HostFrame<'_>,
-    view: SnapshotView<'_>,
-    token: u64,
-    combat: Option<Value>,
-) -> Value {
-    let mut page = Map::new();
-    page.insert("op".into(), json!("next"));
-    page.insert("token".into(), json!(token));
-    page.insert("generation".into(), json!(GENERATION));
-    page.insert("held".into(), held_page(ctx));
-    page.insert("hold".into(), json!(ctx.compiled().hold));
-    page.insert("combat_driver".into(), json!(true));
-    if let Some(combat) = combat {
-        page.insert("combat".into(), combat);
-    }
-    page.insert("locs".into(), loc_page(ctx, view));
-    page.insert("ground".into(), ground_page(ctx));
-    page.insert("inv".into(), inv_page(ctx));
-    page.insert("npcs".into(), npc_page(ctx));
-    page.insert("equipment".into(), equipment_page(ctx));
-    if let Some((x, z, level)) = ctx.here() {
-        page.insert("here".into(), json!({ "x": x, "z": z, "level": level }));
-    }
-    let Some(snapshot) = ctx.snapshot() else {
-        return Value::Object(page);
-    };
-    if let Some(booth) = nearest_booth(snapshot, view) {
-        page.insert("nearest_booth".into(), booth);
-    }
-    page.insert(
-        "bank_open".into(),
-        json!(snapshot.bank_component_id() != -1),
-    );
-    page.insert("main_modal_id".into(), json!(snapshot.modals().main));
-    page.insert("chat_modal_id".into(), json!(snapshot.modals().chat));
-    page.insert(
-        "chat_continue".into(),
-        json!(snapshot.chat_continue_component_id() != -1),
-    );
-    if let Some(options) = chat_options_page(snapshot) {
-        page.insert("chat_options".into(), options);
-    }
-    page.insert(
-        "count_dialog_open".into(),
-        json!(snapshot.count_dialog_open()),
-    );
-    page.insert("inv_size".into(), json!(snapshot.inventory_size()));
-    page.insert("self_slot".into(), json!(snapshot.self_slot()));
-    if let Some(target) = snapshot
-        .local_player()
-        .and_then(|local| local.player.actor.target)
-    {
-        let (kind, index) = wire_target(Some(target));
-        page.insert("self_target_kind".into(), json!(kind));
-        page.insert("self_target_index".into(), json!(index));
-    }
-    if let Some(hitpoints) = snapshot
-        .stats()
-        .iter()
-        .find(|stat| stat.name == "hitpoints")
-    {
-        page.insert("hitpoints".into(), json!(hitpoints.effective));
-    }
-    if let Some(overlay) = snapshot.varps().iter().find(|varp| varp.index == 95) {
-        page.insert("varp95".into(), json!(overlay.value));
-    }
-    let board = snapshot.puzzle_board();
-    page.insert(
-        "puzzle_board".into(),
-        json!({
-            "component_id": board.component_id,
-            "size": board.size,
-            "items": board
-                .items
-                .iter()
-                .map(|item| json!({ "slot": item.slot, "id": item.def.id }))
-                .collect::<Vec<_>>(),
-        }),
-    );
-    page.insert("puzzle_board_generation".into(), json!(board.generation));
-    page.insert("shop_open".into(), json!(snapshot.shop().open));
-    if snapshot.shop().open {
-        page.insert("shop_stock".into(), shop_stock_page(snapshot));
-    }
-    Value::Object(page)
-}
-
-/// The posted pack page the identify reads: `(obj id, count)` pairs in slot
-/// order, and nothing else. An absent frame is an empty page, never an error.
-fn held_page(ctx: &HostFrame<'_>) -> Value {
-    let rows: &[api::snapshot::ItemView] = ctx.snapshot().map_or(&[], GameSnapshot::inventory);
-    Value::Array(
-        rows.iter()
-            .map(|item| json!([item.def.id, item.count]))
-            .collect(),
-    )
-}
-
-/// The posted scene page: every placed loc on the observed frame with its
-/// native ops and, only when nearby, its current approach proof.
-fn loc_page(ctx: &HostFrame<'_>, view: SnapshotView<'_>) -> Value {
-    let rows: &[api::snapshot::LocView] = ctx.snapshot().map_or(&[], GameSnapshot::locs);
-    Value::Array(
-        rows.iter()
-            .map(|loc| {
-                let mut row = json!({
-                    "id": loc.id,
-                    "x": loc.tile.x,
-                    "z": loc.tile.z,
-                    "level": loc.tile.level,
-                    "actions": action_strings(&loc.actions),
-                });
-                if let Some(can_operate_here) = loc_operable_here(ctx, view, loc) {
-                    row["can_operate_here"] = json!(can_operate_here);
-                }
-                row
-            })
-            .collect(),
-    )
-}
-
-/// Native-only approach proof for a clue loc near the player: the reach
-/// capability's operate verdict for a footprint loc
-/// (`Target::footprint_operable`). Keep it off distant rows (outside the clue
-/// arrival radius the page is read at) and omit unknown geometry rather than
-/// posting a guessed false.
-fn loc_operable_here(
-    ctx: &HostFrame<'_>,
-    view: SnapshotView<'_>,
-    loc: &api::snapshot::LocView,
-) -> Option<bool> {
-    let (x, z, level) = ctx.here()?;
-    if loc.tile.level != level
-        || (i64::from(loc.tile.x) - i64::from(x))
-            .abs()
-            .max((i64::from(loc.tile.z) - i64::from(z)).abs())
-            > i64::from(crate::compat::clue::ARRIVE_RADIUS)
-    {
-        return None;
-    }
-    Target::loc(loc).footprint_operable(view)
-}
-
-/// The posted ground page the collect arm Takes from: the scene shape plus the
-/// display name the host resolves. A row whose id resolves to no name posts
-/// `null`, exactly like the posted page it is marshalled from.
-fn ground_page(ctx: &HostFrame<'_>) -> Value {
-    let rows: &[api::snapshot::GroundItemView] =
-        ctx.snapshot().map_or(&[], GameSnapshot::ground_items);
-    let names = ctx.obj_names();
-    Value::Array(
-        rows.iter()
-            .map(|item| {
-                json!({
-                    "id": item.def.id,
-                    "x": item.tile.x,
-                    "z": item.tile.z,
-                    "level": item.tile.level,
-                    "actions": action_strings(&item.actions),
-                    "name": names.and_then(|names| names.name(item.def.id)),
-                })
-            })
-            .collect(),
-    )
-}
-
-/// The posted pack page the collect arm reads: the display name the Drop
-/// resolves and the positive count that occupies a slot. This is not a second
-/// inventory read — the identify page above is the same observed frame.
-fn inv_page(ctx: &HostFrame<'_>) -> Value {
-    let rows: &[api::snapshot::ItemView] = ctx.snapshot().map_or(&[], GameSnapshot::inventory);
-    let names = ctx.obj_names();
-    Value::Array(
-        rows.iter()
-            .map(|item| {
-                json!({
-                    "id": item.def.id,
-                    "name": names
-                        .and_then(|names| names.name(item.def.id))
-                        .or(item.def.name.as_deref()),
-                    "count": item.count,
-                })
-            })
-            .collect(),
-    )
-}
-
-/// The private native NPC page. Its path-head fields replace rendered x/z
-/// and the cached distance without adding map entries or allocations.
-/// Health and target facts still describe the same posted actor.
-fn npc_page(ctx: &HostFrame<'_>) -> Value {
-    let rows: &[api::snapshot::NpcView] = ctx.snapshot().map_or(&[], GameSnapshot::npcs);
-    Value::Array(
-        rows.iter()
-            .map(|npc| {
-                let (target_kind, target_index) = wire_target(npc.target);
-                json!({
-                    "index": npc.index as i32,
-                    "id": npc.r#type.map_or(-1, |kind| kind as i32),
-                    "name": npc.name,
-                    "_nx": npc.network.x,
-                    "_nz": npc.network.z,
-                    "level": npc.network.level,
-                    "size": npc.size,
-                    "health": npc.health,
-                    "max_health": npc.total_health,
-                    "in_combat": npc.in_combat,
-                    "actions": action_strings(&npc.actions),
-                    "target_kind": target_kind,
-                    "target_index": target_index,
-                })
-            })
-            .collect(),
-    )
-}
-
-/// The posted worn page the Entrana strip reads: raw rows with their own
-/// `slot`, omit-if-absent the way the adapter's `clueEquipmentPage` is. A
-/// page that posted nothing is an empty list, never a second equipment read.
-fn equipment_page(ctx: &HostFrame<'_>) -> Value {
-    let rows: &[api::snapshot::ItemView] = ctx.snapshot().map_or(&[], GameSnapshot::equipment);
-    let names = ctx.obj_names();
-    Value::Array(
-        rows.iter()
-            .filter_map(|item| {
-                let mut row = Map::new();
-                if let Some(name) = names
-                    .and_then(|names| names.name(item.def.id))
-                    .or(item.def.name.as_deref())
-                    .filter(|name| !name.is_empty())
-                {
-                    row.insert("name".into(), json!(name));
-                }
-                row.insert("id".into(), json!(item.def.id));
-                row.insert("count".into(), json!(item.count));
-                row.insert("slot".into(), json!(item.slot));
-                (!row.is_empty()).then_some(Value::Object(row))
-            })
-            .collect(),
-    )
-}
-
-/// The posted nearest Use-quickly booth and, once the frame's reach flood is
-/// posted, the reach capability's operate verdict and stand for it
-/// (`Target::stand_facts`). Only those small facts enter the clue page; the
-/// borrowed flood never crosses a wire.
-fn nearest_booth(snapshot: &GameSnapshot, view: SnapshotView<'_>) -> Option<Value> {
-    let loc = snapshot.nearest_use_quickly_booth()?;
-    let mut row = Map::new();
-    row.insert("x".into(), json!(loc.tile.x));
-    row.insert("z".into(), json!(loc.tile.z));
-    row.insert("level".into(), json!(loc.tile.level));
-    row.insert("id".into(), json!(loc.id));
-    if let Some(name) = loc.name.as_deref().filter(|name| !name.is_empty()) {
-        row.insert("name".into(), json!(name));
-    }
-    if let Some(op) = loc
-        .actions
-        .iter()
-        .flatten()
-        .find(|action| action.eq_ignore_ascii_case("Use-quickly"))
-    {
-        row.insert("op".into(), json!(op));
-    }
-    row.insert("approach".into(), Value::Null);
-    if let Some(facts) = Target::loc(loc).stand_facts(view) {
-        let mut approach = Map::new();
-        approach.insert("can_operate".into(), json!(facts.ready));
-        if let Some(dest) = facts.stand {
-            approach.insert(
-                "dest".into(),
-                json!({ "x": dest.x, "z": dest.z, "level": dest.level }),
-            );
-        }
-        row.insert("approach".into(), Value::Object(approach));
-    }
-    Some(Value::Object(row))
-}
-
-/// The posted chat choices, or `None` when the frame posted no rows with
-/// text. Option numbers keep the original 1-based slots so a dropped row
-/// does not renumber the ones around it.
-fn chat_options_page(snapshot: &GameSnapshot) -> Option<Value> {
-    let rows: Vec<Value> = snapshot
-        .chat_options()
-        .iter()
-        .enumerate()
-        .filter(|(_, option)| !option.text.is_empty())
-        .map(|(index, option)| {
-            json!({
-                "text": option.text,
-                "option": index as i32 + 1,
-            })
-        })
-        .collect();
-    (!rows.is_empty()).then_some(Value::Array(rows))
-}
-
-/// The posted shop stock of an open shop. A row without a clickable id is
-/// still posted as the observation it is.
-fn shop_stock_page(snapshot: &GameSnapshot) -> Value {
-    Value::Array(
-        snapshot
-            .shop()
-            .stock
-            .iter()
-            .map(|item| {
-                let mut row = Map::new();
-                row.insert("id".into(), json!(item.def.id));
-                if let Some(name) = item.def.name.as_deref().filter(|name| !name.is_empty()) {
-                    row.insert("name".into(), json!(name));
-                }
-                row.insert("count".into(), json!(item.count));
-                row.insert("slot".into(), json!(item.slot));
-                row.insert("component".into(), json!(item.component_id));
-                Value::Object(row)
-            })
-            .collect(),
-    )
-}
-
-/// A native op list as the posted page carries it: the ops that are strings,
-/// in slot order.
-fn action_strings(actions: &[Option<String>]) -> Vec<&str> {
-    actions
-        .iter()
-        .filter_map(|action| action.as_deref())
-        .collect()
-}
 fn clue_walk_target(step: &Value) -> Option<(WorldTile, u16, Option<i32>)> {
     if step.get("kind").and_then(Value::as_str) != Some("walk-near") {
         return None;
@@ -1320,7 +1347,7 @@ fn answered_token(answer: &Value) -> Option<u64> {
 /// loc, npc and obj verbs keep the identity the machine posted beside them, so
 /// the host matches that row and refuses a stale one.
 fn enqueue(sink: &mut Vec<InteractReq>, _kind: &str, step: &Value) {
-    if let Some(req) = crate::compat::clue::verb_req(step) {
+    if let Some(req) = verb_req(step) {
         sink.push(req);
     }
 }

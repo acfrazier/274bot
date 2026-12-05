@@ -1,3 +1,5 @@
+//! The machine's verb wire: one JSON step onto the shared interact op.
+
 use super::*;
 
 pub(super) fn i32_field(step: &Value, key: &str) -> Option<i32> {
