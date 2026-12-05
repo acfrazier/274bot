@@ -37,91 +37,10 @@ impl ExtensionRegistry {
         functions: Vec<ExtensionFunction>,
         namespaces: Vec<ExtensionNamespace>,
     ) -> Result<Self, ExtensionRegistryError> {
-        for (index, function) in functions.iter().enumerate() {
-            if !valid_path(function.name) || reserved_root(function.name) {
-                return Err(registry_error(
-                    "extension function name is invalid or reserved",
-                ));
-            }
-            if functions[..index]
-                .iter()
-                .any(|prior| prior.name == function.name)
-            {
-                return Err(registry_error("extension function name is duplicated"));
-            }
-        }
-        for (index, namespace) in namespaces.iter().enumerate() {
-            if !valid_path(namespace.name) || reserved_root(namespace.name) {
-                return Err(registry_error(
-                    "extension namespace name is invalid or reserved",
-                ));
-            }
-            if namespaces[..index]
-                .iter()
-                .any(|prior| prior.name == namespace.name)
-            {
-                return Err(registry_error("extension namespace name is duplicated"));
-            }
-            for (constant_index, constant) in namespace.constants.iter().enumerate() {
-                if !valid_component(constant.name) || constant.name.len() > EXTENSION_MAX_TEXT_BYTES
-                {
-                    return Err(registry_error("extension constant name is invalid"));
-                }
-                if namespace.constants[..constant_index]
-                    .iter()
-                    .any(|prior| prior.name == constant.name)
-                {
-                    return Err(registry_error("extension constant name is duplicated"));
-                }
-                if constant.value.validate_bounded().is_err() {
-                    return Err(registry_error(
-                        "extension constant exceeds plain-value bounds",
-                    ));
-                }
-            }
-        }
-        for (index, function) in functions.iter().enumerate() {
-            if functions[index + 1..]
-                .iter()
-                .any(|later| paths_overlap(function.name, later.name))
-            {
-                return Err(registry_error("extension function paths conflict"));
-            }
-            for namespace in &namespaces {
-                if is_path_prefix(function.name, namespace.name) {
-                    return Err(registry_error(
-                        "extension function conflicts with a namespace",
-                    ));
-                }
-                for constant in &namespace.constants {
-                    let constant_path = format!("{}.{}", namespace.name, constant.name);
-                    if paths_overlap(function.name, &constant_path) {
-                        return Err(registry_error(
-                            "extension function conflicts with a constant",
-                        ));
-                    }
-                }
-            }
-        }
-        for namespace in &namespaces {
-            for constant in &namespace.constants {
-                let constant_path = format!("{}.{}", namespace.name, constant.name);
-                for other in &namespaces {
-                    if other.name != namespace.name && paths_overlap(&constant_path, other.name) {
-                        return Err(registry_error(
-                            "extension constant conflicts with a namespace",
-                        ));
-                    }
-                    for other_constant in &other.constants {
-                        let other_path = format!("{}.{}", other.name, other_constant.name);
-                        if constant_path != other_path && paths_overlap(&constant_path, &other_path)
-                        {
-                            return Err(registry_error("extension constant paths conflict"));
-                        }
-                    }
-                }
-            }
-        }
+        validate_function_entries(&functions)?;
+        validate_namespace_entries(&namespaces)?;
+        validate_function_paths(&functions, &namespaces)?;
+        validate_constant_paths(&namespaces)?;
         Ok(Self {
             functions,
             namespaces,
@@ -218,4 +137,126 @@ fn is_path_prefix(prefix: &str, path: &str) -> bool {
 
 fn paths_overlap(left: &str, right: &str) -> bool {
     is_path_prefix(left, right) || is_path_prefix(right, left)
+}
+
+fn validate_function_entries(
+    functions: &[ExtensionFunction],
+) -> Result<(), ExtensionRegistryError> {
+    for (index, function) in functions.iter().enumerate() {
+        if !valid_path(function.name) || reserved_root(function.name) {
+            return Err(registry_error(
+                "extension function name is invalid or reserved",
+            ));
+        }
+        if functions[..index]
+            .iter()
+            .any(|prior| prior.name == function.name)
+        {
+            return Err(registry_error("extension function name is duplicated"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_namespace_entries(
+    namespaces: &[ExtensionNamespace],
+) -> Result<(), ExtensionRegistryError> {
+    for (index, namespace) in namespaces.iter().enumerate() {
+        if !valid_path(namespace.name) || reserved_root(namespace.name) {
+            return Err(registry_error(
+                "extension namespace name is invalid or reserved",
+            ));
+        }
+        if namespaces[..index]
+            .iter()
+            .any(|prior| prior.name == namespace.name)
+        {
+            return Err(registry_error("extension namespace name is duplicated"));
+        }
+        validate_namespace(namespace)?;
+    }
+    Ok(())
+}
+
+fn validate_namespace(namespace: &ExtensionNamespace) -> Result<(), ExtensionRegistryError> {
+    for (constant_index, constant) in namespace.constants.iter().enumerate() {
+        if !valid_component(constant.name) || constant.name.len() > EXTENSION_MAX_TEXT_BYTES {
+            return Err(registry_error("extension constant name is invalid"));
+        }
+        if namespace.constants[..constant_index]
+            .iter()
+            .any(|prior| prior.name == constant.name)
+        {
+            return Err(registry_error("extension constant name is duplicated"));
+        }
+        if constant.value.validate_bounded().is_err() {
+            return Err(registry_error(
+                "extension constant exceeds plain-value bounds",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_function_paths(
+    functions: &[ExtensionFunction],
+    namespaces: &[ExtensionNamespace],
+) -> Result<(), ExtensionRegistryError> {
+    for (index, function) in functions.iter().enumerate() {
+        if functions[index + 1..]
+            .iter()
+            .any(|later| paths_overlap(function.name, later.name))
+        {
+            return Err(registry_error("extension function paths conflict"));
+        }
+        for namespace in namespaces {
+            if is_path_prefix(function.name, namespace.name) {
+                return Err(registry_error(
+                    "extension function conflicts with a namespace",
+                ));
+            }
+            for constant in &namespace.constants {
+                let constant_path = format!("{}.{}", namespace.name, constant.name);
+                if paths_overlap(function.name, &constant_path) {
+                    return Err(registry_error(
+                        "extension function conflicts with a constant",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_constant_paths(
+    namespaces: &[ExtensionNamespace],
+) -> Result<(), ExtensionRegistryError> {
+    for namespace in namespaces {
+        for constant in &namespace.constants {
+            let constant_path = format!("{}.{}", namespace.name, constant.name);
+            constant_paths_conflict(namespace, &constant_path, namespaces)?;
+        }
+    }
+    Ok(())
+}
+
+fn constant_paths_conflict(
+    namespace: &ExtensionNamespace,
+    constant_path: &str,
+    namespaces: &[ExtensionNamespace],
+) -> Result<(), ExtensionRegistryError> {
+    for other in namespaces {
+        if other.name != namespace.name && paths_overlap(constant_path, other.name) {
+            return Err(registry_error(
+                "extension constant conflicts with a namespace",
+            ));
+        }
+        for other_constant in &other.constants {
+            let other_path = format!("{}.{}", other.name, other_constant.name);
+            if constant_path != other_path && paths_overlap(constant_path, &other_path) {
+                return Err(registry_error("extension constant paths conflict"));
+            }
+        }
+    }
+    Ok(())
 }
