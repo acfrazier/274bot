@@ -7,6 +7,9 @@
 //! and a result of another token changes nothing.
 use super::*;
 
+mod fold;
+mod response;
+
 /// How the Guardian answers the hostile event it works.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Response {
@@ -198,128 +201,25 @@ impl Guardian {
         if !fresh {
             return None;
         }
-        let Some(token) = self
-            .evade_run_in_flight()
-            .and_then(|run| run.response.token().or(run.escape))
-        else {
+        let Some(token) = self.fight_token() else {
             self.fight_close_orphan(port);
             return None;
         };
         let run = self.evade_run_in_flight().copied()?;
         let Some(source) = port.as_deref_mut() else {
-            // No claim source means no child: nothing serves the fight.
             self.fight_to_flee(None, None, ResponseReason::Cancelled);
             return None;
         };
-        let name = self
-            .evade
-            .as_ref()
-            .map_or("", |state| state.name.as_str())
-            .to_owned();
-        // Live changes revoke before anything else dispatches. A change of
-        // policy or toggle keeps the episode's Host ownership.
-        if run.response.token().is_some() {
-            if !settings.random_events {
-                source.fight_revoke(token, FightCancel::HandlingOff);
-            } else if Self::saved_policy(context, &name) != RandomEventPolicy::Fight {
-                source.fight_revoke(token, FightCancel::SettingChanged);
-            }
-        }
+        self.revoke_stale(source, run, token, settings, context);
         let read = source.fight_read(token);
         let sent = source.fight_take_sent(token);
         let Some(read) = read else {
-            // The slot no longer holds the child: its session or run ended.
             self.fight_to_flee(None, None, ResponseReason::Cancelled);
             self.fight_open = None;
             return None;
         };
-        if let Some(sent) = sent {
-            if let Some(run) = self.evade_run_in_flight_mut() {
-                // Only the flee bookkeeping returns; the response stays.
-                let response = run.response;
-                *run = EvadeRun {
-                    response,
-                    ..sent.run
-                };
-                run.staged = false;
-            }
-            if sent.fled {
-                if let Some(state) = self.evade.as_mut() {
-                    state.has_fled = true;
-                }
-            }
-        }
-        match read.outcome {
-            FightOutcome::Pending => {
-                let response = match read.phase {
-                    FightPhase::Offered => Response::CombatPending(token),
-                    FightPhase::Ending => Response::CombatEnding(token),
-                    FightPhase::Fighting | FightPhase::Escaping | FightPhase::Done => {
-                        Response::CombatRunning(token)
-                    }
-                };
-                if let Some(run) = self.evade_run_in_flight_mut() {
-                    run.response = response;
-                    run.lock_until = read.blocked_until;
-                }
-            }
-            FightOutcome::Killed => {
-                source.fight_release(token);
-                self.fight_spend();
-                if let Some(run) = self.evade_run_in_flight_mut() {
-                    run.response = Response::Won;
-                    run.lock_until = None;
-                }
-            }
-            FightOutcome::TargetGone => {
-                source.fight_release(token);
-                // A bite the core admitted before the actor left still locks
-                // input: the walk waits for it.
-                self.fight_to_flee(None, read.blocked_until, ResponseReason::FightEnded);
-            }
-            FightOutcome::FleeRequired(reason) => {
-                // The child keeps one upkeep guard while it can; the walk out
-                // is staged through it.
-                let serves = read.phase == FightPhase::Escaping;
-                if !serves {
-                    source.fight_release(token);
-                }
-                self.fight_to_flee(
-                    serves.then_some(token),
-                    read.blocked_until,
-                    reason_of(reason),
-                );
-                self.fight_start_counter(snap);
-            }
-            FightOutcome::Cancelled(_) => {
-                source.fight_release(token);
-                self.fight_to_flee(None, read.blocked_until, ResponseReason::Cancelled);
-                self.fight_start_counter(snap);
-            }
-            FightOutcome::Died => {
-                source.fight_release(token);
-                self.fight_spend();
-                // The death system owns what follows: no walk back.
-                self.end_solver();
-                self.end_any_family();
-            }
-            FightOutcome::Failed(reason) => {
-                source.fight_release(token);
-                if reason == FightReason::EpisodeBudget {
-                    self.fight_spend();
-                    if let Some(state) = self.evade.as_mut() {
-                        state.gave_up = true;
-                    }
-                    self.end_solver();
-                    self.end_any_family();
-                } else {
-                    self.fight_to_flee(None, read.blocked_until, reason_of(reason));
-                    self.fight_start_counter(snap);
-                }
-            }
-        }
-        // Every outcome that released the child left no token with the run;
-        // one that still holds it keeps it open for the next fold.
+        self.apply_sent_run(sent);
+        self.fold_outcome(source, read, token, snap);
         if self.fight_token().is_none() {
             self.fight_open = None;
         }
@@ -428,6 +328,8 @@ impl Guardian {
     /// Offer the Fight of this episode, once, at the first escape step of an
     /// actor that was never fought. A refusal is a typed reason and the
     /// escape solver works the event as it always did.
+    /// The offer names only where the escape walk starts and how far it
+    /// goes: the child prices it from the live scene on every observation.
     pub(super) fn fight_begin(
         &mut self,
         port: &mut Option<&mut dyn RandomClaimSource>,
@@ -449,9 +351,6 @@ impl Guardian {
             session: self.episode.session,
             serial: self.fight_serial,
         };
-        // The child prices the walk the escape would take from the live scene
-        // on every observation, so the offer names only where it starts and
-        // how far it goes.
         let offer = FightOffer {
             token,
             event,
@@ -515,66 +414,5 @@ impl Guardian {
             }
         }
         true
-    }
-
-    /// The typed response row of this publication (design V11D 7.1).
-    pub(super) fn derive_response(
-        &self,
-        event: Option<&DetectedRandom>,
-        toggle: bool,
-    ) -> Option<RandomResponse> {
-        let event = event?;
-        if !toggle {
-            return Some(RandomResponse {
-                state: ResponseState::HandlingOff,
-                reason: None,
-            });
-        }
-        let active = self.active.as_ref();
-        if active.is_some_and(|active| matches!(active.owner, Owner::Script { .. })) {
-            return Some(RandomResponse {
-                state: ResponseState::ScriptOwned,
-                reason: None,
-            });
-        }
-        match event.kind {
-            RandomKind::Pick => Some(RandomResponse {
-                state: ResponseState::Picking,
-                reason: None,
-            }),
-            RandomKind::Evade => {
-                let run = self.evade_run_in_flight().copied().unwrap_or_default();
-                let excluded = self
-                    .episode_fight
-                    .then(|| api::random::fight_eligibility(&event.name));
-                let released = self.evade.as_ref().is_some_and(|state| state.gave_up);
-                let state = if released {
-                    ResponseState::Stopped
-                } else if run.response.in_combat() {
-                    ResponseState::Fighting
-                } else {
-                    ResponseState::Fleeing
-                };
-                let reason = if released {
-                    Some(ResponseReason::ExhaustedBudget)
-                } else if run.response.in_combat() {
-                    None
-                } else if let Some(why) = run.why {
-                    Some(why)
-                } else {
-                    match excluded.flatten() {
-                        Some(api::random::FightEligibility::Excluded(
-                            api::random::FightExclusion::Swarm,
-                        )) => Some(ResponseReason::Immune),
-                        Some(api::random::FightEligibility::Excluded(
-                            api::random::FightExclusion::StrangePlant,
-                        )) => Some(ResponseReason::NotFought),
-                        _ => None,
-                    }
-                };
-                Some(RandomResponse { state, reason })
-            }
-            _ => None,
-        }
     }
 }
