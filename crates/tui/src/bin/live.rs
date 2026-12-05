@@ -1,4 +1,4 @@
-//! Live-harness helpers: mainland seeding, proof lines and live status/exit handling.
+//! Live-harness helpers: mainland seeding, live prepare/status/exit handling.
 
 use super::*;
 
@@ -34,6 +34,100 @@ pub(super) fn seed_mainland_on_ready<D: api::interact::Driver>(
     }
 }
 
+/// The owned inputs `--live script_*` reads from its scenario view.
+struct LiveViewInputs {
+    name: String,
+    profile_count: usize,
+    deadline: Duration,
+    start_script: Option<String>,
+    start_file: Option<String>,
+    fleet_start: Option<frontend_core::live::FleetStart>,
+    guardian_fight: &'static [&'static str],
+    #[cfg(feature = "js")]
+    inject_companion_as: Option<String>,
+}
+
+#[cfg(not(feature = "js"))]
+fn live_js_start_rejected(inputs: &LiveViewInputs) -> Option<String> {
+    if inputs.fleet_start.is_some() || inputs.start_file.is_some() {
+        return Some("live file/fleet starts require JavaScript support".into());
+    }
+    if let Some(card_name) = inputs.start_script.as_deref() {
+        if CompiledCardId::lookup(card_name).is_none() {
+            return Some(format!(
+                "live script {card_name} requires JavaScript support"
+            ));
+        }
+    }
+    None
+}
+
+fn live_scene_inputs(scenario: &frontend_core::live::Scenario) -> LiveViewInputs {
+    let view = scenario.view();
+    LiveViewInputs {
+        name: view.name().to_owned(),
+        profile_count: view.profile_count(),
+        deadline: view.deadline(),
+        start_script: view.start_script().map(str::to_owned),
+        start_file: view.start_file().map(str::to_owned),
+        fleet_start: view.fleet_start(),
+        guardian_fight: view.guardian_fight(),
+        #[cfg(feature = "js")]
+        inject_companion_as: view.inject_companion_as().map(str::to_owned),
+    }
+}
+
+#[cfg(feature = "js")]
+fn live_companion_inject(
+    settings_inject: &mut Option<serde_json::Map<String, serde_json::Value>>,
+    live_core: frontend_core::live::LiveCoreMode,
+    inject_companion_as: Option<&str>,
+    names: &[String],
+) {
+    if live_core != frontend_core::live::LiveCoreMode::Pair {
+        if let Some(key) = inject_companion_as {
+            if names.len() > 1 {
+                settings_inject
+                    .get_or_insert_with(serde_json::Map::new)
+                    .insert(
+                        key.to_string(),
+                        serde_json::Value::String(frontend_core::live::screen_name(&names[1])),
+                    );
+            }
+        }
+    }
+}
+
+/// The js scenario start kinds, bundled for the stage dispatch.
+#[cfg(feature = "js")]
+struct LiveStartDispatch<'a> {
+    fleet_start: Option<frontend_core::live::FleetStart>,
+    start_file: Option<String>,
+    start_script: Option<String>,
+    names: &'a [String],
+    inject_companion_as: Option<String>,
+    fixture_loadouts: Vec<api::loadout::Loadout>,
+    fleet_cards: Vec<&'static str>,
+}
+
+/// The proof inputs the tail of [`TuiSession::live_status`] builds on.
+struct LiveProofTail<'a> {
+    name: &'a str,
+    decision: &'a frontend_core::live::WatchDecision,
+    timing: Option<frontend_core::live::LiveTimingView>,
+    status: Option<frontend_core::live::RunnerStatus>,
+    evidence: String,
+    failure: Option<String>,
+    soaking: bool,
+}
+
+fn arm_live_soak(session: &mut TuiSession, budget: Option<std::time::Duration>) {
+    if let Some(budget) = budget {
+        session.live_soak_until = Some(Instant::now() + budget);
+        session.live_announced_pass = false;
+    }
+}
+
 impl TuiSession {
     /// `--live script_*` boot: minted ephemeral vault + spawn + runner. With
     /// `--catalog-core` / `--pair-core` the Play-owned witness is armed
@@ -43,83 +137,84 @@ impl TuiSession {
         scenario: frontend_core::live::Scenario,
     ) -> Result<(), String> {
         self.persist_ui = false;
-        let view = scenario.view();
-        let name = view.name().to_owned();
-        let profile_count = view.profile_count();
-        let scenario_deadline = view.deadline();
-        let start_script = view.start_script().map(str::to_owned);
-        let start_file = view.start_file().map(str::to_owned);
-        let fleet_start = view.fleet_start();
-        #[cfg(feature = "js")]
-        let inject_companion_as = view.inject_companion_as().map(str::to_owned);
-        let guardian_fight = view.guardian_fight();
+        let inputs = live_scene_inputs(&scenario);
         let settings_inject = scenario.settings_inject();
         #[cfg(feature = "js")]
         let mut settings_inject = settings_inject;
         #[cfg(feature = "js")]
         let fixture_loadouts = scenario.fixture_loadouts();
         #[cfg(not(feature = "js"))]
-        if fleet_start.is_some() || start_file.is_some() {
-            return Err("live file/fleet starts require JavaScript support".into());
+        if let Some(error) = live_js_start_rejected(&inputs) {
+            return Err(error);
         }
-        #[cfg(not(feature = "js"))]
-        if let Some(card_name) = start_script.as_deref() {
-            if CompiledCardId::lookup(card_name).is_none() {
-                return Err(format!(
-                    "live script {card_name} requires JavaScript support"
-                ));
-            }
-        }
-        #[cfg(feature = "js")]
         let live_core = self.core.resolve_live_core(
-            &name,
-            profile_count,
+            &inputs.name,
+            inputs.profile_count,
             self.live_catalog_core,
             self.live_pair_core,
         )?;
-        #[cfg(not(feature = "js"))]
-        let live_core = self.core.resolve_live_core(
-            &name,
-            profile_count,
-            self.live_catalog_core,
-            self.live_pair_core,
-        )?;
-        let profiles = frontend_core::live::LiveProfiles::mint(profile_count);
+        let profiles = frontend_core::live::LiveProfiles::mint(inputs.profile_count);
         self.live_duel_arena_teardown =
-            cell_duel_teardown_enabled(&name, self.live_pair_core, &live_core);
+            cell_duel_teardown_enabled(&inputs.name, self.live_pair_core, &live_core);
         self.live_duel_receipt = None;
         let names = profiles.names();
-        // The driven slot's bag names its companion, exactly as the panel
-        // injects it; the companion's own bag is built by the Start plan.
-        // A pair-core run builds both bags itself.
         #[cfg(feature = "js")]
-        if live_core != frontend_core::live::LiveCoreMode::Pair {
-            if let Some(key) = inject_companion_as.as_deref() {
-                if names.len() > 1 {
-                    settings_inject
-                        .get_or_insert_with(serde_json::Map::new)
-                        .insert(
-                            key.to_string(),
-                            serde_json::Value::String(frontend_core::live::screen_name(&names[1])),
-                        );
-                }
-            }
-        }
+        live_companion_inject(
+            &mut settings_inject,
+            live_core,
+            inputs.inject_companion_as.as_deref(),
+            names,
+        );
         #[cfg(feature = "js")]
         let fleet_cards = scenario.fleet_cards(names)?;
+        self.live_vault_scene(&profiles, inputs.guardian_fight)?;
+        self.live_name = Some(inputs.name);
+        self.live_stop_wait_started = None;
+        let budget = frontend_core::live::budget_s_from_env();
+        arm_live_soak(self, budget);
+        self.install_live_runner(scenario, names, budget, settings_inject, inputs.deadline)?;
+        #[cfg(feature = "js")]
+        self.stage_live_start(LiveStartDispatch {
+            fleet_start: inputs.fleet_start,
+            start_file: inputs.start_file,
+            start_script: inputs.start_script,
+            names,
+            inject_companion_as: inputs.inject_companion_as,
+            fixture_loadouts,
+            fleet_cards,
+        })?;
+        #[cfg(not(feature = "js"))]
+        if let Some(card_name) = inputs.start_script {
+            self.stage_live_compiled_start(&card_name, names)?;
+        }
+        Ok(())
+    }
+
+    /// Mint the ephemeral vault for the scenario's profiles and unlock it.
+    fn live_vault_scene(
+        &mut self,
+        profiles: &frontend_core::live::LiveProfiles,
+        guardian_fight: &[&str],
+    ) -> Result<(), String> {
         let server = self.launcher.launch_vault_server();
         let path = profiles.tui_vault(&self.core, &server, guardian_fight)?;
         self.live_logout = Some(Arc::new(Mutex::new(LiveLogoutControl::default())));
         self.unlock_at(&path, profiles.passphrase())?;
-        self.core.configure_live_core(names)?;
-        self.live_name = Some(name);
-        self.live_stop_wait_started = None;
+        self.core.configure_live_core(profiles.names())?;
+        Ok(())
+    }
+
+    /// Install the scenario runner, seed the inject, and load + log in every
+    /// profile before focusing the first.
+    fn install_live_runner(
+        &mut self,
+        scenario: frontend_core::live::Scenario,
+        names: &[String],
+        budget: Option<Duration>,
+        settings_inject: Option<serde_json::Map<String, serde_json::Value>>,
+        scenario_deadline: Duration,
+    ) -> Result<(), String> {
         let play_config = self.launcher.play_config();
-        let budget = frontend_core::live::budget_s_from_env();
-        if let Some(budget) = budget {
-            self.live_soak_until = Some(Instant::now() + budget);
-            self.live_announced_pass = false;
-        }
         let runner = self.core.live_scenario_runner(
             scenario,
             names,
@@ -134,111 +229,101 @@ impl TuiSession {
             self.load_and_login(name);
         }
         self.focus(&names[0]);
-        #[cfg(feature = "js")]
-        {
-            if let Some(fleet) = fleet_start {
-                self.fill_rs2b0t_cards_for_live_start()?;
-                for card in fleet_cards {
-                    self.scripts
-                        .transpile_blocking(CardSource::Catalog, card)
-                        .map_err(|error| error.to_string())?;
-                }
-                let plan = frontend_core::live::StartPlan::fleet_catalog(
-                    &mut self.scripts,
-                    fleet,
-                    names,
-                    &fixture_loadouts,
-                )?;
-                self.core.live_runner().stage(plan);
-            } else if let Some(file_name) = start_file {
-                let identity = self.scripts.load_live_example_identity(&file_name)?;
-                let choice = self
-                    .scripts
-                    .card(CardSource::File, &identity)
-                    .ok_or_else(|| format!("file example {file_name} missing after identity load"))?
-                    .choice();
-                self.script_sel = Some(choice);
-                let bag = self.pending_settings_bag(CardSource::File, &identity);
-                let selected = self
-                    .script_sel
-                    .as_ref()
-                    .expect("live loaded-card selection is set");
-                self.core.live_runner().stage_loaded_card(
-                    &mut self.scripts,
-                    names,
-                    selected,
-                    bag,
-                    inject_companion_as.as_deref(),
-                    fixture_loadouts,
-                )?;
-            } else if let Some(card_name) = start_script {
-                if let Some(id) = CompiledCardId::lookup(&card_name) {
-                    self.script_sel = Some(ScriptChoice::compiled(id));
-                    let bag = self.scripts.compiled_bag(&self.core, &names[0], id)?;
-                    self.core
-                        .live_runner()
-                        .stage(frontend_core::live::StartPlan::compiled(
-                            names[0].clone(),
-                            id,
-                            bag,
-                        ));
-                } else if let Some((fixture, stem)) =
-                    frontend_core::live::live_file_fixture(&card_name)
-                {
-                    // The checked-in live file fixture (TradeBot): the panel
-                    // loads it as a File card; the catalog has no such card,
-                    // so the TUI must take the same branch instead of
-                    // failing with `no card (Catalog, TradeBot)`.
-                    self.scripts.stage_load_file(fixture);
-                    let submitted = self
-                        .submit_raw(OperatorCommand::LoadScriptFile, Targets::Application)
-                        .map_err(|error| format!("load {card_name} fixture: {error}"))?;
-                    if let Some(error) = self.core.command_failure(submitted.request()) {
-                        return Err(format!("load {card_name} fixture: {error}"));
-                    }
-                    if self.scripts.card(CardSource::File, &stem).is_none() {
-                        return Err(format!("file fixture {card_name} missing after load"));
-                    }
-                    self.script_sel = Some(ScriptChoice::loaded(CardSource::File, &stem));
-                    let bag = self.pending_settings_bag(CardSource::File, &stem);
-                    let selected = self
-                        .script_sel
-                        .as_ref()
-                        .expect("live loaded-card selection is set");
-                    self.core.live_runner().stage_loaded_card(
-                        &mut self.scripts,
-                        names,
-                        selected,
-                        bag,
-                        inject_companion_as.as_deref(),
-                        fixture_loadouts,
-                    )?;
-                } else {
-                    self.fill_rs2b0t_cards_for_live_start()?;
-                    self.scripts
-                        .transpile_blocking(CardSource::Catalog, &card_name)
-                        .map_err(|error| error.to_string())?;
-                    self.script_sel = Some(ScriptChoice::loaded(CardSource::Catalog, &card_name));
-                    let bag = self.pending_settings_bag(CardSource::Catalog, &card_name);
-                    let selected = self
-                        .script_sel
-                        .as_ref()
-                        .expect("live loaded-card selection is set");
-                    self.core.live_runner().stage_loaded_card(
-                        &mut self.scripts,
-                        names,
-                        selected,
-                        bag,
-                        inject_companion_as.as_deref(),
-                        fixture_loadouts,
-                    )?;
-                }
+        let live_started = Instant::now();
+        self.live_core_deadline =
+            self.core
+                .live_runner()
+                .core_deadline(budget, scenario_deadline, live_started);
+        self.core
+            .live_runner()
+            .configure_pair_setup_timing(live_started, self.live_core_deadline);
+        Ok(())
+    }
+
+    /// Stage the scenario's Start: fleet catalog, loaded file card or the
+    /// script card. The driven slot's bag names its companion, exactly as
+    /// the panel injects it; the companion's own bag is built by the Start
+    /// plan. A pair-core run builds both bags itself.
+    #[cfg(feature = "js")]
+    fn stage_live_start(&mut self, dispatch: LiveStartDispatch<'_>) -> Result<(), String> {
+        if let Some(fleet) = dispatch.fleet_start {
+            self.fill_rs2b0t_cards_for_live_start()?;
+            for card in dispatch.fleet_cards {
+                self.scripts
+                    .transpile_blocking(CardSource::Catalog, card)
+                    .map_err(|error| error.to_string())?;
             }
+            let plan = frontend_core::live::StartPlan::fleet_catalog(
+                &mut self.scripts,
+                fleet,
+                dispatch.names,
+                &dispatch.fixture_loadouts,
+            )?;
+            self.core.live_runner().stage(plan);
+            return Ok(());
         }
-        #[cfg(not(feature = "js"))]
-        if let Some(card_name) = start_script {
-            let id = CompiledCardId::lookup(&card_name)
-                .expect("no-JS live script was checked before starting");
+        if let Some(file_name) = dispatch.start_file {
+            return self.stage_live_file_start(
+                &file_name,
+                dispatch.names,
+                dispatch.inject_companion_as.as_deref(),
+                dispatch.fixture_loadouts,
+            );
+        }
+        if let Some(card_name) = dispatch.start_script {
+            return self.stage_live_script_start(
+                &card_name,
+                dispatch.names,
+                dispatch.inject_companion_as.as_deref(),
+                dispatch.fixture_loadouts,
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "js")]
+    fn stage_live_file_start(
+        &mut self,
+        file_name: &str,
+        names: &[String],
+        inject_companion_as: Option<&str>,
+        fixture_loadouts: Vec<api::loadout::Loadout>,
+    ) -> Result<(), String> {
+        let identity = self.scripts.load_live_example_identity(file_name)?;
+        let choice = self
+            .scripts
+            .card(CardSource::File, &identity)
+            .ok_or_else(|| format!("file example {file_name} missing after identity load"))?
+            .choice();
+        self.script_sel = Some(choice);
+        let bag = self.pending_settings_bag(CardSource::File, &identity);
+        let selected = self
+            .script_sel
+            .as_ref()
+            .expect("live loaded-card selection is set");
+        self.core.live_runner().stage_loaded_card(
+            &mut self.scripts,
+            names,
+            selected,
+            bag,
+            inject_companion_as,
+            fixture_loadouts,
+        )?;
+        Ok(())
+    }
+
+    /// Stage the script card: a compiled card, the checked-in live file
+    /// fixture (TradeBot — the panel loads it as a File card, so the TUI
+    /// takes the same branch), or a catalog card transpiled fresh.
+    #[cfg(feature = "js")]
+    fn stage_live_script_start(
+        &mut self,
+        card_name: &str,
+        names: &[String],
+        inject_companion_as: Option<&str>,
+        fixture_loadouts: Vec<api::loadout::Loadout>,
+    ) -> Result<(), String> {
+        if let Some(id) = CompiledCardId::lookup(card_name) {
             self.script_sel = Some(ScriptChoice::compiled(id));
             let bag = self.scripts.compiled_bag(&self.core, &names[0], id)?;
             self.core
@@ -248,15 +333,112 @@ impl TuiSession {
                     id,
                     bag,
                 ));
+            return Ok(());
         }
-        let live_started = Instant::now();
-        self.live_core_deadline =
-            self.core
-                .live_runner()
-                .core_deadline(budget, scenario_deadline, live_started);
+        if frontend_core::live::live_file_fixture(card_name).is_some() {
+            return self.stage_live_fixture_start(
+                card_name,
+                names,
+                inject_companion_as,
+                fixture_loadouts,
+            );
+        }
+        self.stage_live_catalog_start(card_name, names, inject_companion_as, fixture_loadouts)
+    }
+
+    #[cfg(feature = "js")]
+    fn stage_live_fixture_start(
+        &mut self,
+        card_name: &str,
+        names: &[String],
+        inject_companion_as: Option<&str>,
+        fixture_loadouts: Vec<api::loadout::Loadout>,
+    ) -> Result<(), String> {
+        let (fixture, stem) = frontend_core::live::live_file_fixture(card_name)
+            .expect("the caller checked for a live file fixture");
+        self.scripts.stage_load_file(fixture);
+        let submitted = self
+            .submit_raw(OperatorCommand::LoadScriptFile, Targets::Application)
+            .map_err(|error| format!("load {card_name} fixture: {error}"))?;
+        if let Some(error) = self.core.command_failure(submitted.request()) {
+            return Err(format!("load {card_name} fixture: {error}"));
+        }
+        if self.scripts.card(CardSource::File, &stem).is_none() {
+            return Err(format!("file fixture {card_name} missing after load"));
+        }
+        self.stage_loaded_card_for_live(
+            CardSource::File,
+            &stem,
+            names,
+            inject_companion_as,
+            fixture_loadouts,
+        )
+    }
+
+    #[cfg(feature = "js")]
+    fn stage_live_catalog_start(
+        &mut self,
+        card_name: &str,
+        names: &[String],
+        inject_companion_as: Option<&str>,
+        fixture_loadouts: Vec<api::loadout::Loadout>,
+    ) -> Result<(), String> {
+        self.fill_rs2b0t_cards_for_live_start()?;
+        self.scripts
+            .transpile_blocking(CardSource::Catalog, card_name)
+            .map_err(|error| error.to_string())?;
+        self.stage_loaded_card_for_live(
+            CardSource::Catalog,
+            card_name,
+            names,
+            inject_companion_as,
+            fixture_loadouts,
+        )
+    }
+
+    #[cfg(feature = "js")]
+    fn stage_loaded_card_for_live(
+        &mut self,
+        source: CardSource,
+        card: &str,
+        names: &[String],
+        inject_companion_as: Option<&str>,
+        fixture_loadouts: Vec<api::loadout::Loadout>,
+    ) -> Result<(), String> {
+        self.script_sel = Some(ScriptChoice::loaded(source, card));
+        let bag = self.pending_settings_bag(source, card);
+        let selected = self
+            .script_sel
+            .as_ref()
+            .expect("live loaded-card selection is set");
+        self.core.live_runner().stage_loaded_card(
+            &mut self.scripts,
+            names,
+            selected,
+            bag,
+            inject_companion_as,
+            fixture_loadouts,
+        )?;
+        Ok(())
+    }
+
+    #[cfg(not(feature = "js"))]
+    fn stage_live_compiled_start(
+        &mut self,
+        card_name: &str,
+        names: &[String],
+    ) -> Result<(), String> {
+        let id = CompiledCardId::lookup(card_name)
+            .expect("no-JS live script was checked before starting");
+        self.script_sel = Some(ScriptChoice::compiled(id));
+        let bag = self.scripts.compiled_bag(&self.core, &names[0], id)?;
         self.core
             .live_runner()
-            .configure_pair_setup_timing(live_started, self.live_core_deadline);
+            .stage(frontend_core::live::StartPlan::compiled(
+                names[0].clone(),
+                id,
+                bag,
+            ));
         Ok(())
     }
 
@@ -327,95 +509,105 @@ impl TuiSession {
         if self.file_run.is_some() {
             return self.live_file_status();
         }
-        let Some(name) = self.live_name.as_deref() else {
+        let Some(name) = self.live_name.clone() else {
             return (None, Vec::new());
         };
+        let name = name.as_str();
         let now = Instant::now();
         let runner = self.core.live_runner();
         let timing = runner.timing_view(now);
         if runner.pair_setup_expired(now) {
-            let mut lines = Vec::new();
-            if let Some(timing) = timing {
-                lines.push(ProofLine::Stderr(live_timing_record(name, timing)));
-            }
-            lines.push(ProofLine::Stderr(format!(
-                "FAIL: live {name} setup: paired fixture did not reach successful relog and scene readiness before its bounded pre-Start deadline"
-            )));
-            return (Some(1), lines);
+            return live_setup_expired(name, timing);
         }
         let decision = runner.watch_decision(self.live_core_deadline, now);
-        let witnesses = |ok: bool| {
-            let mut lines = Vec::new();
-            decision.for_each_record(|tag, witness| {
-                let line = format!("{tag}: script_{name} {witness}");
-                lines.push(if ok {
-                    ProofLine::Stdout(line)
-                } else {
-                    ProofLine::Stderr(line)
-                });
-            });
-            lines
-        };
-        let fail = |receipt: String, message: &str| {
-            let mut lines = witnesses(false);
-            if let Some(timing) = timing {
-                lines.push(ProofLine::Stderr(live_timing_record(name, timing)));
-            }
-            lines.push(ProofLine::Stderr(receipt));
-            lines.push(ProofLine::Stderr(format!("FAIL: {message}")));
-            (Some(1), lines)
-        };
+        let status = runner.status();
+        let evidence = runner.evidence_json().unwrap_or_default();
+        let failure = runner.failure_message();
+        if let Some(result) = self.live_gate_outcome(&decision, timing, now, status) {
+            return result;
+        }
+        let soaking = self.live_soak_until.is_some_and(|t| now < t);
+        self.live_proof_tail(LiveProofTail {
+            name,
+            decision: &decision,
+            timing,
+            status,
+            evidence,
+            failure,
+            soaking,
+        })
+    }
+
+    fn live_gate_outcome(
+        &mut self,
+        decision: &frontend_core::live::WatchDecision,
+        timing: Option<frontend_core::live::LiveTimingView>,
+        now: Instant,
+        status: Option<frontend_core::live::RunnerStatus>,
+    ) -> Option<(Option<i32>, Vec<ProofLine>)> {
+        let name = self.live_name.as_deref().expect("live name checked");
         if let Some(message) = self.terminal_startup_failure() {
-            return fail(format!("FAIL: live {name} startup: {message}"), &message);
+            let receipt = format!("FAIL: live {name} startup: {message}");
+            return Some((
+                Some(1),
+                live_fail_lines(name, timing, decision, receipt, &message),
+            ));
         }
         for gate in [decision.catalog(), decision.pair()] {
             if let Some(message) = gate.failure_message() {
-                return fail(format!("FAIL: live {name} {message}"), message);
+                let receipt = format!("FAIL: live {name} {message}");
+                return Some((
+                    Some(1),
+                    live_fail_lines(name, timing, decision, receipt, message),
+                ));
             }
         }
-        let status = runner.status();
-        if status == Some(frontend_core::live::RunnerStatus::Passed) {
-            let mut grace = self.live_stop_wait_started;
-            let hold = decision.pass_hold(
-                runner.wait_script_stop(),
-                |needle| self.script_self_stop_observed(needle),
-                &mut grace,
-                now,
-            );
-            self.live_stop_wait_started = grace;
-            match hold.kind() {
-                frontend_core::live::PassHoldKind::Core
-                | frontend_core::live::PassHoldKind::CleanStop => return (None, Vec::new()),
-                frontend_core::live::PassHoldKind::TimedOut => {
-                    let message = hold
-                        .failure_message()
-                        .expect("timed-out clean-stop holds carry their failure reason");
-                    return fail(format!("FAIL: live {name} {message}"), message);
-                }
-                frontend_core::live::PassHoldKind::Release => {}
-            }
+        if status != Some(frontend_core::live::RunnerStatus::Passed) {
+            return None;
         }
-        let evidence = runner.evidence_json().unwrap_or_default();
-        let failure = runner.failure_message();
-        let soaking = self.live_soak_until.is_some_and(|t| now < t);
-        let was_announced = self.live_announced_pass;
-        let (code, proof, announced) = live_proof(
-            name,
-            status,
-            &evidence,
-            failure.as_deref(),
-            soaking,
-            self.live_announced_pass,
+        let mut grace = self.live_stop_wait_started;
+        let hold = decision.pass_hold(
+            self.core.live_runner().wait_script_stop(),
+            |needle| self.script_self_stop_observed(needle),
+            &mut grace,
+            now,
         );
-        let timing_due = code.is_some() || (announced && !was_announced);
-        let mut lines = match code {
-            Some(1) => witnesses(false),
-            _ if announced && !was_announced => witnesses(true),
-            _ => Vec::new(),
-        };
+        self.live_stop_wait_started = grace;
+        match hold.kind() {
+            frontend_core::live::PassHoldKind::Core
+            | frontend_core::live::PassHoldKind::CleanStop => Some((None, Vec::new())),
+            frontend_core::live::PassHoldKind::TimedOut => {
+                let message = hold
+                    .failure_message()
+                    .expect("timed-out clean-stop holds carry their failure reason");
+                let receipt = format!("FAIL: live {name} {message}");
+                Some((
+                    Some(1),
+                    live_fail_lines(name, timing, decision, receipt, message),
+                ))
+            }
+            frontend_core::live::PassHoldKind::Release => None,
+        }
+    }
+
+    /// The PASS/FAIL proof and exit for a runner that did not fail at a gate
+    /// or hold: witnesses, timing, then the proof lines.
+    fn live_proof_tail(&mut self, tail: LiveProofTail<'_>) -> (Option<i32>, Vec<ProofLine>) {
+        let was_announced = self.live_announced_pass;
+        let (code, proof, announced) = live_proof(LiveProofRequest {
+            name: tail.name,
+            status: tail.status,
+            evidence: &tail.evidence,
+            failure: tail.failure.as_deref(),
+            soaking: tail.soaking,
+            announced_pass: was_announced,
+        });
+        let announce = announced && !was_announced;
+        let timing_due = code.is_some() || announce;
+        let mut lines = live_proof_witnesses(code, announce, tail.decision, tail.name);
         if timing_due {
-            if let Some(timing) = timing {
-                let receipt = live_timing_record(name, timing);
+            if let Some(timing) = tail.timing {
+                let receipt = live_timing_record(tail.name, timing);
                 lines.push(if code == Some(1) {
                     ProofLine::Stderr(receipt)
                 } else {
@@ -482,23 +674,7 @@ impl TuiSession {
         }
         #[cfg(feature = "scenario-luau")]
         if let Some(file) = &self.file_run {
-            let terminal = match result {
-                Ok(0)
-                    if matches!(
-                        file.run.status(),
-                        frontend_core::scenario_luau::RunnerStatus::Passed
-                    ) =>
-                {
-                    if let Some(receipt) = file.run.receipt() {
-                        eprintln!("PASS: file scenario receipt={receipt}");
-                        Ok(0)
-                    } else {
-                        Err("File scenario passed without a terminal receipt".into())
-                    }
-                }
-                Ok(0) => Err("File scenario closed before it passed".into()),
-                _ => result,
-            };
+            let terminal = self.file_run_terminal(file, result);
             self.quit(app);
             return terminal;
         }
@@ -507,6 +683,39 @@ impl TuiSession {
         }
         let logout = self.clean_logout_live(app);
         self.quit(app);
+        self.live_exit_result(result, logout)
+    }
+
+    #[cfg(feature = "scenario-luau")]
+    fn file_run_terminal(
+        &self,
+        file: &TuiFileRun,
+        result: Result<i32, String>,
+    ) -> Result<i32, String> {
+        match result {
+            Ok(0)
+                if matches!(
+                    file.run.status(),
+                    frontend_core::scenario_luau::RunnerStatus::Passed
+                ) =>
+            {
+                if let Some(receipt) = file.run.receipt() {
+                    eprintln!("PASS: file scenario receipt={receipt}");
+                    Ok(0)
+                } else {
+                    Err("File scenario passed without a terminal receipt".into())
+                }
+            }
+            Ok(0) => Err("File scenario closed before it passed".into()),
+            _ => result,
+        }
+    }
+
+    fn live_exit_result(
+        &mut self,
+        result: Result<i32, String>,
+        logout: Result<(), String>,
+    ) -> Result<i32, String> {
         match (result, logout) {
             (Ok(code), Ok(())) => {
                 if let Some(receipt) = self.live_duel_receipt.take() {
@@ -535,74 +744,18 @@ impl TuiSession {
     }
 }
 
-/// One machine-readable `--live` proof line. PASS stays on stdout for
-/// harness scrapers; FAIL stays on stderr and still exits 1.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ProofLine {
-    Stdout(String),
-    Stderr(String),
-}
-
-impl ProofLine {
-    pub(super) fn write(&self) {
-        match self {
-            Self::Stdout(line) => println!("{line}"),
-            Self::Stderr(line) => eprintln!("{line}"),
-        }
-    }
-}
-
-fn live_timing_record(name: &str, timing: frontend_core::live::LiveTimingView) -> String {
-    let millis = |duration: Duration| duration.as_millis().min(u128::from(u64::MAX)) as u64;
-    let receipt = serde_json::json!({
-        "setup_elapsed_ms": millis(timing.setup_elapsed()),
-        "script_elapsed_ms": timing.script_elapsed().map(millis),
-    });
-    format!("LIVE_TIMING: script_{name} {receipt}")
-}
-
-pub(super) fn write_proof_lines(lines: &[ProofLine]) {
-    for line in lines {
-        line.write();
-    }
-}
-
-/// Proof text and exit for one `--live` poll. `announced_pass` is the
-/// caller's latch so a `BUDGET_S` soak does not reprint PASS.
-fn live_proof(
+fn live_fail_lines(
     name: &str,
-    status: Option<frontend_core::live::RunnerStatus>,
-    evidence: &str,
-    failure: Option<&str>,
-    soaking: bool,
-    announced_pass: bool,
-) -> (Option<i32>, Vec<ProofLine>, bool) {
-    match status {
-        Some(frontend_core::live::RunnerStatus::Passed) => {
-            let mut lines = Vec::new();
-            let announced = if announced_pass {
-                true
-            } else {
-                lines.push(ProofLine::Stdout(format!("PASS: live {name} {evidence}")));
-                true
-            };
-            if soaking {
-                (None, lines, announced)
-            } else {
-                (Some(0), lines, announced)
-            }
-        }
-        Some(frontend_core::live::RunnerStatus::Failed) => {
-            let message = failure.expect("failed runner exposes its failure reason");
-            (
-                Some(1),
-                vec![
-                    ProofLine::Stderr(format!("FAIL: live {name} {evidence}")),
-                    ProofLine::Stderr(format!("FAIL: {message}")),
-                ],
-                announced_pass,
-            )
-        }
-        _ => (None, Vec::new(), announced_pass),
+    timing: Option<frontend_core::live::LiveTimingView>,
+    decision: &frontend_core::live::WatchDecision,
+    receipt: String,
+    message: &str,
+) -> Vec<ProofLine> {
+    let mut lines = witness_lines(decision, name, false);
+    if let Some(timing) = timing {
+        lines.push(ProofLine::Stderr(live_timing_record(name, timing)));
     }
+    lines.push(ProofLine::Stderr(receipt));
+    lines.push(ProofLine::Stderr(format!("FAIL: {message}")));
+    lines
 }
