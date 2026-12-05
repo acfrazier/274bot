@@ -56,18 +56,20 @@ fn cardinal_stand(snapshot: &GameSnapshot, npc: &NpcView, stand: WorldTile) -> b
             .is_some_and(|flags| flags & opposite == 0)
 }
 
+fn npc_ring_row(at: WorldTile, size: i32, dx: i32) -> impl Iterator<Item = WorldTile> {
+    (-1..=size).filter_map(move |dz| {
+        (dx == -1 || dx == size || dz == -1 || dz == size).then_some(WorldTile {
+            x: at.x + dx,
+            z: at.z + dz,
+            level: at.level,
+        })
+    })
+}
+
 fn npc_ring(npc: &NpcView) -> impl Iterator<Item = WorldTile> {
     let at = npc.network;
     let size = npc.size.max(1);
-    (-1..=size).flat_map(move |dx| {
-        (-1..=size).filter_map(move |dz| {
-            (dx == -1 || dx == size || dz == -1 || dz == size).then_some(WorldTile {
-                x: at.x + dx,
-                z: at.z + dz,
-                level: at.level,
-            })
-        })
-    })
+    (-1..=size).flat_map(move |dx| npc_ring_row(at, size, dx))
 }
 
 /// Both stand selection and readiness use the engine's rectangle sides and
@@ -86,7 +88,6 @@ pub(super) fn npc_interaction_ready(
     if npc_ring(npc).any(|stand| cardinal_stand(snapshot, npc, stand)) {
         return false;
     }
-    // A diagonal fallback still needs a clear corner approach in the scene.
     let at = npc.network;
     let size = npc.size.max(1);
     let corner = WorldTile {
@@ -98,6 +99,101 @@ pub(super) fn npc_interaction_ready(
         && (here.z - corner.z).abs() == 1
         && scene_standable(snapshot, here)
         && SceneQuery::new(snapshot.scene(), None).can_step(here, corner)
+}
+
+fn approach_candidate(npc: &NpcView, edge: &TransportEdge, tracked: Option<usize>) -> bool {
+    npc.r#type == Some(edge.loc_id as usize)
+        && npc.network.level == edge.at.level
+        && (tracked == Some(npc.index) || cheb(npc.network, edge.at) <= NPC_SEARCH_RADIUS)
+}
+
+type ApproachStand<'s> = (&'s NpcView, WorldTile, (bool, bool, u16, usize));
+
+fn approach_stand_option<'s>(
+    snapshot: &'s GameSnapshot,
+    flood: &api::query::ReachFlood,
+    npc: &'s NpcView,
+    stand: WorldTile,
+    failed: &[Option<(usize, WorldTile)>],
+) -> Option<ApproachStand<'s>> {
+    if !npc_interaction_ready(snapshot, stand, npc) || !flood.at(&stand).0 {
+        return None;
+    }
+    let scene = snapshot.scene();
+    let index = ((stand.x - scene.base_x) * scene.height + stand.z - scene.base_z) as usize;
+    let cost = *flood.ranks().0.get(index)?;
+    let failed_instance = failed.iter().flatten().any(|(id, _)| *id == npc.index);
+    let failed_stand = failed
+        .iter()
+        .flatten()
+        .any(|pair| *pair == (npc.index, stand));
+    Some((npc, stand, (failed_instance, failed_stand, cost, npc.index)))
+}
+
+fn ranked_approach_stands<'f, 's: 'f>(
+    snapshot: &'s GameSnapshot,
+    flood: &'f api::query::ReachFlood,
+    npc: &'s NpcView,
+    failed: &'f [Option<(usize, WorldTile)>],
+) -> impl Iterator<Item = ApproachStand<'s>> + 'f {
+    npc_ring(npc)
+        .filter_map(move |stand| approach_stand_option(snapshot, flood, npc, stand, failed))
+}
+
+struct NpcApproach<'a> {
+    npc: &'a NpcView,
+    stand: WorldTile,
+}
+
+fn record_npc_sent(hop: &mut TransportHop, here: WorldTile, watermark: i32) {
+    hop.tries += 1;
+    hop.chat_seq = watermark;
+    hop.sent_tile = Some(here);
+    hop.approach = None;
+    hop.dialog_page = None;
+}
+
+fn send_approach_walk<D: Driver>(
+    d: &mut D,
+    snapshot: &GameSnapshot,
+    hop: &mut TransportHop,
+    options: &mut TravelOptions<'_>,
+    approach: &NpcApproach<'_>,
+) -> Poll {
+    let here = here(snapshot);
+    let Some(old) = hop.approach.as_mut() else {
+        unreachable!("NPC approach selection requires its current approach state");
+    };
+    if old.tile == approach.stand && old.at == approach.npc.network && !old.retry_pending {
+        return Poll::Watching;
+    }
+    let mut ix = Interactions::new(snapshot, d);
+    let result = ix.walk(approach.stand);
+    report_walk(options, snapshot, here, approach.stand, &result);
+    match result {
+        SendResult::Sent { .. } => {
+            *old = ApproachHop {
+                tile: approach.stand,
+                at: approach.npc.network,
+                sent_tick: snapshot.tick(),
+                ticks_waited: TickCount::sent_at(snapshot.tick()),
+                retry_pending: false,
+            };
+            hop.sent_tile = Some(here);
+        }
+        SendResult::Refused {
+            reason: SendReason::OffScene | SendReason::Unreachable | SendReason::SceneUnavailable,
+            ..
+        } => {
+            old.retry_pending = true;
+            hop.npc_recovery.detail = Some(NpcHopBlockReason::ApproachRouteRefused);
+        }
+        SendResult::Refused { reason, .. } => {
+            fire_leg(options, &hop.leg, LegPhase::Failed);
+            return Poll::Terminal(TravelOutcome::Refused { at: here, reason });
+        }
+    }
+    Poll::Watching
 }
 
 /// One scene flood ranks every candidate stand/instance by actual reachable
@@ -112,42 +208,21 @@ pub(super) fn select_npc_approach<'s>(
     tracked: Option<usize>,
     failed: &[Option<(usize, WorldTile)>],
 ) -> Option<(&'s NpcView, WorldTile)> {
-    let candidates = || {
-        snapshot.npcs().iter().filter(|npc| {
-            npc.r#type == Some(edge.loc_id as usize)
-                && npc.network.level == edge.at.level
-                && (tracked == Some(npc.index) || cheb(npc.network, edge.at) <= NPC_SEARCH_RADIUS)
-        })
-    };
-    let mut iter = candidates();
+    let mut iter = snapshot
+        .npcs()
+        .iter()
+        .filter(|npc| approach_candidate(npc, edge, tracked));
     let first = iter.next()?;
-    if iter.next().is_none()
-        && failed.iter().all(Option::is_none)
-        && npc_interaction_ready(snapshot, here, first)
-    {
+    let alone = iter.next().is_none();
+    if alone && failed.iter().all(Option::is_none) && npc_interaction_ready(snapshot, here, first) {
         return Some((first, here));
     }
-    let scene = snapshot.scene();
-    let flood = SceneQuery::new(scene, Some(here)).flood_reach()?;
-    let ranks = flood.ranks().0;
-    let flood = &flood;
-    candidates()
-        .flat_map(|npc| {
-            npc_ring(npc).filter_map(move |stand| {
-                if !npc_interaction_ready(snapshot, stand, npc) || !flood.at(&stand).0 {
-                    return None;
-                }
-                let index =
-                    ((stand.x - scene.base_x) * scene.height + stand.z - scene.base_z) as usize;
-                let cost = *ranks.get(index)?;
-                let failed_instance = failed.iter().flatten().any(|(id, _)| *id == npc.index);
-                let failed_stand = failed
-                    .iter()
-                    .flatten()
-                    .any(|pair| *pair == (npc.index, stand));
-                Some((npc, stand, (failed_instance, failed_stand, cost, npc.index)))
-            })
-        })
+    let flood = SceneQuery::new(snapshot.scene(), Some(here)).flood_reach()?;
+    snapshot
+        .npcs()
+        .iter()
+        .filter(|npc| approach_candidate(npc, edge, tracked))
+        .flat_map(|npc| ranked_approach_stands(snapshot, &flood, npc, failed))
         .min_by_key(|(_, _, cost)| *cost)
         .map(|(npc, stand, _)| (npc, stand))
 }
@@ -206,8 +281,6 @@ impl FollowRun {
             _ => None,
         };
         let approach = hop.approach.as_ref().expect("NPC approach armed");
-        // Retarget before the obsolete walk settles. Otherwise a valid current
-        // stand stays in flight without doing another flood or sending a click.
         let stable = current.is_some_and(|npc| {
             npc.network == approach.at && npc_interaction_ready(snapshot, approach.tile, npc)
         });
@@ -232,41 +305,23 @@ impl FollowRun {
         hop.npc_index = Some(npc.index);
         hop.npc_recovery.detail = None;
         if here != stand || !npc_interaction_ready(snapshot, here, npc) {
-            let Some(old) = hop.approach.as_mut() else {
-                unreachable!("NPC approach selection requires its current approach state");
-            };
-            if old.tile == stand && old.at == npc.network && !old.retry_pending {
-                return Poll::Watching;
-            }
-            let mut ix = Interactions::new(snapshot, d);
-            let result = ix.walk(stand);
-            report_walk(options, snapshot, here, stand, &result);
-            match result {
-                SendResult::Sent { .. } => {
-                    *old = ApproachHop {
-                        tile: stand,
-                        at: npc.network,
-                        sent_tick: snapshot.tick(),
-                        ticks_waited: TickCount::sent_at(snapshot.tick()),
-                        retry_pending: false,
-                    };
-                    hop.sent_tile = Some(here);
-                }
-                SendResult::Refused {
-                    reason:
-                        SendReason::OffScene | SendReason::Unreachable | SendReason::SceneUnavailable,
-                    ..
-                } => {
-                    old.retry_pending = true;
-                    hop.npc_recovery.detail = Some(NpcHopBlockReason::ApproachRouteRefused);
-                }
-                SendResult::Refused { reason, .. } => {
-                    fire_leg(options, &hop.leg, LegPhase::Failed);
-                    return Poll::Terminal(TravelOutcome::Refused { at: here, reason });
-                }
-            }
-            return Poll::Watching;
+            return send_approach_walk(d, snapshot, hop, options, &NpcApproach { npc, stand });
         }
+        self.interact_npc_transport(d, snapshot, hop, options, (npc, here))
+    }
+
+    fn interact_npc_transport<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        options: &mut TravelOptions<'_>,
+        target: (&NpcView, WorldTile),
+    ) -> Poll {
+        let (npc, here) = target;
+        let Leg::Transport { edge } = &hop.leg else {
+            unreachable!()
+        };
         let watermark = chat_seq(snapshot);
         let mut ix = Interactions::new(snapshot, d);
         match interact_transport(
@@ -277,11 +332,7 @@ impl FollowRun {
             &mut options.on_event,
         ) {
             SendResult::Sent { .. } => {
-                hop.tries += 1;
-                hop.chat_seq = watermark;
-                hop.sent_tile = Some(here);
-                hop.approach = None;
-                hop.dialog_page = None;
+                record_npc_sent(hop, here, watermark);
                 self.restart_loc_wait();
                 Poll::Watching
             }

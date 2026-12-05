@@ -132,6 +132,95 @@ pub(super) fn pick_aim_in_scene(
     (tiles[idx], idx)
 }
 
+fn log_walk_settle(hop: &WalkHop, snapshot: &GameSnapshot, here: WorldTile, radius: i32) {
+    if !api::hostlog::debug_enabled() {
+        return;
+    }
+    api::host_log!(
+        Category::NavTrace,
+        Level::Debug,
+        "walk tick={} here={here:?} aim={:?} radius={radius} ticks_waited={} budget_ticks={} sent_tile={:?} actor={:?} map_flag={:?}",
+        snapshot.tick(),
+        hop.aim,
+        hop.ticks_waited.get(),
+        hop.budget_ticks,
+        hop.sent_tile,
+        snapshot.local_player().map(|p| (p.player.actor.moving, p.player.actor.running, p.player.actor.in_combat, &p.player.actor.target)),
+        snapshot.map_flag()
+    );
+}
+
+fn record_recovered_walk_send(hop: &mut WalkHop, snapshot: &GameSnapshot, here: WorldTile) {
+    let tick = snapshot.tick();
+    hop.sent = true;
+    hop.sent_tick = tick;
+    hop.sent_tile = Some(here);
+    hop.tries = hop.tries.max(1) + 1;
+    hop.stall_idle_ticks = 0;
+    hop.stall_idle_last_tick = Some(tick);
+    hop.stall_idle_at = Some(here);
+}
+
+fn door_edge_occupies_end(
+    snapshot: &GameSnapshot,
+    end: WorldTile,
+    here: WorldTile,
+    edge: EdgeFactsRef<'_>,
+) -> bool {
+    let owned = edge.to_owned();
+    edge.kind() == TransportKind::Door
+        && edge.takeoff().is_none()
+        && find_door_loc(snapshot, &owned)
+            .is_some_and(|loc| loc.id != edge.loc_id() && loc.tile == end)
+        && SceneQuery::new(snapshot.scene(), Some(here))
+            .can_reach(edge.to(), &api::query::SceneReachOptions::default())
+}
+
+fn plan_leg_occupies_end(
+    snapshot: &GameSnapshot,
+    end: WorldTile,
+    here: WorldTile,
+    plan: &RoutePlanLease,
+    index: usize,
+) -> bool {
+    match plan_retained_leg(plan, index) {
+        Some(nav_planner::router::CompactRouteLeg::Transport(step)) => {
+            step.source().is_some_and(|edge| {
+                door_edge_occupies_end(snapshot, end, here, EdgeFactsRef::Compact(edge))
+            })
+        }
+        _ => false,
+    }
+}
+
+fn walk_end_blocked(
+    options: &mut TravelOptions,
+    hop: &WalkHop,
+    here: WorldTile,
+    aim: WorldTile,
+) -> Poll {
+    fire_leg(options, &hop.leg(), LegPhase::Failed);
+    Poll::Terminal(TravelOutcome::Stalled {
+        at: here,
+        aiming: aim,
+        why: HopFailure::EndBlocked,
+        tries: hop.tries,
+        last_refusal: hop
+            .closed_leaf
+            .map(|(loc_id, tile)| TransportRefusal::DoorLeafCloseDidNotClear { loc_id, tile }),
+    })
+}
+
+fn refuse_walk_terminal(
+    options: &mut TravelOptions,
+    hop: &WalkHop,
+    here: WorldTile,
+    reason: SendReason,
+) -> Poll {
+    fire_leg(options, &hop.leg(), LegPhase::Failed);
+    Poll::Terminal(TravelOutcome::Refused { at: here, reason })
+}
+
 impl FollowRun {
     /// End the follow when the server moves the player while this follow is
     /// walking ([`TravelOutcome::Relocated`]). Only a walk of this follow
@@ -161,7 +250,6 @@ impl FollowRun {
         let (x, z, level) = snapshot.tile()?;
         let at = WorldTile { x, z, level };
         let tick = snapshot.tick();
-        // A tile outside the packed range is not observed.
         let previous = std::mem::replace(&mut self.seen_fix, api::query::pack_fix(at).unwrap_or(0));
         let seen_tick = std::mem::replace(&mut self.seen_tick, tick);
         if previous == 0 {
@@ -169,8 +257,6 @@ impl FollowRun {
         }
         let from = api::query::unpack_fix(previous);
         let elapsed = tick.wrapping_sub(seen_tick);
-        // A wrapped (negative) elapsed count is a restarted tick clock, not
-        // time that passed.
         if elapsed >= u32::MAX / 2 || !api::query::is_teleport(from, at, elapsed) {
             return None;
         }
@@ -202,9 +288,6 @@ impl FollowRun {
         if !hop.sent {
             return self.send_walk_hop(d, snapshot, options, hop, here);
         }
-        // Last tile of the walk is the dest: exact stand. Mid-hops
-        // click-ahead at Chebyshev 2 (at least `close_enough`) so the
-        // next walk goes out while the player is still moving.
         const CLICK_AHEAD: i32 = 2;
         let last = hop.aim_index + 1 >= hop.tiles().len();
         let radius = if last {
@@ -213,19 +296,10 @@ impl FollowRun {
             self.close_enough.max(CLICK_AHEAD)
         };
         let arms = [("arrived", arrived(hop.aim, radius))];
-        if api::hostlog::debug_enabled() {
-            api::host_log!(Category::NavTrace, Level::Debug,
-                "walk tick={} here={here:?} aim={:?} radius={radius} ticks_waited={} budget_ticks={} sent_tile={:?} actor={:?} map_flag={:?}",
-                snapshot.tick(), hop.aim, hop.ticks_waited.get(), hop.budget_ticks, hop.sent_tile,
-                snapshot.local_player().map(|p| (p.player.actor.moving, p.player.actor.running, p.player.actor.in_combat, &p.player.actor.target)),
-                snapshot.map_flag()
-            );
-        }
+        log_walk_settle(&hop, snapshot, here, radius);
         let mut settle = Settle::new(
             SettleOptions {
                 arms: &arms,
-                // The run enforces the per-hop budget; the settle only
-                // reports a disconnect (an arm read alone never lapses).
                 budget_ticks: u32::MAX,
                 budget_ms: None,
             },
@@ -234,66 +308,76 @@ impl FollowRun {
         match settle.poll(ReadContext::new(snapshot)) {
             Some(Outcome::Matched { .. }) => {
                 if last {
-                    fire_leg(options, &hop.leg(), LegPhase::Done);
-                    self.leg_index += 1;
-                    return Poll::LegDone;
+                    return self.complete_walk_leg(options, &hop);
                 }
-                // Mid-leg click-ahead: send the next hop on this poll.
                 hop.cursor = hop.aim_index + 1;
                 hop.sent = false;
                 hop.ticks_waited = TickCount::sent_at(snapshot.tick());
                 self.send_walk_hop(d, snapshot, options, hop, here)
             }
-            // A disconnect ends the watch; the hop was effectively dropped.
             Some(Outcome::Expired { .. }) => {
-                self.note_walk_stall_idle(&mut hop, snapshot, here);
-                self.log_walk_stall(&hop, snapshot, here, HopFailure::Dropped);
-                fire_leg(options, &hop.leg(), LegPhase::Failed);
-                Poll::Terminal(TravelOutcome::Stalled {
-                    at: here,
-                    aiming: hop.aim,
-                    why: HopFailure::Dropped,
-                    tries: hop.tries.max(1),
-                    last_refusal: None,
-                })
+                self.walk_stalled_terminal(options, &mut hop, snapshot, here, HopFailure::Dropped)
             }
-            // `poll` never produces `Refused` (only `Interactions` does);
-            // keep watching defensively.
             Some(Outcome::Refused { .. }) => {
                 self.walk = Some(hop);
                 Poll::Watching
             }
-            None => {
-                let counted = hop.ticks_waited.get();
-                let spent = hop.ticks_waited.observe(snapshot.tick());
-                let moved = hop.stall_idle_at.is_some_and(|last| last != here);
-                let moving_budget = moving_budget_ticks(hop.budget_ticks);
-                if spent != counted && spent > hop.budget_ticks && (!moved || spent > moving_budget)
-                {
-                    let why = if hop.sent_tile == Some(here) {
-                        HopFailure::Dropped
-                    } else {
-                        HopFailure::Expired
-                    };
-                    self.note_walk_stall_idle(&mut hop, snapshot, here);
-                    self.log_walk_stall(&hop, snapshot, here, why);
-                    fire_leg(options, &hop.leg(), LegPhase::Failed);
-                    Poll::Terminal(TravelOutcome::Stalled {
-                        at: here,
-                        aiming: hop.aim,
-                        why,
-                        tries: hop.tries.max(1),
-                        last_refusal: None,
-                    })
-                } else if self.should_recover_stalled_walk(&hop, snapshot, here) {
-                    self.recover_stalled_walk(d, snapshot, options, hop, here)
-                } else {
-                    self.note_walk_stall_idle(&mut hop, snapshot, here);
-                    self.walk = Some(hop);
-                    Poll::Watching
-                }
-            }
+            None => self.walk_settle_idle(d, snapshot, options, hop, here),
         }
+    }
+
+    fn complete_walk_leg(&mut self, options: &mut TravelOptions, hop: &WalkHop) -> Poll {
+        fire_leg(options, &hop.leg(), LegPhase::Done);
+        self.leg_index += 1;
+        Poll::LegDone
+    }
+
+    fn walk_stalled_terminal(
+        &self,
+        options: &mut TravelOptions,
+        hop: &mut WalkHop,
+        snapshot: &GameSnapshot,
+        here: WorldTile,
+        why: HopFailure,
+    ) -> Poll {
+        self.note_walk_stall_idle(hop, snapshot, here);
+        self.log_walk_stall(hop, snapshot, here, why);
+        fire_leg(options, &hop.leg(), LegPhase::Failed);
+        Poll::Terminal(TravelOutcome::Stalled {
+            at: here,
+            aiming: hop.aim,
+            why,
+            tries: hop.tries.max(1),
+            last_refusal: None,
+        })
+    }
+
+    fn walk_settle_idle<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        options: &mut TravelOptions,
+        mut hop: WalkHop,
+        here: WorldTile,
+    ) -> Poll {
+        let counted = hop.ticks_waited.get();
+        let spent = hop.ticks_waited.observe(snapshot.tick());
+        let moved = hop.stall_idle_at.is_some_and(|last| last != here);
+        let moving_budget = moving_budget_ticks(hop.budget_ticks);
+        if spent != counted && spent > hop.budget_ticks && (!moved || spent > moving_budget) {
+            let why = if hop.sent_tile == Some(here) {
+                HopFailure::Dropped
+            } else {
+                HopFailure::Expired
+            };
+            return self.walk_stalled_terminal(options, &mut hop, snapshot, here, why);
+        }
+        if self.should_recover_stalled_walk(&hop, snapshot, here) {
+            return self.recover_stalled_walk(d, snapshot, options, hop, here);
+        }
+        self.note_walk_stall_idle(&mut hop, snapshot, here);
+        self.walk = Some(hop);
+        Poll::Watching
     }
 
     /// Called only when the hop terminates, never during its idle window.
@@ -350,7 +434,6 @@ impl FollowRun {
             return false;
         }
         let idle = if hop.stall_idle_at != Some(here) {
-            // First observation at this tile after movement (or start).
             1
         } else {
             match hop.stall_idle_last_tick {
@@ -416,14 +499,7 @@ impl FollowRun {
         report_walk(options, snapshot, here, aim, &result);
         match result {
             SendResult::Sent { .. } => {
-                hop.sent = true;
-                hop.sent_tick = snapshot.tick();
-                hop.sent_tile = Some(here);
-                hop.tries = hop.tries.max(1) + 1;
-                hop.stall_idle_ticks = 0;
-                hop.stall_idle_last_tick = Some(snapshot.tick());
-                hop.stall_idle_at = Some(here);
-                // Keep ticks_waited: recovery is not a fresh hop budget.
+                record_recovered_walk_send(&mut hop, snapshot, here);
                 self.walk = Some(hop);
                 Poll::Watching
             }
@@ -432,8 +508,6 @@ impl FollowRun {
                     SendReason::OffScene | SendReason::Unreachable | SendReason::SceneUnavailable,
                 ..
             } => {
-                // Wait another idle window before trying an unavailable
-                // scene again; the original tick budget still bounds the hop.
                 hop.stall_idle_ticks = 0;
                 hop.stall_idle_last_tick = Some(snapshot.tick());
                 hop.stall_idle_at = Some(here);
@@ -469,7 +543,6 @@ impl FollowRun {
             *refused = (0, None);
             return false;
         }
-        // One tick per `PLAYER_INFO` packet since the last credit.
         let credit = refused
             .1
             .map_or(1, |last| TickCount::credit_since(last, tick));
@@ -489,35 +562,18 @@ impl FollowRun {
         if end.level != here.level || cheb(end, here) > 1 {
             return false;
         }
-        let matches = |edge: EdgeFactsRef<'_>| {
-            let owned = edge.to_owned();
-            edge.kind() == TransportKind::Door
-                && edge.takeoff().is_none()
-                && find_door_loc(snapshot, &owned)
-                    .is_some_and(|loc| loc.id != edge.loc_id() && loc.tile == end)
-                && SceneQuery::new(snapshot.scene(), Some(here))
-                    .can_reach(edge.to(), &api::query::SceneReachOptions::default())
-        };
-        let plan_matches = |plan: &RoutePlanLease, index| match plan_retained_leg(plan, index) {
-            Some(nav_planner::router::CompactRouteLeg::Transport(step)) => step
-                .source()
-                .is_some_and(|edge| matches(EdgeFactsRef::Compact(edge))),
-            _ => false,
-        };
         if let Some(leg) = &self.pending_leg {
             return match leg {
-                FollowLeg::Legacy(Leg::Transport { edge }) => matches(EdgeFactsRef::Owned(edge)),
+                FollowLeg::Legacy(Leg::Transport { edge }) => {
+                    door_edge_occupies_end(snapshot, end, here, EdgeFactsRef::Owned(edge))
+                }
                 FollowLeg::Legacy(Leg::Walk { .. } | Leg::Operate { .. }) => false,
-                FollowLeg::Plan { plan, index } => plan_matches(plan, *index),
+                FollowLeg::Plan { plan, index } => {
+                    plan_leg_occupies_end(snapshot, end, here, plan, *index)
+                }
             };
         }
-        match &self.legs {
-            RouteLegSource::Legacy(legs) => match legs.front() {
-                Some(Leg::Transport { edge }) => matches(EdgeFactsRef::Owned(edge)),
-                _ => false,
-            },
-            RouteLegSource::Plan { plan, next_leg, .. } => plan_matches(plan, *next_leg),
-        }
+        self.route_legs_occupy_end(snapshot, end, here)
     }
 
     pub(super) fn send_walk_hop<D: Driver>(
@@ -528,132 +584,48 @@ impl FollowRun {
         mut hop: WalkHop,
         here: WorldTile,
     ) -> Poll {
-        // A preceding transport may land directly on this walk's final
-        // tile (cellar shifts can land one tile off their packed `to`).
-        // Complete only on full endpoint equality, including level.
         let end = *hop.tiles().last().expect("walk legs are non-empty");
-        if end == here {
-            fire_leg(options, &hop.leg(), LegPhase::Done);
-            self.leg_index += 1;
-            return Poll::LegDone;
-        }
-        // Refusals happen before a packet is sent, but must not leave the
-        // route armed forever. Reuse the configured hop allowance (60 game
-        // ticks by default); accepted movement gets its own planned budget.
-        // Basis: a map-rebuild refusal (`SceneUnavailable`) ends when the
-        // client has its map squares. In the revision-289 live receipt of
-        // CLIENT-PIN-F09FFBB (review-opus, pass 2) each of 8 rebuilds during a
-        // walk showed the refusing scene state on one sampled tick, so 60 is
-        // about 60 times that. `OffScene` and `Unreachable` refusals have no
-        // engine timer (another player can keep a door closed): any finite
-        // bound for them is policy, not content.
-        if hop.ticks_waited.observe(snapshot.tick()) >= self.budget {
-            self.log_walk_stall(&hop, snapshot, here, HopFailure::Dropped);
-            fire_leg(options, &hop.leg(), LegPhase::Failed);
-            return Poll::Terminal(TravelOutcome::Stalled {
-                at: here,
-                aiming: hop.aim,
-                why: HopFailure::Dropped,
-                tries: hop.tries,
-                last_refusal: hop.closed_leaf.map(|(loc_id, tile)| {
-                    TransportRefusal::DoorLeafCloseDidNotClear { loc_id, tile }
-                }),
-            });
-        }
-        if self.hops >= self.max_hops {
-            fire_leg(options, &hop.leg(), LegPhase::Failed);
-            return Poll::Terminal(TravelOutcome::GaveUp {
-                at: here,
-                hops: self.hops,
-            });
+        if let Some(poll) = self.walk_hop_precheck(options, &mut hop, snapshot, here, end) {
+            return poll;
         }
         let mut refused = (hop.end_refused_ticks, hop.end_refused_last_tick);
         let tiles = hop.tiles();
         let here_index = player_path_index(tiles, here, hop.cursor);
-        let here_i = here_index.unwrap_or(hop.cursor);
         let (mut aim, mut idx) = pick_aim_in_scene(tiles, here_index, hop.cursor, snapshot.scene());
         loop {
-            if aim == here {
-                (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;
-                self.walk = Some(hop);
-                return Poll::Watching;
-            }
+            let tick = snapshot.tick();
             let before = d.packet_commit_count();
-            if !self.walk_packet_budget.allows(snapshot.tick(), before) {
-                (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;
-                self.walk = Some(hop);
-                return Poll::Watching;
+            if aim == here || !self.walk_packet_budget.allows(tick, before) {
+                break self.park_walk_idle(hop, refused);
             }
             let result = {
                 let mut ix = Interactions::new(snapshot, d);
                 ix.walk(aim)
             };
             self.walk_packet_budget
-                .record(snapshot.tick(), before, d.packet_commit_count());
+                .record(tick, before, d.packet_commit_count());
             report_walk(options, snapshot, here, aim, &result);
             match result {
                 SendResult::Sent { .. } => {
-                    // Walk speed consumes one route step per game tick:
-                    // engine/src/engine/entity/PathingEntity.ts:144-149.
-                    // Click-ahead can put the player behind the cursor. Count
-                    // those remaining steps from the player's actual route tile.
-                    let planned_start = here_index
-                        .or_else(|| tiles.iter().position(|tile| *tile == here))
-                        .unwrap_or(here_i);
-                    let planned_steps = idx.saturating_sub(planned_start);
-                    hop.budget_ticks = self
-                        .budget
-                        .max(u32::try_from(planned_steps).unwrap_or(u32::MAX));
-                    self.hops += 1;
-                    hop.aim = aim;
-                    hop.aim_index = idx;
-                    hop.sent = true;
-                    hop.send_refusal = None;
-                    hop.closed_leaf = None;
-                    hop.sent_tick = snapshot.tick();
-                    hop.start_tile = here;
-                    hop.first_sent_tick = snapshot.tick();
-                    hop.ticks_waited = TickCount::sent_at(snapshot.tick());
-                    hop.sent_tile = Some(here);
-                    hop.stall_idle_ticks = 0;
-                    hop.stall_idle_last_tick = Some(snapshot.tick());
-                    hop.stall_idle_at = Some(here);
-                    self.walk = Some(hop);
-                    return Poll::Watching;
+                    break self.park_walk_sent(hop, snapshot, here, aim, idx)
                 }
                 SendResult::Refused {
                     reason: SendReason::Unreachable,
                     ..
                 } if end == aim && self.open_door_occupies_walk_end(snapshot, aim, here) => {
-                    fire_leg(options, &hop.leg(), LegPhase::Done);
-                    self.leg_index += 1;
-                    return Poll::LegDone;
+                    break self.complete_walk_leg(options, &hop)
                 }
                 SendResult::Refused {
                     reason: SendReason::Unreachable,
                     ..
-                } if self.end_blocked(end, here, snapshot.tick(), &mut refused) => {
-                    // Frozen `'blocked'`: as close as the live scene allows.
-                    fire_leg(options, &hop.leg(), LegPhase::Failed);
-                    return Poll::Terminal(TravelOutcome::Stalled {
-                        at: here,
-                        aiming: aim,
-                        why: HopFailure::EndBlocked,
-                        tries: hop.tries,
-                        last_refusal: hop.closed_leaf.map(|(loc_id, tile)| {
-                            TransportRefusal::DoorLeafCloseDidNotClear { loc_id, tile }
-                        }),
-                    });
+                } if self.end_blocked(end, here, tick, &mut refused) => {
+                    break walk_end_blocked(options, &hop, here, aim)
                 }
                 SendResult::Refused {
                     reason: SendReason::OffScene | SendReason::Unreachable,
                     ..
-                } if idx > here_i + 1 => {
-                    // Far hop left the scene or the local route died:
-                    // walk the index back (the v1 traveller retried the
-                    // tile after `here`). Click-ahead can outrun rebuild.
-                    idx -= 1;
-                    aim = tiles[idx];
+                } if idx > here_index.unwrap_or(hop.cursor) + 1 => {
+                    (idx, aim) = (idx - 1, tiles[idx - 1]);
                 }
                 SendResult::Refused {
                     reason:
@@ -662,33 +634,140 @@ impl FollowRun {
                         | SendReason::SceneUnavailable),
                     ..
                 } => {
-                    if reason == SendReason::Unreachable {
-                        if let Err(reason) = close_blocking_door_step(
-                            d,
-                            snapshot,
-                            here,
-                            aim,
-                            &mut hop.closed_leaf,
-                            options,
-                        ) {
-                            fire_leg(options, &hop.leg(), LegPhase::Failed);
-                            return Poll::Terminal(TravelOutcome::Refused { at: here, reason });
-                        }
-                    }
-                    // Rebuild (`scene_state != 2`) refuses the walk before
-                    // a packet goes out — wait, do not fail the follow.
-                    (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;
-                    hop.aim = aim;
-                    hop.aim_index = idx;
-                    hop.send_refusal = Some(reason);
-                    self.walk = Some(hop);
-                    return Poll::Watching;
+                    break self.rebuild_walk_refused(
+                        d,
+                        snapshot,
+                        hop,
+                        options,
+                        (here, aim, idx, reason, refused),
+                    )
                 }
                 SendResult::Refused { reason, .. } => {
-                    fire_leg(options, &hop.leg(), LegPhase::Failed);
-                    return Poll::Terminal(TravelOutcome::Refused { at: here, reason });
+                    break refuse_walk_terminal(options, &hop, here, reason)
                 }
             }
         }
+    }
+
+    fn route_legs_occupy_end(
+        &self,
+        snapshot: &GameSnapshot,
+        end: WorldTile,
+        here: WorldTile,
+    ) -> bool {
+        match &self.legs {
+            RouteLegSource::Legacy(legs) => match legs.front() {
+                Some(Leg::Transport { edge }) => {
+                    door_edge_occupies_end(snapshot, end, here, EdgeFactsRef::Owned(edge))
+                }
+                _ => false,
+            },
+            RouteLegSource::Plan { plan, next_leg, .. } => {
+                plan_leg_occupies_end(snapshot, end, here, plan, *next_leg)
+            }
+        }
+    }
+
+    fn walk_hop_precheck(
+        &mut self,
+        options: &mut TravelOptions,
+        hop: &mut WalkHop,
+        snapshot: &GameSnapshot,
+        here: WorldTile,
+        end: WorldTile,
+    ) -> Option<Poll> {
+        if end == here {
+            return Some(self.complete_walk_leg(options, hop));
+        }
+        if hop.ticks_waited.observe(snapshot.tick()) >= self.budget {
+            self.log_walk_stall(hop, snapshot, here, HopFailure::Dropped);
+            fire_leg(options, &hop.leg(), LegPhase::Failed);
+            return Some(Poll::Terminal(TravelOutcome::Stalled {
+                at: here,
+                aiming: hop.aim,
+                why: HopFailure::Dropped,
+                tries: hop.tries,
+                last_refusal: hop.closed_leaf.map(|(loc_id, tile)| {
+                    TransportRefusal::DoorLeafCloseDidNotClear { loc_id, tile }
+                }),
+            }));
+        }
+        if self.hops >= self.max_hops {
+            fire_leg(options, &hop.leg(), LegPhase::Failed);
+            return Some(Poll::Terminal(TravelOutcome::GaveUp {
+                at: here,
+                hops: self.hops,
+            }));
+        }
+        None
+    }
+
+    fn park_walk_idle(&mut self, mut hop: WalkHop, refused: (u32, Option<u32>)) -> Poll {
+        (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;
+        self.walk = Some(hop);
+        Poll::Watching
+    }
+
+    fn park_walk_sent(
+        &mut self,
+        mut hop: WalkHop,
+        snapshot: &GameSnapshot,
+        here: WorldTile,
+        aim: WorldTile,
+        idx: usize,
+    ) -> Poll {
+        let here_index = player_path_index(hop.tiles(), here, hop.cursor);
+        let planned_start = match here_index {
+            Some(i) => i,
+            None => hop
+                .tiles()
+                .iter()
+                .position(|tile| *tile == here)
+                .unwrap_or(hop.cursor),
+        };
+        let planned_steps = idx.saturating_sub(planned_start);
+        hop.budget_ticks = self
+            .budget
+            .max(u32::try_from(planned_steps).unwrap_or(u32::MAX));
+        self.hops += 1;
+        hop.aim = aim;
+        hop.aim_index = idx;
+        hop.sent = true;
+        hop.send_refusal = None;
+        hop.closed_leaf = None;
+        hop.sent_tick = snapshot.tick();
+        hop.start_tile = here;
+        hop.first_sent_tick = snapshot.tick();
+        hop.ticks_waited = TickCount::sent_at(snapshot.tick());
+        hop.sent_tile = Some(here);
+        hop.stall_idle_ticks = 0;
+        hop.stall_idle_last_tick = Some(snapshot.tick());
+        hop.stall_idle_at = Some(here);
+        self.walk = Some(hop);
+        Poll::Watching
+    }
+
+    fn rebuild_walk_refused<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        mut hop: WalkHop,
+        options: &mut TravelOptions,
+        target: (WorldTile, WorldTile, usize, SendReason, (u32, Option<u32>)),
+    ) -> Poll {
+        let (here, aim, idx, reason, refused) = target;
+        if reason == SendReason::Unreachable {
+            if let Err(reason) =
+                close_blocking_door_step(d, snapshot, here, aim, &mut hop.closed_leaf, options)
+            {
+                return refuse_walk_terminal(options, &hop, here, reason);
+            }
+        }
+        (hop.end_refused_ticks, hop.end_refused_last_tick) = refused;
+        hop.aim = aim;
+        hop.aim_index = idx;
+        hop.send_refusal = Some(reason);
+        self.walk = Some(hop);
+        Poll::Watching
     }
 }
