@@ -1,57 +1,58 @@
-//! Isolate-owned clue-session machine behind `api.clue.*`, the v1 SolveClue
-//! execute family, and Sherlock.
+//! The clue-session machine behind `api.clue.*`, the v1 SolveClue execute
+//! family, and Sherlock (ADR 0009, ADR 0016 item 5).
 //!
-//! One token per isolate. Membership is only `api::clue_logic::identify_step`
-//! over the latest posted scene ([`crate::scene::observed`]); verbs are
-//! [`verb_req`]. Phases: gate, reporting, steady, collect.
+//! One token per session. Membership is only `api::clue_logic::identify_step`
+//! over the held page of the current call's posted pages ([`scene::Pages`]);
+//! verbs are [`verb_req`]. Phases: gate, reporting, steady, collect.
 //!
 //! Steady arms: search, coordinate-trio acquire, guarded encounter, duel
 //! crossing, unguarded dig, talk, key-keeper hunt. A held casket opens first,
 //! and its Open leads to Collecting, whose exit posts `clue solved`,
 //! `grind-ready`, then `done`.
 //!
+//! The machine is surface-neutral: every scene, pack and interface read goes
+//! through the borrowed [`scene::Pages`] lens the caller lends it — the
+//! compatibility isolate's echo pages over its observed scene
+//! (`crates/script-js/src/compat/clue_host.rs`) or the native Sherlock card's
+//! observed frame ([`sherlock`]) — and every control field (the op, the
+//! token, the generation, `resume`, `duel_crossed`, `combat_driver`) is read
+//! from the caller's own small payload. The machine emits its verbs as
+//! JSON steps, exactly the wire the two adapters already map.
+//!
 //! Non-obvious invariants:
-//! - A death signal (shared chat latch, or Sherlock's typed flag) ends the
+//! - A death signal (the shared chat latch, or Sherlock's typed flag) ends the
 //!   token before freeze/hold checks; zero hitpoints alone only freeze.
 //! - The frozen clock pauses every wait and grace; a thaw shifts the owned
 //!   last-seen stamps so a freeze never spends them.
 //! - The Entrana stripped list and the abandon latch outlive the token and
 //!   the connection-boundary reset; only a fresh instance (`on_stop`) clears
 //!   them.
-//! - Nothing is cached: every pass fills its pages from the posted scene.
+//! - Nothing is cached: every pass reads its pages through the lens.
 
-#[path = "acquire.rs"]
-mod acquire;
-#[path = "combat.rs"]
-mod combat;
-#[path = "entrana.rs"]
-mod entrana;
-#[path = "family.rs"]
-mod family;
-#[path = "puzzle.rs"]
-mod puzzle;
-#[path = "scene.rs"]
-mod scene;
-#[path = "shop.rs"]
-mod shop;
-#[path = "talk.rs"]
-mod talk;
-#[path = "verbs.rs"]
-mod verbs;
+pub mod acquire;
+pub mod combat;
+pub mod entrana;
+pub mod puzzle;
+pub mod scene;
+pub mod sherlock;
+pub mod shop;
+pub mod talk;
+pub mod verbs;
 
-use acquire::*;
 pub use combat::{Delegation, Outcome};
 pub use entrana::BANK_APPROACH_FAILED;
-pub use family::Clue;
-use puzzle::*;
-pub(crate) use scene::trail_coord_tile;
-use scene::*;
-use talk::*;
+pub use scene::{trail_coord_tile, Pages, Tile};
 pub use verbs::verb_req;
 
-use crate::compat::clue::ARRIVE_RADIUS;
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-use crate::scene::observed;
+use crate::interact::InteractReq;
+use acquire::*;
+use puzzle::*;
+use scene::*;
+use std::ops::ControlFlow;
+use talk::*;
+
+use crate::food_policy::food_forms_for;
+use crate::hunt::InstantTaskClock;
 use api::clue_logic::{identify_step, NONE_HELD};
 use api::clue_pack::SHARK_ID;
 use api::clue_puzzle::{self, Board, PuzzleRow};
@@ -59,17 +60,34 @@ use api::game_data::{
     SelectedGameData, TalkKeyKeeper, TalkKeyKeyRow, TalkKeyTalkRow, TrailMembershipRow,
     TrioGiverRow,
 };
-use script::food_policy::food_forms_for;
-use script::hunt::InstantTaskClock;
-use script::interact::InteractReq;
-use serde::Deserialize;
 use serde_json::{json, Value};
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-/// The packed constrained clue whose trail crosses the Duel Arena.
-const DUEL_CLUE_ID: i32 = crate::compat::duel::CLUE_ID;
+/// Shared radius for clue destination walks and posted loc approach facts.
+pub const ARRIVE_RADIUS: i32 = 1;
+
+/// Frozen `DUEL_CLUE_ID` (`duelTravel.ts:11`): the packed constrained clue
+/// whose trail crosses the Duel Arena.
+pub const DUEL_CLUE_ID: i32 = 3554;
+
+/// Frozen `DUEL_CLUE_TILE` (`duelTravel.ts:12`): the tile that clue's dig
+/// lands on, past the crossing.
+pub const DUEL_CLUE_TILE: Tile = Tile {
+    x: 3374,
+    z: 3250,
+    level: 0,
+};
+
+/// Native clue recovery identity, available without an isolate.
+///
+/// Slot-retained clue debt. M-297 installs stripped gear and the abandon latch
+/// during the atomic host/Load clue cutover; this has no action tokens.
+#[derive(Default)]
+pub struct ClueRecovery {
+    _private: (),
+}
+
 /// No selected pin. The same public token the landed V8 held-step wrapper
 /// publishes: the machine refuses with it rather than calling a page empty.
 const MISSING_SELECTED_DATA: &str = "missing-selected-data";
@@ -221,6 +239,80 @@ const FOOD_OPTION_KEYS: [&str; 25] = [
     "Apple pie",
 ];
 
+/// The identified row's role for the held casket item. Membership is the
+/// landed identify's; this only reads the role it returned.
+const CASKET_ROLE: &str = "casket";
+
+/// The frozen casket arm's action. The held step's other half is the selected
+/// item display name, so the host resolves the item by name.
+const OPEN: &str = "Open";
+
+/// The frozen `talk_op` prefix: the landed `reach.rs` / `dialog.rs` rule reads
+/// the **first** posted action whose first four characters are `talk`, ignoring
+/// ASCII case, and emits that posted string — `Talk-to` when the page lists it,
+/// `Talk` otherwise. The dash is not part of the rule.
+const TALK_PREFIX: &str = "talk";
+
+/// The frozen `_challenge` suffix the selected `challenge_answers` aliases
+/// carry beside their parent clue's alias: `path_join` strips it onto the
+/// parent talk step, and the scroll id itself is never a step.
+const CHALLENGE_SUFFIX: &str = "_challenge";
+
+/// The frozen `SPADE_NAME = 'Spade'`: the Dig verb's item identity. The host
+/// resolves the first inventory row with this display name, so this is the
+/// selected-verified display and never the membership alias, never an item id
+/// and never a scan of the item table.
+const SPADE_NAME: &str = "Spade";
+
+/// The frozen `'dig'` arm's action: the held step's other half beside the
+/// Spade display name.
+const DIG: &str = "Dig";
+
+/// The selected Shantay-pass alias; its own selected id is the only short this
+/// arm shops for.
+const SHANTAY_PASS: &str = "shantay_pass";
+
+/// The toll keeper's packed type, fallback name, action and unique spawn. The
+/// frozen `(3304, 3122, 0)` stand is off by one in z and is not ported.
+const SHANTAY_NPC_ID: i32 = 836;
+const SHANTAY_NAME: &str = "Shantay";
+const TRADE: &str = "Trade";
+const SHANTAY_X: i32 = 3304;
+const SHANTAY_Z: i32 = 3123;
+const SHANTAY_LEVEL: i32 = 0;
+
+/// The one shop op: one chunk of the short's stock.
+const BUY: &str = "buy";
+
+/// The named wait-class for a trip that did not land the short; the token
+/// lives.
+const NO_SHOP: &str = "no-shop";
+
+/// Per-step observation window for one shop step; a frozen session never
+/// spends it.
+const SHOP_WAIT_MS: u64 = 2_000;
+
+/// Frozen `abandon`: the clue is left in the pack. Not triggered in
+/// production.
+const ABANDON: &str = "abandon";
+
+/// Begin refusal for the row left in the pack; a different held row or
+/// `retry` clears it.
+const ABANDONED: &str = "abandoned";
+
+/// The wrapper writes page numbers as JSON integers.
+pub(super) fn i32_of(value: &Value) -> Option<i32> {
+    i32::try_from(value.as_i64()?).ok()
+}
+
+/// One posted integer field of a machine verb or a control payload — the
+/// combat verb's stand tile, and the payload's own `self_slot`-shaped fields.
+/// A missing, null or non-integer field is `None`: the machine never rounds a
+/// posted value into the number it wants.
+pub(super) fn posted_i32(row: &Value, key: &str) -> Option<i32> {
+    row.get(key).and_then(i32_of)
+}
+
 thread_local! {
     static RUNTIME: RefCell<ClueRuntime> = const { RefCell::new(ClueRuntime::new()) };
 }
@@ -368,16 +460,87 @@ struct Acquire {
     open: bool,
 }
 
-/// One family pass's posted puzzle board and the session generation that rides
-/// the click.
-struct PostedBoard {
-    component_id: i32,
-    size: i32,
-    rows: Vec<PuzzleRow>,
-    /// The posted `puzzle_board_generation`; no click is dispatched without it.
-    generation: Option<u64>,
+/// The ground row a Collecting call dispatched a Take for: the posted id that
+/// tells the row apart, and the name its `took '…' from the casket` line
+/// reports.
+struct Take {
+    id: i32,
+    name: String,
 }
 
+/// One Entrana bank approach: a walk, the last approach stand, and at most one
+/// in-flight booth open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct BankApproach {
+    /// The approach starts once.
+    pub(super) started: bool,
+    /// The last approach stand sent; an unchanged destination waits.
+    pub(super) approach_dest: Option<Tile>,
+    /// The booth open stays latched through unchanged closed-bank evidence.
+    /// After success and an observed close, restore may start another claim cycle.
+    pub(super) open_issued: bool,
+    /// The interface was observed open on this bank cycle: a strip closes it
+    /// after deposits, and a restore Wear can close it on the same interaction.
+    pub(super) opened: bool,
+}
+
+/// The strip's live state on one step; the listed names it writes outlive it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Strip {
+    pub(super) bank: BankApproach,
+    /// The unequip and deposit passes are done for this step: the row's own
+    /// arms run and this arm never re-enters for it.
+    pub(super) settled: bool,
+}
+
+/// The restore's live state on the collect's exit; the list is the latch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Restore {
+    pub(super) bank: BankApproach,
+    /// The claim in flight: one at a time.
+    pub(super) sent: Option<String>,
+    /// Names already claimed on this attempt; a failed claim is not repeated
+    /// within it.
+    pub(super) tried: Vec<String>,
+    /// The make-room deposit in flight.
+    pub(super) room_sent: Option<String>,
+    /// Rows already tried for make-room; a refused bank ends the attempt.
+    pub(super) room_tried: Vec<String>,
+}
+
+/// The live gate-toll shop trip: the short, the intercepted walk's dest, and
+/// how far the trip got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Shop {
+    /// The selected short's own item id, joined from the alias.
+    pub(super) id: i32,
+    /// The intercepted walk's dest, walked back on exit so the row's own arm
+    /// resumes.
+    pub(super) dest: Tile,
+    pub(super) step: ShopStep,
+    /// The short did not land: the trip's exit owes the named `no-shop`. Set
+    /// when a step's window ends without its own observation, and cleared once
+    /// that kind has gone out.
+    pub(super) failed: bool,
+    /// The one interface close went out. The close is dispatched once per trip
+    /// and never again, however long the posted interface takes to go.
+    pub(super) closed: bool,
+}
+
+/// The frozen `ensureGateItems` order; each step is observed before the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShopStep {
+    /// Walking to the selected Shantay spawn.
+    Stand,
+    /// At the spawn: picked the keeper and sent the `Trade`.
+    Trade,
+    /// The posted interface is up: sent the buy click for one chunk of the
+    /// short's own posted stock row.
+    Buy,
+    /// The trip is over: close, then `no-shop` if the short did not land, then
+    /// walk back to the intercepted dest, one per call.
+    Exit,
+}
 struct ClueRuntime {
     clock: InstantTaskClock,
     token: u64,
@@ -387,7 +550,7 @@ struct ClueRuntime {
     generation: u64,
     /// Compatibility's cursor over the decoded chat ring; Sherlock supplies its
     /// own typed authority.
-    death: Option<script::native::death::DeathLatch>,
+    death: Option<crate::native::death::DeathLatch>,
     /// The membership row this phase belongs to; a different held row re-arms
     /// the gate.
     step_id: i32,
@@ -498,35 +661,19 @@ impl ClueRuntime {
 
     /// Seed compatibility's cursor from the current decoded chat ring so an
     /// old death line cannot end this new clue session.
-    fn baseline_compat_death(&mut self) {
-        self.death = Some(script::native::death::DeathLatch::default());
-        self.observe_compat_death();
+    fn baseline_compat_death(&mut self, pages: &dyn Pages) {
+        self.death = Some(crate::native::death::DeathLatch::default());
+        self.observe_compat_death(pages);
     }
 
-    /// Observe the current Rust-owned chat page through the shared latch core.
-    /// A missing chat page leaves the cursor unbaselined, like `DeathLatch`.
-    fn observe_compat_death(&mut self) -> bool {
+    /// Observe the current Rust-owned chat page through the shared latch core,
+    /// over the caller's own chat ring. A missing chat page leaves the cursor
+    /// unbaselined, like `DeathLatch`.
+    fn observe_compat_death(&mut self, pages: &dyn Pages) -> bool {
         let Some(death) = self.death.as_mut() else {
             return false;
         };
-        crate::scene::observed::with(|scene| {
-            let Some(lines) = scene.since_login().chat_lines() else {
-                return false;
-            };
-            death.observe_lines(|| lines.iter().map(|line| (line.seq, line.text.as_ref())))
-        })
-    }
-
-    /// A posted zero-effective-hitpoints stat freezes clue work but is not
-    /// itself evidence of death. Missing stats are not zero.
-    fn observed_hitpoints_zero() -> bool {
-        crate::scene::observed::with(|scene| {
-            scene
-                .since_login()
-                .stats()
-                .and_then(|skills| skills.hitpoints)
-                .is_some_and(|hitpoints| hitpoints.effective <= 0)
-        })
+        pages.observe_chat_death(death)
     }
 
     /// A thaw moves the owned last-seen stamps forward by the freeze gap, so no
@@ -617,14 +764,14 @@ impl ClueRuntime {
 
     /// One completion step per call: `clue solved`, `grind-ready`, then `done`.
     /// The Entrana restore runs first, so a listed name blocks all three.
-    fn finish(&mut self, selected: Option<&SelectedGameData>, input: &Value) -> Value {
+    fn finish(&mut self, selected: Option<&SelectedGameData>, pages: &dyn Pages) -> Value {
         // The latch arms on the first call; a reclaim still owed starts
         // Restoring.
         if self.completion.is_none() {
             self.completion = Some(Completion::Restoring);
         }
         // The reclaim precedes all three completion kinds.
-        if let Some(step) = self.restore(selected, input) {
+        if let Some(step) = self.restore(selected, pages) {
             return step;
         }
         match self.completion {
@@ -670,13 +817,18 @@ impl ClueRuntime {
         self.ended(ABANDON)
     }
 
-    fn begin(&mut self, selected: Option<&SelectedGameData>, input: &Value) -> Value {
+    fn begin(
+        &mut self,
+        selected: Option<&SelectedGameData>,
+        input: &Value,
+        pages: &dyn Pages,
+    ) -> Value {
         // A second begin aborts the live token and emits nothing for it.
         self.abort();
-        let row = match identify(selected, input) {
+        let row = match identify(selected, pages) {
             Ok(row) => row,
             // A lone challenge scroll joins its parent talk step.
-            Err(NONE_HELD) => match challenge_step(selected, input) {
+            Err(NONE_HELD) => match challenge_step(selected, pages) {
                 Some(parent) => parent,
                 None => {
                     self.abandon_seen(None);
@@ -700,7 +852,7 @@ impl ClueRuntime {
         // Captured at begin; an omitted generation is not a mismatch.
         self.generation = input.get("generation").and_then(Value::as_u64).unwrap_or(0);
         self.step_id = row.id;
-        self.baseline_compat_death();
+        self.baseline_compat_death(pages);
         json!({ "kind": "token", "token": self.token })
     }
 
@@ -708,8 +860,10 @@ impl ClueRuntime {
         &mut self,
         selected: Option<&SelectedGameData>,
         input: &Value,
+        pages: &dyn Pages,
         death: DeathObservation,
         observed_tick: Option<u64>,
+        combat: Option<&Outcome>,
     ) -> Value {
         let Some(token) = input.get("token").and_then(Value::as_u64) else {
             return self.aborted(STALE);
@@ -724,7 +878,7 @@ impl ClueRuntime {
             }
         }
         let died = match death {
-            DeathObservation::Compatibility => self.observe_compat_death(),
+            DeathObservation::Compatibility => self.observe_compat_death(pages),
             DeathObservation::Native(observed) => observed,
         };
         if died {
@@ -736,23 +890,23 @@ impl ClueRuntime {
             // Frozen: no callback, no verb, no burn; `resume` stays unconsumed.
             return self.emit("wait");
         }
-        if posted_hold(input) {
+        if pages.hold() {
             // Cooperative interrupt: the token lives, not trail completion.
             return self.emit("yield");
         }
-        if Self::observed_hitpoints_zero() {
+        if pages.hitpoints_zero() {
             return self.emit("wait");
         }
         if self.completion.is_some() {
             // The latched collect exits before any identify.
-            return self.finish(selected, input);
+            return self.finish(selected, pages);
         }
         // One identify per call. `none-held` survives only on the collect arm;
         // a lone challenge scroll joins its parent talk step.
-        let row = match identify(selected, input) {
+        let row = match identify(selected, pages) {
             Ok(row) => Some(row),
             Err(NONE_HELD) if self.collects() => None,
-            Err(NONE_HELD) => match challenge_step(selected, input) {
+            Err(NONE_HELD) => match challenge_step(selected, pages) {
                 Some(parent) => Some(parent),
                 None => return self.aborted(NONE_HELD),
             },
@@ -762,7 +916,7 @@ impl ClueRuntime {
         self.abandon_seen(row.as_ref().map(|row| row.id));
         let Some(row) = row else {
             self.enter_collect();
-            return self.collect(selected, input);
+            return self.collect(selected, pages);
         };
         if row.access.as_deref() == Some(CONSTRAINED) && row.id != DUEL_CLUE_ID {
             return self.aborted(CONSTRAINED);
@@ -800,12 +954,12 @@ impl ClueRuntime {
             Phase::Steady => {
                 // A live walk blocked by an unlatched, unheld short shops;
                 // otherwise this falls through.
-                if let Some(step) = self.toll(selected, input) {
+                if let Some(step) = self.toll(selected, pages) {
                     return step;
                 }
                 // Frozen drainChat: continue a plain posted chat before any
                 // Open or step verb.
-                if !count_open(input) && continue_posted(input) && !options_posted(input) {
+                if !count_open(pages) && continue_posted(pages) && !options_posted(pages) {
                     return self.emit(CONTINUE);
                 }
                 match casket_name(selected, row) {
@@ -824,10 +978,10 @@ impl ClueRuntime {
                     None => match puzzle_box(selected, row) {
                         // The row's own box while this step's latch is unset; a
                         // latched step falls through to the arms below.
-                        Some((id, name)) if self.puzzle_arm(id, input) => {
-                            self.puzzle(id, name, input, selected, observed_tick)
+                        Some((id, name)) if self.puzzle_arm(id, pages) => {
+                            self.puzzle(id, name, pages, selected, observed_tick)
                         }
-                        _ => self.steady(row, input, selected),
+                        _ => self.steady(row, input, pages, selected, combat),
                     },
                 }
             }
@@ -841,111 +995,70 @@ impl ClueRuntime {
         }
     }
 
-    /// One Collecting tick: one loot verb per call. Precedence: logged finish,
-    /// settled Take, main modal close, same-tile Take, then pack-full Drop.
-    fn collect(&mut self, selected: Option<&SelectedGameData>, input: &Value) -> Value {
-        if self.full_no_food {
-            // The warning was the last word: run the completion exit.
-            return self.finish(selected, input);
-        }
-        if let Some(take) = self.settled_take(input) {
-            return json!({
-                "kind": "callback.log",
-                "token": self.token,
-                "message": took_line(&take),
-            });
-        }
-        // An open main modal (-1 or absent means closed) is closed.
-        if input
-            .get("main_modal_id")
-            .and_then(i32_of)
-            .is_some_and(|id| id != -1)
+    /// The non-casket `Steady` arms in code order: search, trio acquire,
+    /// guarded encounter, duel crossing, dig, talk, key-keeper hunt. A latched
+    /// puzzle step falls through to its talk arm here.
+    fn steady(
+        &mut self,
+        row: &TrailMembershipRow,
+        input: &Value,
+        pages: &dyn Pages,
+        selected: Option<&SelectedGameData>,
+        combat: Option<&Outcome>,
+    ) -> Value {
+        if row.id == DUEL_CLUE_ID
+            && input.get("duel_crossed").and_then(Value::as_bool) != Some(true)
         {
-            return self.emit("close-modal");
-        }
-        let Some(here) = posted_here(input) else {
-            // No posted tile: nothing to take this call.
-            return self.empty(selected, input);
-        };
-        let Some(drop) = pick_ground(input, here, &self.discarded) else {
-            return self.empty(selected, input);
-        };
-        // A page that posted no `inv_size` waits; the client's 28 is not
-        // invented.
-        let Some(size) = posted_inv_size(input) else {
-            return self.emit("wait");
-        };
-        if occupied(input) < i64::from(size) {
-            return self.take(&drop);
-        }
-        let Some((id, name)) = drop_row(selected, input, self.hard()) else {
-            // Frozen pack-full warning; the next call finishes.
-            self.full_no_food = true;
             return json!({
-                "kind": "callback.log",
-                "token": self.token,
-                "message": pack_full_warning(drop.name, self.hard()),
+                "kind": "duel-travel",
+                "x": DUEL_CLUE_TILE.x,
+                "z": DUEL_CLUE_TILE.z,
+                "level": DUEL_CLUE_TILE.level,
+                "radius": ARRIVE_RADIUS,
             });
-        };
-        // One Drop per call; the id joins `discarded`.
-        self.discarded.push(id);
-        json!({
-            "kind": "held",
-            "token": self.token,
-            "name": name,
-            "action": DROP,
-        })
-    }
-
-    /// Nothing to close or take: wait out the reward window, then finish.
-    fn empty(&mut self, selected: Option<&SelectedGameData>, input: &Value) -> Value {
-        if self.clock.bound_reached() {
-            return self.finish(selected, input);
         }
-        self.emit("wait")
-    }
-
-    /// The dispatched Take, once its ground row leaves; a posted row is not
-    /// settled.
-    fn settled_take(&mut self, input: &Value) -> Option<String> {
-        let take = self.pending_take.take()?;
-        if ground_posted(input, take.id) {
-            self.pending_take = Some(take);
-            return None;
+        // The Entrana strip precedes every `Steady` arm and the walk this row
+        // would otherwise make. Its selected coordinate chooses the box row;
+        // the selected item categories choose the restricted inventory and
+        // worn rows before search, dig, talk, or walking.
+        if let Some(step) = self.strip(row, pages, selected) {
+            return step;
         }
-        Some(take.name)
-    }
-
-    /// Dispatch the Take and remember it; the next page says whether it left.
-    fn take(&mut self, row: &Ground<'_>) -> Value {
-        self.pending_take = Some(Take {
-            id: row.id,
-            name: row.name.to_string(),
-        });
-        json!({
-            "kind": "obj",
-            "token": self.token,
-            "x": row.tile.x,
-            "z": row.tile.z,
-            "level": row.tile.level,
-            "id": row.id,
-            "name": row.name,
-            "action": TAKE,
-        })
+        if search_tile(row).is_some() {
+            return self.search(row, pages);
+        }
+        if needs_trio(row) {
+            if let Some((givers, tool)) = trio_plan(selected, pages) {
+                return self.acquire(&givers, tool, pages);
+            }
+        }
+        if let Some(tile) = guarded_tile(row) {
+            return self.guarded(row, tile, input, pages, selected, combat);
+        }
+        if row.id == DUEL_CLUE_ID {
+            return self.dig(DUEL_CLUE_TILE, pages);
+        }
+        if let Some(tile) = dig_tile(row) {
+            return self.dig(tile, pages);
+        }
+        if let Some(talk) = talk_step(selected, row.id) {
+            return self.talk(talk, pages, selected);
+        }
+        self.keys(row, input, pages, selected, combat)
     }
 
     /// Search membership: walk to the decoded tile, then dispatch the picker
     /// from this pass's posted scene.
-    fn search(&mut self, row: &TrailMembershipRow, input: &Value) -> Value {
+    fn search(&mut self, row: &TrailMembershipRow, pages: &dyn Pages) -> Value {
         let Some(tile) = search_tile(row) else {
             // Not a search membership.
             return self.emit("wait");
         };
-        let Some(here) = posted_here(input) else {
+        let Some(here) = pages.here() else {
             // No posted tile: no arrival claim, so wait.
             return self.emit("wait");
         };
-        let pick = pick_loc(input, tile);
+        let pick = pick_loc(pages, tile);
         if let Some(pick) = pick
             .as_ref()
             .filter(|pick| pick.can_operate_here == Some(false))
@@ -975,75 +1088,17 @@ impl ClueRuntime {
         }
     }
 
-    /// The non-casket `Steady` arms in code order: search, trio acquire,
-    /// guarded encounter, duel crossing, dig, talk, key-keeper hunt. A latched
-    /// puzzle step falls through to its talk arm here.
-    fn steady(
-        &mut self,
-        row: &TrailMembershipRow,
-        input: &Value,
-        selected: Option<&SelectedGameData>,
-    ) -> Value {
-        if row.id == DUEL_CLUE_ID
-            && input.get("duel_crossed").and_then(Value::as_bool) != Some(true)
-        {
-            let tile = crate::compat::duel::CLUE_TILE;
-            return json!({
-                "kind": "duel-travel",
-                "x": tile.x,
-                "z": tile.z,
-                "level": tile.level,
-                "radius": ARRIVE_RADIUS,
-            });
-        }
-        // The Entrana strip precedes every `Steady` arm and the walk this row
-        // would otherwise make. Its selected coordinate chooses the box row;
-        // the selected item categories choose the restricted inventory and
-        // worn rows before search, dig, talk, or walking.
-        if let Some(step) = self.strip(row, input, selected) {
-            return step;
-        }
-        if search_tile(row).is_some() {
-            return self.search(row, input);
-        }
-        if needs_trio(row) {
-            if let Some((givers, tool)) = trio_plan(selected, input) {
-                return self.acquire(&givers, tool, input);
-            }
-        }
-        if let Some(tile) = guarded_tile(row) {
-            return self.guarded(row, tile, input, selected);
-        }
-        if row.id == DUEL_CLUE_ID {
-            let tile = crate::compat::duel::CLUE_TILE;
-            return self.dig(
-                Tile {
-                    x: tile.x,
-                    z: tile.z,
-                    level: tile.level,
-                },
-                input,
-            );
-        }
-        if let Some(tile) = dig_tile(row) {
-            return self.dig(tile, input);
-        }
-        if let Some(talk) = talk_step(selected, row.id) {
-            return self.talk(talk, input, selected);
-        }
-        self.keys(row, input, selected)
-    }
-
     /// Dig membership: walk to the decoded tile, then Dig with the held Spade.
     /// Arrived without a posted Spade is `supplies-needed`, token live.
-    fn dig(&mut self, tile: Tile, input: &Value) -> Value {
-        match arrival(tile, input) {
+    fn dig(&mut self, tile: Tile, pages: &dyn Pages) -> Value {
+        match arrival(tile, pages) {
             Arrival::Unknown => self.emit("wait"),
             Arrival::Walking => self.walk(tile, None),
-            Arrival::Arrived if spade_posted(input) => self.dig_verb(),
+            Arrival::Arrived if spade_posted(pages) => self.dig_verb(),
             Arrival::Arrived => self.emit(SUPPLIES_NEEDED),
         }
     }
+
     /// The shared arrival walk; native Sherlock may attach a loc id to route
     /// to a legal stand.
     fn walk(&mut self, tile: Tile, loc_id: Option<i32>) -> Value {
@@ -1084,15 +1139,96 @@ impl ClueRuntime {
             "index": pick.index,
         })
     }
+
+    /// One Collecting tick: one loot verb per call. Precedence: logged finish,
+    /// settled Take, main modal close, same-tile Take, then pack-full Drop.
+    fn collect(&mut self, selected: Option<&SelectedGameData>, pages: &dyn Pages) -> Value {
+        if self.full_no_food {
+            // The warning was the last word: run the completion exit.
+            return self.finish(selected, pages);
+        }
+        if let Some(take) = self.settled_take(pages) {
+            return json!({
+                "kind": "callback.log",
+                "token": self.token,
+                "message": took_line(&take),
+            });
+        }
+        // An open main modal (-1 or absent means closed) is closed.
+        if pages.main_modal_id().is_some_and(|id| id != -1) {
+            return self.emit("close-modal");
+        }
+        let Some(here) = pages.here() else {
+            // No posted tile: nothing to take this call.
+            return self.empty(selected, pages);
+        };
+        let Some(drop) = pick_ground(pages, here, &self.discarded) else {
+            return self.empty(selected, pages);
+        };
+        // A page that posted no `inv_size` waits; the client's 28 is not
+        // invented.
+        let Some(size) = pages.inv_size() else {
+            return self.emit("wait");
+        };
+        if occupied(pages) < i64::from(size) {
+            return self.take(&drop);
+        }
+        let Some((id, name)) = drop_row(selected, pages, self.hard()) else {
+            // Frozen pack-full warning; the next call finishes.
+            self.full_no_food = true;
+            return json!({
+                "kind": "callback.log",
+                "token": self.token,
+                "message": pack_full_warning(drop.name, self.hard()),
+            });
+        };
+        // One Drop per call; the id joins `discarded`.
+        self.discarded.push(id);
+        json!({
+            "kind": "held",
+            "token": self.token,
+            "name": name,
+            "action": DROP,
+        })
+    }
+
+    /// Nothing to close or take: wait out the reward window, then finish.
+    fn empty(&mut self, selected: Option<&SelectedGameData>, pages: &dyn Pages) -> Value {
+        if self.clock.bound_reached() {
+            return self.finish(selected, pages);
+        }
+        self.emit("wait")
+    }
+
+    /// The dispatched Take, once its ground row leaves; a posted row is not
+    /// settled.
+    fn settled_take(&mut self, pages: &dyn Pages) -> Option<String> {
+        let take = self.pending_take.take()?;
+        if ground_posted(pages, take.id) {
+            self.pending_take = Some(take);
+            return None;
+        }
+        Some(take.name)
+    }
+
+    /// Dispatch the Take and remember it; the next page says whether it left.
+    fn take(&mut self, row: &Ground<'_>) -> Value {
+        self.pending_take = Some(Take {
+            id: row.id,
+            name: row.name.to_string(),
+        });
+        json!({
+            "kind": "obj",
+            "token": self.token,
+            "x": row.tile.x,
+            "z": row.tile.z,
+            "level": row.tile.level,
+            "id": row.id,
+            "name": row.name,
+            "action": TAKE,
+        })
+    }
 }
-
-/// The identified row's role for the held casket item. Membership is the
-/// landed identify's; this only reads the role it returned.
-const CASKET_ROLE: &str = "casket";
-
-/// The frozen casket arm's action. The held step's other half is the selected
-/// item display name, so the host resolves the item by name.
-const OPEN: &str = "Open";
 
 /// The casket's held-item display name, or `None` when not a casket. The host
 /// resolves `held` by first name match, so no item id is emitted.
@@ -1105,133 +1241,6 @@ fn casket_name<'a>(
     }
     let name = selected?.item_by_id(row.id)?.name.as_deref()?;
     (!name.is_empty()).then_some(name)
-}
-
-/// The frozen `talk_op` prefix: the landed `reach.rs` / `dialog.rs` rule reads
-/// the **first** posted action whose first four characters are `talk`, ignoring
-/// ASCII case, and emits that posted string — `Talk-to` when the page lists it,
-/// `Talk` otherwise. The dash is not part of the rule.
-const TALK_PREFIX: &str = "talk";
-
-/// The frozen `_challenge` suffix the selected `challenge_answers` aliases
-/// carry beside their parent clue's alias: `path_join` strips it onto the
-/// parent talk step, and the scroll id itself is never a step.
-const CHALLENGE_SUFFIX: &str = "_challenge";
-
-/// The frozen `SPADE_NAME = 'Spade'`: the Dig verb's item identity. The host
-/// resolves the first inventory row with this display name, so this is the
-/// selected-verified display and never the membership alias, never an item id
-/// and never a scan of the item table.
-const SPADE_NAME: &str = "Spade";
-
-/// The frozen `'dig'` arm's action: the held step's other half beside the
-/// Spade display name.
-const DIG: &str = "Dig";
-
-/// The selected Shantay-pass alias; its own selected id is the only short this
-/// arm shops for.
-const SHANTAY_PASS: &str = "shantay_pass";
-
-/// The toll keeper's packed type, fallback name, action and unique spawn. The
-/// frozen `(3304, 3122, 0)` stand is off by one in z and is not ported.
-const SHANTAY_NPC_ID: i32 = 836;
-const SHANTAY_NAME: &str = "Shantay";
-const TRADE: &str = "Trade";
-const SHANTAY_X: i32 = 3304;
-const SHANTAY_Z: i32 = 3123;
-const SHANTAY_LEVEL: i32 = 0;
-
-/// The one shop op: one chunk of the short's stock.
-const BUY: &str = "buy";
-
-/// The named wait-class for a trip that did not land the short; the token
-/// lives.
-const NO_SHOP: &str = "no-shop";
-
-/// Per-step observation window for one shop step; a frozen session never
-/// spends it.
-const SHOP_WAIT_MS: u64 = 2_000;
-
-/// Frozen `abandon`: the clue is left in the pack. Not triggered in
-/// production.
-const ABANDON: &str = "abandon";
-
-/// Begin refusal for the row left in the pack; a different held row or
-/// `retry` clears it.
-const ABANDONED: &str = "abandoned";
-
-/// One Entrana bank approach: a walk, the last approach stand, and at most one
-/// in-flight booth open.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct BankApproach {
-    /// The approach starts once.
-    started: bool,
-    /// The last approach stand sent; an unchanged destination waits.
-    approach_dest: Option<Tile>,
-    /// The booth open stays latched through unchanged closed-bank evidence.
-    /// After success and an observed close, restore may start another claim cycle.
-    open_issued: bool,
-    /// The interface was observed open on this bank cycle: a strip closes it
-    /// after deposits, and a restore Wear can close it on the same interaction.
-    opened: bool,
-}
-
-/// The strip's live state on one step; the listed names it writes outlive it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Strip {
-    bank: BankApproach,
-    /// The unequip and deposit passes are done for this step: the row's own
-    /// arms run and this arm never re-enters for it.
-    settled: bool,
-}
-
-/// The restore's live state on the collect's exit; the list is the latch.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Restore {
-    bank: BankApproach,
-    /// The claim in flight: one at a time.
-    sent: Option<String>,
-    /// Names already claimed on this attempt; a failed claim is not repeated
-    /// within it.
-    tried: Vec<String>,
-    /// The make-room deposit in flight.
-    room_sent: Option<String>,
-    /// Rows already tried for make-room; a refused bank ends the attempt.
-    room_tried: Vec<String>,
-}
-
-/// The live gate-toll shop trip: the short, the intercepted walk's dest, and
-/// how far the trip got.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Shop {
-    /// The selected short's own item id, joined from the alias.
-    id: i32,
-    /// The intercepted walk's dest, walked back on exit so the row's own arm
-    /// resumes.
-    dest: Tile,
-    step: ShopStep,
-    /// The short did not land: the trip's exit owes the named `no-shop`. Set
-    /// when a step's window ends without its own observation, and cleared once
-    /// that kind has gone out.
-    failed: bool,
-    /// The one interface close went out. The close is dispatched once per trip
-    /// and never again, however long the posted interface takes to go.
-    closed: bool,
-}
-
-/// The frozen `ensureGateItems` order; each step is observed before the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ShopStep {
-    /// Walking to the selected Shantay spawn.
-    Stand,
-    /// At the spawn: picked the keeper and sent the `Trade`.
-    Trade,
-    /// The posted interface is up: sent the buy click for one chunk of the
-    /// short's own posted stock row.
-    Buy,
-    /// The trip is over: close, then `no-shop` if the short did not land, then
-    /// walk back to the intercepted dest, one per call.
-    Exit,
 }
 
 /// Progress line: landed role, alias and id only.
@@ -1268,14 +1277,6 @@ fn phase_name(phase: &Phase) -> &'static str {
     }
 }
 
-/// The ground row a Collecting call dispatched a Take for: the posted id that
-/// tells the row apart, and the name its `took '…' from the casket` line
-/// reports.
-struct Take {
-    id: i32,
-    name: String,
-}
-
 /// Selected display forms for every frozen food key, deduplicated; only these
 /// are compared to posted names.
 fn droppable_forms(selected: Option<&SelectedGameData>) -> Vec<String> {
@@ -1295,41 +1296,34 @@ fn droppable_forms(selected: Option<&SelectedGameData>) -> Vec<String> {
 /// skipped.
 fn drop_row<'a>(
     selected: Option<&SelectedGameData>,
-    input: &'a Value,
+    pages: &'a dyn Pages,
     hard: bool,
 ) -> Option<(i32, &'a str)> {
-    let rows = input.get("inv")?.as_array()?;
     let forms = (!hard).then(|| droppable_forms(selected));
-    for row in rows {
-        let Some(id) = row.get("id").and_then(i32_of) else {
-            continue;
+    let mut found = None;
+    pages.for_each_inv(&mut |row| {
+        let Some(id) = row.id else {
+            return ControlFlow::Continue(());
         };
         if hard && id != SHARK_ID {
-            continue;
+            return ControlFlow::Continue(());
         }
-        if !row
-            .get("count")
-            .and_then(i32_of)
-            .is_some_and(|count| count > 0)
-        {
-            continue;
+        if !row.count.is_some_and(|count| count > 0) {
+            return ControlFlow::Continue(());
         }
-        let Some(name) = row
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|name| !name.is_empty())
-        else {
-            continue;
+        let Some(name) = row.name.filter(|name| !name.is_empty()) else {
+            return ControlFlow::Continue(());
         };
         if forms
             .as_ref()
             .is_some_and(|forms| !forms.iter().any(|form| form.eq_ignore_ascii_case(name)))
         {
-            continue;
+            return ControlFlow::Continue(());
         }
-        return Some((id, name));
-    }
-    None
+        found = Some((id, name));
+        ControlFlow::Break(())
+    });
+    found
 }
 
 /// The frozen `collectReward` line for a Take that settled next call.
@@ -1374,7 +1368,7 @@ pub fn on_reset() {
 
 /// Operator Stop / fresh task instance: clears the strip list and abandon latch
 /// with the step.
-pub(crate) fn on_stop() {
+pub fn on_stop() {
     RUNTIME.with(|rt| {
         let mut rt = rt.borrow_mut();
         rt.stripped.clear();
@@ -1383,23 +1377,34 @@ pub(crate) fn on_stop() {
     });
 }
 
+/// Whether the named token is this thread's live clue session: the machine
+/// family's begin gate, answered off the machine's own phase.
+pub fn session_live(token: u64) -> bool {
+    RUNTIME.with(|rt| {
+        let rt = rt.borrow();
+        rt.phase != Phase::Idle && rt.token == token
+    })
+}
+
 /// Compatibility dispatcher; native death authority enters only through
-/// `next_native`.
-pub fn dispatch(selected: Option<&SelectedGameData>, input: &Value) -> Value {
+/// `next_native`. `input` carries the control fields (the op and its own
+/// arguments, the token, the generation, `resume`, `duel_crossed`,
+/// `combat_driver`); every page read goes through `pages`.
+pub fn dispatch(selected: Option<&SelectedGameData>, input: &Value, pages: &dyn Pages) -> Value {
     match input.get("op").and_then(Value::as_str).unwrap_or("") {
         "trailKit" => acquire::trail_kit(input.get("scrollId")),
         "nextCoordTool" => acquire::next_coord_tool(input.get("held")),
-        "begin" => {
-            let input = hydrate(input);
-            RUNTIME.with(|rt| rt.borrow_mut().begin(selected, &input))
-        }
-        "next" => {
-            let input = hydrate(input);
-            RUNTIME.with(|rt| {
-                rt.borrow_mut()
-                    .next(selected, &input, DeathObservation::Compatibility, None)
-            })
-        }
+        "begin" => RUNTIME.with(|rt| rt.borrow_mut().begin(selected, input, pages)),
+        "next" => RUNTIME.with(|rt| {
+            rt.borrow_mut().next(
+                selected,
+                input,
+                pages,
+                DeathObservation::Compatibility,
+                None,
+                None,
+            )
+        }),
         // Machine-state seats: no page step and no token.
         "ownsEquipment" => RUNTIME.with(|rt| rt.borrow().owns_equipment()),
         "retry" => RUNTIME.with(|rt| rt.borrow_mut().retry()),
@@ -1428,20 +1433,24 @@ pub fn dispatch(selected: Option<&SelectedGameData>, input: &Value) -> Value {
 }
 
 /// Rust-native next-page adapter. Death authority and observed tick are typed
-/// host arguments, never optional JSON keys accepted from callers.
+/// host arguments, never optional JSON keys accepted from callers, and the
+/// combat report is the driver's own typed outcome of this token's delegation.
 pub fn next_native(
     selected: Option<&SelectedGameData>,
     input: &Value,
+    pages: &dyn Pages,
     death_observed: bool,
     observed_tick: u64,
+    combat: Option<&Outcome>,
 ) -> Value {
-    let input = hydrate(input);
     RUNTIME.with(|rt| {
         rt.borrow_mut().next(
             selected,
-            &input,
+            input,
+            pages,
             DeathObservation::Native(death_observed),
             Some(observed_tick),
+            combat,
         )
     })
 }

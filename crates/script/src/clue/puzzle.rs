@@ -1,4 +1,8 @@
+//! The puzzle-box arm: the frozen `PuzzleBox.solveHeld` run over the posted
+//! board, one verb per call.
+
 use super::*;
+use std::ops::ControlFlow;
 
 /// The identified row's own puzzle box: the selected `{alias}_puzzlebox` item
 /// the frozen `solveHeld` is handed by id, together with the display name the
@@ -17,33 +21,33 @@ pub(super) fn puzzle_box<'a>(
     Some((item.id, item.name.as_deref()?))
 }
 
-/// This call's posted board, as the wrapper marshalled
-/// `snapshot.puzzle_board` and the generation beside it. `None` when the page
-/// posted no board object at all: the frozen `boardNow()` cannot read one
-/// either, and no board is invented.
-pub(super) fn posted_board(input: &Value) -> Option<PostedBoard> {
-    let page = input.get("puzzle_board")?;
-    let component_id = page.get("component_id").and_then(i32_of)?;
-    let size = page.get("size").and_then(i32_of)?;
-    let rows = page.get("items")?.as_array()?;
-    let mut pieces = Vec::with_capacity(rows.len());
-    for row in rows {
-        let (Some(slot), Some(id)) = (
-            row.get("slot").and_then(i32_of),
-            row.get("id").and_then(i32_of),
-        ) else {
-            // A row without a posted slot or id is not a piece this page
-            // carries, exactly like a posted `(id, count)` row that is not a
-            // pair: it is skipped, never guessed at.
-            continue;
-        };
-        pieces.push(PuzzleRow { slot, id });
-    }
+/// One family pass's posted puzzle board: the posted component, size and
+/// session generation, and the small owned piece buffer the landed
+/// `api::clue_puzzle` oracles take, converted at most once per pass straight
+/// from the borrowed scan.
+pub(super) struct PostedBoard {
+    pub(super) component_id: i32,
+    pub(super) size: i32,
+    pub(super) rows: Vec<PuzzleRow>,
+    /// The posted `puzzle_board_generation`; no click is dispatched without it.
+    pub(super) generation: Option<u64>,
+}
+
+/// This call's posted board, as the host marshalled the board page and the
+/// generation beside it. `None` when the page posted no board at all: the
+/// frozen `boardNow()` cannot read one either, and no board is invented.
+pub(super) fn posted_board(pages: &dyn Pages) -> Option<PostedBoard> {
+    let page = pages.puzzle_board()?;
+    let mut rows = Vec::new();
+    pages.for_each_puzzle_piece(&mut |slot, id| {
+        rows.push(PuzzleRow { slot, id });
+        ControlFlow::Continue(())
+    });
     Some(PostedBoard {
-        component_id,
-        size,
-        rows: pieces,
-        generation: input.get("puzzle_board_generation").and_then(Value::as_u64),
+        component_id: page.component_id,
+        size: page.size,
+        rows,
+        generation: page.generation,
     })
 }
 
@@ -59,6 +63,7 @@ pub(super) fn live_board(selected: Option<&SelectedGameData>, page: &PostedBoard
     }
     clue_puzzle::read_puzzle_board(&page.rows, selected)
 }
+
 impl ClueRuntime {
     /// Whether this call runs the held puzzle box's own arm or falls through to
     /// the `Steady` arms below it: the row's own box is on this call's page — or
@@ -73,10 +78,10 @@ impl ClueRuntime {
     /// talk step, and every other latched row idles. `closing` stays true after
     /// the frozen close window ends and is never the exclusion here: a call
     /// still inside that window enters the arm and waits it out.
-    pub(super) fn puzzle_arm(&self, id: i32, input: &Value) -> bool {
+    pub(super) fn puzzle_arm(&self, id: i32, pages: &dyn Pages) -> bool {
         match self.puzzle.as_ref().filter(|puzzle| puzzle.id == id) {
-            Some(puzzle) => !puzzle.latch && (holds(input, id) || puzzle.opened),
-            None => holds(input, id),
+            Some(puzzle) => !puzzle.latch && (holds(pages, id) || puzzle.opened),
+            None => holds(pages, id),
         }
     }
 
@@ -90,13 +95,13 @@ impl ClueRuntime {
     /// plan's own first slot, and the next call re-reads the board — a sent
     /// click is not an observed move, so the board the click was expected to
     /// produce is what the settle reads and the leftover plan is never walked.
-    /// Every board the caller hands in is this call's marshalling of
-    /// `host().snapshot.puzzle_board`; nothing about it is cached.
+    /// Every board the caller hands in is this call's own board page; nothing
+    /// about it is cached.
     pub(super) fn puzzle(
         &mut self,
         box_id: i32,
         name: &str,
-        input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
         observed_tick: Option<u64>,
     ) -> Value {
@@ -107,7 +112,7 @@ impl ClueRuntime {
             // closing a board it is done with while the step stays held.
             return self.emit("wait");
         }
-        let Some(page) = posted_board(input) else {
+        let Some(page) = posted_board(pages) else {
             // No posted board page at all: the frozen `boardNow()` cannot read
             // one either, so the held box is opened again — or the attempt is
             // over — exactly as a closed board is.

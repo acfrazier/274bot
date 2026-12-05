@@ -65,7 +65,7 @@ pub const DIVERGENCES: &[Divergence] = &[
     row!("11", Pinned, "In-flight request resumes saved state, never restarts", "§28.6 row 11; §25 R5-8.5; machine.rs:121-127"),
     row!("12", HostChange, "Gather/Combat sub-operation interrupts on reconnect while Session remains live", "§28.6 row 12; slot/combat.rs:343-355; slot/api.rs:547-556"),
     row!("13", HostChange, "ManualWalk is Done(false) with authority revocation; descendants ParentAborted leaf-first", "§28.6 row 13; §25 R5-7; walk.rs:1585-1591"),
-    row!("14", Existing, "Clue enabled/log/setStatus currently await Promises despite frozen synchronous calls", "§28.6 row 14; clue/family.rs:43-49,100-133"),
+    row!("14", Existing, "Clue enabled/log/setStatus currently await Promises despite frozen synchronous calls", "§28.6 row 14; compat/clue.rs:70-76,123-156"),
     row!("15", Existing, "Hunt structural ask/property mapping remains; awaited sustain still waits", "§28.6 row 15; §25 R5-6.2; hunt.rs:152-222,525-530"),
     row!("16", NewDivergence, "Revocation drops accepted gameplay; ordinary completion preserves captured authority subject to foreground", "§28.6 row 16; §28.2; §27 §6 accepted-authority exception"),
     row!("17", Pinned, "Detached children survive completion; promote all root children, adopt all non-root children", "§28.6 row 17; §28.3; row 24 separately discloses later ancestor cancellation"),

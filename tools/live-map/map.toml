@@ -49,6 +49,7 @@ globs = [
   "crates/script-js/src/shim/thieving_targets.js",
   "crates/script-js/src/shim/worlds.js",
   "crates/script/src/native/abi.rs",
+  "crates/script/src/native/divergence.rs",
   "crates/script/src/native/request.rs",
 ]
 cells = [
@@ -312,6 +313,21 @@ globs = [
   "crates/script-js/src/compat/boat_fare.rs",
   "crates/script-js/src/compat/tool_vendor_walk.rs",
   "crates/script-js/src/compat/anchor_return.rs",
+  # Clue and Sherlock moved into crates/script/src/clue (T3d); keep the
+  # removed compat paths classified so a diff across the move still resolves.
+  "crates/script-js/src/compat/clue/acquire.rs",
+  "crates/script-js/src/compat/clue/combat.rs",
+  "crates/script-js/src/compat/clue/entrana.rs",
+  "crates/script-js/src/compat/clue/family.rs",
+  "crates/script-js/src/compat/clue/isolate.rs",
+  "crates/script-js/src/compat/clue/puzzle.rs",
+  "crates/script-js/src/compat/clue/scene.rs",
+  "crates/script-js/src/compat/clue/shop.rs",
+  "crates/script-js/src/compat/clue/talk.rs",
+  "crates/script-js/src/compat/clue/verbs.rs",
+  "crates/script-js/src/compat/entrana.rs",
+  "crates/script-js/src/compat/sherlock.rs",
+  "crates/script/src/clue.rs",
   # Profile and map-cache diagnostics do not start gameplay slots.
   "crates/host-play/examples/map_footprint.rs",
   "crates/host-play/examples/profile_check.rs",
@@ -1779,7 +1795,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script-js/src/compat/clue/**", "crates/script/src/clue.rs", "crates/script-js/src/compat/sherlock.rs", "crates/scenario/src/scenarios/clue.rs"]
+globs = ["crates/script-js/src/compat/clue.rs", "crates/script-js/src/compat/clue_host.rs", "crates/script/src/clue/**", "crates/scenario/src/scenarios/clue.rs"]
 cells = [
   "host.sherlock-search-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} RS2B0T=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test clue_walk_arrive_live -- --ignored --exact live_sherlock_ordinary_search_walk_arrive --nocapture --test-threads=1",
 ]
@@ -2957,7 +2973,7 @@ globs = [
   "crates/script-js/src/compat/clue.rs",
   "crates/script-js/src/compat/cross_teleport_door.rs",
   "crates/script-js/src/compat/eating.rs",
-  "crates/script-js/src/compat/entrana.rs",
+  "crates/script/src/clue/entrana.rs",
   "crates/script-js/src/compat/flax_pocket.rs",
   "crates/script-js/src/compat/nearest_bank.rs",
   "crates/script-js/src/compat/ride_spinning_wheel.rs",

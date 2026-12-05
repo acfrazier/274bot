@@ -68,10 +68,7 @@ pub use library::rs2b0t_registry::{
     settings_schema_from_source, try_settings_schema_from_source,
 };
 
-/// Canonical JS-backed cards installed by [`install_cards`].
-pub use compat::sherlock::CARDS;
-
-/// Install the canonical JS-backed cards into the native registry.
+/// Install the canonical clue card into the native registry.
 pub fn install_cards() -> Result<(), script::registry::CardInstallError> {
-    script::registry::install_cards(&CARDS)
+    script::registry::install_cards(&script::clue::sherlock::CARDS)
 }

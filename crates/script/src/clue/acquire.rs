@@ -1,4 +1,8 @@
+//! The coordinate-trio acquire arm: the frozen `nextCoordTool` chain over the
+//! selected `trio_givers` rows.
+
 use super::*;
+use std::ops::ControlFlow;
 
 /// Whether the identified row needs the coordinate trio: a selected
 /// `trail_sextant=yes` param on the row itself.
@@ -49,10 +53,10 @@ pub(super) fn trio_givers(selected: &SelectedGameData) -> Option<TrioGivers<'_>>
 /// exactly as they did before this arm existed.
 pub(super) fn trio_plan<'a>(
     selected: Option<&'a SelectedGameData>,
-    input: &Value,
+    pages: &dyn Pages,
 ) -> Option<(TrioGivers<'a>, Tool)> {
     let selected = selected?;
-    Some((trio_givers(selected)?, first_missing_tool(selected, input)?))
+    Some((trio_givers(selected)?, first_missing_tool(selected, pages)?))
 }
 
 /// The first tool of the frozen order this call's posted pack does not hold: a
@@ -61,16 +65,16 @@ pub(super) fn trio_plan<'a>(
 /// only a posted positive count holds. `None` is the posted `hasAllTrio`, the
 /// intercept's own completion.
 ///
-/// The page is the already-marshalled `inv` sequence the collect arm reads out
-/// of the same posted `snapshot.inv`, read at call time. A page that did not
-/// post it holds nothing, so the tool reads as missing and the arm walks rather
-/// than Digging without it. The display names are corroboration and never a
-/// second identity: the join is the id.
-pub(super) fn first_missing_tool(selected: &SelectedGameData, input: &Value) -> Option<Tool> {
+/// The page is the pack page the collect arm reads out of the same posted
+/// snapshot, read at call time. A page that did not post it holds nothing, so
+/// the tool reads as missing and the arm walks rather than Digging without it.
+/// The display names are corroboration and never a second identity: the join is
+/// the id.
+pub(super) fn first_missing_tool(selected: &SelectedGameData, pages: &dyn Pages) -> Option<Tool> {
     let held = TRIO_ITEMS.map(|alias| {
         selected
             .item_by_alias(alias)
-            .is_some_and(|item| pack_holds(input, item.id))
+            .is_some_and(|item| pack_holds(pages, item.id))
     });
     Tool::first_missing(held)
 }
@@ -91,7 +95,6 @@ pub(super) fn trail_kit(scroll_id: Option<&Value>) -> Value {
     };
     serde_json::json!(items)
 }
-
 pub(super) fn next_coord_tool(held: Option<&Value>) -> Value {
     let held = [
         js_truthy(held.and_then(|value| value.get("sextant"))),
@@ -111,24 +114,22 @@ fn js_truthy(value: Option<&Value>) -> bool {
     }
 }
 
-/// Whether this call's posted pack page holds `id`: a posted row of the
-/// marshalled `inv` page whose own id is this one and whose count is positive.
-/// A row that posted no count, a zero count and a page that posted no such id
-/// all hold nothing, and the held order is never read — the trio is a set of
-/// three identities, not a position in the pack.
-pub(super) fn pack_holds(input: &Value, id: i32) -> bool {
-    input
-        .get("inv")
-        .and_then(Value::as_array)
-        .is_some_and(|rows| {
-            rows.iter().any(|row| {
-                row.get("id").and_then(i32_of) == Some(id)
-                    && row
-                        .get("count")
-                        .and_then(i32_of)
-                        .is_some_and(|count| count > 0)
-            })
-        })
+/// Whether this call's posted pack page holds `id`: a posted row of the pack
+/// page whose own id is this one and whose count is positive. A row that
+/// posted no count, a zero count and a page that posted no such id all hold
+/// nothing, and the held order is never read — the trio is a set of three
+/// identities, not a position in the pack.
+pub(super) fn pack_holds(pages: &dyn Pages, id: i32) -> bool {
+    let mut found = false;
+    pages.for_each_inv(&mut |row| {
+        found = row.id == Some(id) && row.count.is_some_and(|count| count > 0);
+        if found {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    found
 }
 
 /// One stop of a tool's chain: the published giver row this stop walks to, and
@@ -181,32 +182,38 @@ pub(super) fn last_stop(tool: Tool) -> usize {
 /// A row whose text matches but whose slot is not a posted integer is skipped
 /// rather than answered with an invented one, and a page that posted no such
 /// row answers nothing at all.
-pub(super) fn professor_option(input: &Value) -> Option<i32> {
-    input
-        .get("chat_options")
-        .and_then(Value::as_array)?
-        .iter()
-        .find_map(|row| {
-            let text = row.get("text").and_then(Value::as_str)?;
-            if !PROFESSOR_OPTIONS
-                .iter()
-                .any(|known| text.eq_ignore_ascii_case(known))
-            {
-                return None;
+pub(super) fn professor_option(pages: &dyn Pages) -> Option<i32> {
+    let mut found = None;
+    pages.for_each_chat_option(&mut |slot, text| {
+        if PROFESSOR_OPTIONS
+            .iter()
+            .any(|known| text.eq_ignore_ascii_case(known))
+        {
+            if let Some(slot) = slot {
+                found = Some(slot);
+                return ControlFlow::Break(());
             }
-            row.get("option").and_then(i32_of)
-        })
+        }
+        ControlFlow::Continue(())
+    });
+    found
 }
 
 /// Whether this call's page posted an option list with at least one row: what a
 /// chat this arm may not answer waits behind. An unmatched list is never a
 /// reason to send the last option, and an omitted list is not an empty one.
-pub(super) fn options_posted(input: &Value) -> bool {
-    input
-        .get("chat_options")
-        .and_then(Value::as_array)
-        .is_some_and(|rows| !rows.is_empty())
+pub(super) fn options_posted(pages: &dyn Pages) -> bool {
+    if !pages.has_chat_options() {
+        return false;
+    }
+    let mut any = false;
+    pages.for_each_chat_option(&mut |_, _| {
+        any = true;
+        ControlFlow::Break(())
+    });
+    any
 }
+
 impl ClueRuntime {
     /// `Steady` on an identified row that needs the coordinate tools while this
     /// call's posted pack is short of one or more of them: the acquire chain,
@@ -242,11 +249,16 @@ impl ClueRuntime {
     /// land, a full pack and a locked door all wait with the token live:
     /// nothing is fetched, banked, shopped, Dropped or abandoned here, and no
     /// completion kind is ever emitted from this arm.
-    pub(super) fn acquire(&mut self, givers: &TrioGivers<'_>, tool: Tool, input: &Value) -> Value {
+    pub(super) fn acquire(
+        &mut self,
+        givers: &TrioGivers<'_>,
+        tool: Tool,
+        pages: &dyn Pages,
+    ) -> Value {
         // This tool's own state: a call whose first missing tool is a later one
         // has watched the earlier tool's item land, so the stop index rebases to
         // that tool's first giver rather than carrying the old position over.
-        let ready = dialog_ready(input);
+        let ready = dialog_ready(pages);
         let mut state = match self.acquire {
             Some(state) if state.tool == tool => state,
             _ => Acquire {
@@ -275,29 +287,26 @@ impl ClueRuntime {
             z: spawn.z,
             level: spawn.plane,
         };
-        match arrival(tile, input) {
+        match arrival(tile, pages) {
             // No posted `here`: no arrival claim to make and no walk to measure.
             Arrival::Unknown => self.emit("wait"),
             Arrival::Walking => self.walk(tile, None),
             // Arrived behind an open chat: the answer, the continue, or nothing
             // this arm may send.
-            Arrival::Arrived if ready => self.chat(&stop, input),
-            Arrival::Arrived => match input.get("npcs").and_then(Value::as_array) {
-                Some(page) => match pick_at_spawn(
-                    &NpcIdentity::Giver(stop.row),
-                    page,
-                    tile,
-                    posted_here(input),
-                ) {
-                    Some(pick) => self.npc_verb(&pick),
-                    // Arrived with no posted row of this giver's identity on the
-                    // tile: stay there and wait, never chase a wanderer, never
-                    // Clear and never take a second target.
-                    None => self.emit("wait"),
-                },
+            Arrival::Arrived if ready => self.chat(&stop, pages),
+            Arrival::Arrived => match pages.has_npcs() {
+                true => {
+                    match pick_at_spawn(&NpcIdentity::Giver(stop.row), pages, tile, pages.here()) {
+                        Some(pick) => self.npc_verb(&pick),
+                        // Arrived with no posted row of this giver's identity on the
+                        // tile: stay there and wait, never chase a wanderer, never
+                        // Clear and never take a second target.
+                        None => self.emit("wait"),
+                    }
+                }
                 // No posted npc page this call: no giver can be observed, so
                 // there is nothing to Talk-to.
-                None => self.emit("wait"),
+                false => self.emit("wait"),
             },
         }
     }
@@ -311,9 +320,9 @@ impl ClueRuntime {
     /// waits as well: the last option, a frozen fragment and another quest's
     /// choice are all nothing this arm may send, and an open chat with neither
     /// an option nor a continue is waited out rather than Talked-to again.
-    pub(super) fn chat(&self, stop: &Stop<'_>, input: &Value) -> Value {
+    pub(super) fn chat(&self, stop: &Stop<'_>, pages: &dyn Pages) -> Value {
         if stop.professor {
-            if let Some(option) = professor_option(input) {
+            if let Some(option) = professor_option(pages) {
                 return json!({
                     "kind": ANSWER,
                     "token": self.token,
@@ -321,10 +330,10 @@ impl ClueRuntime {
                 });
             }
         }
-        if options_posted(input) {
+        if options_posted(pages) {
             return self.emit("wait");
         }
-        if continue_posted(input) {
+        if continue_posted(pages) {
             return self.emit(CONTINUE);
         }
         self.emit("wait")

@@ -513,7 +513,7 @@ fn has_entrana_restricted_gear<'s>(
             .any(|(items, pack)| {
                 items.into_iter().flatten().any(|item| {
                     item.count > 0
-                        && crate::compat::entrana::restricted_item(Some(data), item.id, pack)
+                        && script::clue::entrana::restricted_item(Some(data), item.id, pack)
                 })
             })
     });
@@ -574,12 +574,12 @@ fn quest_journal<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::R
 }
 
 fn clue<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
-    dispatch(scope, &args, rv, crate::compat::clue::dispatch);
+    dispatch(scope, &args, rv, crate::compat::clue_host::dispatch);
 }
 
 /// The live clue's paint rows: the clue machine's own `paint` answer.
 fn clue_paint<'s>(scope: &mut v8::PinScope<'s, '_>, _: Args<'s>, rv: v8::ReturnValue) {
-    let rows = crate::compat::clue::dispatch(None, &serde_json::json!({ "op": "paint" }));
+    let rows = crate::compat::clue_host::dispatch(None, &serde_json::json!({ "op": "paint" }));
     reply(scope, rv, &rows);
 }
 

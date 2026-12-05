@@ -9,10 +9,10 @@
 //! against the 289 content (no wilderness dig differs).
 
 use super::{callback_v8 as cb, value_v8};
-use crate::compat::clue::trail_coord_tile;
 use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
 use api::game_data::SelectedGameData;
 use api::WorldTile;
+use script::clue::trail_coord_tile;
 use serde::Serialize;
 use std::collections::BTreeMap;
 

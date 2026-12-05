@@ -29,12 +29,13 @@ const LOBBY: Tile = Tile {
     z: 3274,
     level: 0,
 };
-/// Frozen `DUEL_CLUE_ID` and `DUEL_CLUE_TILE` (`duelTravel.ts:11-12`).
-pub(crate) const CLUE_ID: i32 = 3554;
+/// Frozen `DUEL_CLUE_ID` and `DUEL_CLUE_TILE` (`duelTravel.ts:11-12`): the
+/// clue machine's own constants, aliased here for the crossing families.
+pub(crate) use script::clue::DUEL_CLUE_ID as CLUE_ID;
 pub(crate) const CLUE_TILE: Tile = Tile {
-    x: 3374,
-    z: 3250,
-    level: 0,
+    x: script::clue::DUEL_CLUE_TILE.x,
+    z: script::clue::DUEL_CLUE_TILE.z,
+    level: script::clue::DUEL_CLUE_TILE.level,
 };
 const CHALLENGE_COOLDOWN: Duration = Duration::from_secs(5);
 const OFFER_TIMEOUT: Duration = Duration::from_secs(30);

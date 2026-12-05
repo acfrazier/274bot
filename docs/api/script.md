@@ -79,10 +79,11 @@ The descriptor also defines its native request kind and optional lifecycle hooks
 
 The built-in Core registry contains Gatherer, Grinch and Quester. Hosts install Sherlock
 with `script_js::install_cards()` before reading the
-registry. Sherlock is available only in builds with the JS runtime. Sherlock was meant
-to be native. In practice it became a port of the compatibility clue machine, so it needs
-the JS runtime build until the native clue rewrite replaces that machine. Sherlock itself
-never creates a V8 isolate. Reinstalling that canonical slice is idempotent. Duplicate card IDs
+registry. Sherlock is available only in builds with the JS runtime because only those
+builds link the `script-js` installer that registers the card. The card and its clue
+machine are native code in `script` (`script::clue`); the JS runtime keeps only the
+isolate adapters, and Sherlock itself never creates a V8 isolate. Reinstalling that
+canonical slice is idempotent. Duplicate card IDs
 reject the complete new slice. Each slot refreshes its cached slice on the first
 frame after a publication.
 
@@ -200,10 +201,10 @@ spend their finite allowance at most once per observed tick, not once per drain.
 `ActionError::Unavailable` is a per-request refusal (for example a disposal
 that requires a slot-exact Drop). Sherlock retains its existing clue
 queue/dispatch behavior through one crate-private borrowed host frame (no raw
-driver). Sherlock lives in `script-js` and is available only in builds with the JS
-runtime. Sherlock was meant to be native. In practice it became a port of the
-compatibility clue machine, so it needs the JS runtime build until the native clue
-rewrite replaces that machine. Sherlock itself never creates a V8 isolate.
+driver). The Sherlock card and its clue machine are native code in `script`
+(`script::clue`); only the installer, `script_js::install_cards()`, lives in
+`script-js`, so Sherlock is available only in builds with the JS runtime.
+Sherlock itself never creates a V8 isolate.
 
 Compat machines opt in to evidence-only snapshot passes individually. The bank
 open and select families, `Bank.close`, `withdrawLoad`, the single-transfer bank
@@ -1608,10 +1609,10 @@ unchanged.
   overwrites; different paths stay distinct even when stems match.
 - Compiled registry cards are also in Browse: Gatherer (Gathering), Quester
    (Quests), and, in builds with the JS runtime, Sherlock, grouped under **Treasure Trails**
-   and tagged **Compiled**. Sherlock is available only in builds with the JS runtime.
-   Sherlock was meant to be native. In practice it became a port of the compatibility
-   clue machine, so it needs the JS runtime build until the native clue rewrite replaces
-   that machine. Sherlock itself never creates a V8 isolate. Sherlock's schema version 1
+   and tagged **Compiled**. Sherlock is available only in builds with the JS runtime
+   because only those builds link the `script-js` installer; the card and its clue machine
+   are native code in `script` (`script::clue`). Sherlock itself never creates a V8
+   isolate. Sherlock's schema version 1
    carries the walk-permission opt-ins (`allow_teleports`, `allow_wilderness`,
    `allow_danger_zones`, `allow_prereq_dialogue`, `allow_quest_start`).
    These differ from unavailable metadata or an unsupported saved schema.

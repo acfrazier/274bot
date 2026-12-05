@@ -1,10 +1,13 @@
+//! The guarded-encounter and key-keeper arms: the two clue fights, handed to
+//! the shared combat driver through one delegation each.
+
 use super::*;
-use api::WorldTile;
-use script::combat::{
+use crate::combat::{
     AbortReason, Allowances, CombatEnd, CombatReport, CombatRequest, Fallback, IntruderPolicy,
     Pick, PrayerMode, PrepReadiness, Style, StyleKits, SwitchPolicy, Tactic, Target, Unprotected,
 };
-use script::native::ActionError;
+use crate::native::ActionError;
+use api::WorldTile;
 use std::sync::Arc;
 
 /// The selected key-keeper step an identified membership row owns: the
@@ -161,8 +164,8 @@ const REASON_PREP_COMBAT_ROOT_MISSING: u8 = 11;
 const REASON_PREP_COMBAT_ROOT_WRONG: u8 = 12;
 const REASON_PREP_STYLE_ECHO_MISSING: u8 = 13;
 
-/// Compact combat report for the `combat` page field. Built by the driver
-/// from `Poll::Ready`; the machine only reads the JSON.
+/// Compact combat report for one delegation. Built by the driver's host from
+/// `Poll::Ready`; the machine only reads the typed fields, never a JSON page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome {
     id: u32,
@@ -232,19 +235,6 @@ impl Outcome {
         }
     }
 
-    pub fn page(self) -> Value {
-        let mut page = json!({
-            "id": self.id,
-            "end": self.end_str(),
-            "engaged_type": self.engaged_type,
-            "ticks": self.ticks,
-        });
-        if let Some(reason) = self.reason_str() {
-            page["reason"] = json!(reason);
-        }
-        page
-    }
-
     fn end_str(self) -> &'static str {
         match self.end {
             OutcomeEnd::Killed => "killed",
@@ -306,22 +296,16 @@ fn abort_reason(reason: AbortReason) -> u8 {
     }
 }
 
-fn combat_report(input: &Value, id: u32) -> Option<&Value> {
-    let report = input.get("combat")?;
-    let got = report.get("id").and_then(Value::as_u64)?;
-    (got == u64::from(id)).then_some(report)
+/// The driver's own report for this token's live delegation, when this pass
+/// carried one.
+fn combat_report(combat: Option<&Outcome>, id: u32) -> Option<&Outcome> {
+    combat.filter(|report| report.id == id)
 }
 
-fn combat_end(report: &Value) -> &str {
-    report.get("end").and_then(Value::as_str).unwrap_or("")
-}
-
-fn aborted_combat(report: &Value) -> String {
-    let reason = report
-        .get("reason")
-        .and_then(Value::as_str)
-        .unwrap_or("failed");
-    format!("combat-{reason}")
+/// The `combat-…` abort reason a driver report carries, the same string the
+/// failed verb path always named.
+fn aborted_combat(report: &Outcome) -> String {
+    format!("combat-{}", report.reason_str().unwrap_or("failed"))
 }
 
 impl ClueRuntime {
@@ -388,27 +372,29 @@ impl ClueRuntime {
         row: &TrailMembershipRow,
         tile: Tile,
         input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
+        combat: Option<&Outcome>,
     ) -> Value {
         if let Some(abandon) = self.driver_gate(input) {
             return abandon;
         }
         if self.guardian.is_none() {
-            return self.spawn(tile, input);
+            return self.spawn(tile, pages);
         }
         if self.guardian.as_ref().is_some_and(|g| g.post_kill) {
-            return self.dig(tile, input);
+            return self.dig(tile, pages);
         }
-        self.fight(row, tile, input, selected)
+        self.fight(row, tile, pages, selected, combat)
     }
 
     /// The guarded row's first Dig: the landed walk-then-Dig of the sibling
     /// unguarded arm, and the verb that spawns the wizard.
-    pub(super) fn spawn(&mut self, tile: Tile, input: &Value) -> Value {
-        match arrival(tile, input) {
+    pub(super) fn spawn(&mut self, tile: Tile, pages: &dyn Pages) -> Value {
+        match arrival(tile, pages) {
             Arrival::Unknown => self.emit("wait"),
             Arrival::Walking => self.walk(tile, None),
-            Arrival::Arrived if !spade_posted(input) => self.emit(SUPPLIES_NEEDED),
+            Arrival::Arrived if !spade_posted(pages) => self.emit(SUPPLIES_NEEDED),
             Arrival::Arrived => {
                 self.guardian = Some(Guardian {
                     delegation: None,
@@ -422,34 +408,35 @@ impl ClueRuntime {
 
     /// Observe the spawn and hand the fight to the driver, or resume from a
     /// combat report. The machine never emits `npc` Attack or `if-button`.
-    pub(super) fn fight(
+    fn fight(
         &mut self,
         row: &TrailMembershipRow,
         tile: Tile,
-        input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
+        combat: Option<&Outcome>,
     ) -> Value {
         if let Some(id) = self.guardian.as_ref().and_then(|g| g.delegation) {
-            if let Some(report) = combat_report(input, id) {
-                return self.apply_guardian_report(report, tile, input, selected, row);
+            if let Some(report) = combat_report(combat, id) {
+                return self.apply_guardian_report(report, tile, pages, selected, row);
             }
             return self.emit("wait");
         }
-        self.observe_guardian(row, tile, input, selected)
+        self.observe_guardian(row, tile, pages, selected)
     }
 
     fn apply_guardian_report(
         &mut self,
-        report: &Value,
+        report: &Outcome,
         tile: Tile,
-        input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
         row: &TrailMembershipRow,
     ) -> Value {
-        match combat_end(report) {
+        match report.end_str() {
             "killed" => {
                 self.kill();
-                self.dig(tile, input)
+                self.dig(tile, pages)
             }
             "died" => self.dead(),
             "target_gone" | "no_target" => self.ended(GUARDIAN_LOST),
@@ -463,31 +450,30 @@ impl ClueRuntime {
                         guardian.lost_since = Some(self.clock.now());
                     }
                 }
-                self.observe_guardian(row, tile, input, selected)
+                self.observe_guardian(row, tile, pages, selected)
             }
             _ => self.emit("wait"),
         }
     }
-
     fn observe_guardian(
         &mut self,
         row: &TrailMembershipRow,
         tile: Tile,
-        input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
     ) -> Value {
         let Some(npc_type) = self.guardian_id(row, selected) else {
             return self.emit("wait");
         };
-        let Some(page) = input.get("npcs").and_then(Value::as_array) else {
+        if !pages.has_npcs() {
             return self.guardian_missing();
-        };
+        }
         if pick_npc(
             Some(npc_type),
             guardian_names(row),
-            page,
-            posted_i32(input, "self_slot"),
-            posted_here(input),
+            pages,
+            pages.self_slot(),
+            pages.here(),
         )
         .is_none()
         {
@@ -532,12 +518,14 @@ impl ClueRuntime {
         &mut self,
         row: &TrailMembershipRow,
         input: &Value,
+        pages: &dyn Pages,
         selected: Option<&SelectedGameData>,
+        combat: Option<&Outcome>,
     ) -> Value {
         let Some(key) = key_step(selected, row.id) else {
             return self.emit("wait");
         };
-        if holds(input, key.key_id) {
+        if holds(pages, key.key_id) {
             return self.emit("wait");
         }
         let Some(spawn) = key.spawn.as_ref() else {
@@ -555,8 +543,8 @@ impl ClueRuntime {
             level: spawn.plane,
         };
         if let Some(id) = self.keeper.as_ref().and_then(|keeper| keeper.delegation) {
-            if let Some(report) = combat_report(input, id) {
-                match combat_end(report) {
+            if let Some(report) = combat_report(combat, id) {
+                match report.end_str() {
                     "killed" => {
                         if let Some(keeper) = self.keeper.as_mut() {
                             keeper.delegation = None;
@@ -580,15 +568,15 @@ impl ClueRuntime {
             }
         }
         let after_kill = self.keeper.as_ref().is_some_and(|keeper| keeper.post_kill);
-        match arrival(tile, input) {
+        match arrival(tile, pages) {
             Arrival::Unknown => self.emit("wait"),
             Arrival::Walking => self.walk(tile, None),
-            Arrival::Arrived if after_kill => match pick_key(input, key.key_id, tile) {
+            Arrival::Arrived if after_kill => match pick_key(pages, key.key_id, tile) {
                 Some(drop) => {
-                    let Some(size) = posted_inv_size(input) else {
+                    let Some(size) = pages.inv_size() else {
                         return self.emit("wait");
                     };
-                    if occupied(input) >= i64::from(size) {
+                    if occupied(pages) >= i64::from(size) {
                         return self.emit("wait");
                     }
                     json!({
@@ -605,12 +593,10 @@ impl ClueRuntime {
                 None => self.emit("wait"),
             },
             Arrival::Arrived => {
-                match input
-                    .get("npcs")
-                    .and_then(Value::as_array)
-                    .and_then(|page| {
-                        pick_keeper(keeper_id, keeper_name, page, tile, posted_here(input))
-                    }) {
+                if !pages.has_npcs() {
+                    return self.emit("wait");
+                }
+                match pick_keeper(keeper_id, keeper_name, pages, tile, pages.here()) {
                     Some(_) => {
                         let id = self.alloc_delegation();
                         self.keeper = Some(Keeper {

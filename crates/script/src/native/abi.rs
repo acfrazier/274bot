@@ -1076,7 +1076,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Ignored,
         CLUE_PATH_NOT_APPROVED,
-        "$JS/compat/clue/family.rs:26-33; $TS/api/ai/clues/SolveClue.ts:126-130,345-346",
+        "$JS/compat/clue.rs:53-60; $TS/api/ai/clues/SolveClue.ts:126-130,345-346",
     ),
     // Clue's ordinary callbacks use Step::Call and are a separate Q5 row-14 discrepancy.
     hook(
@@ -1086,7 +1086,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Awaited,
         HookValue::Used,
         CLUE_PATH_NOT_APPROVED,
-        "$JS/compat/clue/family.rs:43-49,100-113; $TS/api/ai/clues/SolveClue.ts:211-213",
+        "$JS/compat/clue.rs:70-76,123-136; $TS/api/ai/clues/SolveClue.ts:211-213",
     ),
     hook(
         &["clue"],
@@ -1095,7 +1095,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Awaited,
         HookValue::Ignored,
         CLUE_PATH_NOT_APPROVED,
-        "$JS/compat/clue/family.rs:43-49,73-85,114-123; $TS/api/ai/clues/SolveClue.ts:232-233,343-346,433-434",
+        "$JS/compat/clue.rs:70-76,96-108,137-146; $TS/api/ai/clues/SolveClue.ts:232-233,343-346,433-434",
     ),
     hook(
         &["clue"],
@@ -1104,6 +1104,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Awaited,
         HookValue::Ignored,
         CLUE_PATH_NOT_APPROVED,
-        "$JS/compat/clue/family.rs:43-49,73-85,124-133; $TS/api/ai/clues/SolveClue.ts:278-280,343-345,433-434",
+        "$JS/compat/clue.rs:70-76,96-108,147-156; $TS/api/ai/clues/SolveClue.ts:278-280,343-345,433-434",
     ),
 ];

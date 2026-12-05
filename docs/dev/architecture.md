@@ -107,8 +107,8 @@ review requirements, not this checker.
 | `host` | Native slot/tick APIs, login FIFO, guardian | A dependant of nav, script, host-play, or UI |
 | `nav-planner` | Packed world, router, map data | Script isolate or operator UI |
 | `nav-executor` | Pollable `Traveller` follow run, walk and transport hops | Planner search, script isolate, or operator UI |
- | `script` | Native card machines (Quester, Gatherer, Combat), slot lifecycle and typed native facades over the packed world | A production dependant of `client`; a JS runtime owner |
- | `script-js` | JS runtime: V8 isolate, compat machines (including Sherlock and the clue machine), catalog and library, isolate wire schema and JS assets | A native card owner; a production dependant of `client` except through dev fixtures |
+ | `script` | Native card machines (Quester, Gatherer, Combat, Sherlock), slot lifecycle and typed native facades over the packed world | A production dependant of `client`; a JS runtime owner |
+ | `script-js` | JS runtime: V8 isolate, the compat machine host rows and the clue echo lens, catalog and library, isolate wire schema and JS assets | A native card owner; a production dependant of `client` except through dev fixtures |
  | `script-luau` | Luau script surface: sandboxed `mlua` Luau VM, per-slot run lifecycle, typed bindings, and `LuauSurfaceFactory` | A native card owner; a machine; a dependant of `script-js`, `host-play`, `frontend-core` or `client` |
 | `host-play` | Shared `Play` lifecycle over host/script/nav/vault; stages locally generated navigation payloads during product builds | A second panel or client renderer |
 | `frontend-core` | Operator lifecycle shared by panel and TUI: vault, fleet membership and logout latch, selected bot, Load/Log in/Log out/Remove, non-blocking removal, script Start/Stop settlement, operation results, the structured operator log; script coordination (catalog, per-profile assignment and parameters, Start all/Stop all, reload, Apply to all); fleet marks and the commands on marked bots (Assign, log in/out, group walk); the fleet/detail projections (phase, queue place, retained errors, newest operation) and the one process resource sampler both front ends render | A second `Play`, login queue, world or script runtime; a dependant of panel/tui or of window/terminal libraries; a per-row or per-bot sampler |
@@ -136,11 +136,11 @@ graph, derived from the manifests:
  
  The `scenario` integration tests do **not** Cargo-depend on `script-js`, `panel`, or `tui`. The suite
  launches product binaries as child processes. That is orchestration, not a
- claim that the scenario tests own those crates' production behavior. Sherlock is available
- only in builds with the JS runtime. Sherlock was meant to be native. In practice
- it became a port of the compatibility clue machine, so it needs the JS runtime
- build until the native clue rewrite replaces that machine. Sherlock itself never
- creates a V8 isolate.
+claim that the scenario tests own those crates' production behavior. Sherlock
+and its clue machine live in `script` (`script::clue`); the JS runtime keeps
+only the isolate adapters — the machine-family row and the echo lens — and the
+embedder installs the card through `script_js::install_cards()`. The card
+itself never creates a V8 isolate.
 
 ### Truthful exceptions
 
@@ -879,9 +879,10 @@ the curated JS entry points, not aliases for Core types.
 | `ent.rs` | Ent lookup over caller rows | no scene scan |
 | `bank/request.rs`, `bank/compat.rs`, `bank_select.rs`, `bank_withdraw.rs` | typed bank arguments, local calculations, catalog materialization and thieving bank sequencing | bank actions use the native seat; no isolate-owned bank transfer, access or selection loop |
 | `bank_hints.rs` | persisted last-seen bank hint | one row per account and content scope in the state database; planning before any bank opens in a new process |
- | `clue.rs`, `compat/clue/isolate.rs` | native recovery declaration; JS-run clue session machine (JS runtime) | lives in `script-js`; isolate token, clock, identify, verbs stay private to that crate. Sherlock is available only in builds with the JS runtime. Sherlock was meant to be native. In practice it became a port of the compatibility clue machine, so it needs the JS runtime build until the native clue rewrite replaces that machine. Sherlock itself never creates a V8 isolate |
- | `compat/clue/scene.rs`, `compat/clue/puzzle.rs`, `compat/clue/entrana.rs`, `compat/clue/acquire.rs`, `compat/clue/shop.rs`, `compat/clue/talk.rs`, `compat/clue/combat.rs`, `compat/clue/verbs.rs`, `compat/clue/family.rs` | clue phase helpers (JS runtime) | live in `script-js`; one phase slice each |
- | `compat/sherlock.rs` | Sherlock card wiring (JS runtime) | lives in `script-js`; marshals the frame, maps verbs, no second solver. Sherlock is available only in builds with the JS runtime (see above) |
+ | `script/src/clue/mod.rs` | native clue recovery declaration and the clue session machine (fence F09) | lives in `script`; the token, clock, identify, phases and verbs are surface-neutral and read every page through the borrowed `clue::scene::Pages` lens. Sherlock never creates a V8 isolate |
+ | `script/src/clue/scene.rs`, `script/src/clue/puzzle.rs`, `script/src/clue/entrana.rs`, `script/src/clue/acquire.rs`, `script/src/clue/shop.rs`, `script/src/clue/talk.rs`, `script/src/clue/combat.rs`, `script/src/clue/verbs.rs` | clue phase helpers (fence F09) | live in `script`; one phase slice each over the borrowed page lens |
+ | `script/src/clue/sherlock.rs` | Sherlock card wiring | lives in `script`; lends the observed frame to the machine as its `Pages` lens, maps verbs, no second solver |
+ | `compat/clue.rs`, `compat/clue_host.rs` | clue rows on the machine host and the echo lens (JS runtime) | live in `script-js`; the Family row decodes start arguments, drives the 3554 crossing and maps the machine's verbs and callbacks onto steps, and `clue_host` lends the call's echo payload over the posted scene to the machine as its `script::clue::scene::Pages` lens; the policy lives in `script::clue` |
  | `compat/duel.rs` | clue Duel Arena protocol (JS runtime) | lives in `script-js`; partner matching, rules, timing, travel legs |
  | `compat/hunt.rs` | hunt rows on the machine host (JS runtime) | lives in `script-js`; the Family rows decode start arguments, map stepper effects onto steps and nest child hunts, teleports and bank opens; the policy lives in `script::hunt` |
  | `compat/hunt/wait.rs`, `compat/hunt/teleport_out.rs`, `compat/hunt/acquire.rs` | hunt family slices (JS runtime) | live in `script-js`; three distinct families over `script::hunt` |
@@ -1271,7 +1272,7 @@ snapshot Rust already holds.
 | Quester (`script/src/quester/`) | `Quester` | Runs built-in quest Paths for revision 289: the Path compiler turns one authored quest document into stage-gated steps, the runner executes them on host verbs (bank, shop, production, gather and combat adapters), and progress resolves from journal evidence. Paths are documented in [quest-paths.md](quest-paths.md). |
 | Grinch (`script/src/grinch.rs`) | `Grinch` | Collects selected visible base ground-item IDs inside a same-plane anchor square, deposits selected IDs only, then returns to the exact anchor. |
  | Combat (`script/src/combat/`) | shared machine, no card | One observed-state planner for melee, ranged and magic: prayers, sips and eating. Quester combat steps drive it through the typed Path adapter; Load scripts drive it through `api.combat` sessions (`slot/combat.rs`, `api_combat.rs`, `combat_session.rs`). |
- | Sherlock (`script-js/src/compat/sherlock.rs` on `script-js/src/compat/clue/`) | `Sherlock` | Runs clue trails on the one clue step machine, one phase slice each, on the slot's pump thread. Sherlock is available only in builds with the JS runtime. Sherlock was meant to be native. In practice it became a port of the compatibility clue machine, so it needs the JS runtime build until the native clue rewrite replaces that machine. Sherlock itself never creates a V8 isolate. |
+ | Sherlock (`script/src/clue/sherlock.rs` on `script/src/clue/`) | `Sherlock` | Runs clue trails on the one clue step machine, one phase slice each, on the slot's pump thread. The card and the machine both live in `script`: the card lends its observed frame to the machine as the borrowed `clue::scene::Pages` lens and maps the machine's verbs onto the slot's interact queue. The card never creates a V8 isolate. |
 
 ## Compatibility shim boundary
 
