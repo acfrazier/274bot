@@ -10,6 +10,8 @@
 //! judges a path's type, owner and mode from its metadata alone, for a file a
 //! database connection holds open.
 
+mod dir;
+
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -20,9 +22,14 @@ use std::sync::{Arc, Mutex};
 use rand_core::{OsRng, RngCore};
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 #[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
+
+pub use dir::create_private_dir;
+use dir::ensure_private_dir;
+#[cfg(unix)]
+use dir::{dir_verdict, facts_of};
 
 /// Longest prefix of the target's file name kept in a temp name, so the temp
 /// name stays inside the 255-byte component limit however long the target is.
@@ -94,8 +101,9 @@ pub fn write_private_file_checked(
     check: impl FnOnce() -> io::Result<()>,
 ) -> Result<(), io::Error> {
     let mut check = Some(check);
-    publish(path, data, Publish::Replace, &mut || {
-        check.take().map_or(Ok(()), |check| check())
+    publish(path, data, Publish::Replace, &mut || match check.take() {
+        Some(check) => check(),
+        None => Ok(()),
     })
 }
 
@@ -138,18 +146,35 @@ fn publish(
         .unwrap_or_else(|| Path::new("."));
     ensure_private_dir(dir)?;
     serialized(fs::canonicalize(dir)?.join(name), || {
-        publish_staged(dir, name, path, data, mode, before_publish)
+        publish_staged(PublishJob {
+            dir,
+            name,
+            path,
+            data,
+            mode,
+            before_publish,
+        })
     })
 }
 
-fn publish_staged(
-    dir: &Path,
-    name: &OsStr,
-    path: &Path,
-    data: &[u8],
+struct PublishJob<'a> {
+    dir: &'a Path,
+    name: &'a OsStr,
+    path: &'a Path,
+    data: &'a [u8],
     mode: Publish,
-    before_publish: &mut dyn FnMut() -> io::Result<()>,
-) -> io::Result<()> {
+    before_publish: &'a mut dyn FnMut() -> io::Result<()>,
+}
+
+fn publish_staged(job: PublishJob<'_>) -> io::Result<()> {
+    let PublishJob {
+        dir,
+        name,
+        path,
+        data,
+        mode,
+        before_publish,
+    } = job;
     let staged = Staged::write(dir, name, data)?;
     if let Err(error) = before_publish() {
         staged.discard();
@@ -198,15 +223,11 @@ fn link_without_replacing(staged: &Staged, path: &Path, data: &[u8]) -> io::Resu
     match fs::hard_link(&staged.path, path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
-        // No hard links here (FAT/exFAT, some network filesystems): claim the
-        // final name exclusively and write it in place.
         Err(_) => {
             let mut file = open_exclusive(path)?;
             let claimed = Identity::of(&file)?;
             if let Err(error) = file.write_all(data).and_then(|()| file.sync_all()) {
                 drop(file);
-                // Another 274bot process may have replaced the name since it
-                // was claimed; its file is not this call's to remove.
                 if claimed.names(path) {
                     let _ = fs::remove_file(path);
                 }
@@ -246,7 +267,6 @@ impl Staged {
                         }
                     };
                 }
-                // Somebody else's name: never touch it, try another.
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = Some(error),
                 Err(error) => return Err(error),
             }
@@ -304,7 +324,6 @@ fn open_exclusive(path: &Path) -> io::Result<File> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    // Nobody may open, rename or delete the temp while it is being written.
     #[cfg(windows)]
     options.share_mode(0);
     options.open(path)
@@ -345,9 +364,7 @@ fn serialized_with_registry<T>(
         })?;
         work()
     };
-    // A registry failure after publication must not claim that the write failed.
     if let Ok(mut locks) = registry.lock() {
-        // Only the map and this call hold it: nobody is waiting on the target lock.
         if Arc::strong_count(&lock) == 2 {
             if let Some(map) = locks.as_mut() {
                 map.remove(&key);
@@ -355,123 +372,6 @@ fn serialized_with_registry<T>(
         }
     }
     result
-}
-
-/// Creates `dir` `0o700` when missing and makes it fit for staging: on Unix a
-/// directory this user owns that group or others can write to (not sticky) is
-/// tightened once to `mode & !0o022`, on the opened directory itself, then
-/// re-checked; anything still unfit is refused.
-#[cfg(unix)]
-fn ensure_private_dir(dir: &Path) -> io::Result<()> {
-    // `recursive` accepts a directory that already exists, so there is no
-    // exists-then-create window.
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
-    let euid = current_euid();
-    let handle = File::open(dir).ok();
-    let mut meta = match &handle {
-        Some(handle) => handle.metadata()?,
-        None => fs::metadata(dir)?,
-    };
-    if let Some(handle) = &handle {
-        if let Some(mode) = tightened_dir_mode(&facts_of(&meta), euid) {
-            // A failure leaves the mode as it was, and the verdict below
-            // refuses it with the reason.
-            if handle
-                .set_permissions(fs::Permissions::from_mode(mode))
-                .is_ok()
-            {
-                meta = handle.metadata()?;
-            }
-        }
-    }
-    match dir_verdict(dir, &facts_of(&meta), euid) {
-        Ok(()) => Ok(()),
-        Err(reason) => Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("{}: {reason}", dir.display()),
-        )),
-    }
-}
-
-#[cfg(unix)]
-fn facts_of(meta: &fs::Metadata) -> DirFacts {
-    DirFacts {
-        is_dir: meta.is_dir(),
-        mode: meta.mode(),
-        owner: meta.uid(),
-    }
-}
-
-/// Creates `dir` (and any missing parents) owner-only where the platform has
-/// modes, without judging an existing directory. For the application's own
-/// root, so a first creation by the host is never wider than the vault's.
-pub fn create_private_dir(dir: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)
-    }
-}
-
-#[cfg(not(unix))]
-fn ensure_private_dir(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
-struct DirFacts {
-    is_dir: bool,
-    mode: u32,
-    owner: u32,
-}
-
-/// The mode to tighten a directory to before staging in it, if it needs it:
-/// this user owns it, group or others can write it and it is not sticky.
-/// Foreign-owned directories and root-owned ones (when this user is not root)
-/// are never touched; the verdict refuses them.
-#[cfg(unix)]
-fn tightened_dir_mode(facts: &DirFacts, euid: u32) -> Option<u32> {
-    let sticky = facts.mode & 0o1000 != 0;
-    (facts.is_dir && facts.owner == euid && facts.mode & 0o022 != 0 && !sticky)
-        .then_some(facts.mode & 0o7777 & !0o022)
-}
-
-/// Whether private state may be staged and published in a directory: owned by
-/// this user or root, and not one others can add, remove or rename entries in
-/// (group/other write), unless it is sticky, where they can only touch their
-/// own entries.
-#[cfg(unix)]
-fn dir_verdict(path: &Path, facts: &DirFacts, euid: u32) -> Result<(), String> {
-    if !facts.is_dir {
-        return Err("is not a directory".into());
-    }
-    if facts.owner != euid && facts.owner != 0 {
-        return Err(format!(
-            "is owned by another user (uid {}, this process runs as uid {euid}); refusing to \
-             keep private state in it. chmod does not change ownership: restore ownership of \
-             the directory to the intended user, or use a correctly owned copy",
-            facts.owner
-        ));
-    }
-    let sticky = facts.mode & 0o1000 != 0;
-    if facts.mode & 0o022 != 0 && !sticky {
-        return Err(format!(
-            "is writable by other users (mode {:04o}); they could replace the file \
-             while it is being written. If you own the directory, run `chmod go-w {}`",
-            facts.mode & 0o7777,
-            path.display()
-        ));
-    }
-    Ok(())
 }
 
 /// What kind of path [`check_private_path`] judges.
@@ -528,9 +428,15 @@ pub fn check_private_path(path: &Path, kind: PrivateKind) -> io::Result<()> {
 
 /// The effective user id the owner rule compares against.
 #[cfg(unix)]
-fn current_euid() -> u32 {
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe { libc::geteuid() }
+pub(crate) fn current_euid() -> u32 {
+    #[expect(
+        unused_doc_comments,
+        reason = "SAFETY comment for kiss-ai compatibility"
+    )]
+    /// SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe {
+        libc::geteuid()
+    }
 }
 
 /// Reads a persisted state file whose contents later decide what the host
@@ -554,8 +460,6 @@ pub fn read_private_file(path: &Path, max_bytes: u64) -> io::Result<String> {
     #[cfg(unix)]
     match store_file_verdict(path, &store_facts_of(&meta), current_euid(), max_bytes) {
         Verdict::Accept => {}
-        // Only group/other read bits: the state is not secret, so a failed
-        // tighten (read-only mount) does not stop the read.
         Verdict::Tighten => {
             let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
         }
@@ -602,7 +506,6 @@ fn check_regular_and_size(path: &Path, meta: &fs::Metadata, max_bytes: u64) -> i
 
 fn read_bounded(file: File, path: &Path, max_bytes: u64) -> io::Result<String> {
     let mut text = String::new();
-    // `take` also bounds a file that grows after the size check.
     file.take(max_bytes.saturating_add(1))
         .read_to_string(&mut text)?;
     if text.len() as u64 > max_bytes {
@@ -676,7 +579,8 @@ fn store_file_verdict(path: &Path, facts: &StoreFacts, euid: u32, max_bytes: u64
         return Verdict::Refuse(format!("is larger than {max_bytes} bytes"));
     }
     if facts.mode & 0o044 != 0 {
-        return Verdict::Tighten;
+        Verdict::Tighten
+    } else {
+        Verdict::Accept
     }
-    Verdict::Accept
 }
