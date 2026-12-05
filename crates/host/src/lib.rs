@@ -938,8 +938,10 @@ impl Host {
         let can_scene = can_scene && !render.is_some_and(SlotRender::loading_paint);
         if let Some(head) = slot.head.as_mut() {
             head.reconcile_scene_eligibility(
-                can_scene,
-                input.is_some_and(SlotInput::render_focused),
+                render::SceneEligibility {
+                    can_scene,
+                    focused: input.is_some_and(SlotInput::render_focused),
+                },
                 paced_at,
             );
         }
@@ -1017,8 +1019,10 @@ impl Host {
             if let Some(head) = slot.head.as_mut() {
                 {
                     head.reconcile_scene_eligibility(
-                        can_scene,
-                        input.is_some_and(SlotInput::render_focused),
+                        render::SceneEligibility {
+                            can_scene,
+                            focused: input.is_some_and(SlotInput::render_focused),
+                        },
                         paced_at,
                     );
                     if ordinary_paint && can_scene {
