@@ -5,14 +5,13 @@
 //! re-excites terrain and actors it passes to echo brightness, and they fade
 //! behind it. The graticule, route and self blip are redrawn every frame.
 //!
-//! Geometry is a pure [`draw_radar`] over [`Beam`] so tests can paint a fixed
+//! Geometry is a pure [`draw_radar`] over a beam so tests can paint a fixed
 //! frame. Outline extraction is cached on [`OutlineCache`] and rebuilt only
 //! when the view key (centre, zoom, level, pane size, world grid) changes.
 
 use std::time::Instant;
 
 use api::snapshot::{LocalPlayerView, NpcView, PlayerView, WorldTile};
-use nav_planner::paint::collision_at;
 use nav_planner::router::{Leg, Route};
 use nav_planner::world::NavWorld;
 use ratatui::buffer::Buffer;
@@ -20,8 +19,13 @@ use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
 
 use crate::map::{DEFAULT_CENTRE, ZOOMS};
-use crate::vector::phosphor::{Beam, Phosphor};
+use crate::vector::phosphor::Phosphor;
 use crate::vector::widget::VectorWidget;
+
+mod draw;
+mod extract;
+
+pub use draw::draw_radar;
 
 /// Radar phosphor persistence (seconds): long, like a P7 PPI tube, so echoes
 /// linger for most of a sweep.
@@ -152,49 +156,12 @@ struct OutlineKey {
     rows: u16,
 }
 
-/// One unit edge on the tile-corner lattice.
-#[derive(Clone, Copy)]
-struct LatticeEdge {
-    x0: i32,
-    z0: i32,
-    x1: i32,
-    z1: i32,
-    wall: bool,
-}
-
-impl LatticeEdge {
-    fn new(mut x0: i32, mut z0: i32, mut x1: i32, mut z1: i32, wall: bool) -> Self {
-        if (x0, z0) > (x1, z1) {
-            std::mem::swap(&mut x0, &mut x1);
-            std::mem::swap(&mut z0, &mut z1);
-        }
-        Self {
-            x0,
-            z0,
-            x1,
-            z1,
-            wall,
-        }
-    }
-}
-
-/// Reusable rebuild scratch. Capacity is retained across cache misses.
-#[derive(Default)]
-struct OutlineScratch {
-    unit: Vec<LatticeEdge>,
-    labels: Vec<u32>,
-    sizes: Vec<u32>,
-    queue: Vec<usize>,
-    verts: Vec<(i32, i32)>,
-    ends: Vec<(u32, u32)>,
-    inc: Vec<(u32, u32)>,
-    deg: Vec<u32>,
-    off: Vec<u32>,
-    used: Vec<bool>,
-    chain: Vec<(f32, f32)>,
-    path: Vec<(f32, f32)>,
-    keep: Vec<bool>,
-    stack: Vec<(usize, usize)>,
+/// View parameters for one outline rebuild.
+struct ExtractView {
+    centre: WorldTile,
+    zoom: usize,
+    cols: u16,
+    rows: u16,
 }
 
 /// Cached simplified outline contours for the current view.
@@ -202,7 +169,7 @@ struct OutlineScratch {
 pub struct OutlineCache {
     key: Option<OutlineKey>,
     segments: Vec<WorldSeg>,
-    scratch: OutlineScratch,
+    scratch: extract::OutlineScratch,
 }
 
 impl OutlineCache {
@@ -238,14 +205,14 @@ impl OutlineCache {
         if self.key.as_ref() == Some(&key) {
             return false;
         }
-        self.scratch.rebuild(
-            &world.collision,
+        let view = ExtractView {
             centre,
-            key.zoom as usize,
+            zoom: key.zoom as usize,
             cols,
             rows,
-            &mut self.segments,
-        );
+        };
+        self.scratch
+            .rebuild(&world.collision, &view, &mut self.segments);
         self.key = Some(key);
         true
     }
@@ -277,6 +244,12 @@ pub struct RadarView<'a> {
     pub centre: WorldTile,
     pub zoom: usize,
     pub selection: Option<WorldTile>,
+}
+
+fn radar_phosphor() -> Phosphor {
+    let mut p = Phosphor::new();
+    p.tau = RADAR_TAU;
+    p
 }
 
 impl RadarState {
@@ -345,27 +318,9 @@ impl RadarState {
             fill_remaining_route(&mut self.route, route, view.here);
         }
         let now = Instant::now();
-        let dt = match self.last_draw.replace(now) {
-            Some(prev) => now.saturating_duration_since(prev).as_secs_f32(),
-            None => 0.0,
-        };
-        let t0 = *self.epoch.get_or_insert(now);
-        let turn = (now.saturating_duration_since(t0).as_secs_f32() / SWEEP_PERIOD_SECS).fract();
-        let to = turn * TAU;
-        let from = self.sweep_to.replace(to).unwrap_or(to);
-        let sweep = SweepArc {
-            from,
-            span: if dt >= SWEEP_PERIOD_SECS {
-                TAU
-            } else {
-                (to - from).rem_euclid(TAU)
-            },
-        };
-        let phosphor = self.phosphor.get_or_insert_with(|| {
-            let mut p = Phosphor::new();
-            p.tau = RADAR_TAU;
-            p
-        });
+        let dt = self.frame_dt(now);
+        let sweep = self.sweep(now, dt);
+        let phosphor = self.phosphor.get_or_insert_with(radar_phosphor);
         phosphor.resize(area.width, area.height);
         phosphor.decay(dt);
         draw_radar(
@@ -384,6 +339,26 @@ impl RadarState {
         );
         phosphor.refresh_bloom();
         VectorWidget::new(phosphor).render(area, buf);
+    }
+
+    fn frame_dt(&mut self, now: Instant) -> f32 {
+        match self.last_draw.replace(now) {
+            Some(prev) => now.saturating_duration_since(prev).as_secs_f32(),
+            None => 0.0,
+        }
+    }
+
+    fn sweep(&mut self, now: Instant, dt: f32) -> SweepArc {
+        let t0 = *self.epoch.get_or_insert(now);
+        let turn = (now.saturating_duration_since(t0).as_secs_f32() / SWEEP_PERIOD_SECS).fract();
+        let to = turn * TAU;
+        let from = self.sweep_to.replace(to).unwrap_or(to);
+        let span = if dt >= SWEEP_PERIOD_SECS {
+            TAU
+        } else {
+            (to - from).rem_euclid(TAU)
+        };
+        SweepArc { from, span }
     }
 }
 
@@ -411,46 +386,70 @@ pub fn tiles_to_ndc(cols: u16, rows: u16, zoom: usize) -> f32 {
 /// Remaining route tiles into `out` (`clear` + `push`, capacity retained).
 pub fn fill_remaining_route(out: &mut Vec<WorldTile>, route: &Route, here: Option<WorldTile>) {
     out.clear();
-    let mut leg = 0;
-    if let Some(here) = here {
-        while leg < route.legs.len() {
-            let done = match &route.legs[leg] {
-                Leg::Walk { tiles } => tiles.last().is_some_and(|last| *last == here),
-                Leg::Transport { edge } => edge.to == here,
-                Leg::Operate { .. } => false,
-            };
-            if !done {
-                break;
-            }
-            leg += 1;
-        }
+    let start = first_open_leg(route, here);
+    for (i, leg) in route.legs.iter().enumerate().skip(start) {
+        push_leg_tiles(out, i, start, leg, here);
     }
-    for (i, l) in route.legs.iter().enumerate().skip(leg) {
-        match l {
-            Leg::Walk { tiles } => {
-                let tiles: &[WorldTile] = if i == leg {
-                    if let Some(here) = here {
-                        if let Some(pos) = tiles.iter().position(|t| *t == here) {
-                            &tiles[pos..]
-                        } else {
-                            tiles
-                        }
-                    } else {
-                        tiles
-                    }
-                } else {
-                    tiles
-                };
-                for t in tiles {
-                    push_unique_tile(out, *t);
-                }
+}
+
+/// Index of the first leg that is not already complete at `here`.
+fn first_open_leg(route: &Route, here: Option<WorldTile>) -> usize {
+    let Some(here) = here else {
+        return 0;
+    };
+    let mut leg = 0;
+    while leg < route.legs.len() && leg_done(&route.legs[leg], here) {
+        leg += 1;
+    }
+    leg
+}
+
+fn leg_done(leg: &Leg, here: WorldTile) -> bool {
+    match leg {
+        Leg::Walk { tiles } => tiles.last().is_some_and(|last| *last == here),
+        Leg::Transport { edge } => edge.to == here,
+        Leg::Operate { .. } => false,
+    }
+}
+
+fn push_leg_tiles(
+    out: &mut Vec<WorldTile>,
+    i: usize,
+    start: usize,
+    leg: &Leg,
+    here: Option<WorldTile>,
+) {
+    match leg {
+        Leg::Walk { tiles } => {
+            for t in walk_tiles(tiles, i, start, here) {
+                push_unique_tile(out, *t);
             }
-            Leg::Transport { edge } => {
-                push_unique_tile(out, edge.at);
-                push_unique_tile(out, edge.to);
-            }
-            Leg::Operate { action } => push_unique_tile(out, action.stand),
         }
+        Leg::Transport { edge } => {
+            push_unique_tile(out, edge.at);
+            push_unique_tile(out, edge.to);
+        }
+        Leg::Operate { action } => push_unique_tile(out, action.stand),
+    }
+}
+
+/// The walk slice of leg `i` to emit: from `here` when that is the first open
+/// leg and `here` lies on it, else the whole leg.
+fn walk_tiles(
+    tiles: &[WorldTile],
+    i: usize,
+    start: usize,
+    here: Option<WorldTile>,
+) -> &[WorldTile] {
+    if i != start {
+        return tiles;
+    }
+    let Some(here) = here else {
+        return tiles;
+    };
+    match tiles.iter().position(|t| *t == here) {
+        Some(pos) => &tiles[pos..],
+        None => tiles,
     }
 }
 
@@ -459,573 +458,4 @@ fn push_unique_tile(out: &mut Vec<WorldTile>, t: WorldTile) {
         return;
     }
     out.push(t);
-}
-
-fn world_to_ndc(wx: f32, wz: f32, centre: WorldTile, tiles_to_ndc: f32) -> (f32, f32) {
-    let cx = centre.x as f32 + 0.5;
-    let cz = centre.z as f32 + 0.5;
-    ((wx - cx) / tiles_to_ndc, (wz - cz) / tiles_to_ndc)
-}
-
-/// RS yaw 0 = south (−z), 512 = west (−x), 1024 = north (+z), 1536 = east (+x).
-fn yaw_dir(yaw: i32) -> (f32, f32) {
-    let a = (yaw as f32) * (std::f32::consts::TAU / YAW_FULL);
-    (-a.sin(), -a.cos())
-}
-
-/// How the scope shows a point this frame.
-enum Echo {
-    /// Past the rim: out of radar range, map context only.
-    Beyond,
-    /// In range, not under the sweep this frame.
-    Dark,
-    /// In range and the sweep crossed it this frame.
-    Lit,
-}
-
-fn echo(sweep: SweepArc, origin: (f32, f32), x: f32, y: f32) -> Echo {
-    let (dx, dy) = (x - origin.0, y - origin.1);
-    let r = dx.hypot(dy);
-    if r > RING_RADII_NDC[RING_RADII_NDC.len() - 1] {
-        Echo::Beyond
-    } else if r < 1.0e-4 || sweep.covers(dy.atan2(dx)) {
-        Echo::Lit
-    } else {
-        Echo::Dark
-    }
-}
-
-/// One radar frame: faint terrain, sweep echoes, route, graticule, rim and
-/// self. The sweep turns about the focused bot, or the view centre when no
-/// bot is in game.
-pub fn draw_radar(input: &RadarInput<'_>, sweep: SweepArc, beam: &mut impl Beam) {
-    let scale = input.tiles_to_ndc;
-    if !scale.is_finite() || scale <= 0.0 {
-        return;
-    }
-    let to_ndc = |wx: f32, wz: f32| world_to_ndc(wx, wz, input.centre, scale);
-    // Terrain and non-local actors belong to the viewed plane. The real
-    // bot tile only supplies route progress and the self marker, and only
-    // while that tile is actually on the viewed plane.
-    let plane = input.centre.level;
-    let on_plane_here = input.here.filter(|h| h.level == plane);
-    let origin = on_plane_here.map_or((0.0, 0.0), |h| to_ndc(h.x as f32 + 0.5, h.z as f32 + 0.5));
-
-    for s in input.outlines {
-        let (x0, y0) = to_ndc(s.x0, s.z0);
-        let (x1, y1) = to_ndc(s.x1, s.z1);
-        let brightness = match echo(sweep, origin, (x0 + x1) * 0.5, (y0 + y1) * 0.5) {
-            Echo::Beyond => TERRAIN_BEYOND,
-            Echo::Dark => TERRAIN_BASE,
-            Echo::Lit => TERRAIN_ECHO,
-        };
-        beam.trace(x0, y0, x1, y1, brightness);
-    }
-
-    for w in input.route.windows(2) {
-        if w[0].level != plane || w[1].level != plane {
-            continue;
-        }
-        let (x0, y0) = to_ndc(w[0].x as f32 + 0.5, w[0].z as f32 + 0.5);
-        let (x1, y1) = to_ndc(w[1].x as f32 + 0.5, w[1].z as f32 + 0.5);
-        beam.trace(x0, y0, x1, y1, ROUTE_BRIGHTNESS);
-    }
-
-    if let Some(selected) = input.selection {
-        if selected.level == plane {
-            let (sx, sy) = to_ndc(selected.x as f32 + 0.5, selected.z as f32 + 0.5);
-            let c = SELECTION_CROSS_NDC;
-            beam.trace(sx - c, sy, sx + c, sy, SELECTION_ECHO);
-            beam.trace(sx, sy - c, sx, sy + c, SELECTION_ECHO);
-        }
-    }
-
-    for actor in input.actors {
-        if actor.level != plane {
-            continue;
-        }
-        let (ax, ay) = to_ndc(actor.x as f32 + 0.5, actor.z as f32 + 0.5);
-        if !matches!(echo(sweep, origin, ax, ay), Echo::Lit) {
-            continue;
-        }
-        match actor.kind {
-            RadarKind::Npc => beam.point(ax, ay, NPC_ECHO),
-            RadarKind::Player => {
-                let c = PLAYER_CROSS_NDC;
-                beam.trace(ax - c, ay, ax + c, ay, PLAYER_ECHO);
-                beam.trace(ax, ay - c, ax, ay + c, PLAYER_ECHO);
-            }
-        }
-    }
-
-    // Graticule, rim and self belong to the bot's own plane. Viewing another
-    // floor keeps its terrain and actors but hides the off-plane bot.
-    let Some(here) = on_plane_here else {
-        return;
-    };
-    let (ox, oy) = to_ndc(here.x as f32 + 0.5, here.z as f32 + 0.5);
-    for &radius in &RING_RADII_NDC {
-        trace_arc(beam, (ox, oy), radius, 0.0, TAU, RING_BRIGHTNESS);
-    }
-    let rim = RING_RADII_NDC[RING_RADII_NDC.len() - 1];
-    trace_arc(beam, (ox, oy), rim, sweep.from, sweep.span, RIM_BRIGHTNESS);
-
-    beam.point(ox, oy, SELF_BRIGHTNESS);
-    let (hx, hy) = yaw_dir(input.here_yaw);
-    beam.trace(
-        ox,
-        oy,
-        ox + hx * SELF_TICK_NDC,
-        oy + hy * SELF_TICK_NDC,
-        SELF_TICK_BRIGHTNESS,
-    );
-}
-
-/// Trace the arc `[from, from + span)` of a circle as chords no longer than
-/// a full circle's `RING_SEGMENTS`-gon edge.
-fn trace_arc(
-    beam: &mut impl Beam,
-    (cx, cy): (f32, f32),
-    radius: f32,
-    from: f32,
-    span: f32,
-    brightness: f32,
-) {
-    if !radius.is_finite() || radius <= 0.0 || span <= 0.0 {
-        return;
-    }
-    let span = span.min(TAU);
-    let steps = ((span / TAU * RING_SEGMENTS as f32).ceil() as usize).max(1);
-    let step = span / steps as f32;
-    let (s, c) = from.sin_cos();
-    let (mut px, mut py) = (cx + c * radius, cy + s * radius);
-    for i in 1..=steps {
-        let (s, c) = (from + step * i as f32).sin_cos();
-        let (x, y) = (cx + c * radius, cy + s * radius);
-        beam.trace(px, py, x, y, brightness);
-        (px, py) = (x, y);
-    }
-}
-
-/// Saturating view AABB in world tiles, clipped to the collision grid.
-fn extraction_aabb(
-    collision: &nav_planner::collision::WorldCollision,
-    centre: WorldTile,
-    zoom: usize,
-    cols: u16,
-    rows: u16,
-) -> Option<(i32, i32, i32, i32)> {
-    let step = ZOOMS[zoom.min(ZOOMS.len() - 1)] as i32;
-    let half_x = (i32::from(cols) * step) / 2 + 1;
-    let half_z = (i32::from(rows) * step) / 2 + 1;
-    let ox = collision.origin.x;
-    let oz = collision.origin.z;
-    // Saturating: pan accumulates freely, and the view may sit far off-grid.
-    let x_lo = centre.x.saturating_sub(half_x).max(ox);
-    let z_lo = centre.z.saturating_sub(half_z).max(oz);
-    let x_hi = centre
-        .x
-        .saturating_add(half_x)
-        .min(ox + collision.width as i32);
-    let z_hi = centre
-        .z
-        .saturating_add(half_z)
-        .min(oz + collision.height as i32);
-    if x_lo >= x_hi || z_lo >= z_hi {
-        None
-    } else {
-        Some((x_lo, z_lo, x_hi, z_hi))
-    }
-}
-
-fn shared_edge(x: i32, z: i32, dx: i32, dz: i32) -> ((i32, i32), (i32, i32)) {
-    match (dx, dz) {
-        (1, 0) => ((x + 1, z), (x + 1, z + 1)),
-        (-1, 0) => ((x, z), (x, z + 1)),
-        (0, 1) => ((x, z + 1), (x + 1, z + 1)),
-        (0, -1) => ((x, z), (x + 1, z)),
-        _ => ((x, z), (x, z)),
-    }
-}
-
-fn pad_index(x: i32, z: i32, px0: i32, pz0: i32, pw: usize, ph: usize) -> Option<usize> {
-    let lx = x - px0;
-    let lz = z - pz0;
-    if lx < 0 || lz < 0 {
-        return None;
-    }
-    let (lx, lz) = (lx as usize, lz as usize);
-    if lx >= pw || lz >= ph {
-        None
-    } else {
-        Some(lz * pw + lx)
-    }
-}
-
-fn perp_dist(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
-    let vx = bx - ax;
-    let vz = bz - az;
-    let len = vx.hypot(vz);
-    if len < 1.0e-6 {
-        return (px - ax).hypot(pz - az);
-    }
-    (vx * (pz - az) - vz * (px - ax)).abs() / len
-}
-
-fn diameter(pts: &[(f32, f32)]) -> (usize, usize) {
-    let mut best = -1.0f32;
-    let mut ab = (0, 0);
-    for i in 0..pts.len() {
-        for j in i + 1..pts.len() {
-            let d = (pts[j].0 - pts[i].0).hypot(pts[j].1 - pts[i].1);
-            if d > best {
-                best = d;
-                ab = (i, j);
-            }
-        }
-    }
-    ab
-}
-
-fn fill_arc(ring: &[(f32, f32)], from: usize, to: usize, path: &mut Vec<(f32, f32)>) {
-    path.clear();
-    let n = ring.len();
-    if n == 0 {
-        return;
-    }
-    let mut i = from;
-    loop {
-        path.push(ring[i]);
-        if i == to {
-            break;
-        }
-        i += 1;
-        if i == n {
-            i = 0;
-        }
-        if path.len() > n {
-            break;
-        }
-    }
-}
-
-fn rdp_emit(
-    pts: &[(f32, f32)],
-    keep: &mut Vec<bool>,
-    stack: &mut Vec<(usize, usize)>,
-    out: &mut Vec<WorldSeg>,
-) {
-    if pts.len() < 2 {
-        return;
-    }
-    keep.clear();
-    keep.resize(pts.len(), false);
-    keep[0] = true;
-    keep[pts.len() - 1] = true;
-    stack.clear();
-    stack.push((0, pts.len() - 1));
-    while let Some((lo, hi)) = stack.pop() {
-        if hi <= lo + 1 {
-            continue;
-        }
-        let (ax, az) = pts[lo];
-        let (bx, bz) = pts[hi];
-        let mut max_d = 0.0f32;
-        let mut max_i = lo;
-        for (i, &(px, pz)) in pts.iter().enumerate().take(hi).skip(lo + 1) {
-            let d = perp_dist(px, pz, ax, az, bx, bz);
-            if d > max_d {
-                max_d = d;
-                max_i = i;
-            }
-        }
-        if max_d > SIMPLIFY_TILES {
-            keep[max_i] = true;
-            stack.push((lo, max_i));
-            stack.push((max_i, hi));
-        }
-    }
-    let mut prev = 0;
-    for i in 1..pts.len() {
-        if keep[i] {
-            let (x0, z0) = pts[prev];
-            let (x1, z1) = pts[i];
-            if (x1 - x0).hypot(z1 - z0) > 1.0e-6 {
-                out.push(WorldSeg { x0, z0, x1, z1 });
-            }
-            prev = i;
-        }
-    }
-}
-
-fn simplify_chain(
-    chain: &[(f32, f32)],
-    closed: bool,
-    path: &mut Vec<(f32, f32)>,
-    keep: &mut Vec<bool>,
-    stack: &mut Vec<(usize, usize)>,
-    out: &mut Vec<WorldSeg>,
-) {
-    if chain.len() < 2 {
-        return;
-    }
-    if closed && chain.len() >= 4 {
-        let ring = &chain[..chain.len() - 1];
-        if ring.len() < 3 {
-            rdp_emit(chain, keep, stack, out);
-            return;
-        }
-        let (a, b) = diameter(ring);
-        fill_arc(ring, a, b, path);
-        rdp_emit(path, keep, stack, out);
-        fill_arc(ring, b, a, path);
-        rdp_emit(path, keep, stack, out);
-    } else {
-        rdp_emit(chain, keep, stack, out);
-    }
-}
-
-impl OutlineScratch {
-    fn rebuild(
-        &mut self,
-        collision: &nav_planner::collision::WorldCollision,
-        centre: WorldTile,
-        zoom: usize,
-        cols: u16,
-        rows: u16,
-        out: &mut Vec<WorldSeg>,
-    ) {
-        out.clear();
-        self.extract_unit(collision, centre, zoom, cols, rows);
-        self.chain_and_simplify(out);
-    }
-
-    fn large_blocked(&self, x: i32, z: i32, px0: i32, pz0: i32, pw: usize, ph: usize) -> bool {
-        let Some(i) = pad_index(x, z, px0, pz0, pw, ph) else {
-            return false;
-        };
-        let id = self.labels[i];
-        id != 0 && id != u32::MAX && self.sizes[id as usize] >= MIN_BLOCKED_TILES
-    }
-
-    fn unused_edge(&self, v: usize) -> Option<usize> {
-        let a = self.off[v] as usize;
-        let b = self.off[v + 1] as usize;
-        self.inc[a..b]
-            .iter()
-            .map(|&(_, ei)| ei as usize)
-            .find(|&ei| !self.used[ei])
-    }
-
-    fn extract_unit(
-        &mut self,
-        collision: &nav_planner::collision::WorldCollision,
-        centre: WorldTile,
-        zoom: usize,
-        cols: u16,
-        rows: u16,
-    ) {
-        self.unit.clear();
-        let Some((x_lo, z_lo, x_hi, z_hi)) = extraction_aabb(collision, centre, zoom, cols, rows)
-        else {
-            return;
-        };
-        let ox = collision.origin.x;
-        let oz = collision.origin.z;
-        let px0 = x_lo.saturating_sub(1).max(ox);
-        let pz0 = z_lo.saturating_sub(1).max(oz);
-        let px1 = x_hi.saturating_add(1).min(ox + collision.width as i32);
-        let pz1 = z_hi.saturating_add(1).min(oz + collision.height as i32);
-        let pw = (px1 - px0) as usize;
-        let ph = (pz1 - pz0) as usize;
-        let level = centre.level;
-
-        self.labels.clear();
-        self.labels.resize(pw * ph, 0);
-        for z in pz0..pz1 {
-            for x in px0..px1 {
-                let t = WorldTile { x, z, level };
-                if collision_at(collision, t).blocked {
-                    if let Some(i) = pad_index(x, z, px0, pz0, pw, ph) {
-                        self.labels[i] = u32::MAX;
-                    }
-                }
-            }
-        }
-        self.sizes.clear();
-        self.sizes.push(0);
-        for start in 0..self.labels.len() {
-            if self.labels[start] != u32::MAX {
-                continue;
-            }
-            let id = self.sizes.len() as u32;
-            self.sizes.push(0);
-            self.queue.clear();
-            self.queue.push(start);
-            self.labels[start] = id;
-            while let Some(cur) = self.queue.pop() {
-                self.sizes[id as usize] += 1;
-                let cx = px0 + (cur % pw) as i32;
-                let cz = pz0 + (cur / pw) as i32;
-                for &(dx, dz) in &DIR4 {
-                    let Some(ni) = pad_index(cx + dx, cz + dz, px0, pz0, pw, ph) else {
-                        continue;
-                    };
-                    if self.labels[ni] == u32::MAX {
-                        self.labels[ni] = id;
-                        self.queue.push(ni);
-                    }
-                }
-            }
-        }
-
-        for z in z_lo..z_hi {
-            for x in x_lo..x_hi {
-                if self.large_blocked(x, z, px0, pz0, pw, ph) {
-                    for &(dx, dz) in &DIR4 {
-                        if !self.large_blocked(x + dx, z + dz, px0, pz0, pw, ph) {
-                            let ((ax, az), (bx, bz)) = shared_edge(x, z, dx, dz);
-                            self.unit.push(LatticeEdge::new(ax, az, bx, bz, false));
-                        }
-                    }
-                }
-                let t = WorldTile { x, z, level };
-                let faces = collision_at(collision, t);
-                if faces.n {
-                    self.unit
-                        .push(LatticeEdge::new(x, z + 1, x + 1, z + 1, true));
-                }
-                if faces.s {
-                    self.unit.push(LatticeEdge::new(x, z, x + 1, z, true));
-                }
-                if faces.e {
-                    self.unit
-                        .push(LatticeEdge::new(x + 1, z, x + 1, z + 1, true));
-                }
-                if faces.w {
-                    self.unit.push(LatticeEdge::new(x, z, x, z + 1, true));
-                }
-                if faces.ne || faces.sw {
-                    self.unit.push(LatticeEdge::new(x, z, x + 1, z + 1, true));
-                }
-                if faces.nw || faces.se {
-                    self.unit.push(LatticeEdge::new(x, z + 1, x + 1, z, true));
-                }
-            }
-        }
-
-        self.unit.sort_unstable_by_key(|e| (e.x0, e.z0, e.x1, e.z1));
-        self.unit.dedup_by(|a, b| {
-            let same = a.x0 == b.x0 && a.z0 == b.z0 && a.x1 == b.x1 && a.z1 == b.z1;
-            if same {
-                b.wall &= a.wall;
-            }
-            same
-        });
-    }
-
-    fn chain_and_simplify(&mut self, out: &mut Vec<WorldSeg>) {
-        if self.unit.is_empty() {
-            return;
-        }
-        self.verts.clear();
-        for e in &self.unit {
-            self.verts.push((e.x0, e.z0));
-            self.verts.push((e.x1, e.z1));
-        }
-        self.verts.sort_unstable();
-        self.verts.dedup();
-
-        self.ends.clear();
-        for e in &self.unit {
-            let a = self.verts.binary_search(&(e.x0, e.z0)).expect("interned") as u32;
-            let b = self.verts.binary_search(&(e.x1, e.z1)).expect("interned") as u32;
-            self.ends.push((a, b));
-        }
-
-        self.inc.clear();
-        for (ei, &(a, b)) in self.ends.iter().enumerate() {
-            self.inc.push((a, ei as u32));
-            self.inc.push((b, ei as u32));
-        }
-        self.inc.sort_unstable_by_key(|p| p.0);
-
-        self.deg.clear();
-        self.deg.resize(self.verts.len(), 0);
-        for &(v, _) in &self.inc {
-            self.deg[v as usize] += 1;
-        }
-
-        self.off.clear();
-        self.off.resize(self.verts.len() + 1, 0);
-        let mut i = 0;
-        for v in 0..self.verts.len() {
-            self.off[v] = i as u32;
-            while i < self.inc.len() && self.inc[i].0 as usize == v {
-                i += 1;
-            }
-        }
-        self.off[self.verts.len()] = self.inc.len() as u32;
-
-        self.used.clear();
-        self.used.resize(self.unit.len(), false);
-
-        for v in 0..self.verts.len() {
-            if self.deg[v] == 2 {
-                continue;
-            }
-            while let Some(ei) = self.unused_edge(v) {
-                self.walk_chain(v, ei, out);
-            }
-        }
-        for ei in 0..self.unit.len() {
-            if !self.used[ei] {
-                let (a, _) = self.ends[ei];
-                self.walk_chain(a as usize, ei, out);
-            }
-        }
-    }
-
-    fn walk_chain(&mut self, start: usize, mut ei: usize, out: &mut Vec<WorldSeg>) {
-        self.chain.clear();
-        let mut wall_only = true;
-        let mut n_edges = 0usize;
-        let mut cur = start;
-        self.chain
-            .push((self.verts[start].0 as f32, self.verts[start].1 as f32));
-        loop {
-            self.used[ei] = true;
-            n_edges += 1;
-            wall_only &= self.unit[ei].wall;
-            let (a, b) = self.ends[ei];
-            let next = if a == cur as u32 { b } else { a } as usize;
-            self.chain
-                .push((self.verts[next].0 as f32, self.verts[next].1 as f32));
-            cur = next;
-            if cur == start {
-                break;
-            }
-            if self.deg[cur] != 2 {
-                break;
-            }
-            match self.unused_edge(cur) {
-                Some(next_ei) => ei = next_ei,
-                None => break,
-            }
-        }
-        if wall_only && n_edges < MIN_WALL_TILES {
-            return;
-        }
-        let closed = self.chain.len() >= 4 && self.chain.first() == self.chain.last();
-        let chain = std::mem::take(&mut self.chain);
-        simplify_chain(
-            &chain,
-            closed,
-            &mut self.path,
-            &mut self.keep,
-            &mut self.stack,
-            out,
-        );
-        self.chain = chain;
-    }
 }
