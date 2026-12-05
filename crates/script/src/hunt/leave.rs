@@ -5,13 +5,11 @@
 //! frozen `leaveLair` status and log lines. Own map and token counter. Call
 //! `hunt_fight::in_area_body` only.
 
-use crate::compat::hunt::{hook, strict_true, Host, Kind as HuntKind};
-use crate::compat::hunt_fight::{Area, SiteBox, Tile};
-use crate::machine::Ended;
-use crate::scene::observed::{self, ItemRow, Scene, SceneRow};
-use crate::scene::task_clock::InstantTaskClock;
+use super::{hook, strict_true, Ended, Host, InstantTaskClock, Kind as HuntKind};
+use crate::escape_runes::EscapeRunesFact;
+use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::scene::{self, Scene};
 use api::game_data::SelectedGameData;
-use script::escape_runes::EscapeRunesFact;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -62,11 +60,11 @@ impl LeaveObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
     /// every other page keeps its last posted value.
-    fn from_scene(scene: &Scene) -> Self {
+    fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
         Self {
-            here: scene.since_logout().here().map(Tile::from),
+            here: scene.since_logout().here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
@@ -104,48 +102,6 @@ impl LeaveObservation {
         }
     }
 
-    /// Write this observation into the isolate scene as posts, replacing it.
-    fn post(self) {
-        observed::replace(self.tick, self.ingame, |post| {
-            if let Some(here) = self.here {
-                post.here(here.into());
-            }
-            post.hold(self.hold)
-                .ours(self.ours)
-                .locs(
-                    self.locs
-                        .into_iter()
-                        .map(|loc| SceneRow {
-                            id: loc.id,
-                            x: loc.x,
-                            z: loc.z,
-                            level: loc.level,
-                            distance: loc.distance,
-                            ..SceneRow::default()
-                        })
-                        .collect(),
-                )
-                .inv(
-                    self.inv
-                        .into_iter()
-                        .map(|row| ItemRow {
-                            id: row.id,
-                            count: row.count,
-                            name: Some(row.name.into()),
-                            ..ItemRow::default()
-                        })
-                        .collect(),
-                )
-                .stats(observed::Skills {
-                    magic: self.magic_base.map(|base| observed::Skill {
-                        base,
-                        ..observed::Skill::default()
-                    }),
-                    ..observed::Skills::default()
-                });
-        });
-    }
-
     fn empty() -> Self {
         Self {
             here: None,
@@ -175,7 +131,7 @@ struct Gate {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct LeaveProj {
+pub struct LeaveProj {
     leave_by_walk: Option<bool>,
     key: String,
     area: Area,
@@ -302,12 +258,7 @@ fn with_note(mut effect: Value, kind: &str, message: &str) -> Value {
 }
 
 fn observation() -> LeaveObservation {
-    observed::with(LeaveObservation::from_scene)
-}
-
-/// Test seam: replace the isolate scene with posts that read back as `obs`.
-pub fn set_observation(obs: LeaveObservation) {
-    obs.post();
+    scene::with_scene(LeaveObservation::from_scene)
 }
 
 fn distance_to(a: Tile, b: Tile) -> i32 {
@@ -489,7 +440,7 @@ fn unexpected(reply: Option<&Value>) -> bool {
 }
 
 fn walk_wait_settled(token: u64) -> bool {
-    crate::scene::walk_wait::dispatch(&json!({ "op": "settled", "token": token }))
+    scene::walk_wait(&json!({ "op": "settled", "token": token }))
         .as_bool()
         .unwrap_or(false)
 }
@@ -521,7 +472,7 @@ fn arrived(here: Option<Tile>, dest: Tile, radius: i32) -> bool {
 /// Frozen `escapeRunesFor(site.escapeTeleportId)`: an id the catalog does
 /// not name casts nothing.
 fn escape_of(data: Option<&SelectedGameData>, proj: &LeaveProj) -> EscapeRunesFact {
-    script::escape_runes::escape_runes_for_optional(data, &proj.escape_id).unwrap_or_else(|_| {
+    crate::escape_runes::escape_runes_for_optional(data, &proj.escape_id).unwrap_or_else(|_| {
         EscapeRunesFact {
             runes: Vec::new(),
             level: 0,
@@ -537,7 +488,7 @@ fn shortfall(esc: &EscapeRunesFact) -> Option<String> {
         .iter()
         .map(|rune| (rune.rune.clone(), rune.count))
         .collect();
-    crate::compat::hunt::escape_shortfall(esc.level, &runes)
+    crate::hunt::teleport_out::escape_shortfall(esc.level, &runes)
 }
 
 fn start(rt: &mut LeaveRuntime, proj: &LeaveProj, data: Option<&SelectedGameData>) -> Value {
@@ -995,7 +946,7 @@ pub fn leave_force_bound_reached(token: u64) -> bool {
 }
 
 /// `leaveLair`.
-pub(crate) struct Leave;
+pub struct Leave;
 
 impl HuntKind for Leave {
     const NAME: &'static str = "hunt-leave";
@@ -1041,12 +992,7 @@ impl HuntKind for Leave {
 
     fn next(token: u64, proj: &LeaveProj, reply: Option<&Value>) -> Value {
         with_leave(token, |rt| {
-            next_effect(
-                rt,
-                proj,
-                crate::scene::selected_data::selected_data().as_deref(),
-                reply,
-            )
+            next_effect(rt, proj, scene::selected_data().as_deref(), reply)
         })
         .unwrap_or_else(|| json!({ "kind": "aborted", "reason": "unknown token" }))
     }

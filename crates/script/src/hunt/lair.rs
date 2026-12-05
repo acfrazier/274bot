@@ -4,11 +4,9 @@
 //! fee proof, choose match, and `in_area_body` completion stay here. Own map
 //! and token counter. Call `hunt_fight::in_area_body` only.
 
-use crate::compat::hunt::{hook, number, strict_true, Host, Kind as HuntKind};
-use crate::compat::hunt_fight::{Area, SiteBox, Tile};
-use crate::machine::Ended;
-use crate::scene::observed::{self, EntityRow, ItemRow, Scene, SceneRow};
-use crate::scene::task_clock::InstantTaskClock;
+use super::{hook, number, strict_true, Ended, Host, InstantTaskClock, Kind as HuntKind};
+use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -87,12 +85,12 @@ impl EnterObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
     /// every other page keeps its last posted value.
-    fn from_scene(scene: &Scene) -> Self {
+    fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
         let session = scene.since_login();
         Self {
-            here: session.here().map(Tile::from),
+            here: session.here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
@@ -105,12 +103,12 @@ impl EnterObservation {
                         .iter()
                         .map(|line| EnterChatLine {
                             seq: line.seq,
-                            text: line.text.to_string(),
+                            text: line.text.clone(),
                         })
                         .collect()
                 })
                 .unwrap_or_default(),
-            chat_options: latest.chat_options().cloned().unwrap_or_default(),
+            chat_options: latest.chat_options().unwrap_or_default(),
             main_modal_id: latest.main_modal_id().unwrap_or(empty.main_modal_id),
             npcs: latest
                 .npcs()
@@ -118,10 +116,10 @@ impl EnterObservation {
                     rows.iter()
                         .map(|n| EnterNpc {
                             index: n.index,
-                            name: n.name_or_empty().to_string(),
-                            actions: observed::strings(&n.actions),
+                            name: n.name.clone(),
+                            actions: n.actions.clone(),
                             distance: n.distance,
-                            network: n.network_tile().map(Tile::from),
+                            network: n.network_tile(),
                         })
                         .collect()
                 })
@@ -155,71 +153,6 @@ impl EnterObservation {
                 .unwrap_or_default(),
             tick: scene.tick().unwrap_or(empty.tick),
         }
-    }
-
-    /// Write this observation into the isolate scene as posts, replacing it.
-    fn post(self) {
-        observed::replace(self.tick, self.ingame, |post| {
-            if let Some(here) = self.here {
-                post.here(here.into());
-            }
-            post.hold(self.hold)
-                .ours(self.ours)
-                .chat_continue(self.chat_continue)
-                .chat_open(self.chat_open)
-                .chat_lines(
-                    self.chat_lines
-                        .into_iter()
-                        .map(|line| observed::ChatLine {
-                            seq: line.seq,
-                            text: line.text.into(),
-                        })
-                        .collect(),
-                )
-                .chat_options(self.chat_options)
-                .main_modal_id(self.main_modal_id)
-                .npcs(
-                    self.npcs
-                        .into_iter()
-                        .map(|n| EntityRow {
-                            index: n.index,
-                            name: Some(n.name.into()),
-                            actions: observed::ops_of(&n.actions),
-                            distance: n.distance,
-                            level: n.network.map_or(0, |tile| tile.level),
-                            nx: n.network.map_or(0, |tile| tile.x),
-                            nz: n.network.map_or(0, |tile| tile.z),
-                            size: i32::from(n.network.is_some()),
-                            ..EntityRow::default()
-                        })
-                        .collect(),
-                )
-                .locs(
-                    self.locs
-                        .into_iter()
-                        .map(|loc| SceneRow {
-                            id: loc.id,
-                            x: loc.x,
-                            z: loc.z,
-                            level: loc.level,
-                            distance: loc.distance,
-                            ..SceneRow::default()
-                        })
-                        .collect(),
-                )
-                .inv(
-                    self.inv
-                        .into_iter()
-                        .map(|row| ItemRow {
-                            id: row.id,
-                            count: row.count,
-                            slot: (row.slot != -1).then_some(row.slot),
-                            name: Some(row.name.into()),
-                            ..ItemRow::default()
-                        })
-                        .collect(),
-                );
-        });
     }
 
     fn empty() -> Self {
@@ -269,7 +202,7 @@ struct Gate {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct EnterProj {
+pub struct EnterProj {
     parked: bool,
     shield_ready: bool,
     hp_fraction: f64,
@@ -387,12 +320,7 @@ impl EnterRuntime {
 }
 
 fn observation() -> EnterObservation {
-    observed::with(EnterObservation::from_scene)
-}
-
-/// Test seam: replace the isolate scene with posts that read back as `obs`.
-pub fn set_observation(obs: EnterObservation) {
-    obs.post();
+    scene::with_scene(EnterObservation::from_scene)
 }
 
 fn distance_to(a: Tile, b: Tile) -> i32 {
@@ -696,7 +624,7 @@ fn unexpected(reply: Option<&Value>) -> bool {
 }
 
 fn walk_wait_settled(token: u64) -> bool {
-    crate::scene::walk_wait::dispatch(&json!({ "op": "settled", "token": token }))
+    scene::walk_wait(&json!({ "op": "settled", "token": token }))
         .as_bool()
         .unwrap_or(false)
 }
@@ -758,7 +686,7 @@ fn nearest_npc<'a>(obs: &'a EnterObservation, name: &str, action: &str) -> Optio
         })
         .filter_map(|n| {
             n.network
-                .map(|target| (n, observed::network_distance(here.into(), target.into())))
+                .map(|target| (n, scene::network_distance(here, target)))
         })
         .min_by_key(|(_, distance)| *distance)
         .map(|(npc, _)| npc)
@@ -1445,7 +1373,7 @@ pub fn enter_force_bound_reached(token: u64) -> bool {
 }
 
 /// `EnterLair` / `enterLair`.
-pub(crate) struct Enter;
+pub struct Enter;
 
 impl HuntKind for Enter {
     const NAME: &'static str = "hunt-enter";

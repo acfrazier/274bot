@@ -8,9 +8,8 @@
 //!   `keyState`, `feePrepaid`). Bounded calculations over the caller's
 //!   arguments and the isolate scene; nothing here sends an action.
 
-use crate::compat::hunt_fight::Tile;
-use crate::scene::observed;
-use script::combat::policy;
+use crate::combat::policy;
+use crate::hunt::scene::{self};
 use serde_json::{json, Value};
 
 fn tile(x: i32, z: i32) -> Value {
@@ -231,7 +230,7 @@ fn num(v: Option<&Value>) -> f64 {
 }
 
 fn flag(v: Option<&Value>) -> bool {
-    crate::compat::hunt::truthy(v.unwrap_or(&Value::Null))
+    crate::hunt::truthy(v.unwrap_or(&Value::Null))
 }
 
 fn field<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {
@@ -293,7 +292,7 @@ fn attack_range(style: &str) -> Value {
 /// `CLUE_DB[id] !== undefined || CASKET_IDS[id] !== undefined`: the
 /// selected trail facts are this revision's clue scrolls and caskets.
 fn is_clue_obj(id: i32) -> bool {
-    crate::scene::selected_data::selected_data()
+    scene::selected_data()
         .and_then(|data| {
             data.trails().map(|facts| {
                 facts.rows.iter().any(|row| row.id == id)
@@ -304,10 +303,13 @@ fn is_clue_obj(id: i32) -> bool {
 }
 
 fn in_cell() -> bool {
-    observed::with(|scene| {
+    scene::with_scene(|scene| {
         scene.since_login().here().is_some_and(|here| {
-            let t = Tile::from(here);
-            t.level == 0 && t.x >= CELL.0 && t.x <= CELL.1 && t.z >= CELL.2 && t.z <= CELL.3
+            here.level == 0
+                && here.x >= CELL.0
+                && here.x <= CELL.1
+                && here.z >= CELL.2
+                && here.z <= CELL.3
         })
     })
 }
@@ -315,9 +317,9 @@ fn in_cell() -> bool {
 /// Frozen `keyStatus(Inventory.countById(id), Bank.countById(id))` off the
 /// posted pack and bank pages (a shut bank posts no rows).
 fn key_state(id: i32) -> &'static str {
-    let (held, banked) = observed::with(|scene| {
+    let (held, banked) = scene::with_scene(|scene| {
         let session = scene.since_login();
-        let count = |rows: Option<&Vec<observed::ItemRow>>| -> i64 {
+        let count = |rows: Option<Vec<scene::Item>>| -> i64 {
             rows.map(|rows| {
                 rows.iter()
                     .filter(|row| row.id == id)
@@ -342,7 +344,7 @@ fn key_status(held: f64, banked: f64) -> &'static str {
 }
 
 /// One frozen hunting function over its JSON arguments.
-pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
+pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     let a = |i: usize| args.get(i);
     let text = |i: usize| a(i).and_then(Value::as_str).unwrap_or("").to_string();
     Ok(match name {
@@ -514,7 +516,7 @@ pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
                 listed
                     || (flag(field(f, "bankCommon"))
                         && api::content::matches_common_bank_loot(
-                            crate::scene::selected_data::random_event_casket_id(),
+                            scene::random_event_casket_id(),
                             name,
                             id,
                         ))
@@ -531,8 +533,8 @@ pub(crate) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         }
         "escapeRunesFor" => {
             let id = text(0);
-            match script::escape_runes::escape_runes_for_optional(
-                crate::scene::selected_data::selected_data().as_deref(),
+            match crate::escape_runes::escape_runes_for_optional(
+                scene::selected_data().as_deref(),
                 &id,
             ) {
                 Ok(fact) => json!({

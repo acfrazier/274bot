@@ -883,13 +883,14 @@ the curated JS entry points, not aliases for Core types.
  | `compat/clue/scene.rs`, `compat/clue/puzzle.rs`, `compat/clue/entrana.rs`, `compat/clue/acquire.rs`, `compat/clue/shop.rs`, `compat/clue/talk.rs`, `compat/clue/combat.rs`, `compat/clue/verbs.rs`, `compat/clue/family.rs` | clue phase helpers (JS runtime) | live in `script-js`; one phase slice each |
  | `compat/sherlock.rs` | Sherlock card wiring (JS runtime) | lives in `script-js`; marshals the frame, maps verbs, no second solver. Sherlock is available only in builds with the JS runtime (see above) |
  | `compat/duel.rs` | clue Duel Arena protocol (JS runtime) | lives in `script-js`; partner matching, rules, timing, travel legs |
- | `compat/hunt.rs` | hunt framework on the machine host (JS runtime) | lives in `script-js`; sessions and runs, child nesting |
- | `compat/hunt/wait.rs`, `compat/hunt/teleport_out.rs`, `compat/hunt/acquire.rs` | hunt family slices (JS runtime) | live in `script-js`; three distinct families |
- | `compat/hunt_bank.rs`, `compat/hunt_bank/plan.rs` | hunt bank runtime and planning (JS runtime) | live in `script-js`; stages in root, plan projection in child |
- | `compat/hunt_fight.rs` | fight aggregate and shared projection (JS runtime) | lives in `script-js`; policy, clocks, field pick |
- | `compat/hunt_fight/hold.rs`, `compat/hunt_fight/retreat.rs`, `compat/hunt_fight/walk_spot.rs` | fight auxiliary machines (JS runtime) | live in `script-js`; one machine plus its Kind each |
- | `compat/hunt_cell.rs`, `compat/hunt_key.rs`, `compat/hunt_lair.rs`, `compat/hunt_leave.rs` | single-phase hunt machines (JS runtime) | live in `script-js`; one phase chain each |
- | `compat/hunt_catalog.rs` | hunt tables and small rules (JS runtime) | lives in `script-js`; coordinates and pure helpers, no sends |
+ | `compat/hunt.rs` | hunt rows on the machine host (JS runtime) | lives in `script-js`; the Family rows decode start arguments, map stepper effects onto steps and nest child hunts, teleports and bank opens; the policy lives in `script::hunt` |
+ | `compat/hunt/wait.rs`, `compat/hunt/teleport_out.rs`, `compat/hunt/acquire.rs` | hunt family slices (JS runtime) | live in `script-js`; three distinct families over `script::hunt` |
+ | `script/src/hunt/mod.rs`, `script/src/hunt/scene.rs`, `script/src/hunt/clock.rs` | hunt vocabulary, posted-scene lens and task clock (fence F09) | live in `script`; HOOKS and hook readers, the `Kind` stepper trait, session sites, the isolate services the steppers read |
+ | `script/src/hunt/bank.rs`, `script/src/hunt/bank/plan.rs` | hunt bank runtime and planning | live in `script`; stages in root, plan projection in child |
+ | `script/src/hunt/fight.rs` | fight aggregate and shared projection | lives in `script`; policy, clocks, field pick |
+ | `script/src/hunt/fight/hold.rs`, `script/src/hunt/fight/retreat.rs`, `script/src/hunt/fight/walk_spot.rs` | fight auxiliary machines | live in `script`; one machine plus its Kind each |
+ | `script/src/hunt/cell.rs`, `script/src/hunt/key.rs`, `script/src/hunt/lair.rs`, `script/src/hunt/leave.rs` | single-phase hunt machines | live in `script`; one phase chain each |
+ | `script/src/hunt/catalog.rs` | hunt tables and small rules | lives in `script`; coordinates and pure helpers, no sends |
  | `compat/cake_stall/runtime.rs`, `compat/cook_locations.rs` | stall selection and steal loop; cook-location resolution (JS runtime) | live in `script-js`; facts in `api`, sequence there |
  | `compat/production.rs` | chat-make sequencing (JS runtime) | lives in `script-js`; Make-X and panel family |
  | `compat/fire.rs` | fire lighting and lane ranking (JS runtime) | lives in `script-js`; frozen light loop |
@@ -898,7 +899,7 @@ the curated JS entry points, not aliases for Core types.
  | `compat/dialog.rs`, `compat/dialogue_outcome.rs`, `compat/teleport.rs`, `compat/trade.rs`, `compat/partner_trade.rs`, `compat/drive_partner_trade.rs` | dialog, teleport, and trade sequences (JS runtime) | live in `script-js`; machine families |
  | `native/death.rs`, `compat/death_recovery.rs` | death latch and recovery run | the latch and the recovery task live in `script`; `script-js` keys one latch per JS task instance and hosts the row |
  | `compat/periodic_bank.rs` | periodic bank run (JS runtime) | lives in `script-js`; validate and execute |
- | `compat/walk.rs`, `compat/walk_wait.rs`, `scene/reach.rs`, `scene/reach_entity.rs`, `scene/scene_query.rs`, `scene/inspect_wait.rs`, `scene/task_clock.rs`, `scene/watchdog.rs`, `compat/anchor_return.rs`, `compat/boat_fare.rs`, `scene/event_signal.rs` | walk, wait, and reach helpers (JS runtime) | live in `script-js`; tick waits, arrival, boat-fare recovery, return-to-anchor |
+ | `compat/walk.rs`, `compat/walk_wait.rs`, `scene/reach.rs`, `scene/reach_entity.rs`, `scene/scene_query.rs`, `scene/inspect_wait.rs`, `scene/task_clock.rs` (a re-export of `script/src/hunt/clock.rs`), `scene/watchdog.rs`, `compat/anchor_return.rs`, `compat/boat_fare.rs`, `scene/event_signal.rs` | walk, wait, and reach helpers (JS runtime) | live in `script-js`; tick waits, arrival, boat-fare recovery, return-to-anchor |
  | `scene/line_of_sight.rs` | line-of-sight over the posted table (JS runtime) | lives in `script-js`; isolate-scene reads |
  | `compat/keep_list.rs` | combat keep-list composition (JS runtime) | lives in `script-js`; compatibility list |
  | `compat/modals.rs` | modal helpers (JS runtime) | live in `script-js`; dialog page helpers |

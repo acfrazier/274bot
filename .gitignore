@@ -1,5 +1,5 @@
 /target
-/crates/script/compat-js/node_modules/
+/crates/script-js/compat-js/node_modules/
 *.navpack
 *.navcanlight
 docs/superpowers/

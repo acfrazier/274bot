@@ -1362,15 +1362,15 @@ const FAMILIES: &[Entry] = &[
     entry::<crate::compat::dialog::Dialog>(),
     entry::<crate::compat::trade::Trade>(),
     entry::<crate::compat::drive_partner_trade::PartnerTrade>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_fight::FightKind>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_fight::HoldKind>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_fight::RetreatKind>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_fight::WalkSpotKind>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_lair::Enter>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_leave::Leave>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_key::Key>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_cell::Cell>>(),
-    entry::<crate::compat::hunt::Hunt<crate::compat::hunt_bank::Bank>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::fight::FightKind>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::fight::HoldKind>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::fight::RetreatKind>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::fight::WalkSpotKind>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::lair::Enter>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::leave::Leave>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::key::Key>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::cell::Cell>>(),
+    entry::<crate::compat::hunt::Hunt<script::hunt::bank::Bank>>(),
     entry::<crate::compat::hunt::WaitFed>(),
     entry::<crate::compat::hunt::TeleportOut>(),
     entry::<crate::compat::hunt::Acquire>(),
@@ -5098,7 +5098,7 @@ pub(crate) mod tests {
 
     impl Family for NotificationOrder {
         const NAME: &'static str = "notification-order";
-        const CALLBACKS: &'static [&'static str] = crate::compat::hunt::HOOKS;
+        const CALLBACKS: &'static [&'static str] = script::hunt::HOOKS;
         const KICK_ON_START: bool = true;
         type Args = Value;
         type Output = Value;

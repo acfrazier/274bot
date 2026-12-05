@@ -4,17 +4,14 @@
 //! key arm, and completion stay here. Own map and token counter. Do not call
 //! the other hunt machines. A supplied leave is a continuation, not lever ops.
 
-#[path = "hunt_bank/plan.rs"]
 mod plan;
 
-pub(crate) use plan::BankProj;
+pub use plan::BankProj;
 use plan::*;
 
-use crate::compat::hunt::{hook, names, number, text, Host, Kind as HuntKind};
-use crate::compat::hunt_fight::{Area, SiteBox, Tile};
-use crate::machine::Ended;
-use crate::scene::observed::{self, ItemRow, Scene, Skill, Skills};
-use crate::scene::task_clock::InstantTaskClock;
+use super::{hook, names, number, text, Ended, Host, InstantTaskClock, Kind as HuntKind};
+use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -53,7 +50,7 @@ pub struct BankRow {
 
 /// The hunt's cloned row behind the kernel's row interface, so its
 /// transfer label decisions scan the same way as every other caller's.
-impl script::bank::ops::BankRow for BankRow {
+impl crate::bank::ops::BankRow for BankRow {
     fn id(&self) -> i32 {
         self.id
     }
@@ -114,16 +111,16 @@ impl BankObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
     /// every other page keeps its last posted value.
-    fn from_scene(scene: &Scene) -> Self {
+    fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
-        let rows = |page: Option<&Vec<ItemRow>>| -> Vec<BankRow> {
+        let rows = |page: Option<Vec<scene::Item>>| -> Vec<BankRow> {
             page.map(|rows| rows.iter().map(BankRow::from_row).collect())
                 .unwrap_or_default()
         };
         let hp = latest.stats().and_then(|skills| skills.hitpoints);
         Self {
-            here: scene.since_logout().here().map(Tile::from),
+            here: scene.since_logout().here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
@@ -148,40 +145,6 @@ impl BankObservation {
             hp_base: hp.map_or(empty.hp_base, |row| row.base),
             hp_effective: hp.map_or(empty.hp_effective, |row| row.effective),
         }
-    }
-
-    /// Write this observation into the isolate scene as posts, replacing it.
-    fn post(self) {
-        let rows = |rows: Vec<BankRow>| -> Vec<ItemRow> {
-            rows.into_iter().map(BankRow::into_row).collect()
-        };
-        observed::replace(0, self.ingame, |post| {
-            if let Some(here) = self.here {
-                post.here(here.into());
-            }
-            post.hold(self.hold)
-                .ours(self.ours)
-                .inv(rows(self.inv))
-                .inv_size(self.inv_size)
-                .equipment(rows(self.equipment))
-                .bank(rows(self.bank))
-                .bank_side(rows(self.bank_side))
-                .bank_open(self.bank_open)
-                .bank_loaded(self.bank_loaded)
-                .bank_generation(self.bank_generation)
-                .bank_op_result_seq(self.bank_op_result_seq)
-                .bank_op_result(self.bank_op_result)
-                .withdraw_x_result_seq(self.withdraw_x_result_seq)
-                .withdraw_x_result(self.withdraw_x_result)
-                .stats(Skills {
-                    hitpoints: Some(Skill {
-                        base: self.hp_base,
-                        effective: self.hp_effective,
-                        xp: 0,
-                    }),
-                    ..Skills::default()
-                });
-        });
     }
 
     pub fn empty() -> Self {
@@ -436,12 +399,7 @@ impl BankRuntime {
 }
 
 fn observation() -> BankObservation {
-    observed::with(BankObservation::from_scene)
-}
-
-/// Test seam: replace the isolate scene with posts that read back as `obs`.
-pub fn set_observation(obs: BankObservation) {
-    obs.post();
+    crate::hunt::scene::with_scene(BankObservation::from_scene)
 }
 
 fn live_dist(here: Tile, tile: Tile) -> i32 {
@@ -644,7 +602,7 @@ fn with_bank<T>(token: u64, f: impl FnOnce(&mut BankRuntime) -> T) -> Option<T> 
 }
 
 fn walk_wait_settled(token: u64) -> bool {
-    crate::scene::walk_wait::dispatch(&json!({ "op": "settled", "token": token }))
+    crate::hunt::scene::walk_wait(&json!({ "op": "settled", "token": token }))
         .as_bool()
         .unwrap_or(false)
 }
@@ -708,11 +666,11 @@ fn emit_close(rt: &mut BankRuntime, kind: OpKind) -> Value {
 }
 
 fn quantity_label(have: i32, want: i32) -> Option<Quantity> {
-    match script::bank::ops::next_chunk(f64::from(want) - f64::from(have))? {
-        script::bank::ops::Chunk::X(count) => Some(Quantity::X {
+    match crate::bank::ops::next_chunk(f64::from(want) - f64::from(have))? {
+        crate::bank::ops::Chunk::X(count) => Some(Quantity::X {
             count: count.max(0.0) as i32,
         }),
-        script::bank::ops::Chunk::Op(action) => Some(Quantity::Fixed {
+        crate::bank::ops::Chunk::Op(action) => Some(Quantity::Fixed {
             action: action.to_string(),
         }),
     }
@@ -724,10 +682,10 @@ enum Quantity {
 }
 
 fn x_action(row: &BankRow) -> Option<String> {
-    use script::bank::ops::BankRow as _;
+    use crate::bank::ops::BankRow as _;
     (1..=row.op_len())
         .filter_map(|op| row.op_label(op))
-        .find(|label| script::bank::ops::dash_space_eq(label, "Withdraw X"))
+        .find(|label| crate::bank::ops::dash_space_eq(label, "Withdraw X"))
         .map(str::to_owned)
 }
 
@@ -1449,7 +1407,7 @@ fn escape_runes(rt: &mut BankRuntime, proj: &BankProj) -> Option<Value> {
                 .iter()
                 .map(|r| (r.rune.clone(), r.count))
                 .collect();
-            if let Some(why) = crate::compat::hunt::escape_shortfall(esc.level, &per_cast) {
+            if let Some(why) = crate::hunt::teleport_out::escape_shortfall(esc.level, &per_cast) {
                 rt.log(format!(
                     "WARNING: the {} cannot be cast ({why}). The next trip walks out through the gate.",
                     esc.label
@@ -2067,7 +2025,7 @@ fn next_effect(rt: &mut BankRuntime, proj: &BankProj, reply: Option<&Value>) -> 
 }
 
 impl BankRow {
-    fn from_row(row: &ItemRow) -> Self {
+    fn from_row(row: &scene::Item) -> Self {
         let slot = row.slot_or_unset();
         Self {
             id: row.id,
@@ -2075,20 +2033,8 @@ impl BankRow {
             name: row.name_or_empty().to_string(),
             slot,
             has_slot: row.slot.is_some() && slot >= 0,
-            ops: observed::strings(&row.ops),
+            ops: row.ops.clone(),
             noted: row.noted,
-        }
-    }
-
-    fn into_row(self) -> ItemRow {
-        ItemRow {
-            id: self.id,
-            count: self.count,
-            name: Some(self.name.into()),
-            slot: self.has_slot.then_some(self.slot),
-            ops: observed::ops_of(&self.ops),
-            noted: self.noted,
-            ..ItemRow::default()
         }
     }
 }
@@ -2182,7 +2128,7 @@ pub fn bank_force_bound_reached(token: u64) -> bool {
 }
 
 /// `bankRoutine`.
-pub(crate) struct Bank;
+pub struct Bank;
 
 impl HuntKind for Bank {
     const NAME: &'static str = "hunt-bank";

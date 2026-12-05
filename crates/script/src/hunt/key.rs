@@ -4,10 +4,9 @@
 //! inv proof, and the kept order stay here. Own map and token counter.
 //! Call `hunt_fight::in_area_body` only. Do not call Leave or Fight dispatch.
 
-use crate::compat::hunt::Kind as HuntKind;
-use crate::compat::hunt_fight::{in_area_body, Area, SiteBox, Tile};
-use crate::scene::observed::{self, EntityRow, ItemRow, Scene, SceneRow};
-use crate::scene::task_clock::InstantTaskClock;
+use super::{InstantTaskClock, Kind as HuntKind};
+use crate::hunt::fight::{in_area_body, Area, SiteBox, Tile};
+use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -80,12 +79,12 @@ impl KeyObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
     /// every other page keeps its last posted value.
-    fn from_scene(scene: &Scene) -> Self {
+    fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
         let session = scene.since_login();
         Self {
-            here: session.here().map(Tile::from),
+            here: session.here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
@@ -107,7 +106,7 @@ impl KeyObservation {
                         .map(|row| KeyGround {
                             id: row.id,
                             name: row.name_or_empty().to_string(),
-                            tile: row.tile().into(),
+                            tile: row.tile(),
                         })
                         .collect()
                 })
@@ -118,10 +117,10 @@ impl KeyObservation {
                     rows.iter()
                         .map(|row| KeyNpc {
                             index: row.index,
-                            name: row.name_or_empty().to_string(),
-                            actions: observed::strings(&row.actions),
-                            tile: row.tile().into(),
-                            network: row.network_tile().map(Tile::from),
+                            name: row.name.clone(),
+                            actions: row.actions.clone(),
+                            tile: row.tile(),
+                            network: row.network_tile(),
                         })
                         .collect()
                 })
@@ -131,66 +130,6 @@ impl KeyObservation {
                 .map(|rows| rows.iter().map(|loc| loc.id).collect())
                 .unwrap_or_default(),
         }
-    }
-
-    /// Write this observation into the isolate scene as posts, replacing it.
-    fn post(self) {
-        observed::replace(0, self.ingame, |post| {
-            if let Some(here) = self.here {
-                post.here(here.into());
-            }
-            post.hold(self.hold)
-                .ours(self.ours)
-                .inv(
-                    self.inv
-                        .into_iter()
-                        .map(|row| ItemRow {
-                            id: row.id,
-                            count: row.count,
-                            ..ItemRow::default()
-                        })
-                        .collect(),
-                )
-                .ground(
-                    self.ground
-                        .into_iter()
-                        .map(|row| SceneRow {
-                            id: row.id,
-                            name: Some(row.name.into()),
-                            x: row.tile.x,
-                            z: row.tile.z,
-                            level: row.tile.level,
-                            ..SceneRow::default()
-                        })
-                        .collect(),
-                )
-                .npcs(
-                    self.npcs
-                        .into_iter()
-                        .map(|row| EntityRow {
-                            index: row.index,
-                            name: Some(row.name.into()),
-                            actions: observed::ops_of(&row.actions),
-                            x: row.tile.x,
-                            z: row.tile.z,
-                            level: row.network.map_or(row.tile.level, |network| network.level),
-                            nx: row.network.map_or(0, |network| network.x),
-                            nz: row.network.map_or(0, |network| network.z),
-                            size: i32::from(row.network.is_some()),
-                            ..EntityRow::default()
-                        })
-                        .collect(),
-                )
-                .locs(
-                    self.locs
-                        .into_iter()
-                        .map(|id| SceneRow {
-                            id,
-                            ..SceneRow::default()
-                        })
-                        .collect(),
-                );
-        });
     }
 
     fn empty() -> Self {
@@ -208,7 +147,7 @@ impl KeyObservation {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct KeyProj {
+pub struct KeyProj {
     key: String,
     key_item_present: bool,
     area: Area,
@@ -296,12 +235,7 @@ impl KeyRuntime {
 }
 
 fn observation() -> KeyObservation {
-    observed::with(KeyObservation::from_scene)
-}
-
-/// Test seam: replace the isolate scene with posts that read back as `obs`.
-pub fn set_observation(obs: KeyObservation) {
-    obs.post();
+    scene::with_scene(KeyObservation::from_scene)
 }
 
 fn live_dist(here: Tile, tile: Tile) -> i32 {
@@ -363,7 +297,7 @@ fn nearest_jailer(obs: &KeyObservation) -> Option<KeyNpc> {
         .filter(|npc| npc.name == "Jailer" && npc.actions.iter().any(|action| action == "Attack"))
         .filter_map(|npc| {
             npc.network
-                .map(|network| (npc, observed::network_distance(here.into(), network.into())))
+                .map(|network| (npc, scene::network_distance(here, network)))
         })
         .filter(|(_, distance)| *distance <= JAILER_RADIUS)
         .min_by_key(|(_, distance)| *distance)
@@ -501,7 +435,7 @@ fn unexpected(reply: Option<&Value>) -> bool {
 }
 
 fn walk_wait_settled(token: u64) -> bool {
-    crate::scene::walk_wait::dispatch(&json!({ "op": "settled", "token": token }))
+    scene::walk_wait(&json!({ "op": "settled", "token": token }))
         .as_bool()
         .unwrap_or(false)
 }
@@ -867,7 +801,7 @@ pub fn key_force_bound_reached(token: u64) -> bool {
 }
 
 /// `acquireKey`.
-pub(crate) struct Key;
+pub struct Key;
 
 impl HuntKind for Key {
     const NAME: &'static str = "hunt-key";

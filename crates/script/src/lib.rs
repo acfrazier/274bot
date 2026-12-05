@@ -43,6 +43,9 @@ pub mod gatherer;
 /// Native anchored holiday-item collector.
 pub mod grinch;
 pub mod ground_take;
+/// Surface-neutral hunting gameplay: the fight, lair, leave, key, cell and
+/// bank steppers (fence F09) and the scene lens they read.
+pub mod hunt;
 
 pub mod identity;
 pub mod interact;

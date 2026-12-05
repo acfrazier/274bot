@@ -345,7 +345,7 @@ pub fn retreat_force_bound_reached(token: u64) -> bool {
 }
 
 /// `Retreat`.
-pub(crate) struct RetreatKind;
+pub struct RetreatKind;
 
 impl HuntKind for RetreatKind {
     const NAME: &'static str = "hunt-retreat";

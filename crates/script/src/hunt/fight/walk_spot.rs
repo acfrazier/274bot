@@ -85,7 +85,7 @@ pub(super) fn set_intent_baseline(token: u64, baseline: u64) {
         if let Some(runtime) = runtimes.borrow_mut().get_mut(&token) {
             runtime.intent_baseline = baseline;
             if let Some(walk_token) = runtime.walk_token {
-                crate::scene::walk_wait::update_baseline(walk_token, baseline);
+                crate::hunt::scene::walk_wait_update_baseline(walk_token, baseline);
             }
         }
     });
@@ -344,7 +344,7 @@ pub fn walk_force_bound_reached(token: u64) -> bool {
 }
 
 /// `WalkToSpot`.
-pub(crate) struct WalkSpotKind;
+pub struct WalkSpotKind;
 
 impl HuntKind for WalkSpotKind {
     const NAME: &'static str = "hunt-walkspot";
