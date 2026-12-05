@@ -12878,6 +12878,11 @@
       "nav_consuming": true
     },
     {
+      "module": "event/webwalk/teleportExecute.js",
+      "family_id": "walking",
+      "nav_consuming": true
+    },
+    {
       "module": "event/webwalk/WalkExecutor.js",
       "family_id": "walking",
       "nav_consuming": true

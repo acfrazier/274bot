@@ -1400,6 +1400,7 @@ const FAMILIES: &[Entry] = &[
     entry::<crate::compat::bank_teleport::Stock>(),
     entry::<crate::compat::bank_teleport::Cast>(),
     entry::<crate::compat::bank_teleport::Depart>(),
+    entry::<crate::compat::bank_teleport::Hop>(),
     entry::<crate::compat::nearest_bank::OpenNearestBank>(),
     entry::<crate::compat::periodic_bank::PeriodicBank>(),
     entry::<crate::compat::death_recovery::DeathRecovery>(),

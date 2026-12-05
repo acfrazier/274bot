@@ -2954,7 +2954,7 @@ cells = [
 # BankTeleport's native depart and arrival steps: run in the
 # adopted corpus.
 [[cover]]
-globs = ["crates/script-js/src/compat/bank_teleport.rs", "crates/script/src/bank/teleport.rs"]
+globs = ["crates/script-js/src/compat/bank_teleport.rs", "crates/script-js/src/shim/teleport_execute.js", "crates/script/src/bank/teleport.rs"]
 cells = [
   "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
 ]

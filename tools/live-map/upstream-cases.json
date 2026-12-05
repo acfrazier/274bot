@@ -231,6 +231,53 @@
       "sha256": "1e354362dabdfb4fb33676a9022beb3a7e06cb8b9738121a1a31217e7ae4dba9"
     },
     {
+      "id": "banksorter-live",
+      "path": "e2e/banksorter-live.ts",
+      "family": "BankSorter",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "dynamic-script-registration",
+        "library-script-start",
+        "page-evaluate",
+        "product-runner-registry",
+        "tick-control"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: uses dynamic script registration (registerScript for HarnessReadBank at e2e/banksorter-live.ts:178) and changes the engine tick rate (speed at line 256).",
+      "family_paths": [
+        "crates/script/src/bank/sort.rs"
+      ],
+      "sha256": "bbee55508e8e7a9c1ca9daa1457b9f665daa72e7bc506297144b871148c5be97"
+    },
+    {
+      "id": "banksorter-quest-junk-live",
+      "path": "e2e/banksorter-quest-junk-live.ts",
+      "family": "BankSorter",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "dynamic-script-registration",
+        "library-script-start",
+        "page-evaluate",
+        "page-events",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: uses dynamic script registration (registerScript for depositPack Seed at e2e/banksorter-quest-junk-live.ts:73) instead of the one shared library-start entry point.",
+      "family_paths": [
+        "crates/script/src/bank/sort.rs"
+      ],
+      "sha256": "2b79b7e4bf236a7cef3d7c012d10e28f48dde0074d2c1645a5e2cac1c5d38f81"
+    },
+    {
       "id": "baxtorian-rope-369-live",
       "path": "e2e/baxtorian-rope-369-live.ts",
       "family": "FireGiant",
@@ -255,6 +302,27 @@
       "sha256": "7b31bce4298e6049c88d21957d43ba00eb9f6fe108f1d37e5d7b351684fd6fd9"
     },
     {
+      "id": "boat-stall-probe-live",
+      "path": "e2e/nav/boat-stall-probe-live.ts",
+      "family": "nav",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "dynamic-script-registration",
+        "page-evaluate",
+        "product-runner-registry"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: uses dynamic script/navigation registration instead of the one shared library-start entry point.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/navigation.rs"
+      ],
+      "sha256": "99f15b296d3c662e475675bf8ece3619e96ef7c8f851cd2572703f47c0508015"
+    },
+    {
       "id": "brimhaven-agility-test",
       "path": "e2e/brimhaven-agility-test.ts",
       "family": "BrimhavenAgility",
@@ -276,6 +344,28 @@
         "crates/scenario/src/scenarios/production/agility.rs"
       ],
       "sha256": "2288bbe64cc58fdae74b11c3b7110d5f8824f0067fe91aa27a10efa15c8ae484"
+    },
+    {
+      "id": "brimhaven-landing-plank-live",
+      "path": "e2e/brimhaven-landing-plank-live.ts",
+      "family": "BrimhavenAgility",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 6600,
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: native event/webwalk/teleportExecute.js (executeTeleportHop) unblocks BrimhavenAgility; single-account live proof crossed the intact landing plank row on 289 with zero falls.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/agility.rs"
+      ],
+      "sha256": "b777d6bd57df50c9863ad0afc8e4476514fd84e1e3667ca571328f07f0620162"
     },
     {
       "id": "brimhaven-mossgiants-live",
@@ -322,28 +412,6 @@
       "sha256": "c952b3e2111c98ee771c30b12f1f15adefcd3b57ac0ee1c5af92038c8e4f2926"
     },
     {
-      "id": "brimhaven-landing-plank-live",
-      "path": "e2e/brimhaven-landing-plank-live.ts",
-      "family": "BrimhavenAgility",
-      "capabilities": [
-        "account-seeding",
-        "account-session",
-        "bounded-wait",
-        "library-script-start",
-        "page-evaluate",
-        "product-runner-registry",
-        "screenshot-evidence"
-      ],
-      "deadline_seconds": 6600,
-      "gate_class": "non-gating",
-      "eligibility": "excluded",
-      "reason": "Excluded: the native library runner could not load BrimhavenAgility because ../../event/webwalk/teleportExecute.js failed to import; no arena attempt ran.",
-      "family_paths": [
-        "crates/scenario/src/scenarios/production/agility.rs"
-      ],
-      "sha256": "b777d6bd57df50c9863ad0afc8e4476514fd84e1e3667ca571328f07f0620162"
-    },
-    {
       "id": "brimhaven-swarm-597-live",
       "path": "e2e/brimhaven-swarm-597-live.ts",
       "family": "BrimhavenAgility",
@@ -365,6 +433,28 @@
         "crates/scenario/src/scenarios/production/agility.rs"
       ],
       "sha256": "1a509105dc4941a592982639516b94d0bd7e338a015515e8caee760516ccd5d7"
+    },
+    {
+      "id": "catherby-sweep-687-live",
+      "path": "e2e/catherby-sweep-687-live.ts",
+      "family": "Fisher",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: deterministic single-account Fisher shoreline sweep proof with game-state XP and catch evidence on 289.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/gatherer.rs"
+      ],
+      "sha256": "c932637957b6d5a2b48bdc9f4c27e1b1e84ca199ae0b031d113eacd48c3f6a97"
     },
     {
       "id": "coaltrucks-test",
@@ -543,6 +633,29 @@
       "sha256": "d8e835e06a86cfa5e54615568af3cbc519524c6781c9586d2f5edba2aa5ecf1b"
     },
     {
+      "id": "fisher-three-tick-live",
+      "path": "e2e/fisher-three-tick-live.ts",
+      "family": "Fisher",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "library-script-start",
+        "page-evaluate",
+        "page-events",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 900,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: guarded by if (import.meta.main) (e2e/fisher-three-tick-live.ts:206), so the runner's dynamic import exits vacuously without running main(), and its phase-A assertion gates on a 60s fishing-roll XP/hr floor (90k xp/hr).",
+      "family_paths": [
+        "crates/scenario/src/scenarios/gatherer.rs"
+      ],
+      "sha256": "d853f8a972112eaf2d4852eec8bce7ac5995112c72f0213afd25498dd884b788"
+    },
+    {
       "id": "fishing-gear-749-live",
       "path": "e2e/fishing-gear-749-live.ts",
       "family": "Fisher",
@@ -633,6 +746,28 @@
       "sha256": "b89c18be8dfdeaa7b9d8fa5e9a1585858bd0732ccc62cccd23040e9c0a8ff244"
     },
     {
+      "id": "gatheringbot-range-path-test",
+      "path": "e2e/gatheringbot-range-path-test.ts",
+      "family": "Fisher",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "browser-dom-or-navigation",
+        "library-script-start",
+        "page-evaluate",
+        "product-runner-registry"
+      ],
+      "deadline_seconds": 1800,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: calls browser.newContext() (e2e/gatheringbot-range-path-test.ts:270), which the native single-page harness refuses as UNSUPPORTED_CAPABILITY: browser.newContext.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/gatherer.rs"
+      ],
+      "sha256": "1a077111d8b547b391827c7d78b1709b27620a653cdf27bea5387011671b7fe0"
+    },
+    {
       "id": "gnome-fruit-bank-live",
       "path": "e2e/gnome-fruit-bank-live.ts",
       "family": "GnomeMagicChopper",
@@ -716,7 +851,7 @@
       "deadline_seconds": 600,
       "gate_class": "non-gating",
       "eligibility": "excluded",
-      "reason": "Excluded: the ingame getter is mapped, but the live script fails to load with DROP_DB.Red dragon is not iterable and the harness refuses the ~bank_f2p account fixture.",
+      "reason": "Excluded: Red dragon drop facts are now extracted in tools/game-data/generate.ts (29 drops matching upstream DROP_DB['Red dragon']), but the oracle still requires ~bank_f2p and ~1hp cheats refused by the upstream E2E allowlist and loops over eight accounts.",
       "family_paths": [
         "crates/scenario/src/scenarios/combat/green_dragon.rs"
       ],
@@ -1495,48 +1630,6 @@
       "sha256": "1799607d03151bed7cbc956051bc490f19f203a0cbf333641c55f383fa47b0ca"
     },
     {
-      "id": "boat-stall-probe-live",
-      "path": "e2e/nav/boat-stall-probe-live.ts",
-      "family": "nav",
-      "capabilities": [
-        "account-seeding",
-        "account-session",
-        "bounded-wait",
-        "dynamic-script-registration",
-        "page-evaluate",
-        "product-runner-registry"
-      ],
-      "deadline_seconds": 600,
-      "gate_class": "non-gating",
-      "eligibility": "excluded",
-      "reason": "Excluded: uses dynamic script/navigation registration instead of the one shared library-start entry point.",
-      "family_paths": [
-        "crates/scenario/src/scenarios/navigation.rs"
-      ],
-      "sha256": "99f15b296d3c662e475675bf8ece3619e96ef7c8f851cd2572703f47c0508015"
-    },
-    {
-      "id": "route-walk-live",
-      "path": "e2e/nav/route-walk-live.ts",
-      "family": "nav",
-      "capabilities": [
-        "account-seeding",
-        "account-session",
-        "bounded-wait",
-        "dynamic-script-registration",
-        "page-evaluate",
-        "product-runner-registry"
-      ],
-      "deadline_seconds": 600,
-      "gate_class": "non-gating",
-      "eligibility": "excluded",
-      "reason": "Excluded: uses dynamic script/navigation registration instead of the one shared library-start entry point.",
-      "family_paths": [
-        "crates/scenario/src/scenarios/navigation.rs"
-      ],
-      "sha256": "d657582e7ce1099e6169cd5a0a2c8350c4ab8bb6bd1423c4da44f97dbac19a07"
-    },
-    {
       "id": "plague-pipe-366-live",
       "path": "e2e/plague-pipe-366-live.ts",
       "family": "nav",
@@ -1673,6 +1766,27 @@
         "crates/scenario/src/scenarios/combat/rock_crab.rs"
       ],
       "sha256": "0826fdaa2c4d132ff388c05b9d97aad42f7253de4d6621d3aadfff5396c4c5a0"
+    },
+    {
+      "id": "route-walk-live",
+      "path": "e2e/nav/route-walk-live.ts",
+      "family": "nav",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "dynamic-script-registration",
+        "page-evaluate",
+        "product-runner-registry"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: uses dynamic script/navigation registration instead of the one shared library-start entry point.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/navigation.rs"
+      ],
+      "sha256": "d657582e7ce1099e6169cd5a0a2c8350c4ab8bb6bd1423c4da44f97dbac19a07"
     },
     {
       "id": "shantay-pass-route-test",
@@ -1894,6 +2008,28 @@
         "crates/scenario/src/scenarios/guardian_events.rs"
       ],
       "sha256": "f231bb6bbb5bedc680ad8987492a7cc32f619b990594317602dd9d53675bab35"
+    },
+    {
+      "id": "superheater-bank-live",
+      "path": "e2e/superheater-bank-live.ts",
+      "family": "Superheater",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "page-evaluate",
+        "page-events",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "gating",
+      "eligibility": "adopted",
+      "reason": "Adopted: deterministic single-account Superheater banking proof with Smithing/Magic XP and Goldsmith gauntlets evidence on 289.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/superheater.rs"
+      ],
+      "sha256": "310f3d976a0eb24f43d071c72d5ed333c56da4fee27845c726aec77c761e6758"
     },
     {
       "id": "superheater-fire-battlestaff-live",

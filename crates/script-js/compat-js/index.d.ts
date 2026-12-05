@@ -5084,6 +5084,36 @@ export default Navigator;
 
 }
 
+declare module '*event/webwalk/teleportExecute.js' {
+interface TransportInfo {
+    locName: string;
+    action: string;
+    locX: number;
+    locZ: number;
+    /** Map placement / closed-state loc identity (for lookup). */
+    locId?: number;
+    /** Open-state loc id when the placement is a closed trapdoor that transforms after Open; the executor matches either. */
+    openLocId?: number;
+    toLevel?: number;
+    toTile?: {
+        x: number;
+        z: number;
+    };
+    /** Portal multi-exit landings (e.g. essence mine). */
+    acceptAnyLanding?: boolean;
+    /** Edge kind for hops / tele executor. */
+    kind?: string;
+    /** Spell/jewellery teleport id (varrock, dueling_arena). */
+    teleportId?: string;
+    /** Graph edge cost, set during A* reconstruction so hopsFromWaypoints reports the live edge cost (#337). */
+    edgeCost?: number;
+}
+/** Execute originless teleport hops (spell cast or jewellery Rub). */
+/** @returns true if the player landed near the hop destination. */
+export function executeTeleportHop(transport: TransportInfo, log: (msg: string) => void): Promise<boolean>;
+
+}
+
 declare module '*event/webwalk/WalkExecutor.js' {
 import { WorldTile } from "*adapter/ClientAdapter.js";
 interface DangerZoneRect {

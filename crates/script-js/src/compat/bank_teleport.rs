@@ -8,7 +8,7 @@ use crate::machine::{Begin, Cx, Family, NativeBankChild, Step};
 use crate::scene::selected_data::{selected_data, GAME_DATA_UNAVAILABLE};
 use api::snapshot::WorldTile;
 use script::bank::request::BankSeatArgs;
-use script::bank::teleport::{self as core, CastArgs, DepartArgs, NoContent, StockArgs};
+use script::bank::teleport::{self as core, CastArgs, DepartArgs, HopArgs, NoContent, StockArgs};
 use script::interact::InteractReq;
 use script::surface::WildernessLevels;
 use script::task::{BankChild, Start, Tick};
@@ -191,5 +191,30 @@ impl Family for Depart {
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
         task_host::step(self.core.step(cx, &mut self.bank))
+    }
+}
+
+pub(crate) struct Hop {
+    core: core::Hop,
+    teleport: TeleportSlot,
+}
+
+impl Family for Hop {
+    const NAME: &'static str = "teleport-execute-hop";
+    const CALLBACKS: &'static [&'static str] = core::HOP_CALLBACKS;
+    const KICK_ON_START: bool = true;
+    type Args = HopArgs;
+    type Output = bool;
+
+    fn begin(args: HopArgs, cx: &mut Cx<'_>) -> Begin<Self> {
+        let start = core::Hop::begin(args, cx);
+        task_host::begin(start, |core| Self {
+            core,
+            teleport: TeleportSlot::default(),
+        })
+    }
+
+    fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
+        task_host::step(self.core.step(cx, &mut self.teleport))
     }
 }

@@ -585,6 +585,10 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("walk_executor.js"),
     ),
     (
+        "/rs2b0t/bot/event/webwalk/teleportExecute.js",
+        include_str!("teleport_execute.js"),
+    ),
+    (
         "/rs2b0t/bot/api/shop/StockModel.js",
         include_str!("stock_model.js"),
     ),

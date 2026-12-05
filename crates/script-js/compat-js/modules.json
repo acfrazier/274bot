@@ -648,6 +648,10 @@
     "shim": "walk_executor.js"
   },
   {
+    "module": "event/webwalk/teleportExecute.js",
+    "shim": "teleport_execute.js"
+  },
+  {
     "module": "api/shop/StockModel.js",
     "shim": "stock_model.js"
   },
