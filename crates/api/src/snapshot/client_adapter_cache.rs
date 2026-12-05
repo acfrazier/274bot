@@ -26,7 +26,10 @@ std::thread_local! {
 fn with_test_cache<R>(f: impl FnOnce(&mut Option<Weak<Cache>>) -> R) -> Option<R> {
     CLIENT_CACHE_TEST_OVERRIDE.with(|override_cache| {
         let mut override_cache = override_cache.borrow_mut();
-        override_cache.active.then(|| f(&mut override_cache.cache))
+        if !override_cache.active {
+            return None;
+        }
+        Some(f(&mut override_cache.cache))
     })
 }
 
@@ -118,8 +121,6 @@ impl ClientAdapterCache {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         if ObjType::get_sprite(&self.0, &mut pix3d, id, 0, 1).is_none() {
-            // ObjType's cert-template early return can precede its raster-state
-            // restoration. This scratch renderer is private to the icon path.
             *pix3d = Pix3DDraw::default();
             return None;
         }
@@ -157,13 +158,15 @@ pub fn set_client_adapter_cache_for_tests(cache: Arc<Cache>) {
     publish(&cache);
 }
 #[cfg(feature = "test-support")]
+fn is_same_cache(current: Option<&Weak<Cache>>, cache: &Arc<Cache>) -> bool {
+    current.is_some_and(|held| held.as_ptr() == Arc::as_ptr(cache))
+}
+
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn clear_client_adapter_cache_for_tests(cache: &Arc<Cache>) {
     if with_test_cache(|current| {
-        if current
-            .as_ref()
-            .is_some_and(|current| current.as_ptr() == Arc::as_ptr(cache))
-        {
+        if is_same_cache(current.as_ref(), cache) {
             *current = None;
         }
     })
@@ -172,10 +175,7 @@ pub fn clear_client_adapter_cache_for_tests(cache: &Arc<Cache>) {
         return;
     }
     let mut current = CLIENT_CACHE.write();
-    if current
-        .as_ref()
-        .is_some_and(|current| current.as_ptr() == Arc::as_ptr(cache))
-    {
+    if is_same_cache(current.as_ref(), cache) {
         *current = None;
     }
 }
