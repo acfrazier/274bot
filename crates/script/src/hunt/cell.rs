@@ -12,6 +12,7 @@ use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 pub const DOOR_MS: u64 = 8_000;
 pub const VELRAK_WALK_MS: u64 = 20_000;
@@ -98,61 +99,58 @@ pub struct CellObservation {
 impl CellObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
-    /// every other page keeps its last posted value.
+    /// every other page keeps its last posted value. The rows are
+    /// converted once, straight from the borrowed lens.
     fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
         let session = scene.since_login();
+        let mut inv = Vec::new();
+        latest.for_each_inv(&mut |row| {
+            let slot = row.slot_or_unset();
+            inv.push(CellInv {
+                id: row.id,
+                count: row.count,
+                name: row.name_or_empty().to_string(),
+                slot,
+                has_slot: row.slot.is_some() && slot >= 0,
+            });
+            ControlFlow::Continue(())
+        });
+        let mut locs = Vec::new();
+        latest.for_each_loc(&mut |loc| {
+            locs.push(CellLoc {
+                id: loc.id,
+                tile: loc.tile(),
+            });
+            ControlFlow::Continue(())
+        });
+        let mut npcs = Vec::new();
+        latest.for_each_npc(&mut |npc| {
+            npcs.push(CellNpc {
+                index: npc.index,
+                name: npc.name.to_string(),
+                actions: npc
+                    .actions
+                    .iter()
+                    .map(|action| action.to_string())
+                    .collect(),
+                tile: npc.tile(),
+                network: npc.network_tile(),
+            });
+            ControlFlow::Continue(())
+        });
         Self {
             here: session.here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
-            inv: latest
-                .inv()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|row| {
-                            let slot = row.slot_or_unset();
-                            CellInv {
-                                id: row.id,
-                                count: row.count,
-                                name: row.name_or_empty().to_string(),
-                                slot,
-                                has_slot: row.slot.is_some() && slot >= 0,
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            locs: latest
-                .locs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|loc| CellLoc {
-                            id: loc.id,
-                            tile: loc.tile(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            npcs: latest
-                .npcs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|npc| CellNpc {
-                            index: npc.index,
-                            name: npc.name.clone(),
-                            actions: npc.actions.clone(),
-                            tile: npc.tile(),
-                            network: npc.network_tile(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            inv,
+            locs,
+            npcs,
             chat_modal_id: latest.chat_modal_id().unwrap_or(empty.chat_modal_id),
             chat_continue: latest.chat_continue().unwrap_or(empty.chat_continue),
-            chat_options: latest.chat_options().unwrap_or_default(),
+            chat_options: latest.chat_options(),
         }
     }
 

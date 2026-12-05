@@ -11,6 +11,7 @@
 use crate::combat::policy;
 use crate::hunt::scene::{self};
 use serde_json::{json, Value};
+use std::ops::ControlFlow;
 
 fn tile(x: i32, z: i32) -> Value {
     json!({ "x": x, "z": z, "level": 0 })
@@ -319,16 +320,21 @@ fn in_cell() -> bool {
 fn key_state(id: i32) -> &'static str {
     let (held, banked) = scene::with_scene(|scene| {
         let session = scene.since_login();
-        let count = |rows: Option<Vec<scene::Item>>| -> i64 {
-            rows.map(|rows| {
-                rows.iter()
-                    .filter(|row| row.id == id)
-                    .map(|row| i64::from(row.count.max(0)))
-                    .sum()
-            })
-            .unwrap_or(0)
-        };
-        (count(session.inv()), count(session.bank()))
+        let mut held = 0i64;
+        session.for_each_inv(&mut |row| {
+            if row.id == id {
+                held += i64::from(row.count.max(0));
+            }
+            ControlFlow::Continue(())
+        });
+        let mut banked = 0i64;
+        session.for_each_bank(&mut |row| {
+            if row.id == id {
+                banked += i64::from(row.count.max(0));
+            }
+            ControlFlow::Continue(())
+        });
+        (held, banked)
     });
     key_status(held as f64, banked as f64)
 }

@@ -1,6 +1,5 @@
 //! The posted-scene lens and isolate services a hunt reads (ADR 0009,
 //! ADR 0016 item 5).
-//!
 //! The hunt policy owns what it reads: which page, which row fields and
 //! which default each observation fills. This module names that surface:
 //! the [`Scene`] lens over the isolate's posted pages and the [`Surface`]
@@ -8,6 +7,12 @@
 //! installs its implementation once per thread
 //! (`crates/script-js/src/compat/hunt_host.rs`); nothing here holds an
 //! isolate type.
+//!
+//! The row pages are borrowed, never copied: [`Pages`] hands out
+//! [`NpcRef`], [`LocRef`], [`ItemRef`] and [`ChatLineRef`] views whose
+//! strings point into the isolate's interned rows, so a hot-path scan
+//! allocates nothing and an observation converts each row at most once,
+//! straight into its own owned fields.
 
 use crate::combat::tables::CombatTables;
 use crate::native::ActionError;
@@ -15,6 +20,8 @@ use api::game_data::SelectedGameData;
 use api::line_of_sight::CollisionQuery;
 use serde_json::Value;
 use std::cell::Cell;
+use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// A world tile, in the pages' own coordinates.
@@ -58,35 +65,38 @@ pub fn network_distance(from: Tile, to: Tile) -> i32 {
     )
 }
 
-/// One posted item row (pack, bank, side pack or equipment).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
+/// One posted item row (pack, bank, side pack or equipment), borrowed from
+/// the page: the name and the op labels point into the isolate's
+/// interned rows, so scanning a page allocates nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct ItemRef<'a> {
     pub id: i32,
     pub count: i32,
-    pub name: Option<String>,
+    pub name: Option<&'a str>,
     pub slot: Option<i32>,
-    pub ops: Vec<String>,
+    pub ops: &'a [Rc<str>],
     pub noted: bool,
 }
 
-impl Item {
+impl<'a> ItemRef<'a> {
     /// The name, or `""` when the row posted none.
-    pub fn name_or_empty(&self) -> &str {
-        self.name.as_deref().unwrap_or_default()
+    pub fn name_or_empty(self) -> &'a str {
+        self.name.unwrap_or_default()
     }
 
     /// The posted slot, or the reader's `-1` default.
-    pub fn slot_or_unset(&self) -> i32 {
+    pub fn slot_or_unset(self) -> i32 {
         self.slot.unwrap_or(-1)
     }
 }
 
-/// One posted npc row, with its combat and path-head facts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Npc {
+/// One posted npc row, with its combat and path-head facts, borrowed from
+/// the page like [`ItemRef`].
+#[derive(Clone, Copy, Debug)]
+pub struct NpcRef<'a> {
     pub index: i32,
     pub id: i32,
-    pub name: String,
+    pub name: &'a str,
     pub x: i32,
     pub z: i32,
     pub level: i32,
@@ -96,12 +106,12 @@ pub struct Npc {
     pub distance: i32,
     pub health: i32,
     pub in_combat: bool,
-    pub actions: Vec<String>,
+    pub actions: &'a [Rc<str>],
     pub target_kind: i32,
     pub target_index: i32,
 }
 
-impl Npc {
+impl NpcRef<'_> {
     /// The posted path head, decoded from the network facts in this row.
     pub fn network_tile(&self) -> Option<Tile> {
         network_tile(self.nx, self.nz, self.level, self.size)
@@ -117,21 +127,22 @@ impl Npc {
     }
 }
 
-/// One posted loc or ground row: identity and place.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Loc {
+/// One posted loc or ground row: identity and place, borrowed from the
+/// page like [`ItemRef`].
+#[derive(Clone, Copy, Debug)]
+pub struct LocRef<'a> {
     pub id: i32,
-    pub name: Option<String>,
+    pub name: Option<&'a str>,
     pub x: i32,
     pub z: i32,
     pub level: i32,
     pub distance: i32,
 }
 
-impl Loc {
+impl LocRef<'_> {
     /// The name, or `""` when the row posted none.
     pub fn name_or_empty(&self) -> &str {
-        self.name.as_deref().unwrap_or_default()
+        self.name.unwrap_or_default()
     }
 
     pub fn tile(&self) -> Tile {
@@ -143,11 +154,11 @@ impl Loc {
     }
 }
 
-/// One posted chat line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ChatLine {
+/// One posted chat line, borrowed from the page like [`ItemRef`].
+#[derive(Clone, Copy, Debug)]
+pub struct ChatLineRef<'a> {
     pub seq: i32,
-    pub text: String,
+    pub text: &'a str,
 }
 
 /// One posted skill row: only the levels machines read.
@@ -179,8 +190,16 @@ pub struct Projectile {
     pub target_player_index: Option<i32>,
 }
 
-/// One page set of the posted scene. Every getter is the page's own value:
-/// `None` when the page was never posted, without a default filled in.
+/// One page set of the posted scene. Every scalar getter is the page's own
+/// value: `None` when the page was never posted, without a default filled
+/// in. Row pages are borrowed, never copied: the `has_*` predicates
+/// answer in O(1) whether the page was posted, and the `for_each_*`
+/// scans hand out [`NpcRef`], [`LocRef`], [`ItemRef`] and
+/// [`ChatLineRef`] views whose strings point into the isolate's
+/// interned rows, so a scan makes no row copies; [`ControlFlow::Break`]
+/// from the callback cuts the scan short. A posted empty page and an
+/// unposted page scan the same (nothing), so a reader that must tell
+/// them apart checks the `has_*` predicate first.
 ///
 /// A logout forgets the session: [`Scene::since_login`] holds only pages
 /// posted since the login, [`Scene::latest`] keeps every posted page, and
@@ -196,8 +215,6 @@ pub trait Pages {
     fn chat_open(&self) -> Option<bool>;
     fn chat_modal_id(&self) -> Option<i32>;
     fn main_modal_id(&self) -> Option<i32>;
-    fn chat_options(&self) -> Option<Vec<String>>;
-    fn chat_lines(&self) -> Option<Vec<ChatLine>>;
     fn animating(&self) -> Option<bool>;
     fn self_target_kind(&self) -> Option<i32>;
     fn self_target_index(&self) -> Option<i32>;
@@ -210,18 +227,52 @@ pub trait Pages {
     fn bank_op_result(&self) -> Option<bool>;
     fn withdraw_x_result_seq(&self) -> Option<u64>;
     fn withdraw_x_result(&self) -> Option<bool>;
-    fn npcs(&self) -> Option<Vec<Npc>>;
-    fn locs(&self) -> Option<Vec<Loc>>;
-    /// Ground stacks: loc rows without a placement.
-    fn ground(&self) -> Option<Vec<Loc>>;
-    fn inv(&self) -> Option<Vec<Item>>;
-    fn equipment(&self) -> Option<Vec<Item>>;
-    fn bank(&self) -> Option<Vec<Item>>;
-    fn bank_side(&self) -> Option<Vec<Item>>;
     fn stats(&self) -> Option<Skills>;
-    fn varps(&self) -> Option<Vec<Varp>>;
-    fn projectiles(&self) -> Option<Vec<Projectile>>;
     fn collision(&self) -> Option<CollisionQuery>;
+
+    /// Whether the npc page was posted.
+    fn has_npcs(&self) -> bool;
+    /// Whether the projectile page was posted.
+    fn has_projectiles(&self) -> bool;
+    /// Whether the varp page was posted.
+    fn has_varps(&self) -> bool;
+    /// Whether the pack page was posted.
+    fn has_inv(&self) -> bool;
+
+    /// Scan the posted npc rows.
+    fn for_each_npc(&self, f: &mut dyn FnMut(NpcRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted loc rows.
+    fn for_each_loc(&self, f: &mut dyn FnMut(LocRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted ground stacks: loc rows without a placement.
+    fn for_each_ground(&self, f: &mut dyn FnMut(LocRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted pack rows.
+    fn for_each_inv(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted equipment rows.
+    fn for_each_equipment(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted bank rows.
+    fn for_each_bank(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted side-pack rows.
+    fn for_each_bank_side(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted chat lines.
+    fn for_each_chat_line(&self, f: &mut dyn FnMut(ChatLineRef<'_>) -> ControlFlow<()>);
+    /// Scan the posted chat options.
+    fn for_each_chat_option(&self, f: &mut dyn FnMut(&str) -> ControlFlow<()>);
+    /// Scan the posted varp rows.
+    fn for_each_varp(&self, f: &mut dyn FnMut(Varp) -> ControlFlow<()>);
+    /// Scan the posted projectiles.
+    fn for_each_projectile(&self, f: &mut dyn FnMut(Projectile) -> ControlFlow<()>);
+
+    /// The posted chat options, one owned copy each; an unposted page
+    /// reads as none. Convenience for the observations that keep their
+    /// own copy.
+    fn chat_options(&self) -> Vec<String> {
+        let mut options = Vec::new();
+        self.for_each_chat_option(&mut |option| {
+            options.push(option.to_string());
+            ControlFlow::Continue(())
+        });
+        options
+    }
 }
 
 /// The posted scene a hunt reads: its epochs and its three page sets.

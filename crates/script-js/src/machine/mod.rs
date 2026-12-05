@@ -25,9 +25,9 @@
 //! `runMachine` promise with its `Thrown`.
 
 use crate::materialize::callback_v8::HeldCallback;
-use crate::scene::task_clock::InstantTaskClock;
 use api::identity::{ExecutionId, RequestId};
 use api::script_contract::{CallbackCancelReason, DecisionSequence, RequestStamp};
+use script::hunt::InstantTaskClock;
 use script::native::seat_rows::{SeatMachineEvent, SeatMachineEventKind};
 use serde::de::DeserializeOwned;
 use serde_json::Value;

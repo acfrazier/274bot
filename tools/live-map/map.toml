@@ -1447,6 +1447,8 @@ globs = [
   "crates/script/src/hunt/leave.rs",
   "crates/script/src/hunt/key.rs",
   "crates/script/src/hunt/cell.rs",
+  "crates/script/src/hunt/bank.rs",
+  "crates/script/src/hunt/bank/plan.rs",
   "crates/script-js/src/shim/hunting_combat.js",
   "crates/script-js/src/shim/hunting_guarded.js",
   "crates/script-js/src/shim/hunting_logic.js",

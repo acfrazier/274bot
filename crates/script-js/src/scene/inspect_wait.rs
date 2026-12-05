@@ -17,9 +17,9 @@
 //! `unobserved` may local-stale begin/authorize; it is not a reservation.
 
 use crate::compat::walk::avoid_refusal;
-use crate::scene::task_clock::InstantTaskClock;
 use crate::scene::walk_wait;
 use crate::wire::{InspectHop as InspectHopTable, Snapshot};
+use script::hunt::InstantTaskClock;
 use script::interact::{InspectAvoidWire, InteractReq};
 use serde_json::{json, Value};
 use std::cell::RefCell;

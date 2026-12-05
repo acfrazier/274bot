@@ -13,6 +13,7 @@ use api::game_data::SelectedGameData;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 pub const DOOR_MS: u64 = 8_000;
 pub const WALK_LEG_MS: u64 = 300_000;
@@ -59,41 +60,38 @@ pub struct LeaveObservation {
 impl LeaveObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
-    /// every other page keeps its last posted value.
+    /// every other page keeps its last posted value. The rows are
+    /// converted once, straight from the borrowed lens.
     fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
+        let mut locs = Vec::new();
+        latest.for_each_loc(&mut |loc| {
+            locs.push(LeaveLoc {
+                id: loc.id,
+                x: loc.x,
+                z: loc.z,
+                level: loc.level,
+                distance: loc.distance,
+            });
+            ControlFlow::Continue(())
+        });
+        let mut inv = Vec::new();
+        latest.for_each_inv(&mut |row| {
+            inv.push(LeaveInv {
+                id: row.id,
+                count: row.count,
+                name: row.name_or_empty().to_string(),
+            });
+            ControlFlow::Continue(())
+        });
         Self {
             here: scene.since_logout().here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
-            locs: latest
-                .locs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|loc| LeaveLoc {
-                            id: loc.id,
-                            x: loc.x,
-                            z: loc.z,
-                            level: loc.level,
-                            distance: loc.distance,
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            inv: latest
-                .inv()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|row| LeaveInv {
-                            id: row.id,
-                            count: row.count,
-                            name: row.name_or_empty().to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            locs,
+            inv,
             magic_base: latest
                 .stats()
                 .and_then(|skills| skills.magic)

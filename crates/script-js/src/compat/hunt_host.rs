@@ -3,17 +3,22 @@
 //! and walk-wait table as its [`Surface`] (installed once per isolate
 //! thread). The steppers read the scene through this lens and decide in
 //! the core; nothing here knows a hunt policy.
+//!
+//! The lens is zero-copy: the row scans below borrow the isolate's
+//! interned pages and hand the core borrowed row views, so a scan
+//! allocates nothing and each observation's own copy is its only one.
 
 use crate::scene::observed::{self, EntityRow, ItemRow, Lens, Scene, SceneRow};
 use api::game_data::SelectedGameData;
 use api::line_of_sight::CollisionQuery;
 use script::combat::tables::CombatTables;
 use script::hunt::scene::{
-    ChatLine, Item, Loc, Npc, Pages, Projectile, Scene as HuntScene, Skill, Skills, Surface, Tile,
-    Varp,
+    ChatLineRef, ItemRef, LocRef, NpcRef, Pages, Projectile, Scene as HuntScene, Skill, Skills,
+    Surface, Tile, Varp,
 };
 use script::native::ActionError;
 use serde_json::Value;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 impl From<observed::Tile> for Tile {
@@ -27,37 +32,36 @@ impl From<observed::Tile> for Tile {
 }
 
 /// One page set of the isolate scene ([`observed::Lens`]) as the core's
-/// [`Pages`]. Converts the rows the hunt observations read; every other
-/// getter passes the page's value through.
+/// [`Pages`]. The row scans below borrow the interned pages and hand the
+/// core borrowed row views; every other getter passes the page's value
+/// through.
 struct ObservedPages<'a>(Lens<'a>);
 
-fn convert_item(row: &ItemRow) -> Item {
-    Item {
+fn convert_skill(row: Option<observed::Skill>) -> Option<Skill> {
+    row.map(|skill| Skill {
+        base: skill.base,
+        effective: skill.effective,
+    })
+}
+
+/// The core's borrowed view of one interned pack row.
+fn item_ref(row: &ItemRow) -> ItemRef<'_> {
+    ItemRef {
         id: row.id,
         count: row.count,
-        name: row.name.as_deref().map(str::to_string),
+        name: row.name.as_deref(),
         slot: row.slot,
-        ops: observed::strings(&row.ops),
+        ops: row.ops.as_ref(),
         noted: row.noted,
     }
 }
 
-fn convert_loc(row: &SceneRow) -> Loc {
-    Loc {
-        id: row.id,
-        name: row.name.as_deref().map(str::to_string),
-        x: row.x,
-        z: row.z,
-        level: row.level,
-        distance: row.distance,
-    }
-}
-
-fn convert_npc(row: &EntityRow) -> Npc {
-    Npc {
+/// The core's borrowed view of one interned npc row.
+fn npc_ref(row: &EntityRow) -> NpcRef<'_> {
+    NpcRef {
         index: row.index,
         id: row.id,
-        name: row.name_or_empty().to_string(),
+        name: row.name_or_empty(),
         x: row.x,
         z: row.z,
         level: row.level,
@@ -67,17 +71,22 @@ fn convert_npc(row: &EntityRow) -> Npc {
         distance: row.distance,
         health: row.health,
         in_combat: row.in_combat,
-        actions: observed::strings(&row.actions),
+        actions: row.actions.as_ref(),
         target_kind: row.target_kind,
         target_index: row.target_index,
     }
 }
 
-fn convert_skill(row: Option<observed::Skill>) -> Option<Skill> {
-    row.map(|skill| Skill {
-        base: skill.base,
-        effective: skill.effective,
-    })
+/// The core's borrowed view of one interned loc or ground row.
+fn loc_ref(row: &SceneRow) -> LocRef<'_> {
+    LocRef {
+        id: row.id,
+        name: row.name.as_deref(),
+        x: row.x,
+        z: row.z,
+        level: row.level,
+        distance: row.distance,
+    }
 }
 
 impl Pages for ObservedPages<'_> {
@@ -119,22 +128,6 @@ impl Pages for ObservedPages<'_> {
 
     fn main_modal_id(&self) -> Option<i32> {
         self.0.main_modal_id()
-    }
-
-    fn chat_options(&self) -> Option<Vec<String>> {
-        self.0.chat_options().cloned()
-    }
-
-    fn chat_lines(&self) -> Option<Vec<ChatLine>> {
-        self.0.chat_lines().map(|lines| {
-            lines
-                .iter()
-                .map(|line| ChatLine {
-                    seq: line.seq,
-                    text: line.text.to_string(),
-                })
-                .collect()
-        })
     }
 
     fn animating(&self) -> Option<bool> {
@@ -185,48 +178,6 @@ impl Pages for ObservedPages<'_> {
         self.0.withdraw_x_result()
     }
 
-    fn npcs(&self) -> Option<Vec<Npc>> {
-        self.0
-            .npcs()
-            .map(|rows| rows.iter().map(convert_npc).collect())
-    }
-
-    fn locs(&self) -> Option<Vec<Loc>> {
-        self.0
-            .locs()
-            .map(|rows| rows.iter().map(convert_loc).collect())
-    }
-
-    fn ground(&self) -> Option<Vec<Loc>> {
-        self.0
-            .ground()
-            .map(|rows| rows.iter().map(convert_loc).collect())
-    }
-
-    fn inv(&self) -> Option<Vec<Item>> {
-        self.0
-            .inv()
-            .map(|rows| rows.iter().map(convert_item).collect())
-    }
-
-    fn equipment(&self) -> Option<Vec<Item>> {
-        self.0
-            .equipment()
-            .map(|rows| rows.iter().map(convert_item).collect())
-    }
-
-    fn bank(&self) -> Option<Vec<Item>> {
-        self.0
-            .bank()
-            .map(|rows| rows.iter().map(convert_item).collect())
-    }
-
-    fn bank_side(&self) -> Option<Vec<Item>> {
-        self.0
-            .bank_side()
-            .map(|rows| rows.iter().map(convert_item).collect())
-    }
-
     fn stats(&self) -> Option<Skills> {
         self.0.stats().map(|stats| Skills {
             hitpoints: convert_skill(stats.hitpoints),
@@ -235,30 +186,159 @@ impl Pages for ObservedPages<'_> {
         })
     }
 
-    fn varps(&self) -> Option<Vec<Varp>> {
-        self.0.varps().map(|rows| {
-            rows.iter()
-                .map(|row| Varp {
-                    index: row.index,
-                    value: row.value,
-                })
-                .collect()
-        })
-    }
-
-    fn projectiles(&self) -> Option<Vec<Projectile>> {
-        self.0.projectiles().map(|rows| {
-            rows.iter()
-                .map(|row| Projectile {
-                    spotanim: row.spotanim,
-                    target_player_index: row.target_player_index,
-                })
-                .collect()
-        })
-    }
-
     fn collision(&self) -> Option<CollisionQuery> {
         self.0.collision().cloned()
+    }
+
+    fn has_npcs(&self) -> bool {
+        self.0.npcs().is_some()
+    }
+
+    fn has_projectiles(&self) -> bool {
+        self.0.projectiles().is_some()
+    }
+
+    fn has_varps(&self) -> bool {
+        self.0.varps().is_some()
+    }
+
+    fn has_inv(&self) -> bool {
+        self.0.inv().is_some()
+    }
+
+    fn for_each_npc(&self, f: &mut dyn FnMut(NpcRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.npcs() else {
+            return;
+        };
+        for row in rows {
+            if f(npc_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_loc(&self, f: &mut dyn FnMut(LocRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.locs() else {
+            return;
+        };
+        for row in rows {
+            if f(loc_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_ground(&self, f: &mut dyn FnMut(LocRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.ground() else {
+            return;
+        };
+        for row in rows {
+            if f(loc_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_inv(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.inv() else {
+            return;
+        };
+        for row in rows {
+            if f(item_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_equipment(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.equipment() else {
+            return;
+        };
+        for row in rows {
+            if f(item_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_bank(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.bank() else {
+            return;
+        };
+        for row in rows {
+            if f(item_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_bank_side(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
+        let Some(rows) = self.0.bank_side() else {
+            return;
+        };
+        for row in rows {
+            if f(item_ref(row)).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_chat_line(&self, f: &mut dyn FnMut(ChatLineRef<'_>) -> ControlFlow<()>) {
+        let Some(lines) = self.0.chat_lines() else {
+            return;
+        };
+        for line in lines {
+            let view = ChatLineRef {
+                seq: line.seq,
+                text: line.text.as_ref(),
+            };
+            if f(view).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_chat_option(&self, f: &mut dyn FnMut(&str) -> ControlFlow<()>) {
+        let Some(options) = self.0.chat_options() else {
+            return;
+        };
+        for option in options {
+            if f(option.as_str()).is_break() {
+                break;
+            }
+        }
+    }
+
+    fn for_each_varp(&self, f: &mut dyn FnMut(Varp) -> ControlFlow<()>) {
+        let Some(rows) = self.0.varps() else {
+            return;
+        };
+        for row in rows {
+            if f(Varp {
+                index: row.index,
+                value: row.value,
+            })
+            .is_break()
+            {
+                break;
+            }
+        }
+    }
+
+    fn for_each_projectile(&self, f: &mut dyn FnMut(Projectile) -> ControlFlow<()>) {
+        let Some(rows) = self.0.projectiles() else {
+            return;
+        };
+        for row in rows {
+            if f(Projectile {
+                spotanim: row.spotanim,
+                target_player_index: row.target_player_index,
+            })
+            .is_break()
+            {
+                break;
+            }
+        }
     }
 }
 

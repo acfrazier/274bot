@@ -33,12 +33,13 @@ use crate::combat::{
     tables::{CombatTables, PotionKind},
     threats::ThreatSet,
 };
-use crate::hunt::scene::{self, Npc, Scene};
+use crate::hunt::scene::{self, NpcRef, Scene};
 use crate::native::ActionError;
 use api::snapshot::WorldTile;
 use serde_json::{json, Value};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -80,8 +81,6 @@ thread_local! {
     static RETREAT_RUNTIMES: RefCell<HashMap<u64, RetreatRuntime>> = RefCell::new(HashMap::new());
     static WALK_RUNTIMES: RefCell<HashMap<u64, WalkRuntime>> = RefCell::new(HashMap::new());
     static NEXT_TOKEN: RefCell<u64> = const { RefCell::new(1) };
-    /// Test seam: a forced line-of-sight answer. Never set from a snapshot.
-    static LOS_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
     static ANTIFIRE: RefCell<HuntAntifire> = RefCell::new(HuntAntifire::default());
 }
 fn hunt_combat_tables() -> Result<Arc<CombatTables>, ActionError> {
@@ -107,32 +106,34 @@ impl HuntAntifire {
             };
         }
         let session = scene.since_login();
-        let doses = session.inv().map(|rows| {
-            rows.iter()
-                .filter_map(|row| {
-                    tables
-                        .potion(PotionKind::Antifire)?
-                        .doses
-                        .iter()
-                        .flatten()
-                        .find(|dose| dose.id == row.id)
-                        .map(|dose| row.count.saturating_mul(i32::from(dose.doses)))
-                })
-                .sum::<i32>()
-        });
-        let mut drank = false;
-        if let Some(lines) = session.chat_lines() {
-            for line in &lines {
-                if self.last_chat.is_none_or(|seq| line.seq > seq) {
-                    let text = line.text.as_bytes();
-                    drank |= text
-                        .get(..9)
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"you drink"));
+        let mut doses: Option<i32> = None;
+        if session.has_inv() {
+            let mut sum = 0;
+            session.for_each_inv(&mut |row| {
+                if let Some(dose) = tables
+                    .potion(PotionKind::Antifire)
+                    .and_then(|potion| potion.doses.iter().flatten().find(|dose| dose.id == row.id))
+                {
+                    sum += row.count.saturating_mul(i32::from(dose.doses));
                 }
+                ControlFlow::Continue(())
+            });
+            doses = Some(sum);
+        }
+        let mut drank = false;
+        let mut last_seq: Option<i32> = None;
+        session.for_each_chat_line(&mut |line| {
+            if self.last_chat.is_none_or(|seq| line.seq > seq) {
+                let text = line.text.as_bytes();
+                drank |= text
+                    .get(..9)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"you drink"));
             }
-            if let Some(seq) = lines.iter().map(|line| line.seq).max() {
-                self.last_chat = Some(self.last_chat.map_or(seq, |old| old.max(seq)));
-            }
+            last_seq = Some(last_seq.map_or(line.seq, |old| old.max(line.seq)));
+            ControlFlow::Continue(())
+        });
+        if let Some(seq) = last_seq {
+            self.last_chat = Some(self.last_chat.map_or(seq, |old| old.max(seq)));
         }
         if drank && self.doses.zip(doses).is_some_and(|(old, new)| new < old) {
             self.sip = Some(tick);
@@ -203,11 +204,13 @@ pub struct FightNpc {
 }
 
 impl FightNpc {
-    fn from_row(n: &Npc) -> Self {
+    /// One owned copy of a borrowed scene row: the name and the action
+    /// labels become this observation's own strings.
+    fn from_ref(n: NpcRef<'_>) -> Self {
         Self {
             index: n.index,
             id: n.id,
-            name: n.name.clone(),
+            name: n.name.to_string(),
             x: n.x,
             z: n.z,
             level: n.level,
@@ -217,7 +220,7 @@ impl FightNpc {
             distance: n.distance,
             health: n.health,
             in_combat: n.in_combat,
-            actions: n.actions.clone(),
+            actions: n.actions.iter().map(|action| action.to_string()).collect(),
             target_kind: n.target_kind,
             target_index: n.target_index,
         }
@@ -251,17 +254,29 @@ pub struct FightObservation {
     pub hp_effective: i32,
     pub inv_names: Vec<String>,
     pub animating: bool,
-    pub los_override: Option<bool>,
     pub tick: u64,
 }
 
 impl FightObservation {
     /// Fields read from the isolate scene. A logout forgets the session:
     /// other than `ingame`, only pages posted since login count, over the
-    /// scene-ready defaults.
+    /// scene-ready defaults. The npc and pack rows are converted once,
+    /// straight from the borrowed lens.
     fn from_scene(scene: &dyn Scene) -> Self {
         let ready = Self::ready();
         let session = scene.since_login();
+        let mut npcs = Vec::new();
+        session.for_each_npc(&mut |npc| {
+            npcs.push(FightNpc::from_ref(npc));
+            ControlFlow::Continue(())
+        });
+        let mut inv_names = Vec::new();
+        session.for_each_inv(&mut |row| {
+            if let Some(name) = row.name {
+                inv_names.push(name.to_string());
+            }
+            ControlFlow::Continue(())
+        });
         Self {
             here: session.here(),
             ingame: scene.latest().ingame().unwrap_or(ready.ingame),
@@ -270,10 +285,7 @@ impl FightObservation {
             user_move_intent_seq: session.user_move_intent_seq().unwrap_or(0),
             ours: session.ours().unwrap_or(ready.ours),
             chat_continue: session.chat_continue().unwrap_or(ready.chat_continue),
-            npcs: session
-                .npcs()
-                .map(|rows| rows.iter().map(FightNpc::from_row).collect())
-                .unwrap_or_default(),
+            npcs,
             self_target_kind: session.self_target_kind().unwrap_or(ready.self_target_kind),
             self_target_index: session
                 .self_target_index()
@@ -283,16 +295,8 @@ impl FightObservation {
                 .stats()
                 .and_then(|skills| skills.hitpoints)
                 .map_or(ready.hp_effective, |row| row.effective),
-            inv_names: session
-                .inv()
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|row| row.name.as_deref().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default(),
+            inv_names,
             animating: session.animating().unwrap_or(ready.animating),
-            los_override: LOS_OVERRIDE.with(Cell::get),
             tick: scene.session_tick().unwrap_or(ready.tick),
         }
     }
@@ -313,7 +317,6 @@ impl FightObservation {
             hp_effective: 99,
             inv_names: Vec::new(),
             animating: false,
-            los_override: None,
             tick: 1,
         }
     }
@@ -805,15 +808,30 @@ fn protect_observed() -> bool {
     crate::hunt::scene::with_scene(|scene| {
         let session = scene.since_login();
         session.self_slot().is_some()
-            && session.npcs().is_some()
-            && session.projectiles().is_some()
-            && session.varps().is_some()
+            && session.has_npcs()
+            && session.has_projectiles()
+            && session.has_varps()
             && session.stats().and_then(|stats| stats.prayer).is_some()
     })
 }
 
-/// Select protection from borrowed scene pages. The shared three-tick prayer
-/// schedule suppresses pending re-spam and expires a click that did not take.
+/// Whether the posted varp page carries `varp` set to 1.
+fn varp_set(session: &dyn scene::Pages, varp: i32) -> bool {
+    let mut set = false;
+    session.for_each_varp(&mut |row| {
+        if row.index == varp && row.value == 1 {
+            set = true;
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    set
+}
+
+/// Select protection from the posted scene pages, borrowed: the scans below
+/// copy no rows. The shared three-tick prayer schedule suppresses pending
+/// re-spam and expires a click that did not take.
 fn protect_button(
     threats: &mut ThreatSet,
     pending: &mut PendingProtect,
@@ -822,15 +840,12 @@ fn protect_button(
     crate::hunt::scene::with_scene(|scene| {
         let session = scene.since_login();
         let local_slot = session.self_slot()?;
-        let npcs = session.npcs()?;
-        let projectiles = session.projectiles()?;
-        let varps = session.varps()?;
+        if !session.has_npcs() || !session.has_projectiles() || !session.has_varps() {
+            return None;
+        }
         let tick = scene.session_tick().unwrap_or_default() as u16;
         let prayer = session.stats()?.prayer?;
-        if pending
-            .varp
-            .is_some_and(|varp| varps.iter().any(|row| row.index == varp && row.value == 1))
-        {
+        if pending.varp.is_some_and(|varp| varp_set(session, varp)) {
             pending.schedule.settle(OpKind::Prayer);
         } else if pending.schedule.pending(OpKind::Prayer)
             && pending.schedule.ready(OpKind::Prayer, tick)
@@ -842,22 +857,31 @@ fn protect_button(
             .selected()
             .item_by_alias("antidragonbreathshield")
             .is_some_and(|shield| {
-                session.equipment().is_some_and(|rows| {
-                    rows.iter()
-                        .any(|row| row.slot == Some(5) && row.id == shield.id)
-                })
+                let mut equipped = false;
+                session.for_each_equipment(&mut |row| {
+                    if row.slot == Some(5) && row.id == shield.id {
+                        equipped = true;
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                });
+                equipped
             });
         let antifire = ANTIFIRE.with(|state| state.borrow_mut().observe(scene, tables, tick));
         threats.observe_hunt(
-            npcs.iter().map(|npc| {
-                (
-                    npc.index,
-                    npc.id,
-                    npc.in_combat,
-                    npc.target_kind,
-                    npc.target_index,
-                )
-            }),
+            &mut |npcs: &mut dyn FnMut((i32, i32, bool, i32, i32))| {
+                session.for_each_npc(&mut |npc| {
+                    npcs((
+                        npc.index,
+                        npc.id,
+                        npc.in_combat,
+                        npc.target_kind,
+                        npc.target_index,
+                    ));
+                    ControlFlow::Continue(())
+                });
+            },
             local_slot,
             tables,
             tick,
@@ -866,14 +890,16 @@ fn protect_button(
         let wanted = policy::wanted_protect_hunt(
             threats,
             local_index,
-            projectiles.iter().map(|projectile| {
-                (
-                    projectile.spotanim,
-                    projectile
-                        .target_player_index
-                        .and_then(|index| usize::try_from(index).ok()),
-                )
-            }),
+            &mut |emit: &mut dyn FnMut((i32, Option<usize>)) -> ControlFlow<()>| {
+                session.for_each_projectile(&mut |projectile| {
+                    emit((
+                        projectile.spotanim,
+                        projectile
+                            .target_player_index
+                            .and_then(|index| usize::try_from(index).ok()),
+                    ))
+                })
+            },
             tables,
             tick,
             shield,
@@ -881,9 +907,7 @@ fn protect_button(
         )?;
         if prayer.base < wanted.level
             || prayer.effective <= 0
-            || varps
-                .iter()
-                .any(|row| row.index == wanted.varp && row.value == 1)
+            || varp_set(session, wanted.varp)
             || (pending.varp == Some(wanted.varp) && !pending.schedule.ready(OpKind::Prayer, tick))
         {
             return None;
@@ -988,13 +1012,10 @@ fn taken_by_another(n: &FightNpc, engaged: Option<i32>, self_slot: i32) -> bool 
     targets_another || (n.in_combat && !targets_me)
 }
 
-fn sighted_from(spot: Tile, n: &FightNpc, obs: &FightObservation) -> bool {
+fn sighted_from(spot: Tile, n: &FightNpc) -> bool {
     let Some(network) = n.network_tile() else {
         return false;
     };
-    if let Some(v) = obs.los_override {
-        return v;
-    }
     api::line_of_sight::line_of_sight_v1(
         scene::with_scene(|scene| scene.since_login().collision()).as_ref(),
         WorldTile {
@@ -1033,7 +1054,7 @@ fn huntable_near<'a>(
                     (Some(spot), _, Some(network)) => {
                         gap_sw(spot, network, n.size) <= radius
                             && site.area.contains(network, n.size)
-                            && sighted_from(spot, n, obs)
+                            && sighted_from(spot, n)
                     }
                     _ => false,
                 }
@@ -1792,7 +1813,6 @@ pub fn on_reset() {
     HOLD_RUNTIMES.with(|m| m.borrow_mut().clear());
     RETREAT_RUNTIMES.with(|m| m.borrow_mut().clear());
     WALK_RUNTIMES.with(|m| m.borrow_mut().clear());
-    LOS_OVERRIDE.with(|slot| slot.set(None));
     ANTIFIRE.with(|state| *state.borrow_mut() = HuntAntifire::default());
 }
 

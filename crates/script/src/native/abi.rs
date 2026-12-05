@@ -760,7 +760,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,146-218; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,146-218; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -769,7 +769,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,192-201; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,192-201; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -778,7 +778,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -787,7 +787,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -796,7 +796,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -805,7 +805,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,157-162; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,157-162; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -814,7 +814,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,157-162; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,157-162; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -823,7 +823,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -832,7 +832,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,192-201; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,192-201; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -841,7 +841,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,157-162; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,157-162; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -850,7 +850,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -859,7 +859,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,165-170; $S/hunt/fight.rs:2109-2125",
+        "$S/hunt/mod.rs:47-84,165-170; $S/hunt/fight.rs:2129-2145",
     ),
     hook(
         HUNT_FAMILIES,
@@ -877,7 +877,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,146-218; $S/hunt/leave.rs:966-973",
+        "$S/hunt/mod.rs:47-84,146-218; $S/hunt/leave.rs:964-971",
     ),
     hook(
         HUNT_FAMILIES,
@@ -886,7 +886,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/bank.rs:2150-2158",
+        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/bank.rs:2161-2169",
     ),
     hook(
         HUNT_FAMILIES,
@@ -895,7 +895,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/bank.rs:2150-2158",
+        "$S/hunt/mod.rs:47-84,173-178; $S/hunt/bank.rs:2161-2169",
     ),
     hook(
         HUNT_FAMILIES,
@@ -904,7 +904,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/bank.rs:2150-2158",
+        "$S/hunt/mod.rs:47-84,181-189; $S/hunt/bank.rs:2161-2169",
     ),
     hook(
         HUNT_FAMILIES,
@@ -940,7 +940,7 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         HookPath::Ask,
         HookValue::Used,
         NO_DISCREPANCY,
-        "$S/hunt/mod.rs:312-348; $JS/compat/hunt/acquire.rs:107; $JS/compat/hunt/teleport_out.rs:137",
+        "$S/hunt/mod.rs:312-349; $JS/compat/hunt/acquire.rs:107; $JS/compat/hunt/teleport_out.rs:137",
     ),
     hook(
         HUNT_FAMILIES,

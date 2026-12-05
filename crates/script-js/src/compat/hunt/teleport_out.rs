@@ -138,7 +138,7 @@ impl TeleportOut {
     }
 
     fn shortfall(&self) -> Option<String> {
-        escape_shortfall(self.level, &self.runes)
+        script::hunt::teleport_out::escape_shortfall(self.level, &self.runes)
     }
 
     fn decide(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
@@ -180,7 +180,3 @@ impl TeleportOut {
         Step::Wait
     }
 }
-
-/// Frozen `escapeShortfall` ([`script::hunt::teleport_out`]): why the
-/// escape cannot be cast from the posted magic level and pack, or `None`.
-pub(crate) use script::hunt::teleport_out::escape_shortfall;

@@ -10,6 +10,7 @@ use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 pub const STAND_MS: u64 = 300_000;
 pub const PAY_MS: u64 = 20_000;
@@ -84,11 +85,52 @@ pub struct EnterObservation {
 impl EnterObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
-    /// every other page keeps its last posted value.
+    /// every other page keeps its last posted value. The rows are
+    /// converted once, straight from the borrowed lens.
     fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
         let session = scene.since_login();
+        let mut chat_lines = Vec::new();
+        latest.for_each_chat_line(&mut |line| {
+            chat_lines.push(EnterChatLine {
+                seq: line.seq,
+                text: line.text.to_string(),
+            });
+            ControlFlow::Continue(())
+        });
+        let mut npcs = Vec::new();
+        latest.for_each_npc(&mut |n| {
+            npcs.push(EnterNpc {
+                index: n.index,
+                name: n.name.to_string(),
+                actions: n.actions.iter().map(|action| action.to_string()).collect(),
+                distance: n.distance,
+                network: n.network_tile(),
+            });
+            ControlFlow::Continue(())
+        });
+        let mut locs = Vec::new();
+        latest.for_each_loc(&mut |loc| {
+            locs.push(EnterLoc {
+                id: loc.id,
+                x: loc.x,
+                z: loc.z,
+                level: loc.level,
+                distance: loc.distance,
+            });
+            ControlFlow::Continue(())
+        });
+        let mut inv = Vec::new();
+        latest.for_each_inv(&mut |row| {
+            inv.push(EnterInv {
+                id: row.id,
+                count: row.count,
+                slot: row.slot_or_unset(),
+                name: row.name_or_empty().to_string(),
+            });
+            ControlFlow::Continue(())
+        });
         Self {
             here: session.here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
@@ -96,61 +138,12 @@ impl EnterObservation {
             ours: latest.ours().unwrap_or(empty.ours),
             chat_continue: latest.chat_continue().unwrap_or(empty.chat_continue),
             chat_open: latest.chat_open().unwrap_or(empty.chat_open),
-            chat_lines: latest
-                .chat_lines()
-                .map(|lines| {
-                    lines
-                        .iter()
-                        .map(|line| EnterChatLine {
-                            seq: line.seq,
-                            text: line.text.clone(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            chat_options: latest.chat_options().unwrap_or_default(),
+            chat_lines,
+            chat_options: latest.chat_options(),
             main_modal_id: latest.main_modal_id().unwrap_or(empty.main_modal_id),
-            npcs: latest
-                .npcs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|n| EnterNpc {
-                            index: n.index,
-                            name: n.name.clone(),
-                            actions: n.actions.clone(),
-                            distance: n.distance,
-                            network: n.network_tile(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            locs: latest
-                .locs()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|loc| EnterLoc {
-                            id: loc.id,
-                            x: loc.x,
-                            z: loc.z,
-                            level: loc.level,
-                            distance: loc.distance,
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            inv: latest
-                .inv()
-                .map(|rows| {
-                    rows.iter()
-                        .map(|row| EnterInv {
-                            id: row.id,
-                            count: row.count,
-                            slot: row.slot_or_unset(),
-                            name: row.name_or_empty().to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            npcs,
+            locs,
+            inv,
             tick: scene.tick().unwrap_or(empty.tick),
         }
     }

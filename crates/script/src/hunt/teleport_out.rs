@@ -4,7 +4,8 @@
 //! loop, the door window and the Teleport child; this is the decision it
 //! shares with the bank and leave steppers.
 
-use crate::hunt::scene::{with_scene, Item};
+use crate::hunt::scene::with_scene;
+use std::ops::ControlFlow;
 
 /// Frozen `escapeShortfall`: why the escape cannot be cast from the posted
 /// magic level and pack, or `None`. `runes` are the per-cast counts.
@@ -15,24 +16,15 @@ pub fn escape_shortfall(level: i32, runes: &[(String, i32)]) -> Option<String> {
             .stats()
             .and_then(|skills| skills.magic)
             .map_or(0, |skill| skill.base);
-        let held: Vec<i32> = runes
-            .iter()
-            .map(|(rune, _)| {
-                session
-                    .inv()
-                    .map(|rows: Vec<Item>| {
-                        rows.iter()
-                            .filter(|row| {
-                                row.name
-                                    .as_deref()
-                                    .is_some_and(|name| name.eq_ignore_ascii_case(rune))
-                            })
-                            .map(|row| row.count.max(0))
-                            .sum()
-                    })
-                    .unwrap_or(0)
-            })
-            .collect();
+        let mut held = vec![0i32; runes.len()];
+        session.for_each_inv(&mut |row| {
+            for (index, (rune, _)) in runes.iter().enumerate() {
+                if row.name.is_some_and(|name| name.eq_ignore_ascii_case(rune)) {
+                    held[index] += row.count.max(0);
+                }
+            }
+            ControlFlow::Continue(())
+        });
         (magic, held)
     });
     if magic < level {

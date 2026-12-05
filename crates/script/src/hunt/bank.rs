@@ -15,6 +15,7 @@ use crate::hunt::scene::{self, Scene};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 pub const WITHDRAW_MS: u64 = 2_500;
 pub const CLOSE_MS: u64 = 3_000;
@@ -106,29 +107,38 @@ pub struct BankObservation {
     pub hp_base: i32,
     pub hp_effective: i32,
 }
+/// The rows of one pack page as one owned copy each, straight from the
+/// borrowed lens; an unposted page reads as no rows.
+fn pack_rows(
+    scan: impl FnOnce(&mut dyn FnMut(scene::ItemRef<'_>) -> ControlFlow<()>),
+) -> Vec<BankRow> {
+    let mut rows = Vec::new();
+    scan(&mut |row| {
+        rows.push(BankRow::from_ref(row));
+        ControlFlow::Continue(())
+    });
+    rows
+}
 
 impl BankObservation {
     /// Fields read from the isolate scene over the `empty` defaults. A
     /// logout clears `here` (a tile posted with the logout still counts);
-    /// every other page keeps its last posted value.
+    /// every other page keeps its last posted value. Each pack page's
+    /// rows are converted once, straight from the borrowed lens.
     fn from_scene(scene: &dyn Scene) -> Self {
         let empty = Self::empty();
         let latest = scene.latest();
-        let rows = |page: Option<Vec<scene::Item>>| -> Vec<BankRow> {
-            page.map(|rows| rows.iter().map(BankRow::from_row).collect())
-                .unwrap_or_default()
-        };
         let hp = latest.stats().and_then(|skills| skills.hitpoints);
         Self {
             here: scene.since_logout().here(),
             ingame: latest.ingame().unwrap_or(empty.ingame),
             hold: latest.hold().unwrap_or(empty.hold),
             ours: latest.ours().unwrap_or(empty.ours),
-            inv: rows(latest.inv()),
+            inv: pack_rows(|each| latest.for_each_inv(each)),
             inv_size: latest.inv_size().unwrap_or(empty.inv_size),
-            equipment: rows(latest.equipment()),
-            bank: rows(latest.bank()),
-            bank_side: rows(latest.bank_side()),
+            equipment: pack_rows(|each| latest.for_each_equipment(each)),
+            bank: pack_rows(|each| latest.for_each_bank(each)),
+            bank_side: pack_rows(|each| latest.for_each_bank_side(each)),
             bank_open: latest.bank_open().unwrap_or(empty.bank_open),
             bank_loaded: latest.bank_loaded().unwrap_or(empty.bank_loaded),
             bank_generation: latest.bank_generation().unwrap_or(empty.bank_generation),
@@ -2025,7 +2035,8 @@ fn next_effect(rt: &mut BankRuntime, proj: &BankProj, reply: Option<&Value>) -> 
 }
 
 impl BankRow {
-    fn from_row(row: &scene::Item) -> Self {
+    /// One owned copy of a borrowed pack row.
+    fn from_ref(row: scene::ItemRef<'_>) -> Self {
         let slot = row.slot_or_unset();
         Self {
             id: row.id,
@@ -2033,7 +2044,7 @@ impl BankRow {
             name: row.name_or_empty().to_string(),
             slot,
             has_slot: row.slot.is_some() && slot >= 0,
-            ops: row.ops.clone(),
+            ops: row.ops.iter().map(|op| op.to_string()).collect(),
             noted: row.noted,
         }
     }

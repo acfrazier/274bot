@@ -8,5 +8,4 @@ pub mod line_of_sight;
 pub mod observed;
 pub(crate) mod scene_query;
 pub(crate) mod selected_data;
-pub(crate) mod task_clock;
 pub(crate) mod walk_wait;

@@ -41,7 +41,7 @@ use crate::hunt::fight::Area;
 use serde_json::{json, Value};
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::ControlFlow};
 
 /// The script hooks every hunt family holds, by `hooks` key.
 pub const HOOKS: &[&str] = &[
@@ -318,18 +318,19 @@ fn fill_area(area: &mut Area, host: &mut dyn Host, npcs: bool) -> Result<(), End
         let session = scene.since_login();
         let mut tiles: Vec<Tile> = session.here().into_iter().collect();
         if npcs {
-            for n in session.npcs().unwrap_or_default() {
+            session.for_each_npc(&mut |npc| {
                 tiles.push(Tile {
-                    x: n.x,
-                    z: n.z,
-                    level: n.level,
+                    x: npc.x,
+                    z: npc.z,
+                    level: npc.level,
                 });
                 tiles.push(Tile {
-                    x: n.nx,
-                    z: n.nz,
-                    level: n.level,
+                    x: npc.nx,
+                    z: npc.nz,
+                    level: npc.level,
                 });
-            }
+                ControlFlow::Continue(())
+            });
         }
         tiles
     });
