@@ -179,9 +179,7 @@ impl<R> GameplaySeat<R> {
             return;
         }
         if let Some(slot) = self.walk_releases.iter_mut().find(|slot| {
-            slot.is_some_and(|reserved| {
-                reserved.id == id && reserved.state != WalkReleaseState::Queued
-            })
+            matches!(slot, Some(reserved) if reserved.id == id && reserved.state != WalkReleaseState::Queued)
         }) {
             *slot = None;
         }
@@ -198,14 +196,16 @@ impl<R> GameplaySeat<R> {
         self.live
             .iter()
             .filter(|entry| !removed.contains(&Some(entry.id)))
-            .filter(|entry| {
-                parent != Some(entry.id)
-                    && !self.live.iter().any(|child| {
-                        !removed.contains(&Some(child.id)) && child.parent == Some(entry.id)
-                    })
-            })
+            .filter(|entry| parent != Some(entry.id) && !self.has_live_child_outside(entry.id, removed))
             .count()
             + 1
+    }
+
+    /// Whether a live row outside `removed` names `id` as its parent.
+    fn has_live_child_outside(&self, id: RequestId, removed: &[Option<RequestId>]) -> bool {
+        self.live
+            .iter()
+            .any(|child| !removed.contains(&Some(child.id)) && child.parent == Some(id))
     }
 
 }

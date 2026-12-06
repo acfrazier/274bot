@@ -212,21 +212,15 @@ impl<R> GameplaySeat<R> {
             .retain(|row| row.release.is_some() || (row.reserved_policy && !queued_policy));
         self.dropped += (before - self.queued.len() - self.in_flight.len()) as u64;
         let (queued, in_flight) = (&self.queued, &self.in_flight);
-        let kept = |release: Release| {
-            queued
-                .iter()
-                .chain(in_flight)
-                .any(|row| row.release == Some(release))
-        };
         for slot in &mut self.walk_releases {
-            if !slot.is_some_and(|reserved| {
-                reserved.state == WalkReleaseState::Queued && kept(Release::AbortWalk(reserved.id))
-            }) {
+            let held = matches!(slot, Some(reserved) if reserved.state == WalkReleaseState::Queued
+                && held_release(queued, in_flight, Release::AbortWalk(reserved.id)));
+            if !held {
                 *slot = None;
             }
         }
-        self.gather_release = kept(Release::GatherStop);
-        self.combat_release = kept(Release::CombatStop);
+        self.gather_release = held_release(queued, in_flight, Release::GatherStop);
+        self.combat_release = held_release(queued, in_flight, Release::CombatStop);
     }
 
     /// Drop the queued or taken run-policy row and count it. The slot keeps
@@ -239,4 +233,16 @@ impl<R> GameplaySeat<R> {
         self.dropped += (before - self.queued.len() - self.in_flight.len()) as u64;
     }
 
+}
+
+/// Whether a queued or in-flight row still carries `release`.
+fn held_release<R>(
+    queued: &VecDeque<SeatRow<R>>,
+    in_flight: &[SeatRow<R>],
+    release: api::script_contract::Release,
+) -> bool {
+    queued
+        .iter()
+        .chain(in_flight)
+        .any(|row| row.release == Some(release))
 }

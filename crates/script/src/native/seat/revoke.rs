@@ -75,6 +75,13 @@ impl<R> GameplaySeat<R> {
         }
     }
 
+    /// Whether the live row at `index` is a proper descendant of `id`.
+    fn descendant_at(&self, index: usize, id: RequestId) -> bool {
+        self.live
+            .get(index)
+            .is_some_and(|entry| entry.id != id && self.has_descendant(entry.id, id))
+    }
+
     pub(super) fn complete_entry(
         &mut self,
         id: RequestId,
@@ -90,11 +97,8 @@ impl<R> GameplaySeat<R> {
         if revoke {
             self.revoke_leases(id);
         }
-        let descendant_depths: [bool; MAX_LIVE] = std::array::from_fn(|index| {
-            self.live
-                .get(index)
-                .is_some_and(|entry| entry.id != id && self.has_descendant(entry.id, id))
-        });
+        let descendant_depths: [bool; MAX_LIVE] =
+            std::array::from_fn(|index| self.descendant_at(index, id));
         self.live.remove(at);
         self.clear_request_state(id);
         for (index, child) in self.live.iter_mut().enumerate() {
