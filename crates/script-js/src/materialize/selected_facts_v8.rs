@@ -131,11 +131,13 @@ fn run_selected_facts<'s>(
         "client-adapter-reader" => client_adapter_v8::read(
             scope,
             args.get(1),
-            args.get(2),
-            args.get(3),
-            args.get(4),
-            args.get(5),
-            args.get(6),
+            [
+                args.get(2),
+                args.get(3),
+                args.get(4),
+                args.get(5),
+                args.get(6),
+            ],
         ),
         "quest-statuses" => client_adapter_v8::posted_quest_rows(scope),
         "client-adapter-action" => {
