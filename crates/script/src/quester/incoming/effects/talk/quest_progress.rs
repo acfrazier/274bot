@@ -108,7 +108,7 @@ fn fred_the_farmer(facts: &Facts<'_>) -> Option<Effects> {
         "fred_the_farmer"
             if matches!(
                 facts.step.id.0.as_ref(),
-                "hand-facts.held" | "hand-in" | "hand-in-enough"
+                "hand-held" | "hand-in" | "hand-in-enough"
             ) =>
         {
             Effects {
