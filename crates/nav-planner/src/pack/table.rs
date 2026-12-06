@@ -207,7 +207,6 @@ impl PackTable {
         reader: &mut R,
         file_len: u64,
     ) -> Result<Self, PackError> {
-        let fault = |reason| PackError::TableInvalid { reason };
         if file_len <= MAGIC.len() as u64 {
             return Err(PackError::Truncated);
         }
@@ -216,90 +215,24 @@ impl PackTable {
             return Err(PackError::BadVersion(version));
         }
         if file_len < HEADER_BYTES as u64 {
-            return Err(fault(TableFault::FileLength));
+            return Err(table_fault(TableFault::FileLength));
         }
-        let reserved: [u8; 3] = read_table_bytes(reader)?;
-        let count = u32::from_le_bytes(read_table_bytes(reader)?) as usize;
-        let reserved_tail: [u8; 4] = read_table_bytes(reader)?;
-        if reserved != [0; 3] || reserved_tail != [0; 4] {
-            return Err(fault(TableFault::Reserved));
-        }
-        if !(1..=MAX_SECTIONS).contains(&count) {
-            return Err(fault(TableFault::Count));
-        }
+        let count = read_table_count(reader)?;
         let table_end = (HEADER_BYTES + ENTRY_BYTES * count) as u64;
         if table_end > file_len {
-            return Err(fault(TableFault::FileLength));
+            return Err(table_fault(TableFault::FileLength));
         }
         let mut entries: Vec<SectionEntry> = Vec::with_capacity(count);
         for _ in 0..count {
-            let id = SectionId(read_table_bytes(reader)?);
-            let version = u16::from_le_bytes(read_table_bytes(reader)?);
-            let flags = u16::from_le_bytes(read_table_bytes(reader)?);
-            let offset = u64::from_le_bytes(read_table_bytes(reader)?);
-            let length = u64::from_le_bytes(read_table_bytes(reader)?);
-            if !id
-                .0
-                .iter()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-            {
-                return Err(fault(TableFault::Id));
-            }
-            if flags & !REQUIRED != 0 {
-                return Err(fault(TableFault::Flags));
-            }
-            if entries.iter().any(|entry| entry.id == id) {
-                return Err(fault(TableFault::DuplicateId));
-            }
-            entries.push(SectionEntry {
-                id,
-                version,
-                required: flags & REQUIRED != 0,
-                offset,
-                length,
-            });
+            entries.push(read_entry(reader, &entries)?);
         }
-        let mut end = table_end;
-        for entry in &entries {
-            if !entry.offset.is_multiple_of(8) {
-                return Err(fault(TableFault::Misaligned));
-            }
-            let next = end
-                .checked_next_multiple_of(8)
-                .ok_or_else(|| fault(TableFault::FileLength))?;
-            if entry.offset != next {
-                return Err(fault(TableFault::Order));
-            }
-            end = entry
-                .offset
-                .checked_add(entry.length)
-                .ok_or_else(|| fault(TableFault::FileLength))?;
-        }
-        // Check padding in file order. If it falls past EOF, the length check
-        // is the first applicable error, not a nonzero-padding error.
-        end = table_end;
-        for entry in &entries {
-            if entry.offset > end && entry.offset <= file_len {
-                let mut padding = [0; 7];
-                let padding = &mut padding[..(entry.offset - end) as usize];
-                reader.seek(SeekFrom::Start(end)).map_err(PackError::Io)?;
-                reader.read_exact(padding).map_err(table_stream_error)?;
-                if padding.iter().any(|&byte| byte != 0) {
-                    return Err(fault(TableFault::Padding));
-                }
-            }
-            // Every sum was checked above before reading padding.
-            end = entry.offset + entry.length;
-        }
-        if end != file_len {
-            return Err(fault(TableFault::FileLength));
-        }
+        check_entry_order(&entries, table_end)?;
+        check_padding(reader, &entries, table_end, file_len)?;
         Ok(Self {
             entries: entries.into_boxed_slice(),
             file_len,
         })
     }
-
     /// Check supported versions and unknown REQUIRED sections in file order,
     /// followed by missing sections in the reader's declared order.
     pub fn check(&self, known: &[KnownSection]) -> Result<(), PackError> {
@@ -337,6 +270,102 @@ impl PackTable {
     pub fn file_len(&self) -> u64 {
         self.file_len
     }
+}
+
+fn table_fault(reason: TableFault) -> PackError {
+    PackError::TableInvalid { reason }
+}
+
+fn read_table_count<R: Read>(reader: &mut R) -> Result<usize, PackError> {
+    let reserved: [u8; 3] = read_table_bytes(reader)?;
+    let count = u32::from_le_bytes(read_table_bytes(reader)?) as usize;
+    let reserved_tail: [u8; 4] = read_table_bytes(reader)?;
+    if reserved != [0; 3] || reserved_tail != [0; 4] {
+        return Err(table_fault(TableFault::Reserved));
+    }
+    if !(1..=MAX_SECTIONS).contains(&count) {
+        return Err(table_fault(TableFault::Count));
+    }
+    Ok(count)
+}
+
+fn read_entry<R: Read>(
+    reader: &mut R,
+    entries: &[SectionEntry],
+) -> Result<SectionEntry, PackError> {
+    let id = SectionId(read_table_bytes(reader)?);
+    let version = u16::from_le_bytes(read_table_bytes(reader)?);
+    let flags = u16::from_le_bytes(read_table_bytes(reader)?);
+    let offset = u64::from_le_bytes(read_table_bytes(reader)?);
+    let length = u64::from_le_bytes(read_table_bytes(reader)?);
+    if !id
+        .0
+        .iter()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        return Err(table_fault(TableFault::Id));
+    }
+    if flags & !REQUIRED != 0 {
+        return Err(table_fault(TableFault::Flags));
+    }
+    if entries.iter().any(|entry| entry.id == id) {
+        return Err(table_fault(TableFault::DuplicateId));
+    }
+    Ok(SectionEntry {
+        id,
+        version,
+        required: flags & REQUIRED != 0,
+        offset,
+        length,
+    })
+}
+
+fn check_entry_order(entries: &[SectionEntry], table_end: u64) -> Result<(), PackError> {
+    let mut end = table_end;
+    for entry in entries {
+        if !entry.offset.is_multiple_of(8) {
+            return Err(table_fault(TableFault::Misaligned));
+        }
+        let next = end
+            .checked_next_multiple_of(8)
+            .ok_or_else(|| table_fault(TableFault::FileLength))?;
+        if entry.offset != next {
+            return Err(table_fault(TableFault::Order));
+        }
+        end = entry
+            .offset
+            .checked_add(entry.length)
+            .ok_or_else(|| table_fault(TableFault::FileLength))?;
+    }
+    Ok(())
+}
+
+fn check_padding<R: Read + Seek>(
+    reader: &mut R,
+    entries: &[SectionEntry],
+    table_end: u64,
+    file_len: u64,
+) -> Result<(), PackError> {
+    // Check padding in file order. If it falls past EOF, the length check
+    // is the first applicable error, not a nonzero-padding error.
+    let mut end = table_end;
+    for entry in entries {
+        if entry.offset > end && entry.offset <= file_len {
+            let mut padding = [0; 7];
+            let padding = &mut padding[..(entry.offset - end) as usize];
+            reader.seek(SeekFrom::Start(end)).map_err(PackError::Io)?;
+            reader.read_exact(padding).map_err(table_stream_error)?;
+            if padding.iter().any(|&byte| byte != 0) {
+                return Err(table_fault(TableFault::Padding));
+            }
+        }
+        // Every sum was checked above before reading padding.
+        end = entry.offset + entry.length;
+    }
+    if end != file_len {
+        return Err(table_fault(TableFault::FileLength));
+    }
+    Ok(())
 }
 
 fn read_array<R: Read, const N: usize>(reader: &mut R) -> Result<[u8; N], PackError> {

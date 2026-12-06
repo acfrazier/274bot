@@ -1,0 +1,331 @@
+//! The guardian's Act-phase helpers: the tool / hazard / sacrificial /
+//! fishing predicates, the per-slot [`GearLoss`] history, the [`PlantActor`]
+//! handle and the wrong-talk cooldown bin (guardian spec
+//! `2026-09-01-random-event-guardian-design.md`).
+
+use std::collections::{HashMap, HashSet};
+
+use super::{CooldownMap, PICK_NAME};
+use api::random::RandomKind;
+use api::snapshot::{GameSnapshot, ItemView, NpcView, WorldTile};
+
+/// Ground-search radius for lost tool/gear (rs2b0t `.within(10)`).
+pub const LOST_GEAR_RADIUS: i32 = 10;
+
+/// Frozen random-event step distance (`RandomEvents.ts:64-65`).
+pub const HAZARD_STEP: i32 = 4;
+/// `eventEvade.ts:7-16` order, retained for equal-distance hazard choices.
+pub const HAZARD_COMPASS: [(i32, i32); 8] = [
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+];
+
+/// Pack-full sacrificial drop names, matched as substrings (the rs2b0t
+/// `COMMON_BANK_LOOT` junk list; a name that is not a 274 obj never
+/// matches a held row, so the take falls through).
+pub const SACRIFICIAL_DROP: &[&str] = &[
+    "uncut",
+    "sapphire",
+    "emerald",
+    "ruby",
+    "diamond",
+    "opal",
+    "jade",
+    "topaz",
+    "strange fruit",
+    "beer",
+    "kebab",
+];
+
+/// Fishing gear the macro randoms can knock off (rs2b0t `FISHING_GEAR`).
+/// Consumables (bait/feather) are not stolen tools and are not tracked.
+pub const FISHING_GEAR: &[&str] = &[
+    "small fishing net",
+    "big fishing net",
+    "fishing rod",
+    "oily fishing rod",
+    "fly fishing rod",
+    "harpoon",
+    "lobster pot",
+];
+
+/// How long a proved fishing-gear loss stays recoverable (rs2b0t 90 s).
+pub const GEAR_LOSS_WINDOW_MS: u64 = 90_000;
+
+/// Macro whirlpool fishing-spot type ids (rs2b0t `WHIRLPOOL_NPC_IDS`).
+pub const WHIRLPOOL_NPC_IDS: &[usize] = &[403, 404, 405, 406];
+
+/// The random's axe/pickaxe handle sits in the inventory, worn, or on
+/// the ground near us (rs2b0t `handleLocation` vs inv/ground).
+pub fn has_lost_tool(snap: &GameSnapshot) -> bool {
+    snap.inventory()
+        .iter()
+        .any(|i| is_tool_handle(i.def.name.as_deref()))
+        || snap
+            .equipment()
+            .iter()
+            .any(|i| is_tool_handle(i.def.name.as_deref()))
+        || snap
+            .ground_items()
+            .iter()
+            .any(|g| g.distance <= LOST_GEAR_RADIUS && is_tool_handle(g.def.name.as_deref()))
+}
+
+/// A tool handle name (`*axe handle` / `*pickaxe handle`).
+pub fn is_tool_handle(name: Option<&str>) -> bool {
+    tool_part(name, "handle").is_some()
+}
+
+pub fn tool_part(name: Option<&str>, part: &str) -> Option<bool> {
+    let (tool, suffix) = name?.trim().rsplit_once(' ')?;
+    if !suffix.eq_ignore_ascii_case(part) {
+        return None;
+    }
+    let tool = tool.rsplit(' ').next()?;
+    if tool.eq_ignore_ascii_case("pickaxe") {
+        Some(true)
+    } else if tool.eq_ignore_ascii_case("axe") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// A hazard loc name (the 0.1.2 detect list).
+pub fn is_hazard_loc_name(name: Option<&str>) -> bool {
+    name.is_some_and(|n| {
+        matches!(
+            n.trim().to_lowercase().as_str(),
+            "whirlpool" | "gas chest" | "smoking rock"
+        )
+    })
+}
+
+/// Chebyshev distance between two world tiles.
+pub fn cheb(a: (i32, i32), b: (i32, i32)) -> i32 {
+    (a.0 - b.0).abs().max((a.1 - b.1).abs())
+}
+
+/// Engine chase stop: Chebyshev distance past maxrange+1, except the
+/// diagonal corner exactly at maxrange+1 (`Npc.ts:661-670`).
+pub fn outside_chase_range(player: (i32, i32), start: (i32, i32), maxrange: i32) -> bool {
+    let dx = (player.0 - start.0).abs();
+    let dz = (player.1 - start.1).abs();
+    let stop = maxrange.saturating_add(1);
+    dx.max(dz) > stop || (dx == stop && dz == stop)
+}
+
+/// Hazard escape candidates are exactly one frozen four-tile ring around
+/// the player, ordered farthest from the hazard's tile. Using the player
+/// as both points leaves the compass order unsorted and can step beside the
+/// hazard (`RandomEvents.ts:607-614`).
+pub fn hazard_flee_candidates(
+    from: (i32, i32),
+    hazard: (i32, i32),
+) -> [(i32, i32); HAZARD_COMPASS.len()] {
+    let mut tiles =
+        HAZARD_COMPASS.map(|(dx, dz)| (from.0 + dx * HAZARD_STEP, from.1 + dz * HAZARD_STEP));
+    for i in 1..tiles.len() {
+        let tile = tiles[i];
+        let distance = cheb(tile, hazard);
+        let mut j = i;
+        while j > 0 && cheb(tiles[j - 1], hazard) < distance {
+            tiles[j] = tiles[j - 1];
+            j -= 1;
+        }
+        tiles[j] = tile;
+    }
+    tiles
+}
+
+/// Whether the backpack has no free slot (the pack-full gate for the
+/// lost gear/tool sacrificial drop); an unposted pack is not full.
+pub fn pack_full(snap: &GameSnapshot) -> bool {
+    api::stock::Stock::pages(snap).pack_full() == Some(true)
+}
+
+/// One held item we may sacrifice for a full pack, else `None` (the Take
+/// then tries anyway).
+pub fn sacrificial_item(snap: &GameSnapshot) -> Option<&ItemView> {
+    snap.inventory()
+        .iter()
+        .find(|i| is_sacrificial_name(i.def.name.as_deref()))
+}
+
+/// Whether a held item name is one of the sacrificial drop names
+/// (substring match, case-insensitive).
+fn is_sacrificial_name(name: Option<&str>) -> bool {
+    let Some(n) = name else {
+        return false;
+    };
+    let l = n.to_lowercase();
+    SACRIFICIAL_DROP.iter().any(|j| l.contains(j))
+}
+
+/// Per-slot fishing-gear ownership and recent-loss history. Stateless
+/// public detect has none of this, so unowned ground gear fails closed.
+#[derive(Clone, Debug)]
+pub struct GearLoss {
+    held: HashSet<String>,
+    lost: HashMap<String, u64>,
+    was_suppressed: bool,
+    last_fishing_tick: Option<u32>,
+    can_recover: bool,
+}
+
+impl GearLoss {
+    pub fn new() -> Self {
+        Self {
+            held: HashSet::new(),
+            lost: HashMap::new(),
+            was_suppressed: false,
+            last_fishing_tick: None,
+            can_recover: false,
+        }
+    }
+
+    pub fn observe(&mut self, snap: &GameSnapshot, now_ms: u64) {
+        let fishing_nearby = fishing_spot_nearby(snap);
+        let suppressed = snap.bank_component_id() >= 0 || snap.shop().open;
+        let tick = snap.tick();
+        if fishing_nearby {
+            self.last_fishing_tick = Some(tick);
+        }
+        self.can_recover = self
+            .last_fishing_tick
+            .is_some_and(|seen| tick >= seen && tick - seen <= 1)
+            && !suppressed
+            && !self.was_suppressed;
+        let now: HashSet<String> = snap
+            .inventory()
+            .iter()
+            .filter_map(|item| {
+                let name = item.def.name.as_deref()?.to_ascii_lowercase();
+                FISHING_GEAR.contains(&name.as_str()).then_some(name)
+            })
+            .collect();
+        for gear in &now {
+            self.lost.remove(gear);
+        }
+        if self.can_recover {
+            for gear in &self.held {
+                if !now.contains(gear) {
+                    self.lost.insert(gear.clone(), now_ms);
+                }
+            }
+        }
+        self.held = now;
+        self.was_suppressed = suppressed;
+    }
+
+    pub fn recently_lost(&self, gear: &str, now_ms: u64) -> bool {
+        let Some(at) = self.lost.get(&gear.to_ascii_lowercase()) else {
+            return false;
+        };
+        self.can_recover && now_ms.saturating_sub(*at) <= GEAR_LOSS_WINDOW_MS
+    }
+}
+
+impl Default for GearLoss {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whether a fishing spot NPC (or whirlpool type) sits within the gear
+/// loss radius of the local player.
+fn fishing_spot_nearby(snap: &GameSnapshot) -> bool {
+    let Some((x, z, level)) = snap.tile() else {
+        return false;
+    };
+    let player = WorldTile { x, z, level };
+    snap.npcs().iter().any(|npc| {
+        api::query::chebyshev_to(player, npc.network) <= LOST_GEAR_RADIUS
+            && (item_named(npc.name.as_deref(), "fishing spot")
+                || matches!(npc.r#type, Some(id) if WHIRLPOOL_NPC_IDS.contains(&id)))
+    })
+}
+
+/// A fishing-gear item on the ground near us that this slot recently held
+/// and then lost while the fishing-nearby latch was live. Without that
+/// per-slot history, detection fails closed.
+pub fn lost_gear(snap: &GameSnapshot, now_ms: u64, loss: Option<&GearLoss>) -> Option<String> {
+    let loss = loss?;
+    for gear in FISHING_GEAR {
+        if !loss.recently_lost(gear, now_ms) {
+            continue;
+        }
+        let in_inv = snap
+            .inventory()
+            .iter()
+            .any(|i| item_named(i.def.name.as_deref(), gear));
+        if !in_inv
+            && snap
+                .ground_items()
+                .iter()
+                .any(|g| g.distance <= LOST_GEAR_RADIUS && item_named(g.def.name.as_deref(), gear))
+        {
+            return Some((*gear).to_string());
+        }
+    }
+    None
+}
+
+pub fn item_named(name: Option<&str>, want: &str) -> bool {
+    name.is_some_and(|n| n.eq_ignore_ascii_case(want))
+}
+
+/// Trapped kinds: the player is stuck and the host must freeze the slot
+/// (maze / mime / strange box). **Not** `lamp`: Genie Talk-to is the
+/// solve; a leftover lamp is inert XP when `lamp_auto` is off.
+pub fn is_trapped(kind: RandomKind) -> bool {
+    matches!(kind, RandomKind::Maze | RandomKind::Mime | RandomKind::Box)
+}
+
+/// Client-visible identity used to pin a probe to one NPC actor. The client
+/// exposes no owner or spawn generation, so every available structural field
+/// that matters to this interaction is revalidated before each step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlantActor {
+    pub slot: usize,
+    pub type_id: Option<usize>,
+    pub name: String,
+    pub op_slot: usize,
+    pub op: String,
+}
+
+impl PlantActor {
+    pub fn from_npc(npc: &NpcView) -> Option<Self> {
+        let name = npc.name.as_deref()?.trim().to_lowercase();
+        if name != PICK_NAME {
+            return None;
+        }
+        let (op_slot, op) = npc.actions.iter().enumerate().find_map(|(slot, action)| {
+            let op = action.as_deref()?.trim();
+            if op.eq_ignore_ascii_case("pick") || op.eq_ignore_ascii_case("take") {
+                Some((slot, op.to_lowercase()))
+            } else {
+                None
+            }
+        })?;
+        Some(Self {
+            slot: npc.index,
+            type_id: npc.r#type,
+            name,
+            op_slot,
+            op,
+        })
+    }
+}
+
+/// Whether NPC slot `index` is in the 45 s wrong-talk bin at `now_ms`
+/// (cooldown map values are expiry timestamps).
+pub fn binned(index: usize, now_ms: u64, cooldown: &CooldownMap) -> bool {
+    cooldown.get(&index).is_some_and(|until| now_ms < *until)
+}

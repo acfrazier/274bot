@@ -147,11 +147,7 @@ impl Session {
         self.scripts.stage_start_catalog_root(root);
         let submitted = self
             .submit_script_command(OperatorCommand::StartScript, Targets::Profile(profile))
-            .ok_or_else(|| {
-                self.error
-                    .clone()
-                    .unwrap_or_else(|| "script Start was not submitted".into())
-            })?;
+            .ok_or_else(|| self.start_not_submitted())?;
         self.apply_script_notice();
         self.core
             .command_failure(submitted.request())
@@ -161,6 +157,14 @@ impl Session {
     /// Start the focused profile through the same single-profile Start row.
     pub(crate) fn script_start_focused(&mut self, profile: &str) -> Result<(), String> {
         self.script_start_profile(profile)
+    }
+
+    /// The error Start reports when its command was not submitted: the
+    /// banner's reason when one is shown, else the generic line.
+    fn start_not_submitted(&self) -> String {
+        self.error
+            .clone()
+            .unwrap_or_else(|| "script Start was not submitted".into())
     }
 
     /// Fold settled script work (reload validation, Start setup, parameter

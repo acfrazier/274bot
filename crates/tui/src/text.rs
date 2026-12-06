@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 
+use ratatui::buffer::Buffer;
+use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// Display cells `text` takes, by the width function ratatui draws with.
@@ -91,18 +93,7 @@ pub fn wrap_cells(text: &str, first_indent: &str, rest_indent: &str, width: usiz
             }
             // A word wider than the room on an empty row: break it between
             // characters, at least one per row.
-            let room = width - used;
-            let mut taken = 0;
-            let mut end = 0;
-            let mut buf = [0u8; 4];
-            for (index, ch) in rest.char_indices() {
-                let ch_cells = cells(ch.encode_utf8(&mut buf));
-                if taken + ch_cells > room && taken > 0 {
-                    break;
-                }
-                taken += ch_cells;
-                end = index + ch.len_utf8();
-            }
+            let end = cells_fit(rest, width - used);
             row.push_str(&rest[..end]);
             rows.push(std::mem::replace(&mut row, rest_indent.to_owned()));
             used = cells(&row);
@@ -113,4 +104,39 @@ pub fn wrap_cells(text: &str, first_indent: &str, rest_indent: &str, width: usiz
         rows.push(row);
     }
     rows
+}
+
+/// How many bytes of `rest` fit in `room` cells, at least one character
+/// (a single wide character still takes its own row).
+fn cells_fit(rest: &str, room: usize) -> usize {
+    let mut taken = 0;
+    let mut end = 0;
+    let mut buf = [0u8; 4];
+    for (index, ch) in rest.char_indices() {
+        let ch_cells = cells(ch.encode_utf8(&mut buf));
+        if taken + ch_cells > room && taken > 0 {
+            break;
+        }
+        taken += ch_cells;
+        end = index + ch.len_utf8();
+    }
+    end
+}
+
+/// Whether `hay` contains `needle` as an ASCII case-insensitive substring.
+pub fn contains_ci(hay: &str, needle: &str) -> bool {
+    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
+    needle.is_empty()
+        || hay
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+/// Write `text` at column `*x` of row `y`, clipped so it never crosses the
+/// `right` boundary, then advance `*x` past the written cells.
+pub fn put(buf: &mut Buffer, x: &mut u16, y: u16, right: u16, text: &str, style: Style) {
+    if *x < right {
+        let (next, _) = buf.set_stringn(*x, y, text, usize::from(right - *x), style);
+        *x = next;
+    }
 }

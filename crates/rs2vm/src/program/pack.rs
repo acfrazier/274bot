@@ -26,34 +26,14 @@ pub(super) fn load(server_dir: &Path, client_varbits: &[u8]) -> Result<Packs, Lo
 
     Ok(Packs {
         params: index_i32(params),
-        varps: varps
-            .into_iter()
-            .enumerate()
-            .map(|(id, value)| (VarpId(id as u16), value))
-            .collect(),
-        varbits: varbits
-            .into_iter()
-            .enumerate()
-            .map(|(id, value)| (id as u16, value))
-            .collect(),
-        varns: varns
-            .into_iter()
-            .enumerate()
-            .map(|(id, value)| (id as u16, value))
-            .collect(),
-        varss: varss
-            .into_iter()
-            .enumerate()
-            .map(|(id, value)| (id as u16, value))
-            .collect(),
+        varps: index_varps(varps),
+        varbits: index_u16(varbits),
+        varns: index_u16(varns),
+        varss: index_u16(varss),
         invs: index_i32(invs),
         objs: index_i32(objs),
         enums: index_i32(enums),
-        locs: locs
-            .into_iter()
-            .enumerate()
-            .map(|(id, value)| (LocTypeId(id as i32), value))
-            .collect(),
+        locs: index_locs(locs),
     })
 }
 
@@ -67,7 +47,7 @@ fn decode_file<T>(
     decode_records(&path, &bytes, decode)
 }
 
-// Record counts and code-0 terminators follow src/cache/config/ConfigType.ts:14-23.
+/// Record counts and code-0 terminators follow src/cache/config/ConfigType.ts:14-23.
 fn decode_records<T>(
     path: &Path,
     bytes: &[u8],
@@ -91,7 +71,30 @@ fn index_i32<T>(records: Vec<T>) -> BTreeMap<i32, T> {
         .collect()
 }
 
-// Field layout mirrors src/cache/config/ParamType.ts:66-80 and src/cache/config/ParamHelper.ts:26-39.
+fn index_u16<T>(records: Vec<T>) -> BTreeMap<u16, T> {
+    records
+        .into_iter()
+        .enumerate()
+        .map(|(id, value)| (id as u16, value))
+        .collect()
+}
+
+fn index_varps(varps: Vec<Varp>) -> BTreeMap<VarpId, Varp> {
+    varps
+        .into_iter()
+        .enumerate()
+        .map(|(id, value)| (VarpId(id as u16), value))
+        .collect()
+}
+
+fn index_locs(locs: Vec<LocConfig>) -> BTreeMap<LocTypeId, LocConfig> {
+    locs.into_iter()
+        .enumerate()
+        .map(|(id, value)| (LocTypeId(id as i32), value))
+        .collect()
+}
+
+/// Field layout mirrors src/cache/config/ParamType.ts:66-80 and src/cache/config/ParamHelper.ts:26-39.
 fn decode_param(cursor: &mut Cursor<'_>) -> Result<Param, LoadError> {
     let mut type_code = INT_TYPE;
     let mut int_default = -1;
@@ -113,14 +116,11 @@ fn decode_param(cursor: &mut Cursor<'_>) -> Result<Param, LoadError> {
     Ok(Param {
         string: type_code == STRING_TYPE,
         int_default,
-        string_default: match string_default {
-            Some(value) => value,
-            None => "null".into(),
-        },
+        string_default: string_default.unwrap_or_else(|| "null".into()),
     })
 }
 
-// Field layout mirrors src/cache/config/VarPlayerType.ts:88-104.
+/// Field layout mirrors src/cache/config/VarPlayerType.ts:88-104.
 fn decode_varp(cursor: &mut Cursor<'_>) -> Result<Varp, LoadError> {
     let mut type_code = INT_TYPE;
     let mut protect = true;
@@ -151,7 +151,7 @@ fn decode_varp(cursor: &mut Cursor<'_>) -> Result<Varp, LoadError> {
     })
 }
 
-// Field layout mirrors src/cache/config/VarNpcType.ts:65-73 and src/cache/config/VarSharedType.ts:64-76.
+/// Field layout mirrors src/cache/config/VarNpcType.ts:65-73 and src/cache/config/VarSharedType.ts:64-76.
 fn decode_var_string(cursor: &mut Cursor<'_>, pack: &'static str) -> Result<bool, LoadError> {
     let mut type_code = INT_TYPE;
     loop {
@@ -174,7 +174,7 @@ fn decode_varbits(server_dir: &Path, client_bytes: &[u8]) -> Result<Vec<Varbit>,
     decode_varbit_bytes(&server_path, &server_bytes, client_bytes)
 }
 
-// The two records correspond to src/cache/config/VarBitType.ts:23-42,72-82.
+/// The two records correspond to src/cache/config/VarBitType.ts:23-42,72-82.
 fn decode_varbit_bytes(
     server_path: &Path,
     server_bytes: &[u8],
@@ -248,7 +248,7 @@ fn decode_varbit_client_record(cursor: &mut Cursor<'_>) -> Result<(u16, u8, u8),
     fields.ok_or_else(|| cursor.invalid("client varbit record has no code 1 range"))
 }
 
-// Field layout mirrors src/cache/config/InvType.ts:84-118.
+/// Field layout mirrors src/cache/config/InvType.ts:84-118.
 fn decode_inv(cursor: &mut Cursor<'_>) -> Result<Box<str>, LoadError> {
     let mut name = String::new().into_boxed_str();
     loop {
@@ -276,8 +276,8 @@ fn decode_inv(cursor: &mut Cursor<'_>) -> Result<Box<str>, LoadError> {
     }
 }
 
-// ObjType.ts:185-290; tools/pack/config/ObjConfig.ts:304-419,441-488.
-// Retain only the server dummyitem fact and skip the other server fields.
+/// ObjType.ts:185-290; tools/pack/config/ObjConfig.ts:304-419,441-488.
+/// Retain only the server dummyitem fact and skip the other server fields.
 fn decode_obj(cursor: &mut Cursor<'_>) -> Result<ObjConfig, LoadError> {
     let mut dummy_item = false;
     loop {
@@ -308,7 +308,7 @@ fn skip_obj_params(cursor: &mut Cursor<'_>) -> Result<(), LoadError> {
     Ok(())
 }
 
-// Field layout mirrors src/cache/config/EnumType.ts:68-94.
+/// Field layout mirrors src/cache/config/EnumType.ts:68-94.
 fn decode_enum(cursor: &mut Cursor<'_>) -> Result<Enum, LoadError> {
     let mut input = INT_TYPE;
     let mut output = INT_TYPE;
@@ -323,17 +323,9 @@ fn decode_enum(cursor: &mut Cursor<'_>) -> Result<Enum, LoadError> {
             2 => output = cursor.u8()?,
             3 => string_default = cursor.string(10)?,
             4 => int_default = cursor.i32()?,
-            5 => {
+            n @ (5 | 6) => {
                 let count = cursor.u16()?;
-                for _ in 0..count {
-                    values.insert(cursor.i32()?, ConfigValue::Text(cursor.string(10)?));
-                }
-            }
-            6 => {
-                let count = cursor.u16()?;
-                for _ in 0..count {
-                    values.insert(cursor.i32()?, ConfigValue::Int(cursor.i32()?));
-                }
+                decode_enum_values(cursor, &mut values, count, n == 5)?;
             }
             250 => {
                 let _debug_name = cursor.string(10)?;
@@ -350,7 +342,24 @@ fn decode_enum(cursor: &mut Cursor<'_>) -> Result<Enum, LoadError> {
     })
 }
 
-// The supported server loc fields are codes 61, 249 and 250 (src/cache/config/LocType.ts:178-179,217-220).
+fn decode_enum_values(
+    cursor: &mut Cursor<'_>,
+    values: &mut BTreeMap<i32, ConfigValue>,
+    count: u16,
+    text: bool,
+) -> Result<(), LoadError> {
+    for _ in 0..count {
+        let key = cursor.i32()?;
+        if text {
+            values.insert(key, ConfigValue::Text(cursor.string(10)?));
+        } else {
+            values.insert(key, ConfigValue::Int(cursor.i32()?));
+        }
+    }
+    Ok(())
+}
+
+/// The supported server loc fields are codes 61, 249 and 250 (src/cache/config/LocType.ts:178-179,217-220).
 fn decode_loc(cursor: &mut Cursor<'_>) -> Result<LocConfig, LoadError> {
     let mut config = LocConfig::default();
     loop {
@@ -365,7 +374,7 @@ fn decode_loc(cursor: &mut Cursor<'_>) -> Result<LocConfig, LoadError> {
     }
 }
 
-// Code 249 uses src/cache/config/ParamHelper.ts:26-39.
+/// Code 249 uses src/cache/config/ParamHelper.ts:26-39.
 fn decode_params(cursor: &mut Cursor<'_>) -> Result<BTreeMap<i32, ConfigValue>, LoadError> {
     let count = cursor.u8()?;
     let mut params = BTreeMap::new();

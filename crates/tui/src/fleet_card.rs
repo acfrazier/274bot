@@ -184,47 +184,7 @@ impl CardPicker {
     /// Draw the picker over `area`; returns its rectangle and the drawn
     /// card rows (their rectangle and row index) for mouse hits.
     pub fn render(&mut self, area: Rect, buf: &mut Buffer) -> (Rect, Vec<(Rect, usize)>) {
-        let longest = self
-            .entries
-            .iter()
-            .map(|entry| match entry {
-                Entry::Heading(name) => name.chars().count() + 4,
-                // A provenance is shown by its tail in what the row has left,
-                // so a card with one asks for room (the area's width caps it).
-                Entry::Choice { label, detail, .. } => {
-                    let tail = if detail.is_empty() {
-                        0
-                    } else {
-                        cells(SEPARATOR) + detail.chars().count().min(PROVENANCE_TAIL_CELLS)
-                    };
-                    label.chars().count() + 14 + tail
-                }
-            })
-            .max()
-            .unwrap_or(0);
-        let width = u16::try_from(longest.max(40))
-            .unwrap_or(u16::MAX)
-            .min(area.width.saturating_sub(4).max(20))
-            .min(area.width);
-        let footer_rows = if self
-            .entries
-            .iter()
-            .any(|entry| matches!(entry, Entry::Choice { detail, .. } if !detail.is_empty()))
-        {
-            FOOTER_ROWS
-        } else {
-            0
-        };
-        let height = u16::try_from(self.entries.len() + 3 + footer_rows)
-            .unwrap_or(u16::MAX)
-            .min(area.height.saturating_sub(2).max(5))
-            .min(area.height);
-        let popup = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
-        );
+        let popup = popup_rect(&self.entries, area);
         Clear.render(popup, buf);
         let block = Block::default()
             .borders(Borders::ALL)
@@ -245,26 +205,14 @@ impl CardPicker {
         );
         // The highlighted card's full provenance, wrapped, under the rows:
         // two cards that share a name and a long path prefix stay apart.
-        let footer: Vec<String> = match self.entries.get(self.cursor) {
-            Some(Entry::Choice { detail, .. }) if !detail.is_empty() && inner.height >= 9 => {
-                let mut rows = wrap_cells(detail, "  ", "    ", usize::from(inner.width));
-                rows.truncate(FOOTER_ROWS);
-                rows
-            }
-            _ => Vec::new(),
-        };
+        let footer = card_footer(
+            &self.entries,
+            self.cursor,
+            usize::from(inner.height),
+            usize::from(inner.width),
+        );
         let rows_h = usize::from(inner.height - 1).saturating_sub(footer.len());
-        if self.cursor < self.scroll {
-            self.scroll = self.cursor;
-        } else if self.cursor >= self.scroll + rows_h {
-            self.scroll = self.cursor + 1 - rows_h;
-        }
-        // Keep the heading of the cursor's category in view.
-        if self.scroll > 0 && self.cursor == self.scroll {
-            if let Some(Entry::Heading(_)) = self.entries.get(self.scroll - 1) {
-                self.scroll -= 1;
-            }
-        }
+        sync_scroll(&self.entries, self.cursor, &mut self.scroll, rows_h);
         for (line, (index, entry)) in self
             .entries
             .iter()
@@ -274,51 +222,193 @@ impl CardPicker {
             .enumerate()
         {
             let y = inner.y + 1 + line as u16;
-            match entry {
-                Entry::Heading(name) => {
-                    let mut text = String::with_capacity(name.len() + 4);
-                    text.push_str("  ");
-                    text.push_str(name);
-                    buf.set_stringn(inner.x, y, &text, usize::from(inner.width), dim);
-                }
-                Entry::Choice {
-                    label,
-                    current,
-                    detail,
-                    ..
-                } => {
-                    let at = index == self.cursor;
-                    let mut text = String::with_capacity(label.len() + 14);
-                    text.push_str(if at { "> " } else { "  " });
-                    text.push_str(label);
-                    // A shared name shows the tail of its provenance, where
-                    // equal-name files differ, in the cells the row has left.
-                    if !detail.is_empty() {
-                        let suffix = if *current { CURRENT.len() } else { 0 };
-                        let room = usize::from(inner.width)
-                            .saturating_sub(cells(&text) + cells(SEPARATOR) + suffix);
-                        if room >= MIN_DETAIL_CELLS {
-                            text.push_str(SEPARATOR);
-                            text.push_str(&tail_elide(detail, room));
-                        }
-                    }
-                    if *current {
-                        text.push_str(CURRENT);
-                    }
-                    let mut style = Style::default();
-                    if at {
-                        style = style.add_modifier(Modifier::REVERSED);
-                    }
-                    buf.set_stringn(inner.x, y, &text, usize::from(inner.width), style);
-                    hits.push((Rect::new(inner.x, y, inner.width, 1), index));
-                }
-            }
+            card_row(
+                entry,
+                index,
+                self.cursor,
+                Rect::new(inner.x, y, inner.width, 1),
+                buf,
+                &mut hits,
+            );
         }
-        for (line, row) in footer.iter().enumerate() {
-            let y = inner.y + inner.height - (footer.len() - line) as u16;
-            buf.set_stringn(inner.x, y, row, usize::from(inner.width), dim);
-        }
+        footer_rows(&footer, inner, buf, dim);
         (popup, hits)
+    }
+}
+
+/// The picker's centred rect: the widest entry asks for the room, the
+/// area caps it.
+fn popup_rect(entries: &[Entry], area: Rect) -> Rect {
+    let longest = entries.iter().map(entry_width).max().unwrap_or(0);
+    let width = u16::try_from(longest.max(40))
+        .unwrap_or(u16::MAX)
+        .min(area.width.saturating_sub(4).max(20))
+        .min(area.width);
+    let footer_rows = if entries
+        .iter()
+        .any(|entry| matches!(entry, Entry::Choice { detail, .. } if !detail.is_empty()))
+    {
+        FOOTER_ROWS
+    } else {
+        0
+    };
+    let height = u16::try_from(entries.len() + 3 + footer_rows)
+        .unwrap_or(u16::MAX)
+        .min(area.height.saturating_sub(2).max(5))
+        .min(area.height);
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
+}
+
+/// Keeps the cursor's row in view: the scroll follows the cursor, and
+/// the cursor's category heading stays above it.
+fn sync_scroll(entries: &[Entry], cursor: usize, scroll: &mut usize, rows_h: usize) {
+    if cursor < *scroll {
+        *scroll = cursor;
+    } else if cursor >= *scroll + rows_h {
+        *scroll = cursor + 1 - rows_h;
+    }
+    // Keep the heading of the cursor's category in view.
+    if *scroll > 0 && cursor == *scroll {
+        if let Some(Entry::Heading(_)) = entries.get(*scroll - 1) {
+            *scroll -= 1;
+        }
+    }
+}
+
+/// A heading row's text: two cells of indent over the name.
+fn heading_text(name: &str) -> String {
+    let mut text = String::with_capacity(name.len() + 4);
+    text.push_str("  ");
+    text.push_str(name);
+    text
+}
+
+/// A choice row's text: the marker, the label, the provenance tail in
+/// the cells the row has left, and the current mark.
+fn choice_text(label: &str, current: bool, detail: &str, at: RowAt, width: usize) -> String {
+    let mut text = String::with_capacity(label.len() + 14);
+    text.push_str(at.marker());
+    text.push_str(label);
+    // A shared name shows the tail of its provenance, where
+    // equal-name files differ, in the cells the row has left.
+    if !detail.is_empty() {
+        let suffix = if current { CURRENT.len() } else { 0 };
+        let room = width.saturating_sub(cells(&text) + cells(SEPARATOR) + suffix);
+        if room >= MIN_DETAIL_CELLS {
+            text.push_str(SEPARATOR);
+            text.push_str(&tail_elide(detail, room));
+        }
+    }
+    if current {
+        text.push_str(CURRENT);
+    }
+    text
+}
+
+/// Whether a row is the cursor's: its marker and reversal follow.
+#[derive(Clone, Copy)]
+enum RowAt {
+    At,
+    Other,
+}
+
+impl RowAt {
+    /// The row's marker: the cursor's arrow or the indent.
+    fn marker(self) -> &'static str {
+        match self {
+            RowAt::At => "> ",
+            RowAt::Other => "  ",
+        }
+    }
+}
+
+impl From<bool> for RowAt {
+    fn from(value: bool) -> Self {
+        if value {
+            RowAt::At
+        } else {
+            RowAt::Other
+        }
+    }
+}
+
+/// One card row: the heading or the choice, its style and its hit rect.
+fn card_row(
+    entry: &Entry,
+    index: usize,
+    cursor: usize,
+    row: Rect,
+    buf: &mut Buffer,
+    hits: &mut Vec<(Rect, usize)>,
+) {
+    let dim = Style::default().add_modifier(Modifier::DIM);
+    match entry {
+        Entry::Heading(name) => {
+            buf.set_stringn(
+                row.x,
+                row.y,
+                heading_text(name),
+                usize::from(row.width),
+                dim,
+            );
+        }
+        Entry::Choice {
+            label,
+            current,
+            detail,
+            ..
+        } => {
+            let at = index == cursor;
+            let text = choice_text(label, *current, detail, at.into(), usize::from(row.width));
+            let mut style = Style::default();
+            if at {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            buf.set_stringn(row.x, row.y, &text, usize::from(row.width), style);
+            hits.push((row, index));
+        }
+    }
+}
+
+/// The provenance footer rows under the list, last row at the bottom.
+fn footer_rows(footer: &[String], inner: Rect, buf: &mut Buffer, dim: Style) {
+    for (line, row) in footer.iter().enumerate() {
+        let y = inner.y + inner.height - (footer.len() - line) as u16;
+        buf.set_stringn(inner.x, y, row, usize::from(inner.width), dim);
+    }
+}
+/// The cells an entry asks the popup for.
+fn entry_width(entry: &Entry) -> usize {
+    match entry {
+        Entry::Heading(name) => name.chars().count() + 4,
+        // A provenance is shown by its tail in what the row has left,
+        // so a card with one asks for room (the area's width caps it).
+        Entry::Choice { label, detail, .. } => {
+            let tail = if detail.is_empty() {
+                0
+            } else {
+                cells(SEPARATOR) + detail.chars().count().min(PROVENANCE_TAIL_CELLS)
+            };
+            label.chars().count() + 14 + tail
+        }
+    }
+}
+
+/// The highlighted card's provenance wrapped under the rows: two cards
+/// that share a name and a long path prefix stay apart.
+fn card_footer(entries: &[Entry], cursor: usize, height: usize, width: usize) -> Vec<String> {
+    match entries.get(cursor) {
+        Some(Entry::Choice { detail, .. }) if !detail.is_empty() && height >= 9 => {
+            let mut rows = wrap_cells(detail, "  ", "    ", width);
+            rows.truncate(FOOTER_ROWS);
+            rows
+        }
+        _ => Vec::new(),
     }
 }
 

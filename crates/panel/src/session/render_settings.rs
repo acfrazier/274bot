@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// The Game-pane raster switch a confirmation would guard: the mode being
+/// switched to, the client's current CPU preference and whether its slot is
+/// already spawned.
+pub struct RasterSwitch {
+    pub next: RasterMode,
+    pub prefer_cpu: bool,
+    pub slot_spawned: bool,
+}
+
 impl Session {
     /// Focused member's game renderer ([`DrawSwitch::GameRenderer`]); mirrored onto
     /// `Focus.renderer`, read by the slot's frame hook.
@@ -199,8 +208,13 @@ impl Session {
         let focused = self.core.selected();
         self.launch_previews
             .lowmem(focused)
-            .or_else(|| focused.and_then(|name| self.core.memory_mode(name)))
+            .or_else(|| self.queued_lowmem(focused))
             .unwrap_or(self.ui.lowmem)
+    }
+
+    /// The queued memory mode for the focused bot, if it has one.
+    fn queued_lowmem(&self, focused: Option<&str>) -> Option<bool> {
+        focused.and_then(|name| self.core.memory_mode(name))
     }
 
     /// Game-pane none/GPU/CPU control: pending choice for the focused bot, else the applied mode.
@@ -327,11 +341,7 @@ impl Session {
 
     /// GPU↔CPU (not Off) reattaches the renderer on the same client,
     /// never a restart or logout.
-    pub fn raster_switch_needs_confirm(
-        _next: RasterMode,
-        _prefer_cpu: bool,
-        _slot_spawned: bool,
-    ) -> bool {
+    pub fn raster_switch_needs_confirm(_switch: RasterSwitch) -> bool {
         false
     }
 

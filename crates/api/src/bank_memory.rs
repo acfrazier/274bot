@@ -151,11 +151,7 @@ impl BankMemory {
     /// The stock of `id`: `None` while `Unknown`, `Some(0)` for an id the
     /// known bank does not hold. A note is another id and is never stored.
     pub fn count(&self, id: i32) -> Option<i32> {
-        self.known().then(|| {
-            self.rows
-                .binary_search_by_key(&id, |&(row, _)| row)
-                .map_or(0, |index| self.rows[index].1)
-        })
+        self.known().then(|| stock_of(&self.rows, id))
     }
 
     /// Every known row, sorted by id: the planner input, borrowed.
@@ -288,6 +284,12 @@ impl BankMemory {
             dirty: false,
         }
     }
+}
+
+/// The stock of `id` in sorted rows: `0` for an id the bank does not hold.
+fn stock_of(rows: &[(i32, i32)], id: i32) -> i32 {
+    rows.binary_search_by_key(&id, |&(row, _)| row)
+        .map_or(0, |index| rows[index].1)
 }
 
 /// Sort positive `(id, count)` rows by id and fold duplicate ids into one

@@ -5,15 +5,33 @@
 //! names and name pickers come from the selected game-data pin; this module
 //! does not maintain a second cheat table.
 
+mod command_editor;
+mod command_list;
+mod confirm_send;
+mod name_picker_ui;
+mod targets;
+
 use std::sync::Arc;
 
 use api::debug_commands::{DebugCatalog, DebugCommand, DebugName};
-use dear_imgui_rs::{StyleColor, TreeNodeFlags, Ui};
+use dear_imgui_rs::Ui;
 use serde::{Deserialize, Serialize};
 
 use crate::name_picker;
 use crate::session::Session;
-use crate::theme::{scale_px, ACCENT, ERROR, GREEN};
+use crate::theme::{ACCENT, ERROR};
+
+use command_editor::draw_command_editor;
+use command_list::{
+    clear_selection, default_argument_values, draw_command_groups, draw_saved_commands,
+    draw_search_row, refresh_filter_cache,
+};
+use confirm_send::draw_confirmation;
+use name_picker_ui::draw_name_picker;
+use targets::{draw_target_controls, draw_target_header};
+
+pub(crate) use confirm_send::request_bulk_send;
+pub(crate) use targets::send_block;
 
 const NAME_PICKER_KINDS: &[&str] = &[
     "obj",
@@ -201,7 +219,7 @@ impl DebugPanelState {
         self.picker_cached_kind.clear();
         self.picker_cached_query.clear();
         self.picker_hits.clear();
-        reset_selection_state(self);
+        command_list::reset_selection_state(self);
     }
 
     pub(crate) fn set_catalog_error(&mut self, error: String) {
@@ -210,7 +228,7 @@ impl DebugPanelState {
         self.filter_catalog = None;
         self.selected_catalog = None;
         self.filtered_indices.clear();
-        reset_selection_state(self);
+        command_list::reset_selection_state(self);
     }
 
     /// Drop the lazily decoded catalog and all command-derived ephemeral
@@ -225,7 +243,7 @@ impl DebugPanelState {
         self.picker_cached_kind.clear();
         self.picker_cached_query.clear();
         self.picker_hits.clear();
-        reset_selection_state(self);
+        command_list::reset_selection_state(self);
     }
 
     pub(crate) fn clear_target_feedback(&mut self) {
@@ -256,28 +274,8 @@ pub fn draw(ui: &Ui, session: &mut Session) {
 
     draw_target_controls(ui, session);
     draw_search_row(ui, session);
-    if ui.button("Open Teleports") {
-        session.debug_open_teleports = true;
-    }
-    ui.set_item_tooltip("Open the existing Teleports controls; this tab does not duplicate them.");
-
-    let selected_catalog = catalog_key(commands);
-    if session.debug_panel.selected_catalog != Some(selected_catalog) {
-        session.debug_panel.selected_catalog = Some(selected_catalog);
-        clear_selection(session);
-    }
-
-    let selected_name = session.debug_panel.selected_command.clone();
-    if let Some(name) = selected_name.as_deref() {
-        if command_for_name(commands, name).is_none_or(|command| command.production_only) {
-            clear_selection(session);
-        } else if let Some(command) = command_for_name(commands, name) {
-            let expected = command.args.len();
-            if session.debug_panel.values.len() != expected {
-                session.debug_panel.values = default_argument_values(command);
-            }
-        }
-    }
+    draw_teleports_link(ui, session);
+    sync_selected_command(session, commands);
 
     refresh_filter_cache(&mut session.debug_panel, commands);
     let visible_indices = std::mem::take(&mut session.debug_panel.filtered_indices);
@@ -292,6 +290,45 @@ pub fn draw(ui: &Ui, session: &mut Session) {
         }
     }
 
+    draw_commands_list(ui, session, commands, &visible_indices, search_active);
+    draw_name_picker(ui, session, catalog.as_deref());
+    draw_confirmation(ui, session);
+    session.debug_panel.filtered_indices = visible_indices;
+}
+
+fn draw_teleports_link(ui: &Ui, session: &mut Session) {
+    if ui.button("Open Teleports") {
+        session.debug_open_teleports = true;
+    }
+    ui.set_item_tooltip("Open the existing Teleports controls; this tab does not duplicate them.");
+}
+
+fn sync_selected_command(session: &mut Session, commands: &[DebugCommand]) {
+    let selected_catalog = catalog_key(commands);
+    if session.debug_panel.selected_catalog != Some(selected_catalog) {
+        session.debug_panel.selected_catalog = Some(selected_catalog);
+        clear_selection(session);
+    }
+    let selected_name = session.debug_panel.selected_command.clone();
+    if let Some(name) = selected_name.as_deref() {
+        if command_for_name(commands, name).is_none_or(|command| command.production_only) {
+            clear_selection(session);
+        } else if let Some(command) = command_for_name(commands, name) {
+            let expected = command.args.len();
+            if session.debug_panel.values.len() != expected {
+                session.debug_panel.values = default_argument_values(command);
+            }
+        }
+    }
+}
+
+fn draw_commands_list(
+    ui: &Ui,
+    session: &mut Session,
+    commands: &[DebugCommand],
+    visible_indices: &[usize],
+    search_active: bool,
+) {
     ui.separator();
     ui.text_colored(ACCENT, "Commands");
     if visible_indices.is_empty() {
@@ -301,172 +338,8 @@ pub fn draw(ui: &Ui, session: &mut Session) {
             "No commands match the search."
         });
     } else {
-        draw_command_groups(ui, session, commands, &visible_indices, search_active);
+        draw_command_groups(ui, session, commands, visible_indices, search_active);
     }
-
-    draw_name_picker(ui, session, catalog.as_deref());
-    draw_confirmation(ui, session);
-    session.debug_panel.filtered_indices = visible_indices;
-}
-
-fn draw_target_header(ui: &Ui, session: &Session) {
-    ui.text_colored(ACCENT, "Debug");
-    ui.text_wrapped(format!(
-        "Focused account: {}",
-        session.focused_name().as_deref().unwrap_or("(none)")
-    ));
-}
-
-fn target_rows(session: &Session) -> Vec<TargetRow> {
-    let rows = session.debug_target_snapshot();
-    match session.debug_panel.target_mode {
-        DebugTargetMode::Focused => session
-            .focused_name()
-            .and_then(|name| rows.into_iter().find(|(_, row)| *row == name))
-            .into_iter()
-            .collect(),
-        DebugTargetMode::Marked => rows
-            .into_iter()
-            .filter(|(identity, _)| session.fleet_model.marks().contains(*identity))
-            .collect(),
-    }
-}
-
-fn target_description(rows: &[TargetRow]) -> String {
-    if rows.is_empty() {
-        return "(none)".into();
-    }
-    let names = rows
-        .iter()
-        .map(|(_, name)| name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    if rows.len() == 1 {
-        names
-    } else {
-        format!("{} marked bots: {names}", rows.len())
-    }
-}
-
-/// Why a Debug send cannot go out now, worded for a tooltip and the status
-/// line; `None` when it can. The one answer for every way into a send: the
-/// Send, maxme and Confirm send buttons draw disabled with it, and asking for
-/// a confirmation stops on it. In the focused scope it is
-/// [`Session::debug_send_target`], the function the send itself takes its bot
-/// from; in the marked scope it is a mark to send to. Cheap enough to ask
-/// every frame, unlike [`target_rows`], which resolves the rows.
-pub(crate) fn send_block(session: &Session) -> Option<&'static str> {
-    match session.debug_panel.target_mode {
-        DebugTargetMode::Focused => session.debug_send_target().err(),
-        DebugTargetMode::Marked => session
-            .fleet_model
-            .marks()
-            .is_empty()
-            .then_some("Mark a bot in the Fleet window first"),
-    }
-}
-
-pub(crate) fn request_destructive_send(
-    ui: &Ui,
-    session: &mut Session,
-    command_name: String,
-    wires: Vec<String>,
-    summary: String,
-) {
-    request_confirm_send(ui, session, command_name, wires, summary, true, None);
-}
-
-/// A bulk send that is not destructive (the maxme rail): the confirm stays,
-/// but with plain styling and the caller's accurate wording.
-pub(crate) fn request_bulk_send(
-    ui: &Ui,
-    session: &mut Session,
-    command_name: String,
-    wires: Vec<String>,
-    summary: String,
-    confirm_note: String,
-) {
-    request_confirm_send(
-        ui,
-        session,
-        command_name,
-        wires,
-        summary,
-        false,
-        Some(confirm_note),
-    );
-}
-
-fn request_confirm_send(
-    ui: &Ui,
-    session: &mut Session,
-    command_name: String,
-    wires: Vec<String>,
-    summary: String,
-    destructive: bool,
-    confirm_note: Option<String>,
-) {
-    // The buttons that get here (Send, maxme) draw disabled while `send_block`
-    // holds, so a click never reaches that guard. The rows guard only obtains
-    // the rows: a focused bot is a listed profile, and the fleet model drops
-    // a mark when its profile is gone, so an accepted scope has rows.
-    if let Some(reason) = send_block(session) {
-        session.debug_panel.status = Some(PanelStatus {
-            success: false,
-            text: format!("Send failed: {reason}."),
-        });
-        return;
-    }
-    let targets = target_rows(session);
-    if targets.is_empty() {
-        session.debug_panel.status = Some(PanelStatus {
-            success: false,
-            text: "Send failed: pick a target bot first.".into(),
-        });
-        return;
-    }
-    session.debug_panel.pending_send = Some(PendingSend {
-        command_name,
-        wires,
-        summary,
-        targets,
-        destructive,
-        confirm_note,
-    });
-    ui.open_popup(CONFIRM_POPUP);
-}
-
-fn draw_target_controls(ui: &Ui, session: &mut Session) {
-    ui.text_colored(ACCENT, "Target");
-    if ui.button("Focused bot##debug-target-focused") {
-        session.debug_panel.target_mode = DebugTargetMode::Focused;
-        session.debug_panel.clear_target_feedback();
-    }
-    ui.same_line();
-    let marked_count = session.fleet_model.marks().len();
-    let _disabled = (marked_count == 0).then(|| ui.begin_disabled());
-    if ui.button(format!("Marked bots ({marked_count})##debug-target-marked")) {
-        session.debug_panel.target_mode = DebugTargetMode::Marked;
-        session.debug_panel.clear_target_feedback();
-    }
-    drop(_disabled);
-    if marked_count == 0 {
-        ui.text_wrapped(frontend_core::EMPTY_MARKS_HINT);
-        if ui.button("Open Fleet##debug-open-fleet") {
-            session.open_window(crate::session::PanelWindow::Fleet);
-        }
-    }
-    ui.text_wrapped(format!(
-        "Actual targets: {}",
-        target_description(&target_rows(session))
-    ));
-}
-
-fn draw_search_row(ui: &Ui, session: &mut Session) {
-    ui.set_next_item_width(-1.0);
-    ui.input_text("##debug-search", &mut session.debug_panel.search)
-        .hint("Search commands, categories, descriptions")
-        .build();
 }
 
 fn command_for_name<'a>(commands: &'a [DebugCommand], name: &str) -> Option<&'a DebugCommand> {
@@ -475,681 +348,4 @@ fn command_for_name<'a>(commands: &'a [DebugCommand], name: &str) -> Option<&'a 
 
 fn catalog_key(commands: &[DebugCommand]) -> CatalogKey {
     (commands.as_ptr() as usize, commands.len())
-}
-
-fn refresh_filter_cache(state: &mut DebugPanelState, commands: &[DebugCommand]) {
-    let key = catalog_key(commands);
-    if state.filter_catalog == Some(key) && state.filter_query == state.search {
-        return;
-    }
-    state.filter_catalog = Some(key);
-    state.filter_query.clone_from(&state.search);
-    state.filtered_indices.clear();
-    let query = state.filter_query.trim().to_ascii_lowercase();
-    for (index, command) in commands.iter().enumerate() {
-        if !command.production_only && command_matches(command, &query) {
-            state.filtered_indices.push(index);
-        }
-    }
-}
-
-fn command_matches(command: &DebugCommand, query: &str) -> bool {
-    query.is_empty()
-        || command.name.to_ascii_lowercase().contains(query)
-        || command.category.to_ascii_lowercase().contains(query)
-        || command.description.to_ascii_lowercase().contains(query)
-        || command.args.iter().any(|arg| {
-            arg.name.to_ascii_lowercase().contains(query)
-                || arg.kind.to_ascii_lowercase().contains(query)
-        })
-}
-
-fn draw_saved_commands(ui: &Ui, session: &mut Session, commands: &[DebugCommand]) {
-    let mut picked = None;
-    {
-        let prefs = &session.ui.debug_panel;
-        if !prefs.favorites.is_empty() {
-            ui.text_colored(ACCENT, "Favorites");
-            picked = draw_saved_rows(ui, commands, &prefs.favorites, "favorite");
-            ui.spacing();
-        }
-        if !prefs.recents.is_empty() {
-            ui.text_colored(ACCENT, "Recent");
-            picked = draw_saved_rows(ui, commands, &prefs.recents, "recent").or(picked);
-            ui.spacing();
-        }
-    }
-    if let Some(name) = picked {
-        select_command(session, &name);
-    }
-}
-
-fn draw_saved_rows(
-    ui: &Ui,
-    commands: &[DebugCommand],
-    names: &[String],
-    prefix: &str,
-) -> Option<String> {
-    let _prefix = ui.push_id(prefix);
-    let mut picked = None;
-    for (index, name) in names.iter().enumerate() {
-        let Some(command) =
-            command_for_name(commands, name).filter(|command| !command.production_only)
-        else {
-            continue;
-        };
-        let _index = ui.push_id(index);
-        if ui.small_button(command.name.as_str()) {
-            picked = Some(command.name.clone());
-        }
-        if command.destructive && ui.is_item_hovered() {
-            destructive_tooltip(ui);
-        }
-        if !command.description.is_empty() {
-            ui.text_wrapped(command.description.as_str());
-        }
-    }
-    picked
-}
-
-fn draw_command_groups(
-    ui: &Ui,
-    session: &mut Session,
-    commands: &[DebugCommand],
-    indices: &[usize],
-    search_active: bool,
-) {
-    let mut action = None;
-    for category in CATEGORY_ORDER {
-        action = action.or(draw_command_category(
-            ui,
-            session,
-            commands,
-            indices,
-            category,
-            search_active,
-        ));
-    }
-    for (position, &index) in indices.iter().enumerate() {
-        let category = commands[index].category.as_str();
-        if CATEGORY_ORDER.contains(&category)
-            || indices[..position]
-                .iter()
-                .any(|&prior| commands[prior].category == category)
-        {
-            continue;
-        }
-        action = action.or(draw_command_category(
-            ui,
-            session,
-            commands,
-            indices,
-            category,
-            search_active,
-        ));
-    }
-    match action {
-        Some(CommandAction::Select(name)) => select_command(session, &name),
-        Some(CommandAction::ToggleFavorite(name)) => {
-            toggle_favorite_command(session, &name);
-        }
-        None => {}
-    }
-}
-
-fn draw_command_category(
-    ui: &Ui,
-    session: &Session,
-    commands: &[DebugCommand],
-    indices: &[usize],
-    category: &str,
-    search_active: bool,
-) -> Option<CommandAction> {
-    let count = indices
-        .iter()
-        .filter(|&&index| commands[index].category == category)
-        .count();
-    if count == 0 {
-        return None;
-    }
-    if search_active {
-        ui.set_next_item_open(true);
-    }
-    let header = format!("{category} ({count})###debug-category-{category}");
-    if !ui.collapsing_header(header, TreeNodeFlags::FRAME_PADDING) {
-        return None;
-    }
-
-    let mut action = None;
-    for &index in indices {
-        let command = &commands[index];
-        if command.category != category {
-            continue;
-        }
-        let _id = ui.push_id(command.name.as_str());
-        let selected = session
-            .debug_panel
-            .selected_command
-            .as_deref()
-            .is_some_and(|name| name == command.name);
-        let command_width = (ui.content_region_avail()[0] - 34.0).max(110.0);
-        if ui
-            .selectable_config(command.name.as_str())
-            .selected(selected)
-            .size([command_width, 0.0])
-            .build()
-        {
-            action = Some(CommandAction::Select(command.name.clone()));
-        }
-        if command.destructive && ui.is_item_hovered() {
-            destructive_tooltip(ui);
-        }
-        ui.same_line();
-        let favorite = session.ui.debug_panel.is_favorite(&command.name);
-        let star_label = if favorite {
-            "\u{f005}##favorite"
-        } else {
-            "\u{f006}##favorite"
-        };
-        if ui.small_button(star_label) {
-            action = Some(CommandAction::ToggleFavorite(command.name.clone()));
-        }
-        if !command.description.is_empty() {
-            ui.text_wrapped(command.description.as_str());
-        }
-    }
-    action
-}
-
-fn default_argument_values(command: &DebugCommand) -> Vec<String> {
-    command
-        .args
-        .iter()
-        .map(|argument| {
-            if argument.kind == "int" && !argument.optional {
-                "0".to_string()
-            } else {
-                String::new()
-            }
-        })
-        .collect()
-}
-
-fn select_command(session: &mut Session, name: &str) {
-    let values = session
-        .debug_panel
-        .catalog
-        .as_ref()
-        .and_then(|catalog| command_for_name(catalog.commands(), name).map(default_argument_values))
-        .unwrap_or_default();
-    session.debug_panel.selected_command = Some(name.to_string());
-    session.debug_panel.values = values;
-    session.debug_panel.picker_arg = None;
-    session.debug_panel.picker_query.clear();
-    session.debug_panel.picker_anchor = None;
-    session.debug_panel.picker_cached_kind.clear();
-    session.debug_panel.picker_cached_query.clear();
-    session.debug_panel.picker_hits.clear();
-    session.debug_panel.picker_rows.invalidate();
-    session.debug_panel.pending_send = None;
-    session.debug_panel.status = None;
-}
-
-fn reset_selection_state(state: &mut DebugPanelState) {
-    state.selected_command = None;
-    state.values.clear();
-    state.picker_arg = None;
-    state.picker_query.clear();
-    state.picker_anchor = None;
-    state.picker_cached_kind.clear();
-    state.picker_cached_query.clear();
-    state.picker_hits.clear();
-    state.picker_rows.invalidate();
-    state.pending_send = None;
-    state.status = None;
-}
-
-fn clear_selection(session: &mut Session) {
-    reset_selection_state(&mut session.debug_panel);
-}
-
-fn draw_command_editor(ui: &Ui, session: &mut Session, command: &DebugCommand) {
-    // The popup uses the current window work rect and its Pick button anchor.
-    ui.separator();
-    ui.text_colored(ACCENT, format!("{}  [{}]", command.name, command.category));
-    if command.destructive {
-        ui.same_line();
-        ui.text_colored(ERROR, "destructive");
-    }
-    if !command.description.is_empty() {
-        ui.text_wrapped(command.description.as_str());
-    }
-
-    for (index, argument) in command.args.iter().enumerate() {
-        let label = if argument.optional {
-            format!("{} ({}, optional)", argument.name, argument.kind)
-        } else {
-            format!("{} ({})", argument.name, argument.kind)
-        };
-        ui.text_wrapped(label);
-        let picker = is_picker_kind(&argument.kind);
-        let trailing = scale_px(
-            ui,
-            if picker { 54.0 } else { 0.0 } + if argument.optional { 58.0 } else { 0.0 },
-        );
-        ui.set_next_item_width((ui.content_region_avail()[0] - trailing).max(scale_px(ui, 80.0)));
-        let mut changed = false;
-        if argument.kind == "int" && !argument.optional {
-            let mut typed = session
-                .debug_panel
-                .values
-                .get(index)
-                .and_then(|value| value.parse::<i32>().ok())
-                .unwrap_or_default();
-            if ui.input_int(format!("##debug-arg-{index}"), &mut typed) {
-                if let Some(value) = session.debug_panel.values.get_mut(index) {
-                    *value = typed.to_string();
-                }
-                changed = true;
-            }
-        } else if let Some(value) = session.debug_panel.values.get_mut(index) {
-            changed = ui
-                .input_text(format!("##debug-arg-{index}"), value)
-                .hint(argument.kind.as_str())
-                .build();
-        }
-        if changed && !picker {
-            session.debug_panel.picker_query.clear();
-        }
-        if picker {
-            ui.same_line();
-            let clicked = ui.small_button(format!("Pick##debug-pick-{index}"));
-            if clicked {
-                session.debug_panel.picker_arg = Some(index);
-                session.debug_panel.picker_query = session
-                    .debug_panel
-                    .values
-                    .get(index)
-                    .cloned()
-                    .unwrap_or_default();
-                ui.open_popup(PICKER_POPUP);
-            }
-            if session.debug_panel.picker_arg == Some(index) {
-                session.debug_panel.picker_anchor = Some([ui.item_rect_min(), ui.item_rect_max()]);
-            }
-        }
-        if argument.optional {
-            ui.same_line();
-            if ui.small_button(format!("Clear##debug-clear-{index}")) {
-                if let Some(value) = session.debug_panel.values.get_mut(index) {
-                    value.clear();
-                }
-            }
-        }
-    }
-
-    let formatted = command.format_command(&session.debug_panel.values);
-    match formatted {
-        Ok(wire) => {
-            ui.text_disabled(format!("{} / 80 bytes", wire.len()));
-            if command.destructive {
-                ui.set_item_tooltip(
-                    "Destructive command — it clears, resets, or lowers account state; confirmation is required before sending.",
-                );
-            }
-            let targets = target_rows(session);
-            let blocked = send_block(session);
-            let _disabled = (targets.is_empty() || blocked.is_some()).then(|| ui.begin_disabled());
-            if ui.button("Send##debug-send") {
-                if command.destructive {
-                    request_destructive_send(
-                        ui,
-                        session,
-                        command.name.clone(),
-                        vec![wire.clone()],
-                        wire,
-                    );
-                } else {
-                    send_wires(
-                        session,
-                        &command.name,
-                        std::iter::once(wire.as_str()),
-                        wire.as_str(),
-                        targets,
-                    );
-                }
-            }
-            if let Some(reason) = blocked {
-                ui.set_item_tooltip(reason);
-            }
-            drop(_disabled);
-        }
-        Err(error) => {
-            let color = ui.push_style_color(StyleColor::Text, ERROR);
-            ui.text_wrapped(error);
-            color.pop();
-            let _off = ui.begin_disabled();
-            let _ = ui.button("Send##debug-send");
-        }
-    }
-
-    if let Some(status) = &session.debug_panel.status {
-        let _color =
-            ui.push_style_color(StyleColor::Text, if status.success { GREEN } else { ERROR });
-        ui.text_wrapped(&status.text);
-    }
-}
-
-fn is_picker_kind(kind: &str) -> bool {
-    NAME_PICKER_KINDS.contains(&kind)
-}
-
-fn destructive_tooltip(ui: &Ui) {
-    ui.tooltip(|| {
-        let _red = ui.push_style_color(StyleColor::Text, ERROR);
-        ui.text("Destructive command: it irreversibly clears, resets, or lowers account state.");
-    });
-}
-
-fn draw_name_picker(ui: &Ui, session: &mut Session, catalog: Option<&DebugCatalog>) {
-    let Some(index) = session.debug_panel.picker_arg else {
-        return;
-    };
-    let Some(command_name) = session.debug_panel.selected_command.clone() else {
-        return;
-    };
-    let Some(kind) = catalog
-        .and_then(|catalog| command_for_name(catalog.commands(), &command_name))
-        .and_then(|command| command.args.get(index))
-        .map(|argument| argument.kind.clone())
-    else {
-        return;
-    };
-
-    let work_area = name_picker::PopupWorkArea::current(ui);
-    let anchor = session
-        .debug_panel
-        .picker_anchor
-        .unwrap_or([work_area.min, work_area.min]);
-    name_picker::popup(
-        ui,
-        PICKER_POPUP,
-        session,
-        |session| {
-            refresh_picker_hits(session, catalog, &kind);
-            name_picker::prepare_popup(
-                ui,
-                work_area,
-                anchor,
-                &session.debug_panel.picker_hits,
-                &mut session.debug_panel.picker_rows,
-            )
-        },
-        |session, layout| {
-            ui.text(format!("Pick {kind}"));
-            ui.set_next_item_width(layout.content_width);
-            ui.input_text(
-                "##debug-picker-search",
-                &mut session.debug_panel.picker_query,
-            )
-            .hint("Search name or alias")
-            .build();
-
-            refresh_picker_hits(session, catalog, &kind);
-            session
-                .debug_panel
-                .picker_rows
-                .ensure(ui, &session.debug_panel.picker_hits);
-            if session.debug_panel.picker_hits.is_empty() {
-                ui.text_disabled("No matches.");
-            }
-
-            let current = session
-                .debug_panel
-                .values
-                .get(index)
-                .cloned()
-                .unwrap_or_default();
-            let state = &mut session.debug_panel;
-            let selected = name_picker::selected_row(&state.picker_hits, &current);
-            let picked = ui
-                .child_window("##debug-picker-hits")
-                .size([layout.content_width, layout.list_height])
-                .build(ui, || {
-                    name_picker::draw_hit_rows(
-                        ui,
-                        &state.picker_hits,
-                        &mut state.picker_rows,
-                        selected,
-                    )
-                })
-                .flatten();
-
-            if let Some(row) = picked {
-                let name = session
-                    .debug_panel
-                    .picker_hits
-                    .get(row)
-                    .map(|hit| hit.alias.clone())
-                    .unwrap_or_default();
-                set_picked_value(session, index, &name);
-                ui.close_current_popup();
-            }
-            if ui.button("Close##debug-picker-close") {
-                session.debug_panel.picker_arg = None;
-                session.debug_panel.picker_anchor = None;
-                ui.close_current_popup();
-            }
-        },
-    );
-}
-
-/// Re-run the name search when the kind or query changed since the last
-/// frame; only returned rows are kept.
-fn refresh_picker_hits(session: &mut Session, catalog: Option<&DebugCatalog>, kind: &str) {
-    if session.debug_panel.picker_cached_kind == kind
-        && session.debug_panel.picker_cached_query == session.debug_panel.picker_query
-    {
-        return;
-    }
-    let query = session.debug_panel.picker_query.clone();
-    session.debug_panel.picker_cached_kind = kind.to_string();
-    session.debug_panel.picker_cached_query.clone_from(&query);
-    session.debug_panel.picker_hits = catalog
-        .map(|catalog| catalog.search_names(kind, &query, NAME_PICKER_LIMIT))
-        .unwrap_or_default();
-    session.debug_panel.picker_rows.invalidate();
-}
-
-fn set_picked_value(session: &mut Session, index: usize, value: &str) {
-    if let Some(slot) = session.debug_panel.values.get_mut(index) {
-        *slot = value.trim().to_string();
-    }
-    session.debug_panel.picker_arg = None;
-    session.debug_panel.picker_query.clear();
-    session.debug_panel.picker_anchor = None;
-}
-
-fn same_targets(left: &[TargetRow], right: &[TargetRow]) -> bool {
-    let mut left = left.to_vec();
-    let mut right = right.to_vec();
-    left.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    right.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    left == right
-}
-
-fn draw_confirmation(ui: &Ui, session: &mut Session) {
-    let Some(pending) = session.debug_panel.pending_send.clone() else {
-        return;
-    };
-    let current_targets = target_rows(session);
-    if !same_targets(&current_targets, &pending.targets) {
-        session.debug_panel.pending_send = None;
-        session.debug_panel.status = Some(PanelStatus {
-            success: false,
-            text: format!(
-                "Confirmation cancelled: targets changed from {} to {}.",
-                target_description(&pending.targets),
-                target_description(&current_targets)
-            ),
-        });
-        return;
-    }
-
-    ui.popup(CONFIRM_POPUP, || {
-        if pending.destructive {
-            let red = ui.push_style_color(StyleColor::Text, ERROR);
-            ui.text("Destructive debug command");
-            red.pop();
-            ui.text_wrapped(format!(
-                "Send {} to {}? This command irreversibly clears, resets, or lowers account state (inventory or bank, a quest or stats, a stat level, or items).",
-                pending.summary,
-                target_description(&pending.targets)
-            ));
-        } else {
-            ui.text("Confirm bulk send");
-            let mut body = format!("Send {} to {}?", pending.summary, target_description(&pending.targets));
-            if let Some(note) = pending.confirm_note.as_deref() {
-                body.push(' ');
-                body.push_str(note);
-            }
-            ui.text_wrapped(body);
-        }
-        let blocked = send_block(session);
-        {
-            let _off = blocked.is_some().then(|| ui.begin_disabled());
-            if ui.button("Confirm send##debug-confirm") {
-                if same_targets(&target_rows(session), &pending.targets) {
-                    send_wires(
-                        session,
-                        &pending.command_name,
-                        pending.wires.iter().map(String::as_str),
-                        &pending.summary,
-                        pending.targets.clone(),
-                    );
-                } else {
-                    session.debug_panel.pending_send = None;
-                    session.debug_panel.status = Some(PanelStatus {
-                        success: false,
-                        text: "Confirmation cancelled: targets changed.".into(),
-                    });
-                }
-                ui.close_current_popup();
-            }
-            if let Some(reason) = blocked {
-                ui.set_item_tooltip(reason);
-            }
-        }
-        ui.same_line();
-        if ui.button("Cancel##debug-confirm-cancel") {
-            session.debug_panel.pending_send = None;
-            ui.close_current_popup();
-        }
-    });
-}
-
-fn send_wires<'a, I>(
-    session: &mut Session,
-    command_name: &str,
-    wires: I,
-    summary: &str,
-    targets: Vec<TargetRow>,
-) where
-    I: IntoIterator<Item = &'a str>,
-{
-    if !same_targets(&target_rows(session), &targets) {
-        session.debug_panel.pending_send = None;
-        session.debug_panel.status = Some(PanelStatus {
-            success: false,
-            text: format!(
-                "Send cancelled: targets changed from {} to {}.",
-                target_description(&targets),
-                target_description(&target_rows(session))
-            ),
-        });
-        return;
-    }
-    session.debug_panel.pending_send = None;
-    match session.debug_panel.target_mode {
-        DebugTargetMode::Focused => {
-            let target = target_description(&targets);
-            for wire in wires {
-                if let Err(error) = session.send_debug_command(wire) {
-                    session.debug_panel.status = Some(PanelStatus {
-                        success: false,
-                        text: format!("Send failed: {error}"),
-                    });
-                    return;
-                }
-            }
-            remember_recent_command(session, command_name);
-            session.debug_panel.status = Some(PanelStatus {
-                success: true,
-                text: format!("Queued for {target}: {summary}"),
-            });
-        }
-        DebugTargetMode::Marked => {
-            let mut command_count = 0;
-            let mut accepted = 0;
-            let mut skipped = Vec::new();
-            for wire in wires {
-                command_count += 1;
-                let report = session.send_debug_command_marked_snapshot(wire, targets.clone());
-                let (accepted_now, skipped_now) = report.into_parts();
-                accepted += accepted_now;
-                skipped.extend(skipped_now);
-            }
-            let report = frontend_core::MarkedCommandReport::from_parts(accepted, skipped);
-            if report.accepted() > 0 {
-                remember_recent_command(session, command_name);
-            }
-            let mut text = if report.accepted() > 0 {
-                if command_count == 1 {
-                    format!(
-                        "Queued for {}/{} ({}) : {summary}",
-                        report.accepted(),
-                        report.total(),
-                        target_description(&targets)
-                    )
-                } else {
-                    format!(
-                        "Queued for {}/{} command sends ({}) : {summary}",
-                        report.accepted(),
-                        report.total(),
-                        target_description(&targets)
-                    )
-                }
-            } else {
-                format!("Send failed for {}: ", target_description(&targets))
-            };
-            if !report.skipped().is_empty() || report.accepted() == 0 {
-                if report.accepted() > 0 {
-                    text.push_str("; ");
-                }
-                text.push_str(&report.summary("Admission"));
-            }
-            session.debug_panel.status = Some(PanelStatus {
-                success: report.accepted() > 0,
-                text,
-            });
-        }
-    }
-}
-
-/// Pin or unpin one command and save the pins alone (`debug_panel.favorites`):
-/// a pin never carries the recents, which another request may still hold
-/// pending or have failed.
-pub(crate) fn toggle_favorite_command(session: &mut Session, name: &str) {
-    session.ui.debug_panel.toggle_favorite(name);
-    let favorites = session.ui.debug_panel.favorites.clone();
-    let _ = session.persist_panel_serializable(&["debug_panel", "favorites"], &favorites);
-}
-
-/// Remember one queued command and save the recents alone
-/// (`debug_panel.recents`): a send never carries the pins, which another
-/// request may still hold pending or have failed.
-pub(crate) fn remember_recent_command(session: &mut Session, name: &str) {
-    session.ui.debug_panel.remember_recent(name);
-    let recents = session.ui.debug_panel.recents.clone();
-    let _ = session.persist_panel_serializable(&["debug_panel", "recents"], &recents);
 }

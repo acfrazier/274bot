@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::terminal::{enable_raw_mode, EnterAlternateScreen};
 use ratatui::backend::CrosstermBackend;
-use ratatui::layout::Rect;
+use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Style};
 use ratatui::Terminal;
 
@@ -118,26 +118,16 @@ fn draw_cube(t: f32, beam: &mut impl Beam) {
         (2, 6),
         (3, 7),
     ];
-    let ax = t * 0.7;
-    let ay = t * 1.05;
-    let mut v = [[0.0f32; 2]; 8];
-    for (i, slot) in v.iter_mut().enumerate() {
-        let mut x = if i & 1 == 0 { -0.55 } else { 0.55 };
-        let mut y = if i & 2 == 0 { -0.55 } else { 0.55 };
-        let mut z = if i & 4 == 0 { -0.55 } else { 0.55 };
-        let (xz, zz) = rot_xy(x, z, ay);
-        x = xz;
-        z = zz;
-        let (yz, zz) = rot_xy(y, z, ax);
-        y = yz;
-        z = zz;
-        let (sx, sy) = project(x, y, z);
-        *slot = [sx, sy];
-    }
-    for (a, b) in EDGES {
-        beam.segment(v[a][0], v[a][1], v[b][0], v[b][1], 1.1);
-    }
-
+    const CORNERS: [[f32; 3]; 8] = [
+        [-0.55, -0.55, -0.55],
+        [0.55, -0.55, -0.55],
+        [-0.55, 0.55, -0.55],
+        [0.55, 0.55, -0.55],
+        [-0.55, -0.55, 0.55],
+        [0.55, -0.55, 0.55],
+        [-0.55, 0.55, 0.55],
+        [0.55, 0.55, 0.55],
+    ];
     // Inner octahedron, opposite spin, smaller.
     const OCTA: [(usize, usize); 12] = [
         (0, 2),
@@ -153,7 +143,7 @@ fn draw_cube(t: f32, beam: &mut impl Beam) {
         (3, 5),
         (5, 2),
     ];
-    let ox = [
+    const OX: [[f32; 3]; 6] = [
         [0.32, 0.0, 0.0],
         [-0.32, 0.0, 0.0],
         [0.0, 0.32, 0.0],
@@ -161,24 +151,32 @@ fn draw_cube(t: f32, beam: &mut impl Beam) {
         [0.0, 0.0, 0.32],
         [0.0, 0.0, -0.32],
     ];
-    let iax = -t * 1.3;
-    let iay = t * 0.85;
+    let mut v = [[0.0f32; 2]; 8];
+    spin_project(&CORNERS, t * 0.7, t * 1.05, &mut v);
+    for (a, b) in EDGES {
+        beam.segment(v[a][0], v[a][1], v[b][0], v[b][1], 1.1);
+    }
     let mut ov = [[0.0f32; 2]; 6];
-    for (src, slot) in ox.iter().zip(ov.iter_mut()) {
-        let mut x = src[0];
-        let mut y = src[1];
-        let mut z = src[2];
-        let (xz, zz) = rot_xy(x, z, iay);
+    spin_project(&OX, -t * 1.3, t * 0.85, &mut ov);
+    for (a, b) in OCTA {
+        beam.segment(ov[a][0], ov[a][1], ov[b][0], ov[b][1], 0.6);
+    }
+}
+
+/// Spin `src` by `ay` then `ax` and project each vertex into `out`.
+fn spin_project(src: &[[f32; 3]], ax: f32, ay: f32, out: &mut [[f32; 2]]) {
+    for (v, slot) in src.iter().zip(out) {
+        let mut x = v[0];
+        let mut y = v[1];
+        let mut z = v[2];
+        let (xz, zz) = rot_xy(x, z, ay);
         x = xz;
         z = zz;
-        let (yz, zz) = rot_xy(y, z, iax);
+        let (yz, zz) = rot_xy(y, z, ax);
         y = yz;
         z = zz;
         let (sx, sy) = project(x, y, z);
         *slot = [sx, sy];
-    }
-    for (a, b) in OCTA {
-        beam.segment(ov[a][0], ov[a][1], ov[b][0], ov[b][1], 0.6);
     }
 }
 
@@ -410,131 +408,214 @@ pub fn run_model_demo(models: Vec<NamedWireframe>) -> Result<(), String> {
     })
 }
 
+/// The demo's terminal: a crossterm-backed ratatui terminal.
+type DemoTerminal = Terminal<CrosstermBackend<std::io::Stdout>>;
+
+/// The demo's terminal state: the terminal, the phosphor buffer, the
+/// frame clock's two instants and the guard that restores the terminal
+/// when the demo ends.
+struct DemoState {
+    terminal: DemoTerminal,
+    phosphor: Phosphor,
+    start: Instant,
+    last: Instant,
+    guard: TerminalGuard,
+}
+
 fn run_headed(mut show: DemoShow) -> Result<(), String> {
+    let DemoState {
+        mut terminal,
+        mut phosphor,
+        start,
+        mut last,
+        guard: _guard,
+    } = setup_demo()?;
+    let result = demo_loop(&mut terminal, &mut phosphor, &mut show, start, &mut last);
+    drop(terminal);
+    restore_terminal();
+    result
+}
+
+/// The demo's loop: one frame per budget, until the demo quits.
+fn demo_loop(
+    terminal: &mut DemoTerminal,
+    phosphor: &mut Phosphor,
+    show: &mut DemoShow,
+    start: Instant,
+    last: &mut Instant,
+) -> Result<(), String> {
+    let mut status = String::with_capacity(128);
+    let mut fps_ema = 50.0_f32;
+    let mut quit = false;
+    let mut attract = true;
+    let mut attract_t0 = 0.0_f32;
+    while !quit {
+        let now = Instant::now();
+        let dt = now.saturating_duration_since(*last).as_secs_f32().min(0.1);
+        *last = now;
+        let t = start.elapsed().as_secs_f32();
+        if dt > 1.0e-6 {
+            fps_ema = fps_ema * 0.9 + (1.0 / dt) * 0.1;
+        }
+        if attract && t - attract_t0 >= ATTRACT_SECS {
+            show.step_next();
+            attract_t0 = t;
+        }
+        let size = paint_frame(terminal, phosphor, show, t, dt)?;
+        status_text(show, phosphor, fps_ema, attract, size.width, &mut status);
+        terminal
+            .draw(|frame| draw_frame(frame, phosphor, &status))
+            .map_err(|e| e.to_string())?;
+        let used = now.elapsed();
+        let wait = FRAME_BUDGET.saturating_sub(used);
+        if event::poll(wait).map_err(|e| e.to_string())? {
+            quit = pump_events(show, phosphor, &mut attract)?;
+        }
+    }
+    Ok(())
+}
+
+/// Raw mode, the alternate screen and the phosphor buffer: the demo's
+/// terminal setup. A failed setup drops the guard here; a successful one
+/// hands it back so it lives until the demo ends.
+fn setup_demo() -> Result<DemoState, String> {
     enable_raw_mode().map_err(|e| format!("raw mode: {e}"))?;
     RAW_MODE.store(true, Ordering::SeqCst);
-    let _guard = TerminalGuard;
+    let guard = TerminalGuard;
     let mut stdout = std::io::stdout();
     crossterm::execute!(stdout, EnterAlternateScreen)
         .map_err(|e| format!("terminal setup: {e}"))?;
     ALT_SCREEN.store(true, Ordering::SeqCst);
     let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend).map_err(|e| e.to_string())?;
-
+    let terminal = Terminal::new(backend).map_err(|e| e.to_string())?;
     let mut phosphor = Phosphor::new();
     phosphor.jitter = false;
-    let mut status = String::with_capacity(128);
     let start = Instant::now();
-    let mut last = start;
-    let mut fps_ema = 50.0_f32;
-    let mut quit = false;
-    let mut attract = true;
-    let mut attract_t0 = 0.0_f32;
+    let last = start;
+    Ok(DemoState {
+        terminal,
+        phosphor,
+        start,
+        last,
+        guard,
+    })
+}
 
-    let result = (|| -> Result<(), String> {
-        while !quit {
-            let now = Instant::now();
-            let dt = now.saturating_duration_since(last).as_secs_f32().min(0.1);
-            last = now;
-            let t = start.elapsed().as_secs_f32();
-            if dt > 1.0e-6 {
-                fps_ema = fps_ema * 0.9 + (1.0 / dt) * 0.1;
-            }
-            if attract && t - attract_t0 >= ATTRACT_SECS {
-                show.step_next();
-                attract_t0 = t;
-            }
+/// Resize, decay and paint one frame; returns the terminal's size.
+fn paint_frame(
+    terminal: &mut DemoTerminal,
+    phosphor: &mut Phosphor,
+    show: &mut DemoShow,
+    t: f32,
+    dt: f32,
+) -> Result<Size, String> {
+    let size = terminal.size().map_err(|e| e.to_string())?;
+    let view_h = size.height.saturating_sub(1);
+    phosphor.resize(size.width, view_h);
+    phosphor.decay(dt);
+    show.paint(t, &mut *phosphor);
+    phosphor.refresh_bloom();
+    Ok(size)
+}
 
-            let size = terminal.size().map_err(|e| e.to_string())?;
-            let view_h = size.height.saturating_sub(1);
-            phosphor.resize(size.width, view_h);
-            phosphor.decay(dt);
-            show.paint(t, &mut phosphor);
-            phosphor.refresh_bloom();
+/// The status line: the scene label, the fps, the phosphor's tau and
+/// flags, the attract mark and the help hint when they fit.
+fn status_text(
+    show: &DemoShow,
+    phosphor: &Phosphor,
+    fps_ema: f32,
+    attract: bool,
+    width: u16,
+    status: &mut String,
+) {
+    status.clear();
+    show.write_label(status);
+    let _ = write!(
+        status,
+        " {:.0}fps t={:.2} j{} b{}",
+        fps_ema,
+        phosphor.tau,
+        flag01(phosphor.jitter),
+        flag01(phosphor.bloom),
+    );
+    if attract {
+        status.push_str(" attr");
+    }
+    if width as usize >= status.chars().count() + 3 {
+        status.push_str(" ?");
+    }
+}
 
-            status.clear();
-            show.write_label(&mut status);
-            let _ = write!(
-                status,
-                " {:.0}fps t={:.2} j{} b{}",
-                fps_ema,
-                phosphor.tau,
-                flag01(phosphor.jitter),
-                flag01(phosphor.bloom),
-            );
-            if attract {
-                status.push_str(" attr");
-            }
-            if size.width as usize >= status.chars().count() + 3 {
-                status.push_str(" ?");
-            }
-
-            terminal
-                .draw(|frame| {
-                    let area = frame.area();
-                    let scope = Rect {
-                        x: area.x,
-                        y: area.y,
-                        width: area.width,
-                        height: area.height.saturating_sub(1),
-                    };
-                    frame.render_widget(VectorWidget::new(&phosphor), scope);
-                    if area.height > 0 {
-                        let y = area.y + area.height - 1;
-                        let line = frame.buffer_mut();
-                        for x in 0..area.width {
-                            let cell = &mut line[(area.x + x, y)];
-                            cell.set_char(' ');
-                            cell.set_fg(STATUS_FG);
-                            cell.set_bg(Color::Black);
-                        }
-                        line.set_stringn(
-                            area.x,
-                            y,
-                            &status,
-                            area.width as usize,
-                            Style::default().fg(STATUS_FG).bg(Color::Black),
-                        );
-                    }
-                })
-                .map_err(|e| e.to_string())?;
-
-            let used = now.elapsed();
-            let wait = FRAME_BUDGET.saturating_sub(used);
-            if event::poll(wait).map_err(|e| e.to_string())? {
-                loop {
-                    match event::read().map_err(|e| e.to_string())? {
-                        Event::Key(k) if k.kind == KeyEventKind::Press => {
-                            attract = false;
-                            match k.code {
-                                KeyCode::Char('q') | KeyCode::Esc => quit = true,
-                                KeyCode::Char(' ') | KeyCode::Right => show.step_next(),
-                                KeyCode::Left => show.step_prev(),
-                                KeyCode::Char('j') => phosphor.jitter = !phosphor.jitter,
-                                KeyCode::Char('b') => phosphor.bloom = !phosphor.bloom,
-                                KeyCode::Char('+') | KeyCode::Char('=') => {
-                                    phosphor.tau = (phosphor.tau + TAU_STEP).min(TAU_MAX);
-                                }
-                                KeyCode::Char('-') => {
-                                    phosphor.tau = (phosphor.tau - TAU_STEP).max(TAU_MIN);
-                                }
-                                KeyCode::Char(d) => show.apply_digit(d),
-                                _ => {}
-                            }
-                        }
-                        Event::Resize(_, _) => {}
-                        _ => {}
-                    }
-                    if !event::poll(Duration::ZERO).map_err(|e| e.to_string())? {
-                        break;
-                    }
-                }
-            }
+/// Draw the phosphor over `area` and the status line over its last row.
+fn draw_frame(frame: &mut ratatui::Frame<'_>, phosphor: &Phosphor, status: &str) {
+    let area = frame.area();
+    let scope = Rect {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height.saturating_sub(1),
+    };
+    frame.render_widget(VectorWidget::new(phosphor), scope);
+    if area.height > 0 {
+        let y = area.y + area.height - 1;
+        let line = frame.buffer_mut();
+        for x in 0..area.width {
+            let cell = &mut line[(area.x + x, y)];
+            cell.set_char(' ');
+            cell.set_fg(STATUS_FG);
+            cell.set_bg(Color::Black);
         }
-        Ok(())
-    })();
+        line.set_stringn(
+            area.x,
+            y,
+            status,
+            area.width as usize,
+            Style::default().fg(STATUS_FG).bg(Color::Black),
+        );
+    }
+}
 
-    drop(terminal);
-    restore_terminal();
-    result
+/// Drain the pending events: one pass of keys and resizes. Returns
+/// whether the demo quit.
+fn pump_events(
+    show: &mut DemoShow,
+    phosphor: &mut Phosphor,
+    attract: &mut bool,
+) -> Result<bool, String> {
+    let mut quit = false;
+    loop {
+        match event::read().map_err(|e| e.to_string())? {
+            Event::Key(k) if k.kind == KeyEventKind::Press => {
+                *attract = false;
+                quit |= press_key(k.code, show, phosphor);
+            }
+            Event::Resize(_, _) => {}
+            _ => {}
+        }
+        if !event::poll(Duration::ZERO).map_err(|e| e.to_string())? {
+            break;
+        }
+    }
+    Ok(quit)
+}
+
+/// One key press: quit, step, the phosphor toggles or a digit. Returns
+/// whether the demo quits.
+fn press_key(code: KeyCode, show: &mut DemoShow, phosphor: &mut Phosphor) -> bool {
+    match code {
+        KeyCode::Char('q') | KeyCode::Esc => return true,
+        KeyCode::Char(' ') | KeyCode::Right => show.step_next(),
+        KeyCode::Left => show.step_prev(),
+        KeyCode::Char('j') => phosphor.jitter = !phosphor.jitter,
+        KeyCode::Char('b') => phosphor.bloom = !phosphor.bloom,
+        KeyCode::Char('+') | KeyCode::Char('=') => {
+            phosphor.tau = (phosphor.tau + TAU_STEP).min(TAU_MAX);
+        }
+        KeyCode::Char('-') => {
+            phosphor.tau = (phosphor.tau - TAU_STEP).max(TAU_MIN);
+        }
+        KeyCode::Char(d) => show.apply_digit(d),
+        _ => {}
+    }
+    false
 }

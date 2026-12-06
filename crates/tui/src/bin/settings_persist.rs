@@ -2,6 +2,114 @@
 
 use super::*;
 
+fn changed_guardian_policies(
+    core: &OperatorSession<()>,
+    app: &TuiApp,
+    name: &str,
+) -> Vec<(&'static str, frontend_core::profile_draft::GuardianPolicy)> {
+    let Some(profile) = core.profile(name) else {
+        return Vec::new();
+    };
+    frontend_core::GUARDIAN_EVENTS
+        .iter()
+        .filter_map(|(event, _)| {
+            let policy = app.settings.random_event_policy(event);
+            (profile.random_event_policy(event) != policy).then_some((*event, policy))
+        })
+        .collect()
+}
+
+fn walk_setting_command(
+    preference: &frontend_core::NavPreference,
+    after: &frontend_core::WalkGlobalsView,
+    app: &TuiApp,
+) -> OperatorCommand {
+    if let Some(command) = first_walk_command(preference, after) {
+        return command;
+    }
+    second_walk_command(preference, after, app).expect("every walk preference maps to a command")
+}
+
+fn first_walk_command(
+    preference: &frontend_core::NavPreference,
+    after: &frontend_core::WalkGlobalsView,
+) -> Option<OperatorCommand> {
+    use frontend_core::NavPreference;
+    let now = after.globals();
+    match preference {
+        NavPreference::AllowTeleports => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            now.allow_teleports(),
+        )),
+        NavPreference::AllowWilderness => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            now.allow_wilderness(),
+        )),
+        NavPreference::AllowBankFetch => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            now.allow_bank_fetch(),
+        )),
+        NavPreference::AllowPrereqDialogue => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            now.allow_prereq_dialogue(),
+        )),
+        NavPreference::AllowQuestStart => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            now.allow_quest_start(),
+        )),
+        _ => None,
+    }
+}
+
+fn second_walk_command(
+    preference: &frontend_core::NavPreference,
+    after: &frontend_core::WalkGlobalsView,
+    app: &TuiApp,
+) -> Option<OperatorCommand> {
+    use frontend_core::NavPreference;
+    let now = after.globals();
+    match preference {
+        NavPreference::AllowDangerZones => {
+            Some(OperatorCommand::SetDangerLevel(now.danger_level()))
+        }
+        NavPreference::ScriptScopeNoticeAck => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            after.script_scope_notice_ack(),
+        )),
+        NavPreference::PauseScriptOnManualWalkAbort => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            app.pause_script_on_manual_walk_abort,
+        )),
+        NavPreference::ShowSpecialAreas => Some(OperatorCommand::SetNavPreference(
+            *preference,
+            app.map.layers.wilderness,
+        )),
+        _ => None,
+    }
+}
+
+fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &mut TuiApp) {
+    use frontend_core::{NavPreference as N, Setting as S, SettingStatus};
+    let pending = |setting| matches!(core.setting_status(setting), SettingStatus::Pending);
+    app.set_pending_settings(crate::app::PendingSettings {
+        all: !persist_ui,
+        teleports: pending(S::Nav(N::AllowTeleports)),
+        wilderness: pending(S::Nav(N::AllowWilderness)),
+        bank_fetch: pending(S::Nav(N::AllowBankFetch)),
+        prereq_dialogue: pending(S::Nav(N::AllowPrereqDialogue)),
+        quest_start: pending(S::Nav(N::AllowQuestStart)),
+        danger: pending(S::DangerRouting),
+        scope_ack: pending(S::Nav(N::ScriptScopeNoticeAck)),
+        pause: pending(S::Nav(N::PauseScriptOnManualWalkAbort)),
+        special_areas: pending(S::Nav(N::ShowSpecialAreas)),
+        map_bake: pending(S::MapBake),
+        quester: pending(S::QuesterPaths),
+        load_order: pending(S::ProfileOrder),
+        luau_runtime: pending(S::LuauRuntime),
+        luau_notice: pending(S::Notice(frontend_core::OperatorNotice::ExperimentalLuau)),
+    });
+}
+
 impl TuiSession {
     /// Persist the settings popup's changes onto the profile it was opened
     /// for (the operator vault) and mirror guardian and memory settings onto
@@ -9,8 +117,6 @@ impl TuiSession {
     /// and in the popup; `Saved <name>.` shows once the write is durable.
     pub(super) fn persist_settings(&mut self, app: &mut TuiApp) {
         let Some(name) = app.settings_profile.clone() else {
-            // The popup opened with no bot focused, so it has no profile to
-            // save the edit on; the next pump binds the bot focused later.
             let missing = Unavailable::NoFocusedBot;
             self.refuse_command(
                 app,
@@ -21,53 +127,48 @@ impl TuiSession {
             );
             return;
         };
-        let changed_policies = self
-            .core
-            .profile(&name)
-            .map(|profile| {
-                frontend_core::GUARDIAN_EVENTS
-                    .iter()
-                    .filter_map(|(event, _)| {
-                        let policy = app.settings.random_event_policy(event);
-                        (profile.random_event_policy(event) != policy).then_some((*event, policy))
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        // Field edit, not a whole-settings replacement: the popup owns the
-        // guardian fields, the memory row and the cure poison row, and
-        // each row lands through its own write (the form tracks the latest).
+        let changed_policies = changed_guardian_policies(&self.core, app, &name);
+        self.persist_memory_mode(app, &name);
+        self.persist_guardian(app, &name, changed_policies);
+        self.persist_cure_poison(app, &name);
+    }
+
+    fn persist_memory_mode(&mut self, app: &mut TuiApp, name: &str) {
         let lowmem = app.settings.lowmem();
+        let lowmem_changed = self
+            .core
+            .profile(name)
+            .is_some_and(|p| p.lowmem() != lowmem);
+        if !lowmem_changed {
+            return;
+        }
+        let mode = if lowmem {
+            api::lifecycle::MemoryMode::Low
+        } else {
+            api::lifecycle::MemoryMode::High
+        };
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::SetMemoryMode(mode),
+            Targets::Profile(name),
+        ) {
+            app.error = Some(format!("settings: {error}"));
+        }
+    }
+
+    fn persist_guardian(
+        &mut self,
+        app: &mut TuiApp,
+        name: &str,
+        changed_policies: Vec<(&'static str, frontend_core::profile_draft::GuardianPolicy)>,
+    ) {
         let random_events = app.settings.random_events();
         let lamp_skill = app.settings.lamp_skill().to_string();
         let lamp_auto = app.settings.lamp_auto();
-        let lowmem_changed = self
-            .core
-            .profile(&name)
-            .is_some_and(|p| p.lowmem() != lowmem);
-        let cure_poison = app.settings.survival().cure_poison();
-        let cure_poison_changed = self
-            .core
-            .profile(&name)
-            .is_some_and(|p| p.survival().cure_poison() != cure_poison);
-        if lowmem_changed {
-            let mode = if lowmem {
-                api::lifecycle::MemoryMode::Low
-            } else {
-                api::lifecycle::MemoryMode::High
-            };
-            if let Err(error) = self.submit_with(
-                app,
-                OperatorCommand::SetMemoryMode(mode),
-                Targets::Profile(&name),
-            ) {
-                app.error = Some(format!("settings: {error}"));
-            }
-        }
         self.core
             .stage_guardian(GuardianEdit::fields(random_events, &lamp_skill, lamp_auto));
         if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(&name))
+            self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(name))
         {
             app.error = Some(format!("settings: {error}"));
         }
@@ -75,19 +176,28 @@ impl TuiSession {
             self.core
                 .stage_guardian(GuardianEdit::policy(event, policy));
             if let Err(error) =
-                self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(&name))
+                self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(name))
             {
                 app.error = Some(format!("settings: {error}"));
             }
         }
-        if cure_poison_changed {
-            self.core
-                .stage_survival(SurvivalEdit::cure_poison(cure_poison));
-            if let Err(error) =
-                self.submit_with(app, OperatorCommand::SetSurvival, Targets::Profile(&name))
-            {
-                app.error = Some(format!("settings: {error}"));
-            }
+    }
+
+    fn persist_cure_poison(&mut self, app: &mut TuiApp, name: &str) {
+        let cure_poison = app.settings.survival().cure_poison();
+        let changed = self
+            .core
+            .profile(name)
+            .is_some_and(|p| p.survival().cure_poison() != cure_poison);
+        if !changed {
+            return;
+        }
+        self.core
+            .stage_survival(SurvivalEdit::cure_poison(cure_poison));
+        if let Err(error) =
+            self.submit_with(app, OperatorCommand::SetSurvival, Targets::Profile(name))
+        {
+            app.error = Some(format!("settings: {error}"));
         }
     }
 
@@ -108,41 +218,10 @@ impl TuiSession {
     /// durable read: the buffer (`app.nav`, the acknowledgements) against
     /// the projection (`app.walk_permissions`).
     fn persist_walk_globals(&mut self, app: &mut TuiApp, dirty: &[frontend_core::NavPreference]) {
-        use frontend_core::NavPreference;
         let after = frontend_core::WalkGlobalsView::new(app.nav, app.script_scope_notice_ack);
-        let now = after.globals();
         let mut failure = None;
         for preference in dirty {
-            let command = match preference {
-                NavPreference::AllowTeleports => {
-                    OperatorCommand::SetNavPreference(*preference, now.allow_teleports())
-                }
-                NavPreference::AllowWilderness => {
-                    OperatorCommand::SetNavPreference(*preference, now.allow_wilderness())
-                }
-                NavPreference::AllowBankFetch => {
-                    OperatorCommand::SetNavPreference(*preference, now.allow_bank_fetch())
-                }
-                NavPreference::AllowPrereqDialogue => {
-                    OperatorCommand::SetNavPreference(*preference, now.allow_prereq_dialogue())
-                }
-                NavPreference::AllowQuestStart => {
-                    OperatorCommand::SetNavPreference(*preference, now.allow_quest_start())
-                }
-                NavPreference::AllowDangerZones => {
-                    OperatorCommand::SetDangerLevel(now.danger_level())
-                }
-                NavPreference::ScriptScopeNoticeAck => {
-                    OperatorCommand::SetNavPreference(*preference, after.script_scope_notice_ack())
-                }
-                NavPreference::PauseScriptOnManualWalkAbort => OperatorCommand::SetNavPreference(
-                    *preference,
-                    app.pause_script_on_manual_walk_abort,
-                ),
-                NavPreference::ShowSpecialAreas => {
-                    OperatorCommand::SetNavPreference(*preference, app.map.layers.wilderness)
-                }
-            };
+            let command = walk_setting_command(preference, &after, app);
             if let Err(error) = self.submit_with(app, command, Targets::Application) {
                 failure = Some(error);
             }
@@ -168,8 +247,6 @@ impl TuiSession {
     pub(super) fn project_pvp_start_fights(&mut self, app: &mut TuiApp) {
         if let Some(on) = app.pvp_start_fights_request.take() {
             if !self.persist_ui {
-                // A `--live` run keeps its settings ephemeral: say so, once, at
-                // the shared command boundary, and show the saved value again.
                 const REASON: &str = "settings are not saved in a --live run";
                 self.core
                     .refuse_unsubmitted(OperatorCommand::SetPvpStartFights(on), &[], REASON);
@@ -338,41 +415,6 @@ impl TuiSession {
             .observe(&mut app.error, self.core.refusals(), now);
     }
 
-    /// Refuse `command` before the app can submit it (nothing focused,
-    /// nothing picked). The refusal logs at the shared command boundary like
-    /// every other refused command, then shows like [`Self::show_refusal`].
-    pub(super) fn refuse_command(
-        &mut self,
-        app: &mut TuiApp,
-        command: OperatorCommand,
-        bots: &[&str],
-        need: Option<ErrorNeed>,
-        reason: &str,
-    ) {
-        self.core.refuse_unsubmitted(command, bots, reason);
-        self.show_refusal(app, need, reason);
-    }
-
-    /// Show `reason` on the message line; the line clears when the action
-    /// that supplies `need` happens ([`Self::clear_resolved_error`]).
-    pub(super) fn show_refusal(&mut self, app: &mut TuiApp, need: Option<ErrorNeed>, reason: &str) {
-        app.error = Some(reason.to_owned());
-        if let Some(need) = need {
-            self.error_expiry.waits_for(need, reason);
-        }
-    }
-
-    /// Clear the message line when the need it waits for now holds: the
-    /// action that resolves a message clears it at once, whichever action it
-    /// was. Called after a focus change and once per tick.
-    pub(super) fn clear_resolved_error(&mut self, app: &mut TuiApp) {
-        let Some(need) = self.error_expiry.waiting_need() else {
-            return;
-        };
-        let met = need.met(app);
-        self.error_expiry.resolve(&mut app.error, |_| met);
-    }
-
     /// The pump's one preference reconciliation: accepted writes settle by
     /// request and every model follows the latest durable snapshot
     /// ([`OperatorSession::poll_preferences`]), then the popup and notices
@@ -409,7 +451,7 @@ impl TuiSession {
     /// app: what to show beside it (pending, or the retained failure) and
     /// which drafts are still the operator's own change.
     pub(super) fn project_setting_feedback(&mut self, app: &mut TuiApp) {
-        use frontend_core::{NavPreference as N, Setting as S, SettingStatus};
+        use frontend_core::{NavPreference as N, Setting as S};
         const SHOWN: [frontend_core::Setting; 15] = [
             S::Nav(N::AllowTeleports),
             S::Nav(N::AllowWilderness),
@@ -430,12 +472,17 @@ impl TuiSession {
         for setting in SHOWN {
             app.show_setting_status(setting, self.core.setting_status(setting));
         }
-        // The Load order has no row of its own in the popup: its failure
-        // shows once on the message line (which clears it by the shared
-        // rule), and again when a later write fails.
-        let order_failure = match self.core.setting_status(S::ProfileOrder) {
-            SettingStatus::Failed(text) => Some(text),
-            SettingStatus::Saved | SettingStatus::Pending => None,
+        self.project_message_line(app);
+        project_pending_settings(&self.core, self.persist_ui, app);
+    }
+
+    fn project_message_line(&mut self, app: &mut TuiApp) {
+        let order_failure = match self
+            .core
+            .setting_status(frontend_core::Setting::ProfileOrder)
+        {
+            frontend_core::SettingStatus::Failed(text) => Some(text),
+            frontend_core::SettingStatus::Saved | frontend_core::SettingStatus::Pending => None,
         };
         if order_failure != self.shown_order_failure.as_deref() {
             self.shown_order_failure = order_failure.map(str::to_owned);
@@ -443,7 +490,6 @@ impl TuiSession {
                 app.error = Some(text.to_owned());
             }
         }
-        // While a save waits for the database, the message line says why.
         let wait = self.core.preference_wait_cause();
         if wait != self.shown_wait {
             self.shown_wait = wait;
@@ -451,23 +497,5 @@ impl TuiSession {
                 app.error = Some(cause.to_owned());
             }
         }
-        let pending = |setting| matches!(self.core.setting_status(setting), SettingStatus::Pending);
-        app.set_pending_settings(crate::app::PendingSettings {
-            all: !self.persist_ui,
-            teleports: pending(S::Nav(N::AllowTeleports)),
-            wilderness: pending(S::Nav(N::AllowWilderness)),
-            bank_fetch: pending(S::Nav(N::AllowBankFetch)),
-            prereq_dialogue: pending(S::Nav(N::AllowPrereqDialogue)),
-            quest_start: pending(S::Nav(N::AllowQuestStart)),
-            danger: pending(S::DangerRouting),
-            scope_ack: pending(S::Nav(N::ScriptScopeNoticeAck)),
-            pause: pending(S::Nav(N::PauseScriptOnManualWalkAbort)),
-            special_areas: pending(S::Nav(N::ShowSpecialAreas)),
-            map_bake: pending(S::MapBake),
-            quester: pending(S::QuesterPaths),
-            load_order: pending(S::ProfileOrder),
-            luau_runtime: pending(S::LuauRuntime),
-            luau_notice: pending(S::Notice(frontend_core::OperatorNotice::ExperimentalLuau)),
-        });
     }
 }

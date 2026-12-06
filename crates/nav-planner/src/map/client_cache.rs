@@ -389,6 +389,18 @@ pub(crate) fn read_jag(path: &Path, what: &'static str) -> Result<JagFile, MapEr
 /// Check outer and inner declared sizes before native JagFile construction or
 /// member decompression. Inputs are the immutable revision's CRC-verified JAGs.
 fn validate_jag_header(bytes: &[u8]) -> Result<(), MapError> {
+    let (declared_unpacked, declared_packed) = validate_jag_declared(bytes)?;
+    let available = bytes.len().saturating_sub(6);
+    if declared_packed as usize > available {
+        return Err(MapError::Truncated);
+    }
+    if declared_unpacked != declared_packed {
+        return Ok(());
+    }
+    validate_jag_index(bytes, declared_packed, available)
+}
+
+fn validate_jag_declared(bytes: &[u8]) -> Result<(u32, u32), MapError> {
     if bytes.len() < 6 {
         return Err(MapError::Truncated);
     }
@@ -400,13 +412,14 @@ fn validate_jag_header(bytes: &[u8]) -> Result<(), MapError> {
     if u64::from(declared_packed) > MAX_JAG_BYTES {
         return Err(MapError::Limit("JAG declared packed bytes"));
     }
-    let available = bytes.len().saturating_sub(6);
-    if declared_packed as usize > available {
-        return Err(MapError::Truncated);
-    }
-    if declared_unpacked != declared_packed {
-        return Ok(());
-    }
+    Ok((declared_unpacked, declared_packed))
+}
+
+fn validate_jag_index(
+    bytes: &[u8],
+    declared_packed: u32,
+    available: usize,
+) -> Result<(), MapError> {
     if available < 2 {
         return Err(MapError::Truncated);
     }
@@ -421,6 +434,15 @@ fn validate_jag_header(bytes: &[u8]) -> Result<(), MapError> {
     if table_bytes > declared_packed as usize {
         return Err(MapError::Truncated);
     }
+    validate_jag_members(bytes, declared_packed as usize, table_bytes)?;
+    Ok(())
+}
+
+fn validate_jag_members(
+    bytes: &[u8],
+    declared_packed: usize,
+    table_bytes: usize,
+) -> Result<(), MapError> {
     let table_end = 6 + table_bytes;
     let mut packed_members = 0usize;
     for row in bytes[8..table_end].as_chunks::<10>().0 {
@@ -436,7 +458,7 @@ fn validate_jag_header(bytes: &[u8]) -> Result<(), MapError> {
             .checked_add(member_packed as usize)
             .ok_or(MapError::Limit("JAG member extent"))?;
     }
-    if packed_members > declared_packed as usize - table_bytes {
+    if packed_members > declared_packed - table_bytes {
         return Err(MapError::Truncated);
     }
     Ok(())

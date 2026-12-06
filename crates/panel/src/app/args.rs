@@ -69,6 +69,67 @@ pub fn parse_args(
     args: impl IntoIterator<Item = impl AsRef<str>>,
     env_live: Option<&str>,
 ) -> Result<PanelArgs, (i32, String)> {
+    let (flags, rest) = parse_flags(args)?;
+    // `--qualify` uses its own File source and must not inherit BOT_LIVE.
+    let mut env_live = env_live;
+    if flags.qualify_flags.qualify {
+        env_live = None;
+    }
+    #[cfg(feature = "scenario-luau")]
+    let (file, live_args) = frontend_core::launch::parse_file_options(rest)
+        .map_err(|msg| (2, format!("panel-play: {msg}")))?;
+    #[cfg(feature = "scenario-luau")]
+    let env_live = if file.is_some() { None } else { env_live };
+    #[cfg(not(feature = "scenario-luau"))]
+    let live_args = reject_live_file_flags(rest)?;
+    let parsed_mode = parse_live_args(live_args, env_live)?;
+    #[cfg(feature = "scenario-luau")]
+    let mode = resolve_run_mode(parsed_mode, file, &flags.fixture_flags)?;
+    #[cfg(not(feature = "scenario-luau"))]
+    let mode = resolve_run_mode(parsed_mode, &flags.fixture_flags)?;
+    let mode = apply_qualify_flags(mode, flags.qualify_flags, flags.fixture_flags.run_prepared)?;
+    validate_mode_requirements(
+        &mode,
+        #[cfg(feature = "scenario-luau")]
+        flags.vault_pass_stdin,
+        &flags.fixture_flags,
+    )?;
+    Ok(PanelArgs {
+        mode,
+        profile: flags.profile,
+        catalog_core: false,
+        pair_core: false,
+        #[cfg(feature = "js")]
+        external_core: false,
+        #[cfg(feature = "js")]
+        external_ts: flags.external_ts,
+        nav_paints: flags.nav_paints,
+        memory_override: flags.memory_override,
+        run_prepared: flags.fixture_flags.run_prepared,
+        fixture_path: flags.fixture_flags.fixture_path,
+        server_root: flags.fixture_flags.server_root,
+        vault_pass_stdin: flags.vault_pass_stdin,
+    })
+}
+
+/// The command-line flags parsed before the run mode: memory, vault, profile,
+/// navigation paints, fixture and qualify settings.
+struct ParsedFlags {
+    memory_override: Option<bool>,
+    vault_pass_stdin: bool,
+    profile: frontend_core::launch::ProfileArgs,
+    nav_paints: Option<bool>,
+    #[cfg(feature = "js")]
+    external_ts: Option<PathBuf>,
+    fixture_flags: FixtureFlags,
+    qualify_flags: QualifyFlags,
+}
+
+/// Parse every flag that is not part of the run mode, leaving the remainder
+/// for the live/file mode parser.
+fn parse_flags(
+    args: impl IntoIterator<Item = impl AsRef<str>>,
+) -> Result<(ParsedFlags, Vec<String>), (i32, String)> {
     let (memory_override, args) = parse_memory_override(args)?;
     let (vault_pass_stdin, args) = parse_vault_pass_flags(args)?;
     let (profile, rest) = frontend_core::launch::parse_profile_args(args)
@@ -78,84 +139,106 @@ pub fn parse_args(
     let (external_ts, rest) = parse_external_ts(rest)?;
     let (fixture_flags, rest) = parse_fixture_flags(rest)?;
     let (qualify_flags, rest) = parse_qualify_flags(rest)?;
-    // `--qualify` uses its own File source and must not inherit BOT_LIVE.
-    let env_live = if qualify_flags.qualify {
-        None
-    } else {
-        env_live
-    };
-    #[cfg(feature = "scenario-luau")]
-    let (file, live_args) = frontend_core::launch::parse_file_options(rest)
-        .map_err(|msg| (2, format!("panel-play: {msg}")))?;
-    #[cfg(not(feature = "scenario-luau"))]
-    let live_args = {
-        if rest.iter().any(|arg| {
-            matches!(
-                arg.as_str(),
-                "--live-file"
-                    | "--case"
-                    | "--evidence"
-                    | "--expect"
-                    | "--seed-pack"
-                    | "--seed-pack-grant"
-            )
-        }) {
-            return Err((
-                2,
-                "panel-play: --live-file requires scenario-luau support".into(),
-            ));
-        }
-        rest
-    };
-    #[cfg(feature = "scenario-luau")]
-    let env_live = if file.is_some() { None } else { env_live };
-    let parsed_mode = parse_live_args(live_args, env_live)?;
-    #[cfg(feature = "scenario-luau")]
-    let mode = if let Some(file) = file {
+    Ok((
+        ParsedFlags {
+            memory_override,
+            vault_pass_stdin,
+            profile,
+            nav_paints,
+            #[cfg(feature = "js")]
+            external_ts,
+            fixture_flags,
+            qualify_flags,
+        },
+        rest,
+    ))
+}
+
+#[cfg(not(feature = "scenario-luau"))]
+/// Reject `--live-file` family flags when the parser lacks Luau file support.
+fn reject_live_file_flags(rest: Vec<String>) -> Result<Vec<String>, (i32, String)> {
+    if rest.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--live-file"
+                | "--case"
+                | "--evidence"
+                | "--expect"
+                | "--seed-pack"
+                | "--seed-pack-grant"
+        )
+    }) {
+        return Err((
+            2,
+            "panel-play: --live-file requires scenario-luau support".into(),
+        ));
+    }
+    Ok(rest)
+}
+
+#[cfg(feature = "scenario-luau")]
+/// Resolve the run mode from the parsed live mode, an optional File scenario
+/// and the fixture flags, rejecting incompatible combinations.
+fn resolve_run_mode(
+    parsed_mode: RunMode,
+    file: Option<frontend_core::launch::FileOptions>,
+    fixture_flags: &FixtureFlags,
+) -> Result<RunMode, (i32, String)> {
+    if let Some(file) = file {
         if fixture_flags.prepare_fixture.is_some() || fixture_flags.run_prepared {
             return Err((
                 2,
                 "panel-play: File scenarios cannot combine with fixture modes".into(),
             ));
         }
-        if parsed_mode.is_smoke() {
-            return Err((
-                2,
-                "panel-play: --smoke cannot combine with an explicit File scenario".into(),
-            ));
+        if !matches!(parsed_mode, RunMode::Interactive) {
+            let reason = if parsed_mode.is_smoke() {
+                "panel-play: --smoke cannot combine with an explicit File scenario"
+            } else {
+                "panel-play: File scenarios cannot combine with --live"
+            };
+            return Err((2, reason.into()));
         }
+        return Ok(RunMode::File(file));
+    }
+    if let Some(name) = fixture_flags.prepare_fixture.as_ref() {
         if matches!(parsed_mode, RunMode::Interactive) {
-            RunMode::File(file)
-        } else {
-            return Err((
-                2,
-                "panel-play: File scenarios cannot combine with --live".into(),
-            ));
+            return Ok(RunMode::PrepareFixture(name.clone()));
         }
-    } else {
-        match (parsed_mode, fixture_flags.prepare_fixture) {
-            (RunMode::Interactive, Some(name)) => RunMode::PrepareFixture(name),
-            (_, Some(_)) => {
-                return Err((
-                    2,
-                    "panel-play: --prepare-fixture cannot combine with --live/--smoke".into(),
-                ));
-            }
-            (other, None) => other,
+        return Err((
+            2,
+            "panel-play: --prepare-fixture cannot combine with --live/--smoke".into(),
+        ));
+    }
+    Ok(parsed_mode)
+}
+
+#[cfg(not(feature = "scenario-luau"))]
+/// Resolve the run mode from the parsed live mode and fixture flags.
+fn resolve_run_mode(
+    parsed_mode: RunMode,
+    fixture_flags: &FixtureFlags,
+) -> Result<RunMode, (i32, String)> {
+    if let Some(name) = fixture_flags.prepare_fixture.as_ref() {
+        if matches!(parsed_mode, RunMode::Interactive) {
+            return Ok(RunMode::PrepareFixture(name.clone()));
         }
-    };
-    #[cfg(not(feature = "scenario-luau"))]
-    let mode = match (parsed_mode, fixture_flags.prepare_fixture) {
-        (RunMode::Interactive, Some(name)) => RunMode::PrepareFixture(name),
-        (_, Some(_)) => {
-            return Err((
-                2,
-                "panel-play: --prepare-fixture cannot combine with --live/--smoke".into(),
-            ));
-        }
-        (other, None) => other,
-    };
-    let mode = apply_qualify_flags(mode, qualify_flags, fixture_flags.run_prepared)?;
+        return Err((
+            2,
+            "panel-play: --prepare-fixture cannot combine with --live/--smoke".into(),
+        ));
+    }
+    Ok(parsed_mode)
+}
+
+/// Reject mode combinations the panel cannot run: a File scenario with
+/// `--vault-pass-stdin`, `--smoke` without Luau, or `--run-prepared` outside
+/// a `script_` live scenario.
+fn validate_mode_requirements(
+    mode: &RunMode,
+    #[cfg(feature = "scenario-luau")] vault_pass_stdin: bool,
+    fixture_flags: &FixtureFlags,
+) -> Result<(), (i32, String)> {
     #[cfg(feature = "scenario-luau")]
     if mode.is_file() && vault_pass_stdin {
         return Err((
@@ -171,7 +254,7 @@ pub fn parse_args(
         ));
     }
     if fixture_flags.run_prepared {
-        match &mode {
+        match mode {
             RunMode::Live(name) if name.starts_with("script_") => {}
             _ => {
                 return Err((
@@ -181,22 +264,7 @@ pub fn parse_args(
             }
         }
     }
-    Ok(PanelArgs {
-        mode,
-        profile,
-        catalog_core: false,
-        pair_core: false,
-        #[cfg(feature = "js")]
-        external_core: false,
-        #[cfg(feature = "js")]
-        external_ts,
-        nav_paints,
-        memory_override,
-        run_prepared: fixture_flags.run_prepared,
-        fixture_path: fixture_flags.fixture_path,
-        server_root: fixture_flags.server_root,
-        vault_pass_stdin,
-    })
+    Ok(())
 }
 
 /// Consumes `--vault-pass-stdin` and rejects the removed `--vault-pass`
@@ -535,34 +603,56 @@ pub fn parse_live_args(
     }
     if smoke {
         #[cfg(feature = "scenario-luau")]
-        return Ok(RunMode::Smoke(smoke_file_options()));
+        let mode = RunMode::Smoke(smoke_file_options());
         #[cfg(not(feature = "scenario-luau"))]
-        return Ok(RunMode::Smoke);
+        let mode = RunMode::Smoke;
+        return Ok(mode);
     }
-    if let Some(name) = live.as_deref() {
+    match live {
+        Some(name) => live_name_mode(&name),
+        None => Ok(RunMode::Interactive),
+    }
+}
+
+/// Resolve a `--live`/`BOT_LIVE` name to its run mode, rejecting unknown names.
+fn live_name_mode(name: &str) -> Result<RunMode, (i32, String)> {
+    #[cfg(feature = "scenario-luau")]
+    if let Some(mode) = live_file_mode(name)? {
+        return Ok(mode);
+    }
+    if name != "null_raster"
+        && name != "stress50"
+        && name != "stress50_full"
+        && !live_script_ok(name)
+    {
+        return Err((2, LIVE_USAGE.into()));
+    }
+    Ok(RunMode::Live(name.to_string()))
+}
+
+#[cfg(feature = "scenario-luau")]
+/// When `--live NAME` names a registered File scenario, build its run mode.
+fn live_file_mode(name: &str) -> Result<Option<RunMode>, (i32, String)> {
+    let (file, rest) = frontend_core::launch::parse_file_options(["--live", name])
+        .map_err(|msg| (2, format!("panel-play: {msg}")))?;
+    if let Some(file) = file {
+        debug_assert!(rest.is_empty());
+        return Ok(Some(RunMode::File(file)));
+    }
+    Ok(None)
+}
+
+/// Whether a bare `--live` name is an accepted table or `script_` scenario.
+fn live_script_ok(name: &str) -> bool {
+    name.strip_prefix("script_").is_some_and(|n| {
+        #[cfg(feature = "js")]
+        let external_loader = n == frontend_core::live::external_loader_scenario_name();
+        #[cfg(not(feature = "js"))]
+        let external_loader = false;
         #[cfg(feature = "scenario-luau")]
-        {
-            let (file, rest) = frontend_core::launch::parse_file_options(["--live", name])
-                .map_err(|msg| (2, format!("panel-play: {msg}")))?;
-            if let Some(file) = file {
-                debug_assert!(rest.is_empty());
-                return Ok(RunMode::File(file));
-            }
-        }
-        let script_ok = name.strip_prefix("script_").is_some_and(|n| {
-            #[cfg(feature = "js")]
-            let external_loader = n == frontend_core::live::external_loader_scenario_name();
-            #[cfg(not(feature = "js"))]
-            let external_loader = false;
-            #[cfg(feature = "scenario-luau")]
-            let registered = frontend_core::live::Scenario::is_registered(n);
-            #[cfg(not(feature = "scenario-luau"))]
-            let registered = frontend_core::live::Scenario::is_table_registered(n);
-            external_loader || registered
-        });
-        if name != "null_raster" && name != "stress50" && name != "stress50_full" && !script_ok {
-            return Err((2, LIVE_USAGE.into()));
-        }
-    }
-    Ok(live.map(RunMode::Live).unwrap_or(RunMode::Interactive))
+        let registered = frontend_core::live::Scenario::is_registered(n);
+        #[cfg(not(feature = "scenario-luau"))]
+        let registered = frontend_core::live::Scenario::is_table_registered(n);
+        external_loader || registered
+    })
 }

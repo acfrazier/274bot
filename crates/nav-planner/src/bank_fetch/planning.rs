@@ -96,69 +96,76 @@ impl PlanningRowsCursor {
     ) -> bool {
         let before = self.retained_bytes();
         match self.phase {
-            Phase::Start => {
-                let planned_rows_limit = self
-                    .item_rows_limit
-                    .and_then(|item_rows| rows.len().checked_add(item_rows));
-                let within_limits = self.bank_rows_limit.is_none_or(|limit| rows.len() <= limit)
-                    && (self.item_rows_limit.is_none() || planned_rows_limit.is_some());
-                self.planned_rows_limit = planned_rows_limit;
-                self.phase = if within_limits && self.planned.try_reserve_exact(rows.len()).is_ok()
-                {
-                    Phase::Copy
-                } else {
-                    Phase::Failed
-                };
-            }
-            Phase::Copy => {
-                if let Some(&row) = rows.get(self.row) {
-                    if reserve_growth(&mut self.planned, 1, self.planned_rows_limit) {
-                        self.planned.push(row);
-                        self.row += 1;
-                    } else {
-                        self.phase = Phase::Failed;
-                    }
-                } else {
-                    self.row = 0;
-                    self.phase = Phase::Carry;
-                }
-            }
-            Phase::Carry => {
-                if self.request >= missing.len() {
-                    self.request = 0;
-                    self.phase = Phase::Wear;
-                } else {
-                    match missing.requirement_at(self.request) {
-                        Some(MissingReqView::Carry { id, count }) => {
-                            self.request += 1;
-                            if count > 0 {
-                                self.raise(id, count, false, Resume::Carry);
-                            }
-                        }
-                        Some(MissingReqView::WearAny { .. }) => self.request += 1,
-                        None => self.phase = Phase::Failed,
-                    }
-                }
-            }
+            Phase::Start => self.begin_plan(rows),
+            Phase::Copy => self.copy_rows(rows),
+            Phase::Carry => self.carry_requests(missing),
             Phase::Wear => self.check_wear(rows, missing),
-            Phase::Shift => {
-                if self.shift_from > self.insert_at {
-                    self.planned.swap(self.shift_from, self.shift_from - 1);
-                    self.shift_from -= 1;
-                }
-                if self.shift_from == self.insert_at {
-                    self.phase = match self.resume {
-                        Resume::Carry => Phase::Carry,
-                        Resume::Wear => Phase::Wear,
-                    };
-                }
-            }
+            Phase::Shift => self.settle_shift(),
             Phase::Done | Phase::Failed | Phase::Taken => {}
         }
         let after = self.retained_bytes();
         let overlap = if after > before { before } else { 0 };
         self.peak_bytes = self.peak_bytes.max(after.saturating_add(overlap));
         matches!(self.phase, Phase::Done | Phase::Failed | Phase::Taken)
+    }
+
+    fn begin_plan(&mut self, rows: &[(i32, i32)]) {
+        let planned_rows_limit = self
+            .item_rows_limit
+            .and_then(|item_rows| rows.len().checked_add(item_rows));
+        let within_limits = self.bank_rows_limit.is_none_or(|limit| rows.len() <= limit)
+            && (self.item_rows_limit.is_none() || planned_rows_limit.is_some());
+        self.planned_rows_limit = planned_rows_limit;
+        self.phase = if within_limits && self.planned.try_reserve_exact(rows.len()).is_ok() {
+            Phase::Copy
+        } else {
+            Phase::Failed
+        };
+    }
+
+    fn copy_rows(&mut self, rows: &[(i32, i32)]) {
+        if let Some(&row) = rows.get(self.row) {
+            if reserve_growth(&mut self.planned, 1, self.planned_rows_limit) {
+                self.planned.push(row);
+                self.row += 1;
+            } else {
+                self.phase = Phase::Failed;
+            }
+        } else {
+            self.row = 0;
+            self.phase = Phase::Carry;
+        }
+    }
+
+    fn carry_requests<M: MissingRequirementsView + ?Sized>(&mut self, missing: &M) {
+        if self.request >= missing.len() {
+            self.request = 0;
+            self.phase = Phase::Wear;
+        } else {
+            match missing.requirement_at(self.request) {
+                Some(MissingReqView::Carry { id, count }) => {
+                    self.request += 1;
+                    if count > 0 {
+                        self.raise(id, count, false, Resume::Carry);
+                    }
+                }
+                Some(MissingReqView::WearAny { .. }) => self.request += 1,
+                None => self.phase = Phase::Failed,
+            }
+        }
+    }
+
+    fn settle_shift(&mut self) {
+        if self.shift_from > self.insert_at {
+            self.planned.swap(self.shift_from, self.shift_from - 1);
+            self.shift_from -= 1;
+        }
+        if self.shift_from == self.insert_at {
+            self.phase = match self.resume {
+                Resume::Carry => Phase::Carry,
+                Resume::Wear => Phase::Wear,
+            };
+        }
     }
 
     /// Transfer the completed owned rows exactly once.

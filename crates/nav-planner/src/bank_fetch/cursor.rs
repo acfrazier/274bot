@@ -4,6 +4,7 @@ use std::mem::size_of;
 
 use api::snapshot::WorldTile;
 
+use super::plan::BankFetchPlan;
 use super::{bank_access_tiles, BankStep, MissingRequirementsView};
 use crate::collision::WorldCollision;
 use crate::pack::BankStand;
@@ -198,180 +199,204 @@ impl BankFetchCursor {
                     Phase::Bank
                 };
             }
-            Phase::Bank => {
-                if let Some(&(id, count)) = bank.get(self.index) {
-                    // The legacy planner uses the first row, including a
-                    // nonpositive first row followed by a positive duplicate.
-                    if let Err(at) = self.bank_counts.binary_search_by_key(&id, |row| row.0) {
-                        if reserve_growth(&mut self.bank_counts, 1, self.bank_rows_limit) {
-                            self.bank_counts.push((id, count.max(0)));
-                            self.shift =
-                                Some((Index::Bank, at, self.bank_counts.len() - 1, Phase::Bank));
-                            self.phase = Phase::Shift;
-                        } else {
-                            self.phase = Phase::Failed;
-                        }
-                    }
-                    self.index += 1;
-                } else {
-                    self.index = 0;
-                    self.phase = Phase::Carry;
-                }
-            }
-            Phase::Carry => {
-                if self.index < missing.len() {
-                    match missing.requirement_at(self.index) {
-                        Some(MissingReqView::Carry { id, count }) if count > 0 => {
-                            match self.carry_index.binary_search_by_key(&id, |row| row.0) {
-                                Ok(at) => {
-                                    let target = &mut self.carry[self.carry_index[at].1].1;
-                                    *target = (*target).max(count);
-                                }
-                                Err(at) => {
-                                    if reserve_growth(
-                                        &mut self.carry_index,
-                                        1,
-                                        self.item_rows_limit,
-                                    ) && reserve_growth(&mut self.carry, 1, self.item_rows_limit)
-                                    {
-                                        self.carry_index.push((id, self.carry.len()));
-                                        self.carry.push((id, count));
-                                        self.shift = Some((
-                                            Index::Carry,
-                                            at,
-                                            self.carry_index.len() - 1,
-                                            Phase::Carry,
-                                        ));
-                                        self.phase = Phase::Shift;
-                                    } else {
-                                        self.phase = Phase::Failed;
-                                    }
-                                }
-                            }
-                        }
-                        Some(MissingReqView::Carry { .. } | MissingReqView::WearAny { .. }) => {}
-                        None => self.phase = Phase::Failed,
-                    }
-                    self.index += 1;
-                } else {
-                    self.phase = Phase::WornCheck;
-                }
-            }
+            Phase::Bank => self.advance_bank(bank),
+            Phase::Carry => self.advance_carry(missing),
             Phase::Shift => self.advance_shift(),
             Phase::WornCheck => self.check_worn(missing, state),
             Phase::WearChoice => self.choose_wear(missing, state),
-            Phase::CarryTargets => {
-                if let Some(&(id, _)) = self.carry.get(self.index) {
-                    if !self.record_target(id, state) {
-                        self.phase = Phase::Failed;
-                    }
-                    self.index += 1;
-                } else {
-                    self.index = 0;
-                    self.phase = Phase::WearTargets;
-                }
-            }
-            Phase::WearTargets => {
-                if let Some(&id) = self.wear.get(self.index) {
-                    if self
-                        .carry_index
-                        .binary_search_by_key(&id, |row| row.0)
-                        .is_err()
-                        && !self.record_target(id, state)
-                    {
-                        self.phase = Phase::Failed;
-                    }
-                    self.index += 1;
-                } else {
-                    self.index = 0;
-                    self.phase = if !self.withdrawals.is_empty() {
-                        Phase::Access
-                    } else if self.wear.is_empty() {
-                        Phase::Failed
-                    } else {
-                        Phase::WearSteps
-                    };
-                }
-            }
-            Phase::Access => self.check_access(collision, stands, from),
-            Phase::AccessOrder => self.order_access(),
-            Phase::AccessTargets => {
-                if let Some(&(_, tile)) = self.accesses.get(self.index) {
-                    if reserve_growth(&mut self.targets, 1, self.access_rows_limit) {
-                        self.targets.push(tile);
-                        self.index += 1;
-                    } else {
-                        self.phase = Phase::Failed;
-                    }
-                } else {
-                    self.accesses = Vec::new();
-                    self.nearest = self.targets.first().copied();
-                    if let Some(access) = self.nearest {
-                        if reserve_growth(&mut self.steps, 2, self.step_rows_limit) {
-                            self.steps.push(BankStep::Walk {
-                                x: access.x,
-                                z: access.z,
-                                level: access.level,
-                            });
-                            self.steps.push(BankStep::Open);
-                            self.index = 0;
-                            self.phase = Phase::WithdrawSteps;
-                        } else {
-                            self.phase = Phase::Failed;
-                        }
-                    } else {
-                        self.phase = Phase::Failed;
-                    }
-                }
-            }
-            Phase::WithdrawSteps => {
-                if let Some(&(id, count)) = self.withdrawals.get(self.index) {
-                    let simple = matches!(count, 1 | 5 | 10) || count == self.bank_count(id);
-                    let step_count = if simple { 1 } else { 2 };
-                    if reserve_growth(&mut self.steps, step_count, self.step_rows_limit) {
-                        if simple {
-                            self.steps.push(BankStep::Withdraw { id, count });
-                        } else {
-                            self.steps.push(BankStep::WithdrawX { id });
-                            self.steps.push(BankStep::WithdrawXAmount { id, count });
-                        }
-                        self.index += 1;
-                    } else {
-                        self.phase = Phase::Failed;
-                    }
-                } else {
-                    self.phase = Phase::Close;
-                }
-            }
-            Phase::Close => {
-                if self.wear.is_empty() {
-                    if reserve_growth(&mut self.steps, 1, self.step_rows_limit) {
-                        self.steps.push(BankStep::Close);
-                    } else {
-                        self.phase = Phase::Failed;
-                    }
-                }
-                self.index = 0;
-                if !matches!(self.phase, Phase::Failed) {
-                    self.phase = Phase::WearSteps;
-                }
-            }
-            Phase::WearSteps => {
-                if let Some(&id) = self.wear.get(self.index) {
-                    if reserve_growth(&mut self.steps, 1, self.step_rows_limit) {
-                        self.steps.push(BankStep::Wear { id });
-                        self.index += 1;
-                    } else {
-                        self.phase = Phase::Failed;
-                    }
-                } else {
-                    self.phase = Phase::Done;
-                }
-            }
-            Phase::Done | Phase::Failed | Phase::Taken => {}
+            Phase::CarryTargets => self.advance_carry_targets(state),
+            Phase::WearTargets => self.advance_wear_targets(state),
+            phase => self.advance_selection_tail(phase, stands, from, collision),
         }
         self.record_peak(before);
         matches!(self.phase, Phase::Done | Phase::Failed | Phase::Taken)
+    }
+
+    fn advance_selection_tail(
+        &mut self,
+        phase: Phase,
+        stands: &[BankStand],
+        from: WorldTile,
+        collision: &WorldCollision,
+    ) {
+        match phase {
+            Phase::Access => self.check_access(collision, stands, from),
+            Phase::AccessOrder => self.order_access(),
+            Phase::AccessTargets => self.advance_access_targets(),
+            Phase::WithdrawSteps => self.advance_withdraw_steps(),
+            Phase::Close => self.advance_close(),
+            Phase::WearSteps => self.advance_wear_steps(),
+            Phase::Done | Phase::Failed | Phase::Taken => {}
+            _ => unreachable!("advance handles the earlier phases itself"),
+        }
+    }
+
+    fn advance_bank(&mut self, bank: &[(i32, i32)]) {
+        if let Some(&(id, count)) = bank.get(self.index) {
+            // The legacy planner uses the first row, including a
+            // nonpositive first row followed by a positive duplicate.
+            if let Err(at) = self.bank_counts.binary_search_by_key(&id, |row| row.0) {
+                if reserve_growth(&mut self.bank_counts, 1, self.bank_rows_limit) {
+                    self.bank_counts.push((id, count.max(0)));
+                    self.shift = Some((Index::Bank, at, self.bank_counts.len() - 1, Phase::Bank));
+                    self.phase = Phase::Shift;
+                } else {
+                    self.phase = Phase::Failed;
+                }
+            }
+            self.index += 1;
+        } else {
+            self.index = 0;
+            self.phase = Phase::Carry;
+        }
+    }
+
+    fn advance_carry<M: MissingRequirementsView + ?Sized>(&mut self, missing: &M) {
+        if self.index < missing.len() {
+            match missing.requirement_at(self.index) {
+                Some(MissingReqView::Carry { id, count }) if count > 0 => {
+                    self.insert_carry_target(id, count);
+                }
+                Some(MissingReqView::Carry { .. } | MissingReqView::WearAny { .. }) => {}
+                None => self.phase = Phase::Failed,
+            }
+            self.index += 1;
+        } else {
+            self.phase = Phase::WornCheck;
+        }
+    }
+
+    fn insert_carry_target(&mut self, id: i32, count: i32) {
+        match self.carry_index.binary_search_by_key(&id, |row| row.0) {
+            Ok(at) => {
+                let target = &mut self.carry[self.carry_index[at].1].1;
+                *target = (*target).max(count);
+            }
+            Err(at) => {
+                if reserve_growth(&mut self.carry_index, 1, self.item_rows_limit)
+                    && reserve_growth(&mut self.carry, 1, self.item_rows_limit)
+                {
+                    self.carry_index.push((id, self.carry.len()));
+                    self.carry.push((id, count));
+                    self.shift = Some((Index::Carry, at, self.carry_index.len() - 1, Phase::Carry));
+                    self.phase = Phase::Shift;
+                } else {
+                    self.phase = Phase::Failed;
+                }
+            }
+        }
+    }
+
+    fn advance_carry_targets(&mut self, state: &WorldState) {
+        if let Some(&(id, _)) = self.carry.get(self.index) {
+            if !self.record_target(id, state) {
+                self.phase = Phase::Failed;
+            }
+            self.index += 1;
+        } else {
+            self.index = 0;
+            self.phase = Phase::WearTargets;
+        }
+    }
+
+    fn advance_wear_targets(&mut self, state: &WorldState) {
+        if let Some(&id) = self.wear.get(self.index) {
+            if self
+                .carry_index
+                .binary_search_by_key(&id, |row| row.0)
+                .is_err()
+                && !self.record_target(id, state)
+            {
+                self.phase = Phase::Failed;
+            }
+            self.index += 1;
+        } else {
+            self.index = 0;
+            self.phase = if !self.withdrawals.is_empty() {
+                Phase::Access
+            } else if self.wear.is_empty() {
+                Phase::Failed
+            } else {
+                Phase::WearSteps
+            };
+        }
+    }
+
+    fn advance_access_targets(&mut self) {
+        if let Some(&(_, tile)) = self.accesses.get(self.index) {
+            if reserve_growth(&mut self.targets, 1, self.access_rows_limit) {
+                self.targets.push(tile);
+                self.index += 1;
+            } else {
+                self.phase = Phase::Failed;
+            }
+        } else {
+            self.accesses = Vec::new();
+            self.nearest = self.targets.first().copied();
+            if let Some(access) = self.nearest {
+                if reserve_growth(&mut self.steps, 2, self.step_rows_limit) {
+                    self.steps.push(BankStep::Walk {
+                        x: access.x,
+                        z: access.z,
+                        level: access.level,
+                    });
+                    self.steps.push(BankStep::Open);
+                    self.index = 0;
+                    self.phase = Phase::WithdrawSteps;
+                } else {
+                    self.phase = Phase::Failed;
+                }
+            } else {
+                self.phase = Phase::Failed;
+            }
+        }
+    }
+
+    fn advance_withdraw_steps(&mut self) {
+        if let Some(&(id, count)) = self.withdrawals.get(self.index) {
+            let simple = matches!(count, 1 | 5 | 10) || count == self.bank_count(id);
+            let step_count = if simple { 1 } else { 2 };
+            if reserve_growth(&mut self.steps, step_count, self.step_rows_limit) {
+                if simple {
+                    self.steps.push(BankStep::Withdraw { id, count });
+                } else {
+                    self.steps.push(BankStep::WithdrawX { id });
+                    self.steps.push(BankStep::WithdrawXAmount { id, count });
+                }
+                self.index += 1;
+            } else {
+                self.phase = Phase::Failed;
+            }
+        } else {
+            self.phase = Phase::Close;
+        }
+    }
+
+    fn advance_close(&mut self) {
+        if self.wear.is_empty() {
+            if reserve_growth(&mut self.steps, 1, self.step_rows_limit) {
+                self.steps.push(BankStep::Close);
+            } else {
+                self.phase = Phase::Failed;
+            }
+        }
+        self.index = 0;
+        if !matches!(self.phase, Phase::Failed) {
+            self.phase = Phase::WearSteps;
+        }
+    }
+
+    fn advance_wear_steps(&mut self) {
+        if let Some(&id) = self.wear.get(self.index) {
+            if reserve_growth(&mut self.steps, 1, self.step_rows_limit) {
+                self.steps.push(BankStep::Wear { id });
+                self.index += 1;
+            } else {
+                self.phase = Phase::Failed;
+            }
+        } else {
+            self.phase = Phase::Done;
+        }
     }
 
     /// Access tile awaiting a strict search with the pre-withdrawal state.
@@ -634,77 +659,5 @@ impl BankFetchCursor {
             self.index += 1;
             self.alternative = self.index;
         }
-    }
-}
-
-/// Owned session steps and exact post-state deltas, without a state copy.
-#[derive(Debug)]
-pub struct BankFetchPlan {
-    steps: Vec<BankStep>,
-    withdrawals: Vec<(i32, i32)>,
-    wear: Vec<i32>,
-    withdraw_at: usize,
-    wear_at: usize,
-}
-
-impl BankFetchPlan {
-    /// Retained heap while the plan waits for its pre-bank stand route.
-    /// The transferred buffers do not grow during state application.
-    pub fn heap_bound(missing_reqs: usize) -> Option<usize> {
-        Self::steps_heap_bound(missing_reqs)?
-            .checked_add(growing_vec_bytes::<(i32, i32)>(missing_reqs)?)?
-            .checked_add(growing_vec_bytes::<i32>(missing_reqs)?)
-    }
-
-    /// Step capacity shared by cursor and plan bounds without copying storage.
-    fn steps_heap_bound(missing_reqs: usize) -> Option<usize> {
-        if missing_reqs == 0 {
-            return Some(0);
-        }
-        let steps = missing_reqs.checked_mul(3)?.checked_add(3)?;
-        growing_vec_bytes::<BankStep>(steps)
-    }
-
-    pub fn steps(&self) -> &[BankStep] {
-        &self.steps
-    }
-
-    /// Exact heap allocation transferred by `into_steps`, excluding deltas.
-    pub fn steps_retained_bytes(&self) -> usize {
-        vec_bytes(&self.steps)
-    }
-
-    /// Heap bytes in steps and unapplied deltas, excluding the owned state.
-    pub fn retained_bytes(&self) -> usize {
-        self.steps_retained_bytes()
-            .saturating_add(vec_bytes(&self.withdrawals))
-            .saturating_add(vec_bytes(&self.wear))
-    }
-
-    /// Apply at most one withdrawal or wear move to the owned pre-state.
-    /// Returns `true` once all deltas have been applied; later calls do nothing.
-    pub fn apply_next(&mut self, state: &mut WorldState) -> bool {
-        if let Some(&(id, count)) = self.withdrawals.get(self.withdraw_at) {
-            let held = state.inv.entry(id).or_insert(0);
-            *held = held.saturating_add(count);
-            self.withdraw_at += 1;
-        } else if let Some(&id) = self.wear.get(self.wear_at) {
-            state.worn.insert(id);
-            let exhausted = if let Some(held) = state.inv.get_mut(&id) {
-                *held -= 1;
-                *held <= 0
-            } else {
-                false
-            };
-            if exhausted {
-                state.inv.remove(&id);
-            }
-            self.wear_at += 1;
-        }
-        self.withdraw_at == self.withdrawals.len() && self.wear_at == self.wear.len()
-    }
-
-    pub fn into_steps(self) -> Vec<BankStep> {
-        self.steps
     }
 }

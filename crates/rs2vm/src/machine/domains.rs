@@ -186,9 +186,21 @@ fn key(arena: &Arena, domains: &Domains, value: Value) -> Option<(Key, i32)> {
 }
 /// Apply one branch without weakening its recorded predicate. Unsupported shapes narrow nothing.
 pub(super) fn assume(arena: &Arena, domains: &mut Domains, pred: &Pred, truth: bool) -> bool {
-    // Coverage queries own no entry state. Their temporary domains are bounded by the finite
-    // already-recorded predicates; execution uses assume_bounded instead.
     assume_bounded(arena, domains, pred, truth, &mut ByteBudget::unlimited()).unwrap_or(true)
+}
+struct CmpTerm<'a> {
+    lhs: &'a Value,
+    op: CmpOp,
+    rhs: &'a Value,
+}
+struct InTerm<'a> {
+    of: &'a Value,
+    set: &'a [i32],
+}
+struct NarrowCmp {
+    value: Value,
+    op: CmpOp,
+    c: i32,
 }
 pub(super) fn assume_bounded(
     arena: &Arena,
@@ -199,79 +211,134 @@ pub(super) fn assume_bounded(
 ) -> Result<bool, WorldError> {
     match pred {
         Pred::Cmp { lhs, op, rhs } => {
-            let op = if truth { *op } else { op.negate() };
-            if let (Value::Known(a), Value::Known(b)) = (lhs, rhs) {
-                return Ok(op.test(*a, *b));
-            }
-            if lhs == rhs && !matches!(lhs, Value::Opaque(_)) {
-                return Ok(op.test(0, 0));
-            }
-            let (value, op, c) = match (lhs, rhs) {
-                (_, Value::Known(c)) => (*lhs, op, *c),
-                (Value::Known(c), _) => (*rhs, op.reverse(), *c),
-                _ => return Ok(true),
-            };
-            let Some((k, offset)) = key(arena, domains, value) else {
-                return Ok(true);
-            };
-            let Some(c) = c.checked_sub(offset) else {
-                return Ok(true);
-            };
-            let mut d = domains.owned(arena, k, budget)?;
-            if !d.compare(op, c, budget)? {
-                return Ok(false);
-            }
-            domains.set(k, d, budget)?;
-            Ok(true)
+            assume_cmp(arena, domains, CmpTerm { lhs, op: *op, rhs }, truth, budget)
         }
-        Pred::In { of, set } => {
-            if let Value::Known(n) = of {
-                return Ok(set.contains(n) == truth);
-            }
-            let Some((k, offset)) = key(arena, domains, *of) else {
-                return Ok(true);
-            };
-            if offset != 0 {
-                return Ok(true);
-            }
-            let mut d = domains.owned(arena, k, budget)?;
-            if truth {
-                let values = set.iter().copied().filter(|n| d.contains(*n));
-                let (Some(lo), Some(hi)) = (values.clone().min(), values.max()) else {
-                    return Ok(false);
-                };
-                // Keep the complete predicate, but do not expand a sparse range into a bit set.
-                if i64::from(hi) - i64::from(lo) > 4096 {
-                    return Ok(true);
-                }
-                d.lo = lo;
-                d.hi = hi;
-                d.not.retain(|n| *n >= lo && *n <= hi);
-                let extra = (lo..=hi)
-                    .filter(|n| !set.contains(n) && !d.not.contains(n))
-                    .count();
-                budget.reserve(&mut d.not, extra)?;
-                for n in lo..=hi {
-                    if !set.contains(&n) && !d.not.contains(&n) {
-                        d.not.push(n);
-                    }
-                }
-            } else {
-                budget.reserve(&mut d.not, set.len())?;
-                for n in set.iter().copied() {
-                    if d.contains(n) {
-                        d.not.push(n);
-                    }
-                }
-            }
-            d.normalize();
-            if d.lo > d.hi {
-                return Ok(false);
-            }
-            domains.set(k, d, budget)?;
-            Ok(true)
+        Pred::In { of, set } => assume_in(arena, domains, InTerm { of, set }, truth, budget),
+    }
+}
+fn assume_cmp(
+    arena: &Arena,
+    domains: &mut Domains,
+    term: CmpTerm<'_>,
+    truth: bool,
+    budget: &mut ByteBudget,
+) -> Result<bool, WorldError> {
+    let CmpTerm { lhs, op, rhs } = term;
+    let op = if truth { op } else { op.negate() };
+    if let (Value::Known(a), Value::Known(b)) = (lhs, rhs) {
+        return Ok(op.test(*a, *b));
+    }
+    if lhs == rhs && !matches!(lhs, Value::Opaque(_)) {
+        return Ok(op.test(0, 0));
+    }
+    let Some((value, op, c)) = cmp_operand(lhs, op, rhs) else {
+        return Ok(true);
+    };
+    narrow_cmp(arena, domains, NarrowCmp { value, op, c }, budget)
+}
+fn cmp_operand(lhs: &Value, op: CmpOp, rhs: &Value) -> Option<(Value, CmpOp, i32)> {
+    match (lhs, rhs) {
+        (_, Value::Known(c)) => Some((*lhs, op, *c)),
+        (Value::Known(c), _) => Some((*rhs, op.reverse(), *c)),
+        _ => None,
+    }
+}
+fn narrow_cmp(
+    arena: &Arena,
+    domains: &mut Domains,
+    narrow: NarrowCmp,
+    budget: &mut ByteBudget,
+) -> Result<bool, WorldError> {
+    let NarrowCmp { value, op, c } = narrow;
+    let Some((k, offset)) = key(arena, domains, value) else {
+        return Ok(true);
+    };
+    let Some(c) = c.checked_sub(offset) else {
+        return Ok(true);
+    };
+    let mut d = domains.owned(arena, k, budget)?;
+    if !d.compare(op, c, budget)? {
+        return Ok(false);
+    }
+    domains.set(k, d, budget)?;
+    Ok(true)
+}
+fn assume_in(
+    arena: &Arena,
+    domains: &mut Domains,
+    term: InTerm<'_>,
+    truth: bool,
+    budget: &mut ByteBudget,
+) -> Result<bool, WorldError> {
+    let InTerm { of, set } = term;
+    if let Value::Known(n) = of {
+        return Ok(set.contains(n) == truth);
+    }
+    let Some((k, 0)) = key(arena, domains, *of) else {
+        return Ok(true);
+    };
+    let mut d = domains.owned(arena, k, budget)?;
+    if truth {
+        let Some((lo, hi)) = in_member_range(set, &d) else {
+            return Ok(false);
+        };
+        if i64::from(hi) - i64::from(lo) > 4096 {
+            return Ok(true);
+        }
+        d.lo = lo;
+        d.hi = hi;
+        d.not.retain(|n| *n >= lo && *n <= hi);
+        fill_missing_bits(set, &mut d, lo, hi, budget)?;
+    } else {
+        exclude_members(set, &mut d, budget)?;
+    }
+    store_if_consistent(domains, k, d, budget)
+}
+fn in_member_range(set: &[i32], d: &Domain) -> Option<(i32, i32)> {
+    let values = set.iter().copied().filter(|n| d.contains(*n));
+    let lo = values.clone().min()?;
+    let hi = values.max()?;
+    Some((lo, hi))
+}
+fn fill_missing_bits(
+    set: &[i32],
+    d: &mut Domain,
+    lo: i32,
+    hi: i32,
+    budget: &mut ByteBudget,
+) -> Result<(), WorldError> {
+    let extra = (lo..=hi)
+        .filter(|n| !set.contains(n) && !d.not.contains(n))
+        .count();
+    budget.reserve(&mut d.not, extra)?;
+    for n in lo..=hi {
+        if !set.contains(&n) && !d.not.contains(&n) {
+            d.not.push(n);
         }
     }
+    Ok(())
+}
+fn exclude_members(set: &[i32], d: &mut Domain, budget: &mut ByteBudget) -> Result<(), WorldError> {
+    budget.reserve(&mut d.not, set.len())?;
+    for n in set.iter().copied() {
+        if d.contains(n) {
+            d.not.push(n);
+        }
+    }
+    Ok(())
+}
+fn store_if_consistent(
+    domains: &mut Domains,
+    k: Key,
+    mut d: Domain,
+    budget: &mut ByteBudget,
+) -> Result<bool, WorldError> {
+    d.normalize();
+    if d.lo > d.hi {
+        return Ok(false);
+    }
+    domains.set(k, d, budget)?;
+    Ok(true)
 }
 pub(super) fn known(arena: &Arena, domains: &Domains, value: Value) -> Option<i32> {
     if let Value::Known(v) = value {
@@ -315,25 +382,29 @@ pub(super) fn pred_class(arena: &Arena, pred: &Pred) -> CondClass {
         Pred::In { of, .. } => class(arena, *of),
     }
 }
-fn same_relation(a: &Pred, at: bool, b: &Pred, bt: bool) -> bool {
-    match (a, b) {
+struct Branch<'a> {
+    pred: &'a Pred,
+    truth: bool,
+}
+fn same_relation(a: Branch<'_>, b: Branch<'_>) -> bool {
+    match (a.pred, b.pred) {
         (
             Pred::Cmp {
-                lhs: a,
+                lhs: al,
                 op: ao,
-                rhs: b,
+                rhs: ar,
             },
             Pred::Cmp {
-                lhs: c,
+                lhs: bl,
                 op: bo,
-                rhs: d,
+                rhs: br,
             },
         ) => {
-            let ao = if at { *ao } else { ao.negate() };
-            let bo = if bt { *bo } else { bo.negate() };
-            (a == c && b == d && ao == bo) || (a == d && b == c && ao == bo.reverse())
+            let ao = if a.truth { *ao } else { ao.negate() };
+            let bo = if b.truth { *bo } else { bo.negate() };
+            (al == bl && ar == br && ao == bo) || (al == br && ar == bl && ao == bo.reverse())
         }
-        _ => a == b && at == bt,
+        _ => a.pred == b.pred && a.truth == b.truth,
     }
 }
 pub(super) fn recorded(conds: &[Cond], pred: &Pred) -> Option<bool> {
@@ -353,10 +424,22 @@ pub(super) fn recorded(conds: &[Cond], pred: &Pred) -> Option<bool> {
         return None;
     }
     for c in conds {
-        if same_relation(&c.pred, c.truth, pred, true) {
+        if same_relation(
+            Branch {
+                pred: &c.pred,
+                truth: c.truth,
+            },
+            Branch { pred, truth: true },
+        ) {
             return Some(true);
         }
-        if same_relation(&c.pred, c.truth, pred, false) {
+        if same_relation(
+            Branch {
+                pred: &c.pred,
+                truth: c.truth,
+            },
+            Branch { pred, truth: false },
+        ) {
             return Some(false);
         }
     }
@@ -368,7 +451,18 @@ pub(super) fn disjoint(arena: &Arena, a: &[Cond], b: &[Cond]) -> bool {
         if a.iter()
             .chain(b)
             .filter(|q| q.class <= CondClass::Input)
-            .any(|q| same_relation(&c.pred, c.truth, &q.pred, !q.truth))
+            .any(|q| {
+                same_relation(
+                    Branch {
+                        pred: &c.pred,
+                        truth: c.truth,
+                    },
+                    Branch {
+                        pred: &q.pred,
+                        truth: !q.truth,
+                    },
+                )
+            })
         {
             return true;
         }

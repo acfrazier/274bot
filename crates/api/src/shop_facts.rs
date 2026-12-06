@@ -108,25 +108,20 @@ pub enum RestockRefusal {
     NoBaseline { inv: String, obj: String },
 }
 
-/// The restock the content gives `item_id` at the shop owned by NPC config
-/// `keeper_config`. The first keeper row that lists the keeper decides, and
-/// every fact comes from the selected revision only.
-pub fn restock_for(data: &SelectedGameData, keeper_config: &str, item_id: i32) -> RestockFact {
-    let Some(rows) = data.shop_stock() else {
-        return RestockFact::Never(RestockRefusal::UnknownKeeper);
-    };
-    let Some(row) = rows
-        .rows
+/// The first stock row whose keepers list `keeper_config`, if any.
+fn keeper_stock_row<'a>(rows: &'a ShopStockFacts, keeper_config: &str) -> Option<&'a ShopStockRow> {
+    rows.rows
         .iter()
-        .find(|row| row.keepers.iter().any(|keeper| keeper == keeper_config))
-    else {
-        return RestockFact::Never(RestockRefusal::UnknownKeeper);
-    };
-    if !row.restock {
-        return RestockFact::Never(RestockRefusal::InvDoesNotRestock {
-            inv: row.inv.clone(),
-        });
-    }
+        .find(|row| row_lists_keeper(row, keeper_config))
+}
+
+/// True when `row`'s keepers list contains `keeper_config`.
+fn row_lists_keeper(row: &ShopStockRow, keeper_config: &str) -> bool {
+    row.keepers.iter().any(|keeper| keeper == keeper_config)
+}
+
+/// The restock fact for `item_id` in the already-matched stock `row`.
+fn restock_item(data: &SelectedGameData, row: &ShopStockRow, item_id: i32) -> RestockFact {
     let Some(obj) = data
         .item_by_id(item_id)
         .and_then(|item| item.alias.as_deref())
@@ -154,6 +149,24 @@ pub fn restock_for(data: &SelectedGameData, keeper_config: &str, item_id: i32) -
         });
     };
     RestockFact::Every { ticks }
+}
+
+/// The restock the content gives `item_id` at the shop owned by NPC config
+/// `keeper_config`. The first keeper row that lists the keeper decides, and
+/// every fact comes from the selected revision only.
+pub fn restock_for(data: &SelectedGameData, keeper_config: &str, item_id: i32) -> RestockFact {
+    let Some(rows) = data.shop_stock() else {
+        return RestockFact::Never(RestockRefusal::UnknownKeeper);
+    };
+    let Some(row) = keeper_stock_row(rows, keeper_config) else {
+        return RestockFact::Never(RestockRefusal::UnknownKeeper);
+    };
+    if !row.restock {
+        return RestockFact::Never(RestockRefusal::InvDoesNotRestock {
+            inv: row.inv.clone(),
+        });
+    }
+    restock_item(data, row, item_id)
 }
 
 /// A borrowed shop, keeper identity, and stocked item.
@@ -339,6 +352,25 @@ pub fn shop_by_keeper(
     Ok(shop)
 }
 
+/// The vendor fact for `keeper` stocking `item_alias`, if the joined shop
+/// lists that item.
+fn vendor_fact_for<'a>(
+    joined: &'a JoinedShops,
+    keeper: &'a JoinedKeeper,
+    item_alias: Option<&str>,
+) -> Option<VendorFact<'a>> {
+    let item_alias = item_alias?;
+    let record = &joined.shops[keeper.shop_index];
+    let item = record.items.iter().find(|item| item.obj == item_alias)?;
+    Some(VendorFact {
+        record,
+        keeper_config: &keeper.config,
+        keeper_name: &keeper.name,
+        keeper_id: keeper.id,
+        item,
+    })
+}
+
 /// Borrowed vendor rows for one numeric item id across the selected shops.
 pub fn vendors_for<'a>(
     data: &'a SelectedGameData,
@@ -348,18 +380,10 @@ pub fn vendors_for<'a>(
         .item_by_id(item_id)
         .and_then(|item| item.alias.as_deref());
     let joined = joined_shops(data)?;
-    Ok(joined.vendor_keepers.iter().filter_map(move |keeper| {
-        let item_alias = item_alias?;
-        let record = &joined.shops[keeper.shop_index];
-        let item = record.items.iter().find(|item| item.obj == item_alias)?;
-        Some(VendorFact {
-            record,
-            keeper_config: &keeper.config,
-            keeper_name: &keeper.name,
-            keeper_id: keeper.id,
-            item,
-        })
-    }))
+    Ok(joined
+        .vendor_keepers
+        .iter()
+        .filter_map(move |keeper| vendor_fact_for(joined, keeper, item_alias)))
 }
 
 /// Borrow the selected shop and item row for an explicit keeper config alias.

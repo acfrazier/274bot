@@ -1,89 +1,7 @@
 use super::*;
 
-/// The magic side-tab index (the 2004 icon order: combat 0, stats 1,
-/// quests 2, inventory 3, equipment 4, prayer 5, magic 6).
-pub(super) const MAGIC_TAB: usize = 6;
-
-/// One standard spellbook teleport: the packed landing tile the edge's
-/// `to` identifies, the spellbook button's label word (`Cast @gre@<word>
-/// teleport`, the 2004 spellbook text), and the 2004 spellbook component
-/// id used when the live tree carries no matching button text.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct SpellTeleport {
-    dest: &'static str,
-    to: WorldTile,
-    fallback_com_id: i32,
-}
-
-/// The seven spell teleports `derive_transports` packs (from
-/// `magic_spells.dbrow` `tele_coord` + runes). A spell edge carries no
-/// widget on the wire (`loc_id` 0), so the traveller resolves the button
-/// from the landing.
-pub(super) const SPELL_TELEPORTS: &[SpellTeleport] = &[
-    SpellTeleport {
-        dest: "Varrock",
-        to: WorldTile {
-            x: 3213,
-            z: 3424,
-            level: 0,
-        },
-        fallback_com_id: 1164,
-    },
-    SpellTeleport {
-        dest: "Lumbridge",
-        to: WorldTile {
-            x: 3221,
-            z: 3218,
-            level: 0,
-        },
-        fallback_com_id: 1167,
-    },
-    SpellTeleport {
-        dest: "Falador",
-        to: WorldTile {
-            x: 2965,
-            z: 3378,
-            level: 0,
-        },
-        fallback_com_id: 1170,
-    },
-    SpellTeleport {
-        dest: "Camelot",
-        to: WorldTile {
-            x: 2757,
-            z: 3478,
-            level: 0,
-        },
-        fallback_com_id: 1174,
-    },
-    SpellTeleport {
-        dest: "Ardougne",
-        to: WorldTile {
-            x: 2661,
-            z: 3301,
-            level: 0,
-        },
-        fallback_com_id: 1540,
-    },
-    SpellTeleport {
-        dest: "Watchtower",
-        to: WorldTile {
-            x: 2933,
-            z: 4713,
-            level: 2,
-        },
-        fallback_com_id: 1541,
-    },
-    SpellTeleport {
-        dest: "Trollheim",
-        to: WorldTile {
-            x: 2890,
-            z: 3679,
-            level: 0,
-        },
-        fallback_com_id: 7455,
-    },
-];
+mod teleport;
+pub(super) use teleport::*;
 
 /// The default 1-based chat choice used by one-option NPC rides and by
 /// jewellery/spirit hops when no packed sibling can identify a destination.
@@ -233,9 +151,6 @@ pub(super) fn npc_hop_dialog_choice(
     if is_shanks_destination_page(chat_options) {
         return shanks_destination_choice(edge, packed, chat_options);
     }
-    // Prefer the most specific page labels before the generic "Yes please"
-    // fare branch. Each matcher is unique on the content page; a duplicate
-    // match is treated as unknown rather than choosing one arbitrarily.
     for matcher in [
         is_glider_ride_choice as fn(&str) -> bool,
         is_customs_journey_choice,
@@ -408,8 +323,6 @@ pub(super) fn spirit_tree_choice(
     packed: Option<GraphView<'_>>,
     chat_options: &[api::snapshot::ChatOptionView],
 ) -> i32 {
-    // The live gate determines the answer, not how many destinations
-    // survived packing: an adult tree may have just one routable sibling.
     if let Some(index) = chat_options
         .iter()
         .position(|option| option_eq(&option.text, "Where can I go?"))
@@ -452,7 +365,7 @@ pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
             level: 0,
         },
         824,
-    ), // gandius — com_21
+    ),
     (
         WorldTile {
             x: 2465,
@@ -460,7 +373,7 @@ pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
             level: 3,
         },
         825,
-    ), // ta_quir_priw — com_22
+    ),
     (
         WorldTile {
             x: 2850,
@@ -468,7 +381,7 @@ pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
             level: 0,
         },
         826,
-    ), // sindarpos — com_23
+    ),
     (
         WorldTile {
             x: 3320,
@@ -476,7 +389,7 @@ pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
             level: 0,
         },
         827,
-    ), // lemanto_andra — com_24
+    ),
     (
         WorldTile {
             x: 3284,
@@ -484,7 +397,7 @@ pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
             level: 0,
         },
         828,
-    ), // kar_hewo — com_25
+    ),
 ];
 
 /// The glidermap dest button for a Glider hop's `to`, if that landing is
@@ -498,267 +411,4 @@ pub(super) fn dest_map_component(edge: &TransportEdge) -> Option<i32> {
         .iter()
         .find(|(to, _)| *to == edge.to)
         .map(|(_, id)| *id)
-}
-
-/// The outcome of sending a packed teleport hop's op.
-pub(super) enum TeleportSend {
-    /// The op was accepted; the hop now settles `arrived(to)`.
-    Sent,
-    /// The interact/press was refused by the driver.
-    Refused(SendReason),
-    /// A carried item has no bound inventory view yet, or the driver
-    /// dropped the spell-button press. The wait names the actual missing
-    /// control, never a scene loc that teleports do not use.
-    Wait(TeleportWait),
-    /// A packed prerequisite is unmet or a spell landing is unsupported.
-    Blocked(BlockedWhy),
-}
-
-pub(super) enum TeleportWait {
-    InventoryItem(i32),
-    SpellButton(i32),
-}
-
-impl From<TeleportWait> for BlockedWhy {
-    fn from(wait: TeleportWait) -> Self {
-        match wait {
-            TeleportWait::InventoryItem(item_id) => {
-                Self::TeleportInventoryControlUnavailable { item_id }
-            }
-            TeleportWait::SpellButton(button_id) => Self::TeleportSpellButtonRejected { button_id },
-        }
-    }
-}
-
-/// The magic-tab button of a spell teleport edge: the standard spell the
-/// edge's landing names, looked up live by the spellbook button text
-/// (`Cast @gre@<dest> teleport`, the 2004 label), else the 2004
-/// spellbook component id. `None` when the landing is not one of the
-/// seven standard spellbook teleports (a pack row this model cannot
-/// execute).
-pub(super) fn spell_button(snapshot: &GameSnapshot, edge: &TransportEdge) -> Option<i32> {
-    let spell = SPELL_TELEPORTS.iter().find(|s| s.to == edge.to)?;
-    let root = snapshot
-        .side_tabs()
-        .get(MAGIC_TAB)
-        .map(|t| t.root_component_id)
-        .unwrap_or(-1);
-    let label = format!("Cast @gre@{} teleport", spell.dest);
-    if root != -1 {
-        let com_id = api::query::widget_search::button_by_text(snapshot, root, &label);
-        if com_id != -1 {
-            return Some(com_id);
-        }
-    }
-    Some(spell.fallback_com_id)
-}
-
-/// The widget view for `com_id` in the snapshot's open roots or side
-/// tabs, `None` when no live tree carries it.
-pub(super) fn find_component(snapshot: &GameSnapshot, com_id: i32) -> Option<&WidgetView> {
-    snapshot
-        .widgets()
-        .iter()
-        .chain(snapshot.side_tabs().iter().flat_map(|t| t.widgets.iter()))
-        .find(|w| w.component_id == com_id)
-}
-
-/// The Magic skill's stat index (the 2004 skill order).
-const MAGIC_SKILL: i32 = 6;
-
-/// The navigation snapshot as the shared spell-requirement core's
-/// observation ([`api::spell_requirements`]). It carries no world-type fact;
-/// the planner already refused members edges on a free world.
-struct SnapshotObserver<'a>(&'a GameSnapshot);
-
-impl api::spell_requirements::SpellObserver for SnapshotObserver<'_> {
-    fn magic_level(&self) -> Option<i32> {
-        self.0
-            .stats()
-            .iter()
-            .find(|stat| stat.index == MAGIC_SKILL)
-            .map(|stat| stat.effective)
-    }
-
-    fn members_world(&self) -> api::selected::Truth {
-        api::selected::Truth::Unknown
-    }
-
-    fn pack_count(&self, id: i32) -> Option<i32> {
-        Some(self.0.inv_count(id))
-    }
-
-    fn right_hand(&self) -> Option<Option<i32>> {
-        Some(
-            self.0
-                .equipment()
-                .iter()
-                .find(|row| row.slot == api::spell_requirements::RIGHT_HAND_SLOT)
-                .map(|row| row.def.id),
-        )
-    }
-
-    fn worn(&self, id: i32) -> Option<bool> {
-        Some(self.0.equipment().iter().any(|row| row.def.id == id))
-    }
-}
-
-/// What a spell-teleport edge's packed requirements (the Magic level and the
-/// runes) say, decided by the shared core so a wielded staff stands in for its
-/// rune here as it does for every other caster. `None`: nothing blocks the
-/// press.
-fn spell_requirement_blocked(
-    snapshot: &GameSnapshot,
-    edge: &TransportEdge,
-    staves: &dyn api::spell_requirements::StaffSupply,
-) -> Option<BlockedWhy> {
-    use api::spell_requirements::{
-        check_counting_free_staves, SpellCheck, SpellNeed, SpellUnmet, Unobserved,
-    };
-    let level = edge
-        .skill_req
-        .iter()
-        .find(|(skill, _)| *skill == MAGIC_SKILL)
-        .map_or(0, |&(_, level)| level);
-    // A spell costs at most three runes (`runesrequired`, `magic.rs2:36-47`): the
-    // rows live on the stack, and a longer packed list (never seen) spills to the
-    // heap, so the press path allocates nothing in the ordinary case.
-    const INLINE: usize = 4;
-    let row = |&(id, count): &(i32, i32)| api::game_data::SpellRune {
-        alias: String::new(),
-        id,
-        name: String::new(),
-        count,
-    };
-    let packed = edge.item_req.iter().chain(&edge.consumed_req);
-    let total = packed.clone().count();
-    let inline: [api::game_data::SpellRune; INLINE] =
-        std::array::from_fn(|index| packed.clone().nth(index).map_or_else(|| row(&(-1, 0)), row));
-    let spilled: Vec<api::game_data::SpellRune>;
-    let runes: &[api::game_data::SpellRune] = if total <= INLINE {
-        &inline[..total]
-    } else {
-        spilled = packed.map(row).collect();
-        &spilled
-    };
-    let need = SpellNeed {
-        level,
-        members: false,
-        runes,
-        worn: None,
-    };
-    let observer = SnapshotObserver(snapshot);
-    // The snapshot carries no world type. A members staff then decides nothing,
-    // and a hop must not press on the hope of a supply the content refuses on a
-    // free world: the shared fallback counts no members staff.
-    let verdict = check_counting_free_staves(&need, staves, &observer);
-    match verdict {
-        SpellCheck::Unmet(SpellUnmet::Level { needs, has }) => {
-            Some(BlockedWhy::TeleportSkillRequirementUnmet {
-                skill: MAGIC_SKILL,
-                level: needs,
-                observed: Some(has),
-            })
-        }
-        SpellCheck::Unobserved(Unobserved::Stats) => {
-            Some(BlockedWhy::TeleportSkillRequirementUnmet {
-                skill: MAGIC_SKILL,
-                level,
-                observed: None,
-            })
-        }
-        SpellCheck::Unmet(SpellUnmet::Runes { rune, held }) => {
-            Some(BlockedWhy::TeleportItemRequirementUnmet {
-                count: rune.count,
-                item_id: rune.id,
-                carried: held,
-            })
-        }
-        _ => None,
-    }
-}
-
-/// Send a packed `TransportKind::Teleport` hop's op: a held-item Rub
-/// (`OP_HELD<option>` on the charged jewellery obj the edge names) or the
-/// spellbook button of the standard spell the edge's landing names (a
-/// gated IF_BUTTON press on the live button, else the unconditional 2004
-/// fallback id). Never the WalkTo `::tele` cheat.
-///
-/// A spell edge's requirements are the shared spell core's; a jewellery edge
-/// keeps the general skill and item loops (the charged item is the
-/// requirement).
-pub(super) fn teleport_send<D: Driver>(
-    snapshot: &GameSnapshot,
-    d: &mut D,
-    edge: &TransportEdge,
-    staves: Option<&dyn api::spell_requirements::StaffSupply>,
-) -> TeleportSend {
-    let spell = edge.loc_id <= 0;
-    if spell {
-        if let Some(why) = spell_requirement_blocked(snapshot, edge, staves.unwrap_or(&())) {
-            return TeleportSend::Blocked(why);
-        }
-    }
-    for &(skill, level) in &edge.skill_req {
-        if spell && skill == MAGIC_SKILL {
-            continue;
-        }
-        let effective = snapshot
-            .stats()
-            .iter()
-            .find(|stat| stat.index == skill)
-            .map(|stat| stat.effective);
-        if effective.is_none_or(|effective| effective < level) {
-            return TeleportSend::Blocked(BlockedWhy::TeleportSkillRequirementUnmet {
-                skill,
-                level,
-                observed: effective,
-            });
-        }
-    }
-    if !spell {
-        for &(id, count) in edge.item_req.iter().chain(&edge.consumed_req) {
-            let carried = snapshot.inv_count(id);
-            if carried < count {
-                return TeleportSend::Blocked(BlockedWhy::TeleportItemRequirementUnmet {
-                    count,
-                    item_id: id,
-                    carried,
-                });
-            }
-        }
-    }
-    if edge.loc_id > 0 {
-        let Some(item) = snapshot
-            .inventory()
-            .iter()
-            .find(|it| it.def.id == edge.loc_id)
-        else {
-            return TeleportSend::Wait(TeleportWait::InventoryItem(edge.loc_id));
-        };
-        let mut ix = Interactions::new(snapshot, d);
-        return match ix.interact(OpTarget::Item(item), ActionSpec::Operation(edge.option)) {
-            SendResult::Sent { .. } => TeleportSend::Sent,
-            SendResult::Refused { reason, .. } => TeleportSend::Refused(reason),
-        };
-    }
-    let Some(com_id) = spell_button(snapshot, edge) else {
-        return TeleportSend::Blocked(BlockedWhy::UnsupportedSpellTeleport { to: edge.to });
-    };
-    match find_component(snapshot, com_id) {
-        Some(widget) => {
-            let mut ix = Interactions::new(snapshot, d);
-            match ix.press(widget) {
-                SendResult::Sent { .. } => TeleportSend::Sent,
-                SendResult::Refused { reason, .. } => TeleportSend::Refused(reason),
-            }
-        }
-        None => {
-            if press(d, com_id) {
-                TeleportSend::Sent
-            } else {
-                TeleportSend::Wait(TeleportWait::SpellButton(com_id))
-            }
-        }
-    }
 }

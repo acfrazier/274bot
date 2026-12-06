@@ -1,0 +1,1 @@
+"""Mac nightly guest-controller support modules; the nightly-mac-guest.py facade owns every constant."""

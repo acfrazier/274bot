@@ -9,8 +9,6 @@ pub(super) fn chat_data_from(s: &api::snapshot::GameSnapshot) -> ChatData {
         modal_texts: s.chat_modal_texts().to_vec(),
         options: s.chat_options().to_vec(),
         has_continue: s.chat_continue_component_id() != -1,
-        // The paint rides the status row, not the snapshot; the pump
-        // patches it in, and the toggle is operator state.
         script_paint: None,
         show_game_chat: false,
     }
@@ -28,10 +26,8 @@ fn interactive_landing(session: &mut TuiSession, args: &Args) -> Result<TuiApp, 
     let focus = session.bootstrap_interactive_profiles(&args.users)?;
     if let Some(focus) = &focus {
         session.focus(focus);
-        // Retain the explicit profile's UID before any later rename.
         session.queue_startup_focus(focus);
     } else if !session.names.is_empty() {
-        // The shared preparation step chooses the default from saved order.
         session.startup_default_pending = true;
     }
     let mut app = new_app(
@@ -43,9 +39,7 @@ fn interactive_landing(session: &mut TuiSession, args: &Args) -> Result<TuiApp, 
         &session.preferences,
     );
     app.names = session.names.clone();
-    app.focused = focus
-        .as_ref()
-        .and_then(|focus| session.names.iter().position(|name| name == focus));
+    app.focused = focused_position(&session.names, focus.as_deref());
     if session.names.is_empty() {
         app.open_modal(Modal::NewProfile(
             crate::new_profile::NewProfileView::default(),
@@ -53,6 +47,11 @@ fn interactive_landing(session: &mut TuiSession, args: &Args) -> Result<TuiApp, 
         session.open_new_profile(&mut app);
     }
     Ok(app)
+}
+
+fn focused_position(names: &[String], focus: Option<&str>) -> Option<usize> {
+    let focus = focus?;
+    names.iter().position(|entry| entry == focus)
 }
 
 fn unknown_profile_error(name: &str) -> String {
@@ -77,23 +76,39 @@ pub(super) fn wait_for_server_roster(
 }
 
 pub(super) fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
-    let memory = {
-        #[cfg(feature = "memory-profile")]
-        {
-            frontend_core::bench::BenchConfig::from_env()
-                .ok()
-                .flatten()
-                .is_some()
-        }
-        #[cfg(not(feature = "memory-profile"))]
-        {
-            false
-        }
-    };
+    #[cfg(feature = "memory-profile")]
+    let memory = frontend_core::bench::BenchConfig::from_env()
+        .ok()
+        .flatten()
+        .is_some();
+    #[cfg(not(feature = "memory-profile"))]
+    let memory = false;
     #[cfg(feature = "scenario-luau")]
     if memory && matches!(&mode, RunMode::File) {
         return Err("tui-play: --live-file cannot combine with memory-profile mode".into());
     }
+    #[cfg(feature = "memory-profile")]
+    let mut session = open_launch_session(args, &mode, memory)?;
+    #[cfg(not(feature = "memory-profile"))]
+    let session = open_launch_session(args, &mode, memory)?;
+    #[cfg(feature = "memory-profile")]
+    if let Some(app) = memory_bench_app(&mut session)? {
+        return run_loop(session, app);
+    }
+    match mode {
+        RunMode::Live(name) => run_live(session, args, &name),
+        #[cfg(feature = "scenario-luau")]
+        RunMode::File => run_file(session, args),
+        RunMode::Interactive => run_interactive(session, args),
+    }
+}
+
+/// Open the root, permit, roster and launcher, then bind and check the
+/// world. A missing vault cannot contain the requested profile: it is
+/// refused before binding, which reads the engine key and prepares the game
+/// cache, and so before any passphrase prompt; the interactive branch checks
+/// again before opening the vault.
+fn open_launch_session(args: &Args, mode: &RunMode, memory: bool) -> Result<TuiSession, String> {
     let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
@@ -101,6 +116,25 @@ pub(super) fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
         frontend_core::launch::acquire_instance_for(&root).map_err(|error| error.to_string())?;
     let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Tui);
     wait_for_server_roster(&service).map_err(|error| error.to_string())?;
+    let mut launcher = configure_launcher(args, root)?;
+    launcher.bind_local_state(Arc::clone(&service));
+    if !memory && matches!(mode, RunMode::Interactive) {
+        check_interactive_vault(args, &launcher)?;
+    }
+    launcher
+        .bind_with(None)
+        .map_err(|error| error.to_string())?;
+    check_world(args, &launcher)?;
+    let mut session = TuiSession::with_local_state(launcher, permit, service);
+    session.auto_world = args.world;
+    require_bot_ready(&session)?;
+    Ok(session)
+}
+
+fn configure_launcher(
+    args: &Args,
+    root: frontend_core::launch::StateRoot,
+) -> Result<frontend_core::launch::ProfileLauncher, String> {
     let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
     launcher
         .configure(
@@ -108,123 +142,132 @@ pub(super) fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
             frontend_core::launch::ProfileEnv::capture_with_root(root),
         )
         .map_err(|error| error.to_string())?;
-    launcher.bind_local_state(Arc::clone(&service));
-    // A missing vault cannot contain the requested profile. Refuse it before
-    // binding, which reads the engine key and prepares the game cache, and so
-    // before any passphrase prompt; the interactive branch checks again before
-    // opening the vault.
-    if !memory && matches!(&mode, RunMode::Interactive) {
-        if let Some(name) = args.users.first() {
-            let vault_path = launcher
-                .unbound_vault_path(None)
-                .map_err(|error| error.to_string())?;
-            if !vault_path.is_file() {
-                return Err(unknown_profile_error(name));
-            }
-        }
-    }
-    launcher
-        .bind_with(None)
+    Ok(launcher)
+}
+
+fn check_interactive_vault(
+    args: &Args,
+    launcher: &frontend_core::launch::ProfileLauncher,
+) -> Result<(), String> {
+    let Some(name) = args.users.first() else {
+        return Ok(());
+    };
+    let vault_path = launcher
+        .unbound_vault_path(None)
         .map_err(|error| error.to_string())?;
-    if let Some(number) = args.world {
-        let mut worlds = launcher
-            .bound()
-            .and_then(|profile| profile.public_world_numbers())
-            .ok_or("--world requires a public WSS server profile")?;
-        if !worlds.any(|world| world == number) {
-            return Err(format!(
-                "world {number} is not in the configured public worlds"
-            ));
-        }
+    if !vault_path.is_file() {
+        return Err(unknown_profile_error(name));
     }
-    let mut session = TuiSession::with_local_state(launcher, permit, service);
-    session.auto_world = args.world;
+    Ok(())
+}
+
+fn check_world(
+    args: &Args,
+    launcher: &frontend_core::launch::ProfileLauncher,
+) -> Result<(), String> {
+    let Some(number) = args.world else {
+        return Ok(());
+    };
+    let mut worlds = launcher
+        .bound()
+        .and_then(|profile| profile.public_world_numbers())
+        .ok_or("--world requires a public WSS server profile")?;
+    if !worlds.any(|world| world == number) {
+        return Err(format!(
+            "world {number} is not in the configured public worlds"
+        ));
+    }
+    Ok(())
+}
+
+fn require_bot_ready(session: &TuiSession) -> Result<(), String> {
     session
         .bound()
         .expect("bound session")
         .require_bot_operation()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())
+}
 
-    #[cfg(feature = "memory-profile")]
-    if let Some(config) =
+#[cfg(feature = "memory-profile")]
+fn bench_config_checked(
+    session: &TuiSession,
+) -> Result<Option<frontend_core::bench::BenchConfig>, String> {
+    let Some(config) =
         frontend_core::bench::BenchConfig::from_env().map_err(|error| error.to_string())?
-    {
-        frontend_core::bench::require_live_benchmark(session.profile_class())
-            .map_err(|error| error.to_string())?;
-        session.persist_ui = false;
-        // Vault/card first; unlock constructs Play once (single load_pack).
-        let server = session.launcher.launch_vault_server();
-        let run = frontend_core::bench::BenchRun::prepare_in(&session.core, config, "tui", &server)
-            .map_err(|error| error.to_string())?;
-        session.mainland = true;
-        session.unlock_at(run.vault(), run.passphrase())?;
-        run.bind_seed_nav(&session.core)
-            .map_err(|error| error.to_string())?;
-        session.names = run.names().to_vec();
-        session.load_and_login_all();
-        session.focus(&run.names()[0]);
-        let mut app = new_app(
-            format!(
-                "{} memory benchmark · {}",
-                session.app_title(),
-                session.profile_label()
-            ),
-            &session.preferences,
-        );
-        app.names = run.names().to_vec();
-        app.focused = Some(0);
-        session.memory = Some(run);
-        return run_loop(session, app);
-    }
+    else {
+        return Ok(None);
+    };
+    frontend_core::bench::require_live_benchmark(session.profile_class())
+        .map_err(|error| error.to_string())?;
+    Ok(Some(config))
+}
 
-    match mode {
-        RunMode::Live(name) => {
-            let scenario = live_scenario(&name)?;
-            session.mainland = scenario.view().mainland();
-            session.live_catalog_core = args.catalog_core;
-            session.live_pair_core = args.pair_core;
-            if let Err(error) = session.live_prepare_script(scenario) {
-                if session.live_name.is_some() {
-                    let mut app = new_app(
-                        format!("tui-play --live {name} · {}", session.profile_label()),
-                        &session.preferences,
-                    );
-                    app.names = session.names.clone();
-                    app.focused = (!app.names.is_empty()).then_some(0);
-                    return session.finish_live_exit(&mut app, Err(error));
-                }
-                return Err(error);
-            }
+#[cfg(feature = "memory-profile")]
+fn memory_bench_app(session: &mut TuiSession) -> Result<Option<TuiApp>, String> {
+    let Some(config) = bench_config_checked(session)? else {
+        return Ok(None);
+    };
+    session.persist_ui = false;
+    let server = session.launcher.launch_vault_server();
+    let run = frontend_core::bench::BenchRun::prepare_in(&session.core, config, "tui", &server)
+        .map_err(|error| error.to_string())?;
+    session.mainland = true;
+    session.unlock_at(run.vault(), run.passphrase())?;
+    run.bind_seed_nav(&session.core)
+        .map_err(|error| error.to_string())?;
+    session.names = run.names().to_vec();
+    session.load_and_login_all();
+    session.focus(&run.names()[0]);
+    let mut app = new_app(
+        format!(
+            "{} memory benchmark · {}",
+            session.app_title(),
+            session.profile_label()
+        ),
+        &session.preferences,
+    );
+    app.names = run.names().to_vec();
+    app.focused = Some(0);
+    session.memory = Some(run);
+    Ok(Some(app))
+}
+
+fn run_live(session: TuiSession, args: &Args, name: &str) -> Result<i32, String> {
+    let mut session = session;
+    let scenario = live_scenario(name)?;
+    session.mainland = scenario.view().mainland();
+    session.live_catalog_core = args.catalog_core;
+    session.live_pair_core = args.pair_core;
+    if let Err(error) = session.live_prepare_script(scenario) {
+        if session.live_name.is_some() {
             let mut app = new_app(
                 format!("tui-play --live {name} · {}", session.profile_label()),
                 &session.preferences,
             );
-            app.names.clone_from(&session.names);
-            app.focused = Some(0);
-            run_loop(session, app)
+            app.names = session.names.clone();
+            app.focused = (!app.names.is_empty()).then_some(0);
+            return session.finish_live_exit(&mut app, Err(error));
         }
-        #[cfg(feature = "scenario-luau")]
-        RunMode::File => {
-            let options = args
-                .file
-                .clone()
-                .ok_or("tui-play: --live-file arguments are unavailable")?;
-            if let Err(error) = session.live_prepare_file(options) {
-                if session.is_live_mode() {
-                    let name = session
-                        .file_run
-                        .as_ref()
-                        .map_or("file", |file| file.name.as_str());
-                    let mut app = new_app(
-                        format!("tui-play --live-file {name} · {}", session.profile_label()),
-                        &session.preferences,
-                    );
-                    app.names = session.names.clone();
-                    app.focused = (!app.names.is_empty()).then_some(0);
-                    return session.finish_live_exit(&mut app, Err(error));
-                }
-                return Err(error);
-            }
+        return Err(error);
+    }
+    let mut app = new_app(
+        format!("tui-play --live {name} · {}", session.profile_label()),
+        &session.preferences,
+    );
+    app.names.clone_from(&session.names);
+    app.focused = Some(0);
+    run_loop(session, app)
+}
+
+#[cfg(feature = "scenario-luau")]
+fn run_file(session: TuiSession, args: &Args) -> Result<i32, String> {
+    let mut session = session;
+    let options = args
+        .file
+        .clone()
+        .ok_or("tui-play: --live-file arguments are unavailable")?;
+    if let Err(error) = session.live_prepare_file(options) {
+        if session.is_live_mode() {
             let name = session
                 .file_run
                 .as_ref()
@@ -233,36 +276,46 @@ pub(super) fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
                 format!("tui-play --live-file {name} · {}", session.profile_label()),
                 &session.preferences,
             );
-            app.names.clone_from(&session.names);
+            app.names = session.names.clone();
             app.focused = (!app.names.is_empty()).then_some(0);
-            run_loop(session, app)
+            return session.finish_live_exit(&mut app, Err(error));
         }
-        RunMode::Interactive => {
-            let vault_path = session
-                .bound()
-                .expect("bound session")
-                .vault_path()
-                .to_path_buf();
-            let vault_exists = vault_path.is_file();
-            if !vault_exists {
-                if let Some(name) = args.users.first() {
-                    return Err(unknown_profile_error(name));
-                }
-            }
-            let pass =
-                frontend_core::launch::obtain_passphrase("tui-play", args.pass_stdin, vault_exists)
-                    .map_err(|error| error.to_string())?;
-            session
-                .unlock_at(&vault_path, &pass)
-                .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;
-            // The passphrase has done its job; do not keep it through the run.
-            drop(pass);
-            // A fresh vault starts empty: no seeded `test` profile (M-311),
-            // and `--user` creates none; it opens on the New profile form.
-            let app = interactive_landing(&mut session, args)?;
-            run_loop(session, app)
+        return Err(error);
+    }
+    let name = session
+        .file_run
+        .as_ref()
+        .map_or("file", |file| file.name.as_str());
+    let mut app = new_app(
+        format!("tui-play --live-file {name} · {}", session.profile_label()),
+        &session.preferences,
+    );
+    app.names.clone_from(&session.names);
+    app.focused = (!app.names.is_empty()).then_some(0);
+    run_loop(session, app)
+}
+
+fn run_interactive(session: TuiSession, args: &Args) -> Result<i32, String> {
+    let mut session = session;
+    let vault_path = session
+        .bound()
+        .expect("bound session")
+        .vault_path()
+        .to_path_buf();
+    let vault_exists = vault_path.is_file();
+    if !vault_exists {
+        if let Some(name) = args.users.first() {
+            return Err(unknown_profile_error(name));
         }
     }
+    let pass = frontend_core::launch::obtain_passphrase("tui-play", args.pass_stdin, vault_exists)
+        .map_err(|error| error.to_string())?;
+    session
+        .unlock_at(&vault_path, &pass)
+        .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;
+    drop(pass);
+    let app = interactive_landing(&mut session, args)?;
+    run_loop(session, app)
 }
 
 impl TuiSession {

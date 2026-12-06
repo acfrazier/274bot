@@ -168,6 +168,47 @@ fn logout_enabled(vault_open: bool, eligibility: Option<LogoutEligibility>) -> b
     vault_open && eligibility.is_some_and(LogoutEligibility::eligible)
 }
 
+/// The Log in button's tooltip: why the click cannot fire yet, or what it
+/// will do once it can.
+fn login_tooltip(vault_open: bool, focused: &Option<String>) -> &'static str {
+    if !vault_open {
+        "unlock the vault first"
+    } else if focused.is_none() {
+        "pick a profile"
+    } else {
+        "handshake the focused profile"
+    }
+}
+
+/// The Log out button's tooltip: the shared refusal while the vault is shut
+/// or no profile is picked, then the eligibility's own outcome line.
+fn logout_tooltip(
+    vault_open: bool,
+    focused: &Option<String>,
+    eligibility: Option<LogoutEligibility>,
+) -> &'static str {
+    if !vault_open {
+        "unlock the vault first"
+    } else if focused.is_none() {
+        "pick a profile"
+    } else {
+        match eligibility {
+            Some(LogoutEligibility::RetryingLogin) => {
+                "stop the focused slot's login retries — it stays in the picker"
+            }
+            Some(LogoutEligibility::Queued) => "cancel the focused slot's queued login",
+            Some(LogoutEligibility::LoggingIn) => "cancel the focused slot's login",
+            Some(LogoutEligibility::GuardParked) => {
+                "end the parked session — its held script work is discarded"
+            }
+            Some(LogoutEligibility::LoggedIn) => {
+                "log out the focused slot — it stays in the picker"
+            }
+            Some(LogoutEligibility::NotLoggedIn) | None => "the focused slot is not logged in",
+        }
+    }
+}
+
 /// Log in / Log out above WalkTo, always drawn. Log out follows the shared
 /// [`LogoutEligibility`] projection (also Fleet's and the TUI's), so an unloaded or logged-out
 /// profile cannot be latched accidentally.
@@ -186,13 +227,7 @@ pub(super) fn login_logout_row(ui: &Ui, session: &mut Session) {
                 session.login(name);
             }
         }
-        ui.set_item_tooltip(if !vault_open {
-            "unlock the vault first"
-        } else if focused.is_none() {
-            "pick a profile"
-        } else {
-            "handshake the focused profile"
-        });
+        ui.set_item_tooltip(login_tooltip(vault_open, &focused));
     }
     if cells[1].1 {
         gap_line(ui);
@@ -204,26 +239,7 @@ pub(super) fn login_logout_row(ui: &Ui, session: &mut Session) {
                 session.logout(name);
             }
         }
-        ui.set_item_tooltip(if !vault_open {
-            "unlock the vault first"
-        } else if focused.is_none() {
-            "pick a profile"
-        } else {
-            match eligibility {
-                Some(LogoutEligibility::RetryingLogin) => {
-                    "stop the focused slot's login retries — it stays in the picker"
-                }
-                Some(LogoutEligibility::Queued) => "cancel the focused slot's queued login",
-                Some(LogoutEligibility::LoggingIn) => "cancel the focused slot's login",
-                Some(LogoutEligibility::GuardParked) => {
-                    "end the parked session — its held script work is discarded"
-                }
-                Some(LogoutEligibility::LoggedIn) => {
-                    "log out the focused slot — it stays in the picker"
-                }
-                Some(LogoutEligibility::NotLoggedIn) | None => "the focused slot is not logged in",
-            }
-        });
+        ui.set_item_tooltip(logout_tooltip(vault_open, &focused, eligibility));
     }
 }
 

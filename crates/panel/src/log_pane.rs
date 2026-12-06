@@ -160,21 +160,25 @@ pub fn log_body(ui: &Ui, session: &mut Session, last: bool) {
     ui.child_window("panel-log")
         .size([0.0, height])
         .child_flags(flags)
-        .build(ui, || {
-            let at_bottom = log_follow_bottom(ui.scroll_y(), ui.scroll_max_y());
-            let wheel = ui.io().mouse_wheel();
-            if ui.is_window_hovered() && wheel > 0.0 {
-                pane.view.set_follow(false);
-            } else if at_bottom && wheel < 0.0 {
-                pane.view.set_follow(true);
-            }
-            for entry in pane.view.rows() {
-                log_row(ui, entry, all);
-            }
-            if pane.view.follow() {
-                ui.set_scroll_here_y(1.0);
-            }
-        });
+        .build(ui, || log_child_body(ui, pane, all));
+}
+
+/// One log child's content: wheel-follow handling, every visible row and
+/// the follow-to-bottom snap.
+fn log_child_body(ui: &Ui, pane: &mut LogPane, all: bool) {
+    let at_bottom = log_follow_bottom(ui.scroll_y(), ui.scroll_max_y());
+    let wheel = ui.io().mouse_wheel();
+    if ui.is_window_hovered() && wheel > 0.0 {
+        pane.view.set_follow(false);
+    } else if at_bottom && wheel < 0.0 {
+        pane.view.set_follow(true);
+    }
+    for entry in pane.view.rows() {
+        log_row(ui, entry, all);
+    }
+    if pane.view.follow() {
+        ui.set_scroll_here_y(1.0);
+    }
 }
 
 fn log_row(ui: &Ui, entry: &LogEntry, all: bool) {
@@ -202,6 +206,16 @@ fn log_row(ui: &Ui, entry: &LogEntry, all: bool) {
 
 fn filter_row(ui: &Ui, pane: &mut LogPane) {
     let third = ((ui.content_region_avail()[0] - scale_px(ui, 8.0)) / 3.0).max(scale_px(ui, 40.0));
+    level_combo(ui, pane, third);
+    ui.same_line();
+    source_combo(ui, pane, third);
+    ui.same_line();
+    scope_combo(ui, pane);
+    search_follow_row(ui, pane);
+}
+
+/// The minimum-level combo and its tooltip.
+fn level_combo(ui: &Ui, pane: &mut LogPane, third: f32) {
     ui.set_next_item_width(third);
     let min = pane.view.filter().min_level();
     if let Some(_open) = ui.begin_combo("##log-level", min.label()) {
@@ -216,7 +230,10 @@ fn filter_row(ui: &Ui, pane: &mut LogPane) {
         }
     }
     ui.set_item_tooltip("minimum level");
-    ui.same_line();
+}
+
+/// The source combo ("all sources" plus every source) and its tooltip.
+fn source_combo(ui: &Ui, pane: &mut LogPane, third: f32) {
     ui.set_next_item_width(third);
     let source = pane.view.filter().single_source();
     if let Some(_open) = ui.begin_combo("##log-source", source.map_or("all sources", Source::label))
@@ -239,7 +256,11 @@ fn filter_row(ui: &Ui, pane: &mut LogPane) {
         }
     }
     ui.set_item_tooltip("source");
-    ui.same_line();
+}
+
+/// The scope combo (focused bot, process lines, or every bot) and its
+/// tooltip.
+fn scope_combo(ui: &Ui, pane: &mut LogPane) {
     ui.set_next_item_width(-1.0);
     let scope_label = match pane.scope {
         PaneScope::Bot => "bot",
@@ -262,6 +283,10 @@ fn filter_row(ui: &Ui, pane: &mut LogPane) {
         }
     }
     ui.set_item_tooltip("focused bot, process lines, or every bot");
+}
+
+/// The search field and the follow checkbox on the filter row's tail.
+fn search_follow_row(ui: &Ui, pane: &mut LogPane) {
     ui.set_next_item_width(-scale_px(ui, 70.0));
     if ui
         .input_text("##log-search", &mut pane.search)

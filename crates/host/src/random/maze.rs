@@ -7,7 +7,7 @@
 //! control flow driven one tick at a time by the guardian.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 mod layout;
 use layout::MAZE_LAYOUT;
 
@@ -89,10 +89,10 @@ pub fn edge_key(ax: i32, az: i32, bx: i32, bz: i32) -> (i32, i32, i32, i32) {
 /// `straightEdge`).
 fn straight_edge(wx: i32, wz: i32, angle: i32) -> (i32, i32, i32, i32) {
     match angle {
-        0 => (wx, wz, wx - 1, wz), // WEST
-        1 => (wx, wz, wx, wz + 1), // NORTH
-        2 => (wx, wz, wx + 1, wz), // EAST
-        _ => (wx, wz, wx, wz - 1), // SOUTH
+        0 => (wx, wz, wx - 1, wz),
+        1 => (wx, wz, wx, wz + 1),
+        2 => (wx, wz, wx + 1, wz),
+        _ => (wx, wz, wx, wz - 1),
     }
 }
 
@@ -126,30 +126,41 @@ pub fn build_maze(locs: &[(i32, i32, i32, i32, i32)]) -> MazeGraph {
         let wx = MAZE_ORIGIN.0 + lx;
         let wz = MAZE_ORIGIN.1 + lz;
         if id == WALL_ID {
-            g.minx = Some(g.minx.map_or(wx, |m| m.min(wx)));
-            g.maxx = Some(g.maxx.map_or(wx, |m| m.max(wx)));
-            g.minz = Some(g.minz.map_or(wz, |m| m.min(wz)));
-            g.maxz = Some(g.maxz.map_or(wz, |m| m.max(wz)));
-            if shape == 0 {
-                g.wall_edge.insert(edge_key_t(straight_edge(wx, wz, angle)));
-            } else if shape == 2 {
-                for a in WALL_L_ANGLES[angle as usize] {
-                    g.wall_edge.insert(edge_key_t(straight_edge(wx, wz, a)));
-                }
-            }
+            add_wall(&mut g, wx, wz, shape, angle);
         } else if door_dir(id).is_some() {
-            g.door_id.insert((wx, wz), id);
-            g.door.insert(
-                edge_key_t(straight_edge(wx, wz, angle)),
-                DoorInfo {
-                    tile: (wx, wz),
-                    id,
-                    angle,
-                },
-            );
+            add_door(&mut g, wx, wz, id, angle);
         }
     }
     g
+}
+
+/// Record one wall loc: its straight edge, or both straight edges of a
+/// 2-1 L wall, plus the wall extent.
+fn add_wall(g: &mut MazeGraph, wx: i32, wz: i32, shape: i32, angle: i32) {
+    g.minx = Some(g.minx.map_or(wx, |m| m.min(wx)));
+    g.maxx = Some(g.maxx.map_or(wx, |m| m.max(wx)));
+    g.minz = Some(g.minz.map_or(wz, |m| m.min(wz)));
+    g.maxz = Some(g.maxz.map_or(wz, |m| m.max(wz)));
+    if shape == 0 {
+        g.wall_edge.insert(edge_key_t(straight_edge(wx, wz, angle)));
+    } else if shape == 2 {
+        for a in WALL_L_ANGLES[angle as usize] {
+            g.wall_edge.insert(edge_key_t(straight_edge(wx, wz, a)));
+        }
+    }
+}
+
+/// Record one door loc: its edge and tile.
+fn add_door(g: &mut MazeGraph, wx: i32, wz: i32, id: i32, angle: i32) {
+    g.door_id.insert((wx, wz), id);
+    g.door.insert(
+        edge_key_t(straight_edge(wx, wz, angle)),
+        DoorInfo {
+            tile: (wx, wz),
+            id,
+            angle,
+        },
+    );
 }
 
 /// `edgeKey` applied to a straight edge tuple.
@@ -203,10 +214,63 @@ fn is_shrine_touch_stand(g: &MazeGraph, x: i32, z: i32) -> bool {
 /// the current one (rs2b0t `solveRoute` prev map).
 type MazePrev = HashMap<(i32, i32), Option<((i32, i32), Option<DoorInfo>)>>;
 
-/// `solveRoute`: BFS from the spawn to the first shrine touch stand,
-/// crossing passable door edges, never the shrine footprint. Returns the
-/// door tiles in route order (the last is the chamber door).
-pub fn solve_route(g: &MazeGraph, spawn: (i32, i32)) -> Vec<(i32, i32)> {
+/// The route BFS state: the visited prev map, the frontier queue and the
+/// widened search bounds.
+struct MazeBfs {
+    prev: MazePrev,
+    queue: VecDeque<(i32, i32)>,
+    lo: (i32, i32),
+    hi: (i32, i32),
+}
+
+impl MazeBfs {
+    fn new(g: &MazeGraph, spawn: (i32, i32)) -> Self {
+        let (lo, hi) = route_bounds(g, spawn);
+        let mut prev: MazePrev = HashMap::new();
+        prev.insert(spawn, None);
+        Self {
+            prev,
+            queue: VecDeque::from([spawn]),
+            lo,
+            hi,
+        }
+    }
+
+    /// Expand `cur`'s four neighbours into the frontier.
+    fn expand(&mut self, g: &MazeGraph, cur: (i32, i32)) {
+        for (dx, dz) in CARDINAL {
+            let next = (cur.0 + dx, cur.1 + dz);
+            self.push_next(g, cur, next);
+        }
+    }
+
+    /// Enqueue `next` from `cur` when the tile is reachable and the edge
+    /// between them is open.
+    fn push_next(&mut self, g: &MazeGraph, cur: (i32, i32), next: (i32, i32)) {
+        if !self.can_visit(next) || !edge_open(g, cur, next) {
+            return;
+        }
+        let ek = edge_key(cur.0, cur.1, next.0, next.1);
+        let door = g.door.get(&ek).copied();
+        self.prev.insert(next, Some((cur, door)));
+        self.queue.push_back(next);
+    }
+
+    /// Whether `next` is inside the bounds, outside the solid shrine
+    /// footprint and not yet visited.
+    fn can_visit(&self, next: (i32, i32)) -> bool {
+        next.0 >= self.lo.0
+            && next.0 <= self.hi.0
+            && next.1 >= self.lo.1
+            && next.1 <= self.hi.1
+            && !in_shrine_footprint(next)
+            && !self.prev.contains_key(&next)
+    }
+}
+
+/// The BFS bounds: the wall extent (or the spawn/shrine extent) widened
+/// by two tiles.
+fn route_bounds(g: &MazeGraph, spawn: (i32, i32)) -> ((i32, i32), (i32, i32)) {
     let lo = (
         g.minx.unwrap_or(spawn.0.min(MAZE_SHRINE.0)) - 2,
         g.minz.unwrap_or(spawn.1.min(MAZE_SHRINE.1)) - 2,
@@ -215,72 +279,74 @@ pub fn solve_route(g: &MazeGraph, spawn: (i32, i32)) -> Vec<(i32, i32)> {
         g.maxx.unwrap_or(spawn.0.max(MAZE_SHRINE.0)) + 2,
         g.maxz.unwrap_or(spawn.1.max(MAZE_SHRINE.1)) + 2,
     );
-    let mut prev: MazePrev = HashMap::new();
-    prev.insert(spawn, None);
-    let mut queue: VecDeque<(i32, i32)> = VecDeque::from([spawn]);
-    while let Some(cur) = queue.pop_front() {
+    (lo, hi)
+}
+
+/// Whether the edge between `cur` and `next` may be crossed: an open door
+/// for the approach, or no door and no wall.
+fn edge_open(g: &MazeGraph, cur: (i32, i32), next: (i32, i32)) -> bool {
+    let ek = edge_key(cur.0, cur.1, next.0, next.1);
+    match g.door.get(&ek) {
+        Some(d) => door_passable(d, cur),
+        None => !g.wall_edge.contains(&ek),
+    }
+}
+
+/// Whether the tile is inside the solid 3x3 shrine footprint (never path
+/// through it).
+fn in_shrine_footprint(tile: (i32, i32)) -> bool {
+    tile.0 >= MAZE_SHRINE.0
+        && tile.0 < MAZE_SHRINE.0 + MAZE_SHRINE_SIZE
+        && tile.1 >= MAZE_SHRINE.1
+        && tile.1 < MAZE_SHRINE.1 + MAZE_SHRINE_SIZE
+}
+
+/// `solveRoute`: BFS from the spawn to the first shrine touch stand,
+/// crossing passable door edges, never the shrine footprint. Returns the
+/// door tiles in route order (the last is the chamber door).
+pub fn solve_route(g: &MazeGraph, spawn: (i32, i32)) -> Vec<(i32, i32)> {
+    let mut bfs = MazeBfs::new(g, spawn);
+    while let Some(cur) = bfs.queue.pop_front() {
         if is_shrine_touch_stand(g, cur.0, cur.1) {
-            let mut doors: Vec<(i32, i32)> = Vec::new();
-            let mut node = prev.get(&cur).copied().flatten();
-            while let Some((prev_tile, door)) = node {
-                if let Some(d) = door {
-                    doors.push(d.tile);
-                }
-                node = prev.get(&prev_tile).copied().flatten();
-            }
-            doors.reverse();
-            // Standing on the west door tile is a valid touch stand, but
-            // the door edge into the 3x3 is never *crossed* by the BFS,
-            // so the chamber door is appended here.
-            for (dx, dz) in CARDINAL {
-                let nx = cur.0 + dx;
-                let nz = cur.1 + dz;
-                if nx < MAZE_SHRINE.0
-                    || nx >= MAZE_SHRINE.0 + MAZE_SHRINE_SIZE
-                    || nz < MAZE_SHRINE.1
-                    || nz >= MAZE_SHRINE.1 + MAZE_SHRINE_SIZE
-                {
-                    continue;
-                }
-                if let Some(edge_door) = g.door.get(&edge_key(cur.0, cur.1, nx, nz)) {
-                    if !doors.contains(&edge_door.tile) {
-                        doors.push(edge_door.tile);
-                    }
-                }
-            }
-            return doors;
+            return route_doors(g, &bfs.prev, cur);
         }
-        for (dx, dz) in CARDINAL {
-            let nx = cur.0 + dx;
-            let nz = cur.1 + dz;
-            if nx < lo.0 || nx > hi.0 || nz < lo.1 || nz > hi.1 {
-                continue;
-            }
-            // The shrine footprint is solid: never path through it.
-            if nx >= MAZE_SHRINE.0
-                && nx < MAZE_SHRINE.0 + MAZE_SHRINE_SIZE
-                && nz >= MAZE_SHRINE.1
-                && nz < MAZE_SHRINE.1 + MAZE_SHRINE_SIZE
-            {
-                continue;
-            }
-            if prev.contains_key(&(nx, nz)) {
-                continue;
-            }
-            let ek = edge_key(cur.0, cur.1, nx, nz);
-            let door = g.door.get(&ek);
-            if let Some(d) = door {
-                if !door_passable(d, cur) {
-                    continue;
-                }
-            } else if g.wall_edge.contains(&ek) {
-                continue;
-            }
-            prev.insert((nx, nz), Some((cur, door.copied())));
-            queue.push_back((nx, nz));
-        }
+        bfs.expand(g, cur);
     }
     Vec::new()
+}
+
+/// The door tiles from the spawn to the touch stand `cur`, in route
+/// order, with the chamber door appended.
+fn route_doors(g: &MazeGraph, prev: &MazePrev, cur: (i32, i32)) -> Vec<(i32, i32)> {
+    let mut doors: Vec<(i32, i32)> = Vec::new();
+    let mut node = prev.get(&cur).copied().flatten();
+    while let Some((prev_tile, door)) = node {
+        if let Some(d) = door {
+            doors.push(d.tile);
+        }
+        node = prev.get(&prev_tile).copied().flatten();
+    }
+    doors.reverse();
+    append_chamber_door(g, &mut doors, cur);
+    doors
+}
+
+/// Append the shrine-footprint door edge adjacent to `cur` when the route
+/// does not already hold it: standing on the west door tile is a valid
+/// touch stand, but the door edge into the 3x3 is never *crossed* by the
+/// BFS, so the chamber door is appended here.
+fn append_chamber_door(g: &MazeGraph, doors: &mut Vec<(i32, i32)>, cur: (i32, i32)) {
+    for (dx, dz) in CARDINAL {
+        let next = (cur.0 + dx, cur.1 + dz);
+        if !in_shrine_footprint(next) {
+            continue;
+        }
+        if let Some(edge_door) = g.door.get(&edge_key(cur.0, cur.1, next.0, next.1)) {
+            if !doors.contains(&edge_door.tile) {
+                doors.push(edge_door.tile);
+            }
+        }
+    }
 }
 
 /// `selectRoute`: solve from the observed tile; `None` when the layout
@@ -297,8 +363,8 @@ pub fn select_route(g: &MazeGraph, me: (i32, i32)) -> Option<Vec<(i32, i32)>> {
 /// The static graph, built once from the copied layout (rs2b0t caches
 /// `graph()` the same way).
 pub fn graph() -> &'static MazeGraph {
-    static GRAPH: OnceLock<MazeGraph> = OnceLock::new();
-    GRAPH.get_or_init(|| build_maze(MAZE_LAYOUT))
+    static GRAPH: LazyLock<MazeGraph> = LazyLock::new(|| build_maze(MAZE_LAYOUT));
+    &GRAPH
 }
 
 /// One phase of the maze act machine (rs2b0t `solveMaze` control flow).

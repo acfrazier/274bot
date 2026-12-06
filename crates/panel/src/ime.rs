@@ -10,7 +10,7 @@ pub(super) fn attach_platform(
     window: &Arc<Window>,
 ) -> Result<WinitPlatform, WinitPlatformError> {
     let mut platform = WinitPlatform::new(context)?;
-    // Both the panel and Winit's IME cursor use physical pixels at this scale.
+
     platform.attach_window(Arc::clone(window), HiDpiMode::Locked(1.0), context)?;
     Ok(platform)
 }

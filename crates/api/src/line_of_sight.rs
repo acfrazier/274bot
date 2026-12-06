@@ -69,6 +69,82 @@ fn flagged(flags: &impl Fn(i32, i32) -> Option<i32>, lx: i32, lz: i32, mask: i32
     }
 }
 
+/// One frozen DDA leg: the footprint edges the ray walks between, with
+/// the deltas that set its direction.
+struct Leg {
+    start_x: i32,
+    start_z: i32,
+    end_x: i32,
+    end_z: i32,
+    delta_x: i32,
+    delta_z: i32,
+}
+
+/// Clear the scenery bit once a step lands on the destination edge.
+fn clear_scenery_at_edge(flags: &mut i32, landed_on_edge: bool) {
+    if landed_on_edge {
+        *flags &= !CollisionFlag::VIS_SCENERY;
+    }
+}
+
+/// The x-major leg of the frozen DDA: each step advances x, and z follows
+/// the fixed-point tangent.
+fn march_x_major(flags: &impl Fn(i32, i32) -> Option<i32>, leg: Leg) -> bool {
+    let east = leg.delta_x >= 0;
+    let north = leg.delta_z >= 0;
+    let abs_x = leg.delta_x.unsigned_abs() as i32;
+    let mut x_flags = if east { SIGHT_W } else { SIGHT_E };
+    let mut z_flags = if north { SIGHT_S } else { SIGHT_N };
+    let step_x = if east { 1 } else { -1 };
+    let mut scaled_z = leg.start_z.wrapping_shl(16) + HALF_TILE + if north { 0 } else { -1 };
+    let tangent = leg.delta_z.wrapping_shl(16) / abs_x;
+    let mut x = leg.start_x;
+    while x != leg.end_x {
+        x += step_x;
+        let z = scaled_z >> 16;
+        clear_scenery_at_edge(&mut x_flags, x == leg.end_x && z == leg.end_z);
+        if flagged(flags, x, z, x_flags) {
+            return false;
+        }
+        scaled_z = scaled_z.wrapping_add(tangent);
+        let next_z = scaled_z >> 16;
+        clear_scenery_at_edge(&mut z_flags, x == leg.end_x && next_z == leg.end_z);
+        if next_z != z && flagged(flags, x, next_z, z_flags) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The z-major leg of the frozen DDA: each step advances z, and x follows
+/// the fixed-point tangent.
+fn march_z_major(flags: &impl Fn(i32, i32) -> Option<i32>, leg: Leg) -> bool {
+    let east = leg.delta_x >= 0;
+    let north = leg.delta_z >= 0;
+    let abs_z = leg.delta_z.unsigned_abs() as i32;
+    let mut x_flags = if east { SIGHT_W } else { SIGHT_E };
+    let mut z_flags = if north { SIGHT_S } else { SIGHT_N };
+    let step_z = if north { 1 } else { -1 };
+    let mut scaled_x = leg.start_x.wrapping_shl(16) + HALF_TILE + if east { 0 } else { -1 };
+    let tangent = leg.delta_x.wrapping_shl(16) / abs_z;
+    let mut z = leg.start_z;
+    while z != leg.end_z {
+        z += step_z;
+        let x = scaled_x >> 16;
+        clear_scenery_at_edge(&mut z_flags, x == leg.end_x && z == leg.end_z);
+        if flagged(flags, x, z, z_flags) {
+            return false;
+        }
+        scaled_x = scaled_x.wrapping_add(tangent);
+        let next_x = scaled_x >> 16;
+        clear_scenery_at_edge(&mut x_flags, next_x == leg.end_x && z == leg.end_z);
+        if next_x != x && flagged(flags, next_x, z, x_flags) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Exact frozen DDA. `flags` returning `None` is opaque for stepped tiles.
 pub fn has_line_of_sight_local(
     flags: &impl Fn(i32, i32) -> Option<i32>,
@@ -85,62 +161,19 @@ pub fn has_line_of_sight_local(
     if flagged(flags, start_x, start_z, CollisionFlag::WALK_SCENERY) {
         return false;
     }
-    let delta_x = end_x - start_x;
-    let delta_z = end_z - start_z;
-    let abs_x = delta_x.unsigned_abs() as i32;
-    let abs_z = delta_z.unsigned_abs() as i32;
-    let east = delta_x >= 0;
-    let north = delta_z >= 0;
-    let mut x_flags = if east { SIGHT_W } else { SIGHT_E };
-    let mut z_flags = if north { SIGHT_S } else { SIGHT_N };
-    if abs_x > abs_z {
-        let step_x = if east { 1 } else { -1 };
-        let mut scaled_z = start_z.wrapping_shl(16) + HALF_TILE + if north { 0 } else { -1 };
-        let tangent = delta_z.wrapping_shl(16) / abs_x;
-        let mut x = start_x;
-        while x != end_x {
-            x += step_x;
-            let z = scaled_z >> 16;
-            if x == end_x && z == end_z {
-                x_flags &= !CollisionFlag::VIS_SCENERY;
-            }
-            if flagged(flags, x, z, x_flags) {
-                return false;
-            }
-            scaled_z = scaled_z.wrapping_add(tangent);
-            let next_z = scaled_z >> 16;
-            if x == end_x && next_z == end_z {
-                z_flags &= !CollisionFlag::VIS_SCENERY;
-            }
-            if next_z != z && flagged(flags, x, next_z, z_flags) {
-                return false;
-            }
-        }
-        return true;
+    let leg = Leg {
+        start_x,
+        start_z,
+        end_x,
+        end_z,
+        delta_x: end_x - start_x,
+        delta_z: end_z - start_z,
+    };
+    if leg.delta_x.unsigned_abs() > leg.delta_z.unsigned_abs() {
+        march_x_major(flags, leg)
+    } else {
+        march_z_major(flags, leg)
     }
-    let step_z = if north { 1 } else { -1 };
-    let mut scaled_x = start_x.wrapping_shl(16) + HALF_TILE + if east { 0 } else { -1 };
-    let tangent = delta_x.wrapping_shl(16) / abs_z;
-    let mut z = start_z;
-    while z != end_z {
-        z += step_z;
-        let x = scaled_x >> 16;
-        if x == end_x && z == end_z {
-            z_flags &= !CollisionFlag::VIS_SCENERY;
-        }
-        if flagged(flags, x, z, z_flags) {
-            return false;
-        }
-        scaled_x = scaled_x.wrapping_add(tangent);
-        let next_x = scaled_x >> 16;
-        if next_x == end_x && z == end_z {
-            x_flags &= !CollisionFlag::VIS_SCENERY;
-        }
-        if next_x != x && flagged(flags, next_x, z, x_flags) {
-            return false;
-        }
-    }
-    true
 }
 
 fn size_ok(size: i32) -> bool {
@@ -183,12 +216,12 @@ pub fn line_of_sight_v2(
     if from.level != to.level {
         return Ok(false);
     }
-    let Some(q) = collision.filter(|c| c.available) else {
+    let Some(q) = collision
+        .filter(|c| c.available)
+        .filter(|q| q.level == from.level)
+    else {
         return Err(LineOfSightError::MissingObservation);
     };
-    if q.level != from.level {
-        return Err(LineOfSightError::MissingObservation);
-    }
     let Some((from_lx, from_lz)) = to_local(from, q) else {
         return Ok(false);
     };

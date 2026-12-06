@@ -37,17 +37,22 @@ pub trait NameHitRow {
     fn hit_value(&self) -> &str;
 }
 
+/// `#id` plus the alias when there is one — the dimmed secondary identity.
+fn secondary_label(id: i32, alias: &str) -> String {
+    if alias.is_empty() {
+        format!("#{}", id)
+    } else {
+        format!("#{}  {}", id, alias)
+    }
+}
+
 impl NameHitRow for DebugName {
     fn hit_name(&self) -> &str {
         &self.name
     }
 
     fn hit_secondary(&self) -> String {
-        if self.alias.is_empty() {
-            format!("#{}", self.id)
-        } else {
-            format!("#{}  {}", self.id, self.alias)
-        }
+        secondary_label(self.id, &self.alias)
     }
 
     fn hit_value(&self) -> &str {
@@ -61,11 +66,7 @@ impl NameHitRow for ItemSearchHit {
     }
 
     fn hit_secondary(&self) -> String {
-        if self.alias.is_empty() {
-            format!("#{}", self.id)
-        } else {
-            format!("#{}  {}", self.id, self.alias)
-        }
+        secondary_label(self.id, &self.alias)
     }
 
     fn hit_value(&self) -> &str {
@@ -242,22 +243,9 @@ pub(crate) fn prepare_popup(
     let chrome = [2.0 * (padding[0] + border), 2.0 * (padding[1] + border)];
     let work_width = work_area.extent(0);
     let work_height = work_area.extent(1);
-    let content_width_limit = work_width.map_or(0.0, |width| (width - chrome[0]).max(0.0));
-    rows.ensure(ui, hits);
-    let requested_width = rows.content_width_for(ui, content_width_limit);
-    let content_width = if work_width.is_some() {
-        requested_width.min(content_width_limit)
-    } else {
-        // Without a usable parent width, use the picker minimum, not its max.
-        requested_width.min(crate::theme::scale_px(ui, PICKER_MIN_WIDTH))
-    };
-
-    let fixed_content_height =
-        2.0 * ui.text_line_height() + 2.0 * ui.frame_height() + 5.0 * spacing_y;
-    let requested_list_height = crate::theme::scale_px(ui, PICKER_LIST_HEIGHT);
-    let list_height = work_height.map_or(requested_list_height, |height| {
-        requested_list_height.min((height - chrome[1] - fixed_content_height).max(0.0))
-    });
+    let content_width = popup_content_width(ui, rows, hits, work_width, chrome[0]);
+    let (fixed_content_height, list_height) =
+        popup_list_height(ui, work_height, chrome[1], spacing_y);
 
     let max_window_width = work_width.unwrap_or(content_width + chrome[0]).max(1.0);
     let max_window_height = work_height
@@ -267,6 +255,70 @@ pub(crate) fn prepare_popup(
     let desired_window_height =
         (fixed_content_height + list_height + chrome[1]).min(max_window_height);
 
+    let [position_x, position_y] = popup_position(
+        work_area,
+        anchor,
+        desired_window_width,
+        desired_window_height,
+    );
+    let constrained_height = work_height.map_or(max_window_height, |height| {
+        (work_area.max[1] - position_y).max(0.0).min(height)
+    });
+
+    PopupLayout {
+        content_width,
+        list_height,
+        position: [position_x, position_y],
+        desired_window_width,
+        constrained_height,
+    }
+}
+
+/// The popup's content width: measured rows clamped to the parent work
+/// area, or the picker minimum without a usable parent width.
+fn popup_content_width(
+    ui: &Ui,
+    rows: &mut PickerRows,
+    hits: &[impl NameHitRow],
+    work_width: Option<f32>,
+    chrome_x: f32,
+) -> f32 {
+    let content_width_limit = work_width.map_or(0.0, |width| (width - chrome_x).max(0.0));
+    rows.ensure(ui, hits);
+    let requested_width = rows.content_width_for(ui, content_width_limit);
+    if work_width.is_some() {
+        requested_width.min(content_width_limit)
+    } else {
+        // Without a usable parent width, use the picker minimum, not its max.
+        requested_width.min(crate::theme::scale_px(ui, PICKER_MIN_WIDTH))
+    }
+}
+
+/// The list's fixed content height (two text lines, two frames, five gaps)
+/// and the list height that fits the work area.
+fn popup_list_height(
+    ui: &Ui,
+    work_height: Option<f32>,
+    chrome_y: f32,
+    spacing_y: f32,
+) -> (f32, f32) {
+    let fixed_content_height =
+        2.0 * ui.text_line_height() + 2.0 * ui.frame_height() + 5.0 * spacing_y;
+    let requested_list_height = crate::theme::scale_px(ui, PICKER_LIST_HEIGHT);
+    let list_height = work_height.map_or(requested_list_height, |height| {
+        requested_list_height.min((height - chrome_y - fixed_content_height).max(0.0))
+    });
+    (fixed_content_height, list_height)
+}
+
+/// Popup top-left position: the anchor clamped into the work area, with
+/// the work-area min as the fallback for non-finite inputs.
+fn popup_position(
+    work_area: PopupWorkArea,
+    anchor: [[f32; 2]; 2],
+    desired_window_width: f32,
+    desired_window_height: f32,
+) -> [f32; 2] {
     let fallback_position = [
         if work_area.min[0].is_finite() {
             work_area.min[0]
@@ -294,7 +346,31 @@ pub(crate) fn prepare_popup(
     } else {
         anchor_min_y
     };
-    let position_x = work_width.map_or(anchor_min_x, |_| {
+    let position_x = popup_position_x(
+        work_area,
+        anchor_min_x,
+        desired_window_width,
+        fallback_position[0],
+    );
+    let position_y = popup_position_y(
+        work_area,
+        anchor_min_y,
+        anchor_max_y,
+        desired_window_height,
+        fallback_position[1],
+    );
+    [position_x, position_y]
+}
+
+/// The popup's x position: the anchor clamped so the popup stays right of
+/// the work area's left edge, or `fallback` when it is not finite.
+fn popup_position_x(
+    work_area: PopupWorkArea,
+    anchor_min_x: f32,
+    desired_window_width: f32,
+    fallback: f32,
+) -> f32 {
+    let position_x = work_area.extent(0).map_or(anchor_min_x, |_| {
         let max_x = work_area.max[0] - desired_window_width;
         if max_x >= work_area.min[0] {
             anchor_min_x.clamp(work_area.min[0], max_x)
@@ -302,12 +378,23 @@ pub(crate) fn prepare_popup(
             work_area.min[0]
         }
     });
-    let position_x = if position_x.is_finite() {
+    if position_x.is_finite() {
         position_x
     } else {
-        fallback_position[0]
-    };
-    let position_y = work_height.map_or(anchor_max_y, |_| {
+        fallback
+    }
+}
+
+/// The popup's y position: below the anchor when it fits, else above, else
+/// the work area's top edge; `fallback` when it is not finite.
+fn popup_position_y(
+    work_area: PopupWorkArea,
+    anchor_min_y: f32,
+    anchor_max_y: f32,
+    desired_window_height: f32,
+    fallback: f32,
+) -> f32 {
+    let position_y = work_area.extent(1).map_or(anchor_max_y, |_| {
         let below = anchor_max_y;
         let above = anchor_min_y - desired_window_height;
         if below + desired_window_height <= work_area.max[1] {
@@ -318,21 +405,10 @@ pub(crate) fn prepare_popup(
             work_area.min[1]
         }
     });
-    let position_y = if position_y.is_finite() {
+    if position_y.is_finite() {
         position_y
     } else {
-        fallback_position[1]
-    };
-    let constrained_height = work_height.map_or(max_window_height, |height| {
-        (work_area.max[1] - position_y).max(0.0).min(height)
-    });
-
-    PopupLayout {
-        content_width,
-        list_height,
-        position: [position_x, position_y],
-        desired_window_width,
-        constrained_height,
+        fallback
     }
 }
 
@@ -397,11 +473,25 @@ pub fn popup_width_for(ui: &Ui, parent_avail: f32, max_name_w: f32, max_secondar
         parent_avail,
         max_name_w,
         max_secondary_w,
-        scale_px(ui, PICKER_MIN_WIDTH),
-        scale_px(ui, PICKER_MAX_WIDTH),
-        scale_px(ui, ROW_PAD),
-        scale_px(ui, NAME_GAP),
+        PopupWidthBounds {
+            min_w: scale_px(ui, PICKER_MIN_WIDTH),
+            max_w: scale_px(ui, PICKER_MAX_WIDTH),
+            pad: scale_px(ui, ROW_PAD),
+            gap: scale_px(ui, NAME_GAP),
+        },
     )
+}
+
+/// The scaled bounds and metrics [`popup_width_in`] clamps against.
+pub struct PopupWidthBounds {
+    /// Scaled minimum popup width.
+    pub min_w: f32,
+    /// Scaled maximum popup width.
+    pub max_w: f32,
+    /// Scaled row padding.
+    pub pad: f32,
+    /// Scaled gap between the name and secondary columns.
+    pub gap: f32,
 }
 
 /// Core width calculation with explicit bounds, usable without an ImGui context.
@@ -409,19 +499,16 @@ pub fn popup_width_in(
     parent_avail: f32,
     max_name_w: f32,
     max_secondary_w: f32,
-    min_w: f32,
-    max_w: f32,
-    pad: f32,
-    gap: f32,
+    bounds: PopupWidthBounds,
 ) -> f32 {
-    let fallback = min_w.min(max_w);
+    let fallback = bounds.min_w.min(bounds.max_w);
     let parent = if parent_avail.is_finite() && parent_avail > 0.0 {
         parent_avail
     } else {
         fallback
     };
-    (pad + max_name_w + gap + max_secondary_w)
-        .clamp(min_w, max_w)
+    (bounds.pad + max_name_w + bounds.gap + max_secondary_w)
+        .clamp(bounds.min_w, bounds.max_w)
         .min(parent)
 }
 /// The selectable spans the full row (`content_w`, at least the child's
@@ -444,28 +531,50 @@ pub fn draw_hit_rows(
 
     let mut picked = None;
     for index in ListClipper::new(hits.len()).begin(ui).iter() {
-        let hit = &hits[index];
-        let cached = rows.row(index);
-        let _id = ui.push_id(index);
-        let row_x = ui.cursor_pos_x();
-        if ui
-            .selectable_config(hit.hit_name())
-            .selected(index == highlight)
-            .size([content_w, 0.0])
-            .build()
-        {
+        if draw_hit_row(
+            ui,
+            &hits[index],
+            rows.row(index),
+            index,
+            highlight,
+            content_w,
+        ) {
             picked = Some(index);
         }
-        if ui.is_item_hovered() {
-            ui.tooltip(|| {
-                ui.text(hit.hit_name());
-                ui.same_line();
-                ui.text(&cached.secondary);
-            });
-        }
-        ui.same_line();
-        ui.set_cursor_pos_x((row_x + content_w - cached.secondary_width).max(row_x));
-        ui.text_disabled(&cached.secondary);
     }
+    picked
+}
+
+/// One hit row: the full-width selectable, its hover tooltip and the
+/// right-pinned secondary label. Returns whether the selectable was picked.
+fn draw_hit_row(
+    ui: &Ui,
+    hit: &impl NameHitRow,
+    cached: &FormattedRow,
+    index: usize,
+    highlight: usize,
+    content_w: f32,
+) -> bool {
+    let _id = ui.push_id(index);
+    let row_x = ui.cursor_pos_x();
+    let mut picked = false;
+    if ui
+        .selectable_config(hit.hit_name())
+        .selected(index == highlight)
+        .size([content_w, 0.0])
+        .build()
+    {
+        picked = true;
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip(|| {
+            ui.text(hit.hit_name());
+            ui.same_line();
+            ui.text(&cached.secondary);
+        });
+    }
+    ui.same_line();
+    ui.set_cursor_pos_x((row_x + content_w - cached.secondary_width).max(row_x));
+    ui.text_disabled(&cached.secondary);
     picked
 }

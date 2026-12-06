@@ -1,0 +1,1 @@
+"""Crate-edge DAG and boundary-rule enforcement helpers."""

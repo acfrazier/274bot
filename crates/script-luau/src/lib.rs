@@ -32,9 +32,6 @@ pub use runtime::{LuauStartCard, LuauSurfaceFactory, LuauSurfaceRun};
 #[cfg(feature = "scenario-luau")]
 pub use scenario::{ExtensionRegistry, ExtensionRegistryError, LuauScenarioExtension};
 
-// A run is a `Box<dyn SurfaceRun>`, and `SurfaceRun: Send`, so the VM handle
-// must be `Send`. `mlua` gives `Lua: Send` only with its `send` feature, which
-// the manifest enables. Dropping the feature fails this build, not a later run.
 const _: fn() = || {
     fn assert_send<T: Send>() {}
     assert_send::<mlua::Lua>();

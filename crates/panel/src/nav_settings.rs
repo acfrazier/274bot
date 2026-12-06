@@ -174,18 +174,12 @@ pub fn from_scenario(n: &frontend_core::live::ScenarioNav, saved: &NavSettings) 
 /// input falls back to `fallback`.
 pub fn parse_html_color(raw: &str, fallback: [u8; 3]) -> [u8; 3] {
     let hex = raw.trim().trim_start_matches('#');
-    let nibble = |b: u8| match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    };
     let bytes = hex.as_bytes();
     match bytes.len() {
         3 => {
             let mut out = [0u8; 3];
             for (i, b) in bytes.iter().enumerate() {
-                match nibble(*b) {
+                match hex_nibble(*b) {
                     Some(d) => out[i] = d * 17, // doubled digit: 0xF -> 0xFF
                     None => return fallback,
                 }
@@ -195,7 +189,7 @@ pub fn parse_html_color(raw: &str, fallback: [u8; 3]) -> [u8; 3] {
         6 => {
             let mut out = [0u8; 3];
             for (i, pair) in bytes.chunks(2).enumerate() {
-                match (nibble(pair[0]), nibble(pair[1])) {
+                match (hex_nibble(pair[0]), hex_nibble(pair[1])) {
                     (Some(hi), Some(lo)) => out[i] = hi * 16 + lo,
                     _ => return fallback,
                 }
@@ -203,5 +197,15 @@ pub fn parse_html_color(raw: &str, fallback: [u8; 3]) -> [u8; 3] {
             out
         }
         _ => fallback,
+    }
+}
+
+/// One hex digit to its value; a non-hex byte is `None`.
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
 }

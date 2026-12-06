@@ -199,10 +199,11 @@ const WHIRLPOOL_CONFIGS: [&str; 4] = [
 /// `WHIRLPOOL_IDS` derived from the selected content's NPC records, in config order. `None` when the selected
 /// data has no NPC names or lacks one of the four whirlpool configs, never a partial list.
 pub fn whirlpool_ids(data: &SelectedGameData) -> Option<Vec<i32>> {
-    WHIRLPOOL_CONFIGS
-        .iter()
-        .map(|config| data.npc_by_config(config).map(|row| row.id))
-        .collect()
+    let mut ids = Vec::with_capacity(WHIRLPOOL_CONFIGS.len());
+    for config in WHIRLPOOL_CONFIGS {
+        ids.push(data.npc_by_config(config)?.id);
+    }
+    Some(ids)
 }
 
 /// `FISHING_METHOD_OPTIONS`: the method names in table order (`fishingMethods.ts:84`).

@@ -2,7 +2,7 @@
 //!
 //! A VM is created only by the runtime module during `spawn`. This scan
 //! forbids process-wide mutable state, startup attributes, and threads; the one
-//! constructor is allowed only in `runtime.rs`.
+//! constructor is allowed only inside the runtime module.
 
 use std::path::{Path, PathBuf};
 use syn::visit::Visit;
@@ -190,32 +190,37 @@ fn vm_constructor_is_limited_to_run_module() {
     rust_files(&root, &mut files);
     assert!(files.iter().any(|file| file.ends_with("lib.rs")));
     assert!(files.iter().any(|file| file.ends_with("runtime.rs")));
+    let mut owners = 0;
     for file in files {
         let source = std::fs::read_to_string(&file).expect("the source reads");
         let scan = scan_source(&source);
-        let is_runtime = file.ends_with("runtime.rs");
-        if is_runtime {
-            assert_eq!(
-                scan.vm_constructors.as_slice(),
-                ["Lua::new_with"],
-                "{} must own the single VM constructor",
-                file.display()
-            );
-        } else {
-            assert!(
-                scan.vm_constructors.is_empty(),
-                "{} must not construct a VM: {:?}",
-                file.display(),
-                scan.vm_constructors
-            );
-        }
         assert!(
             scan.violations.is_empty(),
             "{} holds startup state: {:?}",
             file.display(),
             scan.violations
         );
+        if scan.vm_constructors.is_empty() {
+            continue;
+        }
+        owners += 1;
+        assert_eq!(
+            scan.vm_constructors.as_slice(),
+            ["Lua::new_with"],
+            "{} must own the single VM constructor",
+            file.display()
+        );
+        assert!(
+            file.ends_with("runtime.rs")
+                || file
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|name| name == "runtime"),
+            "{} must be inside the runtime module",
+            file.display()
+        );
     }
+    assert_eq!(owners, 1, "exactly one file may construct the VM");
 }
 
 /// A scan that finds nothing passes for any crate, so each rule must fire on a

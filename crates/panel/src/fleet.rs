@@ -204,31 +204,111 @@ fn world_cell(ui: &Ui, row: &FleetRow) -> bool {
     clicked
 }
 
+/// The fleet columns the operator shows this frame, in model order.
+fn visible_columns(session: &Session) -> Vec<FleetColumn> {
+    FleetColumn::ALL
+        .into_iter()
+        .filter(|column| fleet_columns::visible(&session.ui.fleet_columns, *column))
+        .collect()
+}
+
+/// What the table setup decided for this frame: the model, the shown
+/// columns and the flags every row draw reads.
+struct TableFrame<'a> {
+    model: &'a FleetModel,
+    columns: Vec<FleetColumn>,
+    needs_progress: bool,
+    needs_last_line: bool,
+    can_switch: bool,
+    reorder: bool,
+}
+
+/// What a drawn row reported: a mark toggle, a name click (focus), a world
+/// click, or a profile drop landing on the row.
+#[derive(Default)]
+struct RowClicks {
+    mark: Option<(usize, bool)>,
+    name: Option<usize>,
+    world: Option<usize>,
+    dropped: Option<(u64, usize)>,
+}
+
+/// The Mark fixed-width column plus every shown status column's stretch
+/// weight. Every column stretches with the window, so the table is never
+/// wider than the window and has no horizontal scroll; only the Mark column
+/// keeps a fixed width. The weights follow the width each column wants.
+fn setup_columns(ui: &Ui, columns: &[FleetColumn]) {
+    ui.table_setup_column_fixed_width(
+        "Mark",
+        TableColumnFlags::NONE,
+        ui.frame_height() + 2.0 * ui.clone_style().cell_padding()[0],
+    );
+    ui.table_setup_column_stretch_weight(
+        "Profile",
+        TableColumnFlags::NONE,
+        fleet_columns::PROFILE_WEIGHT,
+    );
+    for column in columns {
+        ui.table_setup_column_stretch_weight(
+            column.title(),
+            TableColumnFlags::NONE,
+            column.weight(),
+        );
+    }
+}
+
+/// The header row, drawn by hand: the Mark column's header is the tri-state
+/// box over the shown rows; the others are plain headers. Returns the mark
+/// operation the tri-state box asked for, if any.
+fn header_row(ui: &Ui, session: &Session) -> Option<MarkOp> {
+    let mut header_op = None;
+    ui.table_next_row_with_flags(TableRowFlags::HEADERS, ui.table_get_header_row_height());
+    for column in 0..ui.table_get_column_count() {
+        if !ui.table_set_column_index(column) {
+            continue;
+        }
+        if column == 0 {
+            let state = session.fleet_model.shown_marks();
+            if tri_state_box(ui, "##fleet-mark-all-header", state) {
+                header_op = Some(tri_state_op(state));
+            }
+            ui.set_item_tooltip(tri_state_tooltip(state));
+        } else {
+            ui.table_header(ui.table_get_column_name(column));
+        }
+    }
+    header_op
+}
+
+/// The name of the model row at `index`, if the model still has it.
+fn row_name(session: &Session, index: usize) -> Option<String> {
+    session
+        .fleet_model
+        .rows()
+        .get(index)
+        .map(|row| row.name().to_owned())
+}
+
 /// The table over the model's shown rows. A mark, a name click (focus) or a
 /// world click is submitted after the rows are drawn (the rows are borrowed
 /// from the session's model).
 fn table(ui: &Ui, session: &mut Session) {
-    let columns: Vec<FleetColumn> = FleetColumn::ALL
-        .into_iter()
-        .filter(|column| fleet_columns::visible(&session.ui.fleet_columns, *column))
-        .collect();
-    let needs_progress = columns.iter().any(|column| column.needs_progress());
-    let needs_last_line = columns.contains(&FleetColumn::LastLog);
-    let table_id = format!("##fleet-table-{}", columns.len());
-    let mut mark_click: Option<(usize, bool)> = None;
+    let columns = visible_columns(session);
+    let frame = TableFrame {
+        model: &session.fleet_model,
+        needs_progress: columns.iter().any(|column| column.needs_progress()),
+        needs_last_line: columns.contains(&FleetColumn::LastLog),
+        can_switch: session.can_switch_world(),
+        // Dragging reorders the saved Load order, so only that view offers it.
+        reorder: session.fleet_model.order() == FleetOrder::LoadOrder,
+        columns,
+    };
+    let table_id = format!("##fleet-table-{}", frame.columns.len());
     let mut header_op: Option<MarkOp> = None;
-    let mut dropped: Option<(u64, usize)> = None;
-    let can_switch = session.can_switch_world();
-    let mut world_click: Option<usize> = None;
-    let mut name_click: Option<usize> = None;
-    // Dragging reorders the saved Load order, so only that view offers it.
-    let reorder = session.fleet_model.order() == FleetOrder::LoadOrder;
-    // Every column stretches with the window, so the table is never wider
-    // than the window and has no horizontal scroll; only the Mark column keeps
-    // a fixed width. The weights follow the width each column wants.
+    let mut clicks = RowClicks::default();
     if let Some(_table) = ui.begin_table_with_sizing(
         &table_id,
-        2 + columns.len(),
+        2 + frame.columns.len(),
         TableOptions::new()
             .flags(
                 TableFlags::ROW_BG
@@ -243,177 +323,24 @@ fn table(ui: &Ui, session: &mut Session) {
         ],
         0.0,
     ) {
-        ui.table_setup_column_fixed_width(
-            "Mark",
-            TableColumnFlags::NONE,
-            ui.frame_height() + 2.0 * ui.clone_style().cell_padding()[0],
-        );
-        ui.table_setup_column_stretch_weight(
-            "Profile",
-            TableColumnFlags::NONE,
-            fleet_columns::PROFILE_WEIGHT,
-        );
-        for column in &columns {
-            ui.table_setup_column_stretch_weight(
-                column.title(),
-                TableColumnFlags::NONE,
-                column.weight(),
-            );
-        }
-        // The header row is drawn by hand: the Mark column's header is the
-        // tri-state box over the shown rows; the others are plain headers.
-        ui.table_next_row_with_flags(TableRowFlags::HEADERS, ui.table_get_header_row_height());
-        for column in 0..ui.table_get_column_count() {
-            if !ui.table_set_column_index(column) {
-                continue;
-            }
-            if column == 0 {
-                let state = session.fleet_model.shown_marks();
-                if tri_state_box(ui, "##fleet-mark-all-header", state) {
-                    header_op = Some(tri_state_op(state));
-                }
-                ui.set_item_tooltip(tri_state_tooltip(state));
-            } else {
-                ui.table_header(ui.table_get_column_name(column));
-            }
-        }
-        let model = &session.fleet_model;
+        setup_columns(ui, &frame.columns);
+        header_op = header_row(ui, session);
+        let model = frame.model;
         for (index, row) in model.shown_rows() {
-            let marked_id = model.identities()[index];
-            let mut marked = model.marks().contains(marked_id);
-            ui.table_next_row();
-            ui.table_next_column();
-            if ui.checkbox(format!("##fleet-mark-{}", marked_id.raw()), &mut marked) {
-                mark_click = Some((index, marked));
-            }
-            ui.table_next_column();
-            if reorder {
-                // The name is the drag handle and the whole row the drop
-                // target (a selectable spanning every column; the Mark
-                // checkbox, submitted first, keeps its own clicks). A click
-                // focuses the bot only inside the Profile column.
-                {
-                    let _dim = (!row.loaded()).then(|| {
-                        ui.push_style_color(
-                            StyleColor::Text,
-                            ui.style_color(StyleColor::TextDisabled),
-                        )
-                    });
-                    let clicked = ui
-                        .selectable_config(row.name())
-                        .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
-                        .build();
-                    let on_name = matches!(
-                        ui.table_get_hovered_column(),
-                        TableHoveredColumn::Column(column) if column.get() == 1
-                    );
-                    if clicked && on_name && row.loaded() {
-                        name_click = Some(index);
-                    }
-                    let (rect_min, rect_max) = (ui.item_rect_min(), ui.item_rect_max());
-                    if row.loaded() {
-                        ui.set_item_tooltip("click to focus; drag to reorder");
-                    }
-                    profile_drag_source(ui, marked_id, row.name());
-                    match profile_drop_target(ui) {
-                        Some(ProfileDrop::Dropped(moving)) => dropped = Some((moving, index)),
-                        Some(ProfileDrop::Hover(moving)) => {
-                            // The line marks where the drop would land. It
-                            // draws on the table's background channel: this
-                            // cell's own draw channel is clipped to the
-                            // Profile column, so a plain window-draw-list
-                            // line would stop at that column's edge instead
-                            // of crossing the row.
-                            if let Some(before) =
-                                insertion_before(drop_op(model, moving, index).as_ref())
-                            {
-                                ui.with_table_background_channel(|| {
-                                    profile_insertion_marker(ui, rect_min, rect_max, before);
-                                });
-                            }
-                        }
-                        None => {}
-                    }
-                }
-            } else if row.loaded() {
-                if ui.selectable(row.name()) {
-                    name_click = Some(index);
-                }
-                ui.set_item_tooltip("click to focus");
-            } else {
-                ui.text_disabled(row.name());
-            }
-            if session.scripts.has_restart_badge(row.name()) {
-                ui.same_line();
-                ui.text_colored(WARN, "[restart]");
-                ui.set_item_tooltip("saved settings need a restart to apply");
-            }
-            let progress = if needs_progress && row.loaded() {
-                session.core.script_progress(row.name())
-            } else {
-                None
-            };
-            for column in &columns {
-                ui.table_next_column();
-                match column {
-                    FleetColumn::State => {
-                        if can_switch && row.loaded() && row.world().is_some() {
-                            if world_cell(ui, row) {
-                                world_click = Some(index);
-                            }
-                        } else {
-                            cell(ui, |out| row.write_world_login(out));
-                        }
-                    }
-                    FleetColumn::Card => cell(ui, |out| {
-                        match Scripts::assignment_name(&session.core, row.name()) {
-                            Some(name) => out.push_str(name),
-                            None => out.push_str(NONE),
-                        };
-                    }),
-                    FleetColumn::Run => {
-                        ui.text(frontend_core::views::run_state_label(row.script()));
-                        if ui.is_item_hovered() {
-                            if let Some(error) = session.core.script_last_error(row.name()) {
-                                ui.set_item_tooltip(&error);
-                            }
-                        }
-                    }
-                    FleetColumn::Runtime => cell(ui, |out| {
-                        out.push_str(&progress::runtime_label(progress.as_ref()))
-                    }),
-                    FleetColumn::LastLog => cell(ui, |out| {
-                        if needs_last_line
-                            && !frontend_core::log::global().slot_last_message(row.name(), out)
-                        {
-                            out.push_str(NONE);
-                        }
-                    }),
-                    FleetColumn::Idle => cell(ui, |out| {
-                        out.push_str(&progress::idle_label(progress.as_ref()))
-                    }),
-                    FleetColumn::Levels => {
-                        cell(ui, |out| {
-                            out.push_str(&progress::levels_label(progress.as_ref()))
-                        });
-                        if ui.is_item_hovered() {
-                            if let Some(detail) = progress
-                                .as_ref()
-                                .map(progress::levels_detail)
-                                .filter(|detail| !detail.is_empty())
-                            {
-                                ui.set_item_tooltip(&detail);
-                            }
-                        }
-                    }
-                }
-            }
+            draw_row(ui, session, &frame, index, row, &mut clicks);
         }
     }
+    submit_row_events(session, header_op, clicks);
+}
+
+/// Submit the events the drawn rows reported, in the fixed order: the
+/// tri-state mark operation, a row mark toggle, a profile drop, a world
+/// click and a name click (focus).
+fn submit_row_events(session: &mut Session, header_op: Option<MarkOp>, clicks: RowClicks) {
     if let Some(op) = header_op {
         session.submit(OperatorCommand::MarkFleet(op), Targets::Application);
     }
-    if let Some((index, marked)) = mark_click {
+    if let Some((index, marked)) = clicks.mark {
         let name = session
             .fleet_model
             .rows()
@@ -423,24 +350,265 @@ fn table(ui: &Ui, session: &mut Session) {
             session.submit(OperatorCommand::SetMark(marked), Targets::Profile(&name));
         }
     }
-    if let Some((moving, target)) = dropped {
+    if let Some((moving, target)) = clicks.dropped {
         if let Some(op) = drop_op(&session.fleet_model, moving, target) {
             session.reorder_profiles(op, frontend_core::ReorderSurface::Fleet);
         }
     }
-    let row_name = |session: &Session, index: usize| {
-        session
-            .fleet_model
-            .rows()
-            .get(index)
-            .map(|row| row.name().to_owned())
-    };
-    if let Some(name) = world_click.and_then(|index| row_name(session, index)) {
+    if let Some(name) = clicks.world.and_then(|index| row_name(session, index)) {
         session.open_world_picker(Some(&name));
     }
-    if let Some(name) = name_click.and_then(|index| row_name(session, index)) {
+    if let Some(name) = clicks.name.and_then(|index| row_name(session, index)) {
         session.select(&name);
     }
+}
+
+/// The row's mark checkbox. Returns the new mark state when the operator
+/// toggled it this frame.
+fn mark_cell(ui: &Ui, model: &FleetModel, marked_id: ProfileIdentity) -> Option<bool> {
+    let mut marked = model.marks().contains(marked_id);
+    ui.table_next_row();
+    ui.table_next_column();
+    if ui.checkbox(format!("##fleet-mark-{}", marked_id.raw()), &mut marked) {
+        return Some(marked);
+    }
+    None
+}
+
+/// The row's name cell. In Load order the name is the drag handle and the
+/// whole row the drop target (a selectable spanning every column; the Mark
+/// checkbox, submitted first, keeps its own clicks); a click focuses the bot
+/// only inside the Profile column. Otherwise a loaded row's name is a plain
+/// selectable and an offline row's name is disabled text.
+fn name_cell(
+    ui: &Ui,
+    model: &FleetModel,
+    row: &FleetRow,
+    index: usize,
+    reorder: bool,
+    clicks: &mut RowClicks,
+) {
+    ui.table_next_column();
+    if reorder {
+        reorder_name_cell(ui, model, row, index, clicks);
+    } else if row.loaded() {
+        if ui.selectable(row.name()) {
+            clicks.name = Some(index);
+        }
+        ui.set_item_tooltip("click to focus");
+    } else {
+        ui.text_disabled(row.name());
+    }
+}
+
+/// The Load-order name cell: the name is the drag handle and the whole row
+/// the drop target (a selectable spanning every column; the Mark checkbox,
+/// submitted first, keeps its own clicks). A click focuses the bot only
+/// inside the Profile column.
+fn reorder_name_cell(
+    ui: &Ui,
+    model: &FleetModel,
+    row: &FleetRow,
+    index: usize,
+    clicks: &mut RowClicks,
+) {
+    let marked_id = model.identities()[index];
+    // The name is the drag handle and the whole row the drop
+    // target (a selectable spanning every column; the Mark
+    // checkbox, submitted first, keeps its own clicks). A click
+    // focuses the bot only inside the Profile column.
+    {
+        let _dim = (!row.loaded()).then(|| {
+            ui.push_style_color(StyleColor::Text, ui.style_color(StyleColor::TextDisabled))
+        });
+        let clicked = ui
+            .selectable_config(row.name())
+            .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
+            .build();
+        let on_name = matches!(
+            ui.table_get_hovered_column(),
+            TableHoveredColumn::Column(column) if column.get() == 1
+        );
+        if clicked && on_name && row.loaded() {
+            clicks.name = Some(index);
+        }
+        let (rect_min, rect_max) = (ui.item_rect_min(), ui.item_rect_max());
+        if row.loaded() {
+            ui.set_item_tooltip("click to focus; drag to reorder");
+        }
+        profile_drag_source(ui, marked_id, row.name());
+        match profile_drop_target(ui) {
+            Some(ProfileDrop::Dropped(moving)) => clicks.dropped = Some((moving, index)),
+            Some(ProfileDrop::Hover(moving)) => {
+                drop_marker(ui, model, moving, index, rect_min, rect_max);
+            }
+            None => {}
+        }
+    }
+}
+
+/// The insertion marker of a profile drag hovering its target: the line
+/// draws on the table's background channel, because this cell's own draw
+/// channel is clipped to the Profile column, so a plain window-draw-list
+/// line would stop at that column's edge instead of crossing the row.
+fn drop_marker(
+    ui: &Ui,
+    model: &FleetModel,
+    moving: u64,
+    index: usize,
+    rect_min: [f32; 2],
+    rect_max: [f32; 2],
+) {
+    if let Some(before) = insertion_before(drop_op(model, moving, index).as_ref()) {
+        ui.with_table_background_channel(|| {
+            profile_insertion_marker(ui, rect_min, rect_max, before);
+        });
+    }
+}
+
+/// The `[restart]` badge after a row's name, when its saved settings need
+/// a restart to apply.
+fn restart_badge(ui: &Ui, session: &Session, row: &FleetRow) {
+    if session.scripts.has_restart_badge(row.name()) {
+        ui.same_line();
+        ui.text_colored(WARN, "[restart]");
+        ui.set_item_tooltip("saved settings need a restart to apply");
+    }
+}
+
+/// The run progress and every shown status column of the row.
+fn status_columns(
+    ui: &Ui,
+    session: &Session,
+    frame: &TableFrame<'_>,
+    row: &FleetRow,
+    index: usize,
+    clicks: &mut RowClicks,
+) {
+    let progress = if frame.needs_progress && row.loaded() {
+        session.core.script_progress(row.name())
+    } else {
+        None
+    };
+    for column in &frame.columns {
+        ui.table_next_column();
+        match column {
+            FleetColumn::State => state_column(ui, frame, row, index, clicks),
+            FleetColumn::Card => card_column(ui, session, row),
+            FleetColumn::Run => run_column(ui, session, row),
+            FleetColumn::Runtime => runtime_column(ui, progress.as_ref()),
+            FleetColumn::LastLog => last_log_column(ui, frame, row),
+            FleetColumn::Idle => idle_column(ui, progress.as_ref()),
+            FleetColumn::Levels => levels_column(ui, progress.as_ref()),
+        }
+    }
+}
+
+/// The State column: a loaded bot on a public world opens the world picker
+/// when the session can switch worlds; otherwise it is the plain world /
+/// login cell.
+fn state_column(
+    ui: &Ui,
+    frame: &TableFrame<'_>,
+    row: &FleetRow,
+    index: usize,
+    clicks: &mut RowClicks,
+) {
+    if frame.can_switch && row.loaded() && row.world().is_some() {
+        if world_cell(ui, row) {
+            clicks.world = Some(index);
+        }
+    } else {
+        cell(ui, |out| row.write_world_login(out));
+    }
+}
+
+/// The Card column: the profile's script assignment name.
+fn card_column(ui: &Ui, session: &Session, row: &FleetRow) {
+    cell(ui, |out| {
+        match Scripts::assignment_name(&session.core, row.name()) {
+            Some(name) => out.push_str(name),
+            None => out.push_str(NONE),
+        };
+    });
+}
+
+/// The Run column: the run state label, with the last script error as its
+/// tooltip while hovered.
+fn run_column(ui: &Ui, session: &Session, row: &FleetRow) {
+    ui.text(frontend_core::views::run_state_label(row.script()));
+    if ui.is_item_hovered() {
+        if let Some(error) = session.core.script_last_error(row.name()) {
+            ui.set_item_tooltip(&error);
+        }
+    }
+}
+
+/// The Runtime column: the run's elapsed wall time.
+fn runtime_column(ui: &Ui, progress: Option<&progress::RunProgress>) {
+    cell(ui, |out| out.push_str(&progress::runtime_label(progress)));
+}
+
+/// The LastLog column: the slot's newest log line, or `NONE` when there is
+/// none and the column is shown.
+fn last_log_column(ui: &Ui, frame: &TableFrame<'_>, row: &FleetRow) {
+    cell(ui, |out| {
+        if frame.needs_last_line && !frontend_core::log::global().slot_last_message(row.name(), out)
+        {
+            out.push_str(NONE);
+        }
+    });
+}
+
+/// The Idle column: the run's idle time.
+fn idle_column(ui: &Ui, progress: Option<&progress::RunProgress>) {
+    cell(ui, |out| out.push_str(&progress::idle_label(progress)));
+}
+
+/// The Levels column: the run's level labels, with the non-empty level
+/// detail as its tooltip while hovered.
+fn levels_column(ui: &Ui, progress: Option<&progress::RunProgress>) {
+    cell(ui, |out| out.push_str(&progress::levels_label(progress)));
+    if ui.is_item_hovered() {
+        if let Some(detail) = progress
+            .map(progress::levels_detail)
+            .filter(|detail| !detail.is_empty())
+        {
+            ui.set_item_tooltip(&detail);
+        }
+    }
+}
+
+/// The restart badge after the name, the run progress, and every shown
+/// status column of the row.
+fn row_trailing(
+    ui: &Ui,
+    session: &Session,
+    frame: &TableFrame<'_>,
+    row: &FleetRow,
+    index: usize,
+    clicks: &mut RowClicks,
+) {
+    restart_badge(ui, session, row);
+    status_columns(ui, session, frame, row, index, clicks);
+}
+
+/// Draw one shown row: its mark checkbox, its name cell, the restart badge,
+/// the run progress, and every shown status column.
+fn draw_row(
+    ui: &Ui,
+    session: &Session,
+    frame: &TableFrame<'_>,
+    index: usize,
+    row: &FleetRow,
+    clicks: &mut RowClicks,
+) {
+    let marked_id = frame.model.identities()[index];
+    if let Some(marked) = mark_cell(ui, frame.model, marked_id) {
+        clicks.mark = Some((index, marked));
+    }
+    name_cell(ui, frame.model, row, index, frame.reorder, clicks);
+    row_trailing(ui, session, frame, row, index, clicks);
 }
 
 /// Draw the Fleet window only while it is open.  No projection, sorting or

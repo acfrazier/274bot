@@ -23,18 +23,7 @@ impl TuiSession {
             );
             return;
         };
-        self.scripts.stage_browse_pick(sel.duplicate());
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::PickBrowseCard, Targets::Application)
-        {
-            app.error = Some(error);
-            return;
-        }
-        if let Err(error) = self.submit_with(
-            app,
-            OperatorCommand::SelectScriptCard,
-            Targets::Profile(&name),
-        ) {
+        if let Err(error) = self.stage_script_card(app, sel, &name) {
             app.error = Some(error);
             return;
         }
@@ -59,6 +48,22 @@ impl TuiSession {
         self.apply_script_notice(app);
     }
 
+    fn stage_script_card(
+        &mut self,
+        app: &mut TuiApp,
+        sel: &ScriptChoice,
+        name: &str,
+    ) -> Result<(), String> {
+        self.scripts.stage_browse_pick(sel.duplicate());
+        self.submit_with(app, OperatorCommand::PickBrowseCard, Targets::Application)?;
+        self.submit_with(
+            app,
+            OperatorCommand::SelectScriptCard,
+            Targets::Profile(name),
+        )?;
+        Ok(())
+    }
+
     /// Fold settled catalog/reload validation, Start setup and parameter
     /// writes after the core poll. Called once per pump.
     pub(super) fn poll_scripts(&mut self, app: &mut TuiApp) {
@@ -66,73 +71,85 @@ impl TuiSession {
         self.scripts
             .poll_with_profile(&mut self.core, profile.as_ref());
         #[cfg(feature = "js")]
-        if let Some((root, result)) = self.scripts.take_catalog_import_update() {
-            if result.is_ok() {
-                app.catalog_import_deferred = false;
-                self.rs2b0t_catalog_dir = root.clone();
-                app.rs2b0t_catalog_dir = root;
-                self.rs2b0t_catalog_open = false;
-                app.rs2b0t_catalog_open = false;
-                app.error = None;
-            }
-        }
+        self.poll_catalog_import_update(app);
         #[cfg(feature = "js")]
-        if self.profile_import_preview_pending && !self.scripts.catalog_work_pending() {
-            self.profile_import_preview_pending = false;
-            if let Err(error) = self.submit_with(
-                app,
-                OperatorCommand::PreviewProfileImport,
-                Targets::Application,
-            ) {
-                app.error = Some(error);
-            }
-            self.show_profile_import(app);
-        }
+        self.poll_profile_import_preview(app);
         self.scripts.take_start_failures();
         self.apply_script_notice(app);
         #[cfg(feature = "js")]
         {
             app.reload_confirm = self.scripts.reload_awaiting_confirm();
         }
-        // Follow an Apply-to-all report shown in the popup as its writes
-        // settle (rewritten in place; nothing allocates while unchanged).
-        if let (Some(shown), Some(report)) = (
+        self.sync_settings_sync_report(app);
+        self.sync_restart_badge(app);
+        self.sync_restart_prompt(app);
+    }
+
+    #[cfg(feature = "js")]
+    fn poll_catalog_import_update(&mut self, app: &mut TuiApp) {
+        let Some((root, result)) = self.scripts.take_catalog_import_update() else {
+            return;
+        };
+        if result.is_err() {
+            return;
+        }
+        app.catalog_import_deferred = false;
+        self.rs2b0t_catalog_dir.clone_from(&root);
+        app.rs2b0t_catalog_dir = root;
+        self.rs2b0t_catalog_open = false;
+        app.rs2b0t_catalog_open = false;
+        app.error = None;
+    }
+
+    #[cfg(feature = "js")]
+    fn poll_profile_import_preview(&mut self, app: &mut TuiApp) {
+        if !self.profile_import_preview_pending || self.scripts.catalog_work_pending() {
+            return;
+        }
+        self.profile_import_preview_pending = false;
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::PreviewProfileImport,
+            Targets::Application,
+        ) {
+            app.error = Some(error);
+        }
+        self.show_profile_import(app);
+    }
+
+    fn sync_settings_sync_report(&self, app: &mut TuiApp) {
+        let (Some(shown), Some(report)) = (
             app.params_state.report.as_mut(),
             self.scripts.last_settings_sync(),
-        ) {
-            if shown != report.summary() {
-                shown.clear();
-                shown.push_str(report.summary());
-            }
+        ) else {
+            return;
+        };
+        if shown != report.summary() {
+            shown.clear();
+            shown.push_str(report.summary());
         }
-        app.params_state.restart_badge = app.focused_name().and_then(|profile| {
-            app.params_card()
-                .filter(|selection| self.scripts.restart_required_for(&profile, selection))
-                .map(|_| "Restart required to apply saved settings.".to_string())
-        });
-        let visible = app.modal.as_ref().and_then(|modal| match modal {
-            Modal::Confirm(confirm) => match &confirm.kind {
-                ConfirmKind::RestartSettings {
-                    op, target_count, ..
-                } => Some((*op, *target_count)),
-                _ => None,
-            },
-            _ => None,
-        });
+    }
+
+    fn sync_restart_badge(&self, app: &mut TuiApp) {
+        let name = app.focused_name();
+        app.params_state.restart_badge = name
+            .as_deref()
+            .and_then(|profile| self.restart_badge_for(app, profile));
+    }
+
+    fn restart_badge_for(&self, app: &TuiApp, profile: &str) -> Option<String> {
+        app.params_card()
+            .filter(|selection| self.scripts.restart_required_for(profile, selection))
+            .map(|_| "Restart required to apply saved settings.".to_string())
+    }
+
+    fn sync_restart_prompt(&mut self, app: &mut TuiApp) {
+        let visible = app.modal.as_ref().and_then(restart_settings_of);
         let pending = self
             .scripts
             .pending_restart_prompt()
             .map(|prompt| (prompt.operation(), prompt.profiles().len()));
-        let replace = match (visible, pending) {
-            (Some((current, n)), Some((next, next_n))) if current == next && n == next_n => false,
-            (Some(_), Some(_)) => true,
-            (Some(_), None) => {
-                app.modal = None;
-                false
-            }
-            (None, Some(_)) if app.modal.is_none() => true,
-            _ => false,
-        };
+        let replace = self.restart_prompt_replacement(app, visible.as_ref(), pending.as_ref());
         if replace {
             if let Some(prompt) = self.scripts.pending_restart_prompt() {
                 app.confirm(ConfirmKind::RestartSettings {
@@ -141,6 +158,24 @@ impl TuiSession {
                     summary: prompt.summary(),
                 });
             }
+        }
+    }
+
+    fn restart_prompt_replacement(
+        &mut self,
+        app: &mut TuiApp,
+        visible: Option<&(frontend_core::OperationId, usize)>,
+        pending: Option<&(frontend_core::OperationId, usize)>,
+    ) -> bool {
+        match (visible, pending) {
+            (Some((current, n)), Some((next, next_n))) if current == next && n == next_n => false,
+            (Some(_), Some(_)) => true,
+            (Some(_), None) => {
+                app.modal = None;
+                false
+            }
+            (None, Some(_)) if app.modal.is_none() => true,
+            _ => false,
         }
     }
 
@@ -289,5 +324,17 @@ impl TuiSession {
             let _ = app;
             Some(refusal.copyable_text())
         }
+    }
+}
+
+fn restart_settings_of(modal: &Modal) -> Option<(frontend_core::OperationId, usize)> {
+    match modal {
+        Modal::Confirm(confirm) => match &confirm.kind {
+            ConfirmKind::RestartSettings {
+                op, target_count, ..
+            } => Some((*op, *target_count)),
+            _ => None,
+        },
+        _ => None,
     }
 }

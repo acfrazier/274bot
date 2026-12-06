@@ -126,9 +126,14 @@ impl ObjNames {
     pub fn by_name(&self, name: &str) -> Option<i32> {
         self.items
             .iter()
-            .position(|i| i.as_ref().and_then(|v| v.name.as_deref()) == Some(name))
+            .position(|i| entry_is_name(i, name))
             .map(|id| id as i32)
     }
+}
+
+/// Whether `entry`'s name is exactly `name`.
+fn entry_is_name(entry: &Option<ItemDefView>, name: &str) -> bool {
+    entry.as_ref().and_then(|v| v.name.as_deref()) == Some(name)
 }
 
 /// Loc-id → loc definition view, `locs[id]` for `0 <= id < locs.len()`;

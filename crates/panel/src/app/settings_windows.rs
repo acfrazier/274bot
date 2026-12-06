@@ -28,15 +28,7 @@ pub(super) fn settings_window(ui: &Ui, session: &mut Session) {
             scale_size(ui, [280.0, 80.0]),
             [f32::MAX, scale_px(ui, 720.0)],
         )
-        .build(|| {
-            config_section(ui, session, "Global", |ui, session| {
-                global_config_section(ui, session);
-            });
-            ui.spacing();
-            config_section(ui, session, "render", |ui, session| {
-                slot_render_section(ui, session);
-            });
-        });
+        .build(|| settings_window_body(ui, session));
     session.global_settings_open = open;
     #[cfg(feature = "luau")]
     {
@@ -45,6 +37,13 @@ pub(super) fn settings_window(ui: &Ui, session: &mut Session) {
         }
         luau_prompt_window(ui, session);
     }
+}
+
+/// The settings window body: the Global and render config sections.
+fn settings_window_body(ui: &Ui, session: &mut Session) {
+    config_section(ui, session, "Global", global_config_section);
+    ui.spacing();
+    config_section(ui, session, "render", slot_render_section);
 }
 
 pub(super) fn debug_panel_window(ui: &Ui, session: &mut Session) {
@@ -105,178 +104,150 @@ pub(super) fn slot_clue_section(ui: &Ui, session: &mut Session) {
 /// Random-event toggles, per-event Guardian policies and lamp rewards; saved through the shared
 /// vault path.
 pub(super) fn slot_random_section(ui: &Ui, session: &mut Session) {
-    let mut events = session.profile_editor.draft().settings().random_events();
-    if ui.checkbox("random events", &mut events) {
-        *session
-            .profile_editor
-            .draft_mut()
-            .settings_mut()
-            .random_events_mut() = events;
-        if let Some(name) = session
-            .profile_editor
-            .target()
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned)
-        {
-            let skill = session
-                .profile_editor
-                .draft()
-                .settings()
-                .lamp_skill()
-                .to_string();
-            let lamp_auto = session.profile_editor.draft().settings().lamp_auto();
-            session
-                .core
-                .stage_guardian(frontend_core::GuardianEdit::fields(
-                    events, &skill, lamp_auto,
-                ));
-            if let Some(submitted) =
-                session.submit(OperatorCommand::SetGuardian, Targets::Profile(&name))
-            {
-                session.error = session
-                    .core
-                    .command_failure(submitted.request())
-                    .map(|reason| reason.to_string());
-            }
-        }
-        let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
-            Targets::Application,
-        );
-    }
+    random_events_row(ui, session);
     ui.text_wrapped("Off: show event status only; do not handle or hold events.");
-    let policies_open = ui.collapsing_header("Policies", TreeNodeFlags::NONE);
-    ui.set_item_tooltip(frontend_core::GUARDIAN_FIGHT_HELP);
-    if policies_open {
-        ui.text_wrapped(frontend_core::GUARDIAN_FIGHT_HELP);
-        for (event, label) in frontend_core::GUARDIAN_EVENTS {
-            ui.text_disabled(label);
-            ui.same_line();
-            let mut policy = session
-                .profile_editor
-                .draft()
-                .settings()
-                .random_event_policy(event);
-            if random_event_policy_combo(ui, event, &mut policy) {
-                session
-                    .profile_editor
-                    .draft_mut()
-                    .settings_mut()
-                    .set_random_event_policy(event, policy);
-                if let Some(name) = session
-                    .profile_editor
-                    .target()
-                    .filter(|n| !n.is_empty())
-                    .map(str::to_owned)
-                {
-                    session
-                        .core
-                        .stage_guardian(frontend_core::GuardianEdit::policy(event, policy));
-                    if let Some(submitted) =
-                        session.submit(OperatorCommand::SetGuardian, Targets::Profile(&name))
-                    {
-                        session.error = session
-                            .core
-                            .command_failure(submitted.request())
-                            .map(|reason| reason.to_string());
-                    }
-                }
-                let _ = session.submit(
-                    OperatorCommand::EditProfileDraft(
-                        frontend_core::command::ProfileDraftField::Settings,
-                    ),
-                    Targets::Application,
-                );
-            }
-            // The TUI tells the operator who picks Fight for an event it does
-            // not apply to what the event gets instead; the warning colour
-            // says the same here.
-            let notice = policy == frontend_core::GuardianPolicy::Fight
-                && !frontend_core::guardian_fight_applies(event);
-            let _warn = notice.then(|| ui.push_style_color(StyleColor::Text, WARN));
-            ui.text_wrapped(frontend_core::guardian_event_help(event));
-        }
-    }
-    let mut auto = session.profile_editor.draft().settings().lamp_auto();
-    if ui.checkbox("lamp auto", &mut auto) {
-        *session
-            .profile_editor
-            .draft_mut()
-            .settings_mut()
-            .lamp_auto_mut() = auto;
-        if let Some(name) = session
-            .profile_editor
-            .target()
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned)
-        {
-            let events = session.profile_editor.draft().settings().random_events();
-            let skill = session
-                .profile_editor
-                .draft()
-                .settings()
-                .lamp_skill()
-                .to_string();
-            session
-                .core
-                .stage_guardian(frontend_core::GuardianEdit::fields(events, &skill, auto));
-            if let Some(submitted) =
-                session.submit(OperatorCommand::SetGuardian, Targets::Profile(&name))
-            {
-                session.error = session
-                    .core
-                    .command_failure(submitted.request())
-                    .map(|reason| reason.to_string());
-            }
-        }
-        let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
-            Targets::Application,
-        );
-    }
+    guardian_policies(ui, session);
+    lamp_auto_row(ui, session);
     ui.text_wrapped(
         "this profile; claim a lamp reward without a confirmation click (guardian rubs when lamp auto is on).",
     );
+    lamp_skill_row(ui, session);
+}
+
+/// Stage the guardian edit for the draft's current values, submit it to the
+/// profile target when one is set, then save the settings draft. The random,
+/// policy, lamp-auto and lamp-skill edits share this exact order.
+fn stage_guardian_and_save(session: &mut Session, edit: frontend_core::GuardianEdit) {
+    if let Some(name) = session
+        .profile_editor
+        .target()
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+    {
+        session.core.stage_guardian(edit);
+        if let Some(submitted) =
+            session.submit(OperatorCommand::SetGuardian, Targets::Profile(&name))
+        {
+            session.error = session
+                .core
+                .command_failure(submitted.request())
+                .map(|reason| reason.to_string());
+        }
+    }
+    let _ = session.submit(
+        OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+        Targets::Application,
+    );
+}
+
+/// The random-events toggle: writing the draft also stages the guardian
+/// fields and saves the settings draft.
+fn random_events_row(ui: &Ui, session: &mut Session) {
+    let mut events = session.profile_editor.draft().settings().random_events();
+    if !ui.checkbox("random events", &mut events) {
+        return;
+    }
+    *session
+        .profile_editor
+        .draft_mut()
+        .settings_mut()
+        .random_events_mut() = events;
+    let skill = session
+        .profile_editor
+        .draft()
+        .settings()
+        .lamp_skill()
+        .to_string();
+    let lamp_auto = session.profile_editor.draft().settings().lamp_auto();
+    stage_guardian_and_save(
+        session,
+        frontend_core::GuardianEdit::fields(events, &skill, lamp_auto),
+    );
+}
+
+/// The Policies header and the per-event Guardian policy combos.
+fn guardian_policies(ui: &Ui, session: &mut Session) {
+    let policies_open = ui.collapsing_header("Policies", TreeNodeFlags::NONE);
+    ui.set_item_tooltip(frontend_core::GUARDIAN_FIGHT_HELP);
+    if !policies_open {
+        return;
+    }
+    ui.text_wrapped(frontend_core::GUARDIAN_FIGHT_HELP);
+    for (event, label) in frontend_core::GUARDIAN_EVENTS {
+        ui.text_disabled(label);
+        ui.same_line();
+        let mut policy = session
+            .profile_editor
+            .draft()
+            .settings()
+            .random_event_policy(event);
+        if random_event_policy_combo(ui, event, &mut policy) {
+            session
+                .profile_editor
+                .draft_mut()
+                .settings_mut()
+                .set_random_event_policy(event, policy);
+            stage_guardian_and_save(session, frontend_core::GuardianEdit::policy(event, policy));
+        }
+        // The TUI tells the operator who picks Fight for an event it does
+        // not apply to what the event gets instead; the warning colour
+        // says the same here.
+        let notice = policy == frontend_core::GuardianPolicy::Fight
+            && !frontend_core::guardian_fight_applies(event);
+        let _warn = notice.then(|| ui.push_style_color(StyleColor::Text, WARN));
+        ui.text_wrapped(frontend_core::guardian_event_help(event));
+    }
+}
+
+/// The lamp-auto toggle: writing the draft also stages the guardian fields
+/// and saves the settings draft.
+fn lamp_auto_row(ui: &Ui, session: &mut Session) {
+    let mut auto = session.profile_editor.draft().settings().lamp_auto();
+    if !ui.checkbox("lamp auto", &mut auto) {
+        return;
+    }
+    *session
+        .profile_editor
+        .draft_mut()
+        .settings_mut()
+        .lamp_auto_mut() = auto;
+    let events = session.profile_editor.draft().settings().random_events();
+    let skill = session
+        .profile_editor
+        .draft()
+        .settings()
+        .lamp_skill()
+        .to_string();
+    stage_guardian_and_save(
+        session,
+        frontend_core::GuardianEdit::fields(events, &skill, auto),
+    );
+}
+
+/// The lamp-skill combo: picking a skill writes the draft, stages the
+/// guardian fields and saves the settings draft.
+fn lamp_skill_row(ui: &Ui, session: &mut Session) {
     let mut skill = session
         .profile_editor
         .draft()
         .settings()
         .lamp_skill()
         .to_string();
-    if lamp_skill_combo(ui, &mut skill) {
-        session
-            .profile_editor
-            .draft_mut()
-            .settings_mut()
-            .lamp_skill_mut()
-            .clone_from(&skill);
-        if let Some(name) = session
-            .profile_editor
-            .target()
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned)
-        {
-            let events = session.profile_editor.draft().settings().random_events();
-            let lamp_auto = session.profile_editor.draft().settings().lamp_auto();
-            session
-                .core
-                .stage_guardian(frontend_core::GuardianEdit::fields(
-                    events, &skill, lamp_auto,
-                ));
-            if let Some(submitted) =
-                session.submit(OperatorCommand::SetGuardian, Targets::Profile(&name))
-            {
-                session.error = session
-                    .core
-                    .command_failure(submitted.request())
-                    .map(|reason| reason.to_string());
-            }
-        }
-        let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
-            Targets::Application,
-        );
+    if !lamp_skill_combo(ui, &mut skill) {
+        return;
     }
+    session
+        .profile_editor
+        .draft_mut()
+        .settings_mut()
+        .lamp_skill_mut()
+        .clone_from(&skill);
+    let events = session.profile_editor.draft().settings().random_events();
+    let lamp_auto = session.profile_editor.draft().settings().lamp_auto();
+    stage_guardian_and_save(
+        session,
+        frontend_core::GuardianEdit::fields(events, &skill, lamp_auto),
+    );
 }
 
 /// Survival and supplies: the Cure poison row. Shares the random-event vault save path; a

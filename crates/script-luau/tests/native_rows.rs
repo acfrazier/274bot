@@ -70,9 +70,29 @@ impl Sources {
             shop_shim: read("crates/script-js/src/shim/shop.js"),
             live_map: read("tools/live-map/map.toml"),
             luau_bindings: read("crates/script-luau/src/bindings/mod.rs"),
-            luau_convert: read("crates/script-luau/src/bindings/convert.rs"),
+            luau_convert: read_convert_dir(&root),
         }
     }
+}
+
+fn read_convert_dir(root: &Path) -> String {
+    let dir = root.join("crates/script-luau/src/bindings/convert");
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .filter(|path| path.file_stem().is_some_and(|stem| stem != "mod"))
+        .collect();
+    paths.sort();
+    let mut source = String::new();
+    for path in paths {
+        source.push_str(
+            &std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+        );
+        source.push('\n');
+    }
+    source
 }
 
 fn seat_rows(source: &str) -> Result<BTreeSet<String>, String> {

@@ -153,20 +153,16 @@ impl ServersState {
                 self.open = false;
                 ServersIntent::None
             }
-            KeyCode::Up => {
-                self.row = self.row.saturating_sub(1);
-                ServersIntent::None
-            }
-            KeyCode::Down | KeyCode::Tab => {
-                self.row = (self.row + 1).min(12);
-                ServersIntent::None
-            }
-            KeyCode::BackTab => {
+            KeyCode::Up | KeyCode::BackTab => {
                 self.row = self.row.saturating_sub(1);
                 ServersIntent::None
             }
             KeyCode::Char('k') if !is_text_row => {
                 self.row = self.row.saturating_sub(1);
+                ServersIntent::None
+            }
+            KeyCode::Down | KeyCode::Tab => {
+                self.row = (self.row + 1).min(12);
                 ServersIntent::None
             }
             KeyCode::Char('j') if !is_text_row => {
@@ -178,84 +174,97 @@ impl ServersState {
                 ServersIntent::CyclePreset
             }
             KeyCode::Enter | KeyCode::Char(' ') if !is_text_row || key.code == KeyCode::Enter => {
-                match self.row {
-                    0 if server_count > 0 => {
-                        self.selected_index = (self.selected_index + 1) % server_count;
-                        ServersIntent::SelectNext
-                    }
-                    3 => {
-                        self.revision = match self.revision {
-                            274 => 289,
-                            289 => 377,
-                            _ => 274,
-                        };
-                        ServersIntent::None
-                    }
-                    4 => {
-                        self.transport = match self.transport {
-                            LaunchTransport::Tcp => {
-                                self.allow_plaintext_offhost = false;
-                                LaunchTransport::Wss
-                            }
-                            LaunchTransport::Wss => LaunchTransport::Tcp,
-                        };
-                        ServersIntent::None
-                    }
-                    7 => {
-                        self.members = match self.members {
-                            None => Some(true),
-                            Some(true) => Some(false),
-                            Some(false) => None,
-                        };
-                        ServersIntent::None
-                    }
-                    8 => {
-                        if self.transport == LaunchTransport::Tcp {
-                            self.allow_plaintext_offhost = !self.allow_plaintext_offhost;
-                        }
-                        ServersIntent::None
-                    }
-                    1 | 2 | 5 | 6 => {
-                        self.row = (self.row + 1).min(12);
-                        ServersIntent::None
-                    }
-                    9 => ServersIntent::SaveEdit,
-                    10 => ServersIntent::AddCustom,
-                    11 => ServersIntent::Remove,
-                    12 if preset_count > 0 => ServersIntent::AddPreset,
-                    _ => ServersIntent::None,
-                }
+                self.enter_row(self.row, server_count, preset_count)
             }
             KeyCode::Char(c) if is_text_row => {
-                match self.row {
-                    1 => self.name_scratch.push(c),
-                    2 => self.vault_scratch.push(c),
-                    5 => self.worlds_scratch.push(c),
-                    6 => self.login_key_scratch.push(c),
-                    _ => {}
-                }
+                self.text_scratch(self.row).push(c);
                 ServersIntent::None
             }
             KeyCode::Backspace if is_text_row => {
-                match self.row {
-                    1 => {
-                        self.name_scratch.pop();
-                    }
-                    2 => {
-                        self.vault_scratch.pop();
-                    }
-                    5 => {
-                        self.worlds_scratch.pop();
-                    }
-                    6 => {
-                        self.login_key_scratch.pop();
-                    }
-                    _ => {}
-                }
+                self.text_scratch(self.row).pop();
                 ServersIntent::None
             }
             _ => ServersIntent::None,
         }
+    }
+
+    /// The scratch text of row `row` (1, 2, 5 or 6).
+    fn text_scratch(&mut self, row: usize) -> &mut String {
+        match row {
+            1 => &mut self.name_scratch,
+            2 => &mut self.vault_scratch,
+            5 => &mut self.worlds_scratch,
+            _ => &mut self.login_key_scratch,
+        }
+    }
+
+    /// What `Enter` on row `row` does: cycle the server, flip a setting
+    /// or run the row's action.
+    fn enter_row(&mut self, row: usize, server_count: usize, preset_count: usize) -> ServersIntent {
+        match row {
+            0 if server_count > 0 => {
+                self.selected_index = (self.selected_index + 1) % server_count;
+                ServersIntent::SelectNext
+            }
+            3 => cycle_revision(self),
+            4 => cycle_transport(self),
+            7 => cycle_members(self),
+            8 => {
+                if self.transport == LaunchTransport::Tcp {
+                    self.allow_plaintext_offhost = !self.allow_plaintext_offhost;
+                }
+                ServersIntent::None
+            }
+            1 | 2 | 5 | 6 => {
+                self.row = (self.row + 1).min(12);
+                ServersIntent::None
+            }
+            _ => enter_actions(row, preset_count),
+        }
+    }
+}
+
+/// The revision row's cycle: 274 → 289 → 377 → 274.
+fn cycle_revision(state: &mut ServersState) -> ServersIntent {
+    state.revision = match state.revision {
+        274 => 289,
+        289 => 377,
+        _ => 274,
+    };
+    ServersIntent::None
+}
+
+/// The transport row's cycle: tcp ↔ wss, dropping the plaintext grant
+/// when moving to wss.
+fn cycle_transport(state: &mut ServersState) -> ServersIntent {
+    state.transport = match state.transport {
+        LaunchTransport::Tcp => {
+            state.allow_plaintext_offhost = false;
+            LaunchTransport::Wss
+        }
+        LaunchTransport::Wss => LaunchTransport::Tcp,
+    };
+    ServersIntent::None
+}
+
+/// The members row's cycle: auto → true → false → auto.
+fn cycle_members(state: &mut ServersState) -> ServersIntent {
+    state.members = match state.members {
+        None => Some(true),
+        Some(true) => Some(false),
+        Some(false) => None,
+    };
+    ServersIntent::None
+}
+
+/// The action rows' intents: save, add, remove and the preset add.
+fn enter_actions(row: usize, preset_count: usize) -> ServersIntent {
+    match row {
+        9 => ServersIntent::SaveEdit,
+        10 => ServersIntent::AddCustom,
+        11 => ServersIntent::Remove,
+        12 if preset_count > 0 => ServersIntent::AddPreset,
+        _ => ServersIntent::None,
     }
 }
 
@@ -273,78 +282,14 @@ impl Widget for ServersPane<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let popup = centered(area, 76, 22);
         Clear.render(popup, buf);
-        let mark = |row| if self.state.row == row { "> " } else { "  " };
-        let header = match self.roster {
-            Some(roster) => format!(
-                "Saved roster v{} ({} servers) — edits apply on next selection",
-                roster.version().get(),
-                roster.servers().servers.len()
-            ),
-            None => "Server profiles are still loading...".into(),
-        };
-        let selected_label = if self.state.target_name.is_empty() {
-            "<none>".into()
-        } else {
-            self.state.target_name.clone()
-        };
-        let transport = match self.state.transport {
-            LaunchTransport::Tcp => "tcp",
-            LaunchTransport::Wss => "wss",
-        };
-        let members = match self.state.members {
-            None => "auto",
-            Some(true) => "true",
-            Some(false) => "false",
-        };
-        let preset_label = self
-            .available_presets
-            .get(self.state.preset_index)
-            .or_else(|| self.available_presets.first())
-            .map_or_else(
-                || "none available".to_string(),
-                |preset| format!("{} (Left/Right to cycle)", preset.name),
-            );
-        let mut lines = vec![
-            Line::from(header),
-            Line::from(format!("{}server:    {}", mark(0), selected_label)),
-            Line::from(format!("{}name:      {}", mark(1), self.state.name_scratch)),
-            Line::from(format!(
-                "{}vault:     {}",
-                mark(2),
-                self.state.vault_scratch
-            )),
-            Line::from(format!("{}revision:  {}", mark(3), self.state.revision)),
-            Line::from(format!("{}transport: {}", mark(4), transport)),
-            Line::from(format!(
-                "{}worlds:    {}",
-                mark(5),
-                self.state.worlds_scratch
-            )),
-            Line::from(format!(
-                "{}login key: {}",
-                mark(6),
-                self.state.login_key_scratch
-            )),
-            Line::from(format!("{}members:   {}", mark(7), members)),
-            Line::from(format!(
-                "{}plaintext: {}",
-                mark(8),
-                self.state.allow_plaintext_offhost
-            )),
-            Line::from(format!("{}[save edit]", mark(9))),
-            Line::from(format!("{}[add custom]", mark(10))),
-            Line::from(format!("{}[remove selected]", mark(11))),
-            Line::from(format!("{}[add preset: {}]", mark(12), preset_label)),
-        ];
-        if self.pending {
-            lines.push(Line::from("Saving server roster..."));
-        }
-        if let Some(status) = self.status {
-            lines.push(Line::from(status.to_string()));
-        }
-        if let Some(error) = self.state.local_error.as_deref().or(self.error) {
-            lines.push(Line::from(format!("Error: {error}")));
-        }
+        let lines = pane_lines(
+            self.roster,
+            self.available_presets,
+            self.state,
+            self.pending,
+            self.status,
+            self.error,
+        );
         Paragraph::new(lines)
             .block(
                 Block::default()
@@ -353,6 +298,93 @@ impl Widget for ServersPane<'_> {
             )
             .wrap(Wrap { trim: false })
             .render(popup, buf);
+    }
+}
+
+/// The popup's lines: the roster header, the form rows and the pending,
+/// status and error notices.
+fn pane_lines(
+    roster: Option<&ServerRoster>,
+    presets: &[LaunchProfile],
+    state: &ServersState,
+    pending: bool,
+    status: Option<&str>,
+    error: Option<&str>,
+) -> Vec<Line<'static>> {
+    let mark = |row| if state.row == row { "> " } else { "  " };
+    let header = roster_header(roster);
+    let selected_label = if state.target_name.is_empty() {
+        "<none>".into()
+    } else {
+        state.target_name.clone()
+    };
+    let transport = transport_label(state.transport);
+    let members = members_label(state.members);
+    let preset_label = presets
+        .get(state.preset_index)
+        .or_else(|| presets.first())
+        .map_or_else(
+            || "none available".to_string(),
+            |preset| format!("{} (Left/Right to cycle)", preset.name),
+        );
+    let mut lines = vec![
+        Line::from(header),
+        Line::from(format!("{}server:    {}", mark(0), selected_label)),
+        Line::from(format!("{}name:      {}", mark(1), state.name_scratch)),
+        Line::from(format!("{}vault:     {}", mark(2), state.vault_scratch)),
+        Line::from(format!("{}revision:  {}", mark(3), state.revision)),
+        Line::from(format!("{}transport: {}", mark(4), transport)),
+        Line::from(format!("{}worlds:    {}", mark(5), state.worlds_scratch)),
+        Line::from(format!("{}login key: {}", mark(6), state.login_key_scratch)),
+        Line::from(format!("{}members:   {}", mark(7), members)),
+        Line::from(format!(
+            "{}plaintext: {}",
+            mark(8),
+            state.allow_plaintext_offhost
+        )),
+        Line::from(format!("{}[save edit]", mark(9))),
+        Line::from(format!("{}[add custom]", mark(10))),
+        Line::from(format!("{}[remove selected]", mark(11))),
+        Line::from(format!("{}[add preset: {}]", mark(12), preset_label)),
+    ];
+    if pending {
+        lines.push(Line::from("Saving server roster..."));
+    }
+    if let Some(status) = status {
+        lines.push(Line::from(status.to_string()));
+    }
+    if let Some(error) = state.local_error.as_deref().or(error) {
+        lines.push(Line::from(format!("Error: {error}")));
+    }
+    lines
+}
+
+/// The roster header row, or the loading notice while it is absent.
+fn roster_header(roster: Option<&ServerRoster>) -> String {
+    match roster {
+        Some(roster) => format!(
+            "Saved roster v{} ({} servers) — edits apply on next selection",
+            roster.version().get(),
+            roster.servers().servers.len()
+        ),
+        None => "Server profiles are still loading...".into(),
+    }
+}
+
+/// The transport's label.
+fn transport_label(transport: LaunchTransport) -> &'static str {
+    match transport {
+        LaunchTransport::Tcp => "tcp",
+        LaunchTransport::Wss => "wss",
+    }
+}
+
+/// The members setting's label.
+fn members_label(members: Option<bool>) -> &'static str {
+    match members {
+        None => "auto",
+        Some(true) => "true",
+        Some(false) => "false",
     }
 }
 

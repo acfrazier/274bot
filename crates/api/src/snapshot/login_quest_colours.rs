@@ -57,21 +57,21 @@ impl LoginQuestColours {
         if !self.armed {
             return;
         }
-
         if rows.len() > MAX_QUEST_ROWS {
             self.invalidate();
             return;
         }
-
         if self.initialized && (root != self.root || rows.len() != self.count as usize) {
             self.invalidate();
             return;
         }
-
         if !stable {
             return;
         }
+        self.observe_stable(root, rows);
+    }
 
+    fn observe_stable(&mut self, root: i32, rows: &[QuestStatusView]) {
         if !self.initialized {
             self.root = root;
             self.count = rows.len() as u16;
@@ -83,7 +83,6 @@ impl LoginQuestColours {
             }
             return;
         }
-
         for (index, row) in rows.iter().enumerate() {
             if row.status() != QuestListStatus::Complete {
                 self.clear_eligible(index);

@@ -30,18 +30,22 @@ use crate::transport::{EdgeFacts, TransportEdge, TransportGraph, TransportKind};
 mod banks;
 mod coord;
 mod decode;
-mod edges;
+mod edge_attributes;
+mod edge_rows;
+mod edge_terms;
 mod mapsquare;
 mod multiway;
 mod reach;
+mod requirements;
 mod sidecars;
 mod state;
 mod table;
+mod term_kinds;
 mod zones;
 use banks::read_bank_stands;
 pub use banks::{BankAccess, BankStand};
 pub use coord::{pack_tile_key, unpack_tile_key, KEY_COORD_MAX, KEY_LEVELS};
-pub use edges::{EdgeAttribute, TermKind, MAX_EDGE_ATTRIBUTE_WORDS};
+pub use edge_attributes::{EdgeAttribute, MAX_EDGE_ATTRIBUTE_WORDS};
 pub use mapsquare::walkable_dots;
 pub use multiway::{
     decode_multiway_section, encode_multiway_keys, keys_from_tiles, validate_multiway_keys,
@@ -59,6 +63,7 @@ pub use table::{
     KnownSection, PackTable, SectionEntry, SectionId, TableFault, ENTRY_BYTES, HEADER_BYTES,
     KNOWN_SECTIONS, MAX_SECTIONS, OPTIONAL_SECTIONS, REQUIRED, REQUIRED_SECTIONS,
 };
+pub use term_kinds::TermKind;
 pub use zones::MAX_PACKED_INDEX;
 
 /// Grid (274N) format version: boolean walk bytes + doors.
@@ -135,11 +140,11 @@ impl fmt::Display for PackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PackError::Io(e) => write!(f, "io error: {e}"),
-            PackError::BadMagic => write!(f, "bad pack magic (expected b\"274N\" or b\"274V\")"),
+            PackError::BadMagic => f.write_str("bad pack magic (expected b\"274N\" or b\"274V\")"),
             PackError::BadVersion(v) => {
                 write!(f, "unsupported pack version {v}; rebake it with nav-pack")
             }
-            PackError::Truncated => write!(f, "pack file truncated"),
+            PackError::Truncated => f.write_str("pack file truncated"),
             PackError::BadLength(m) => write!(f, "inconsistent pack: {m}"),
             PackError::TableInvalid { reason } => {
                 write!(f, "invalid pack table ({reason:?}); rebake it with nav-pack")
@@ -148,29 +153,57 @@ impl fmt::Display for PackError {
                 write!(f, "missing pack section {id}; rebake it with nav-pack")
             }
             PackError::SectionVersion { id, found, expected } => write!(
-                f, "unsupported {id} section version {found} (expected {expected}); rebake it with nav-pack"
+                f,
+                "unsupported {id} section version {found} (expected {expected}); rebake it with nav-pack"
             ),
-            PackError::UnknownRequiredSection { id } => {
-                write!(f, "unknown required section {id}; rebake it with nav-pack")
-            }
             PackError::SectionLength { id } => {
                 write!(f, "incorrect {id} section length; rebake it with nav-pack")
             }
-            PackError::UnknownTermKind { name } => {
-                write!(f, "unknown term kind or shape {name:?}; rebake it with nav-pack")
-            }
-            PackError::StringIndex { kind, index } => write!(
-                f, "string index {index} for term {kind:?} is out of range; rebake it with nav-pack"
-            ),
-            PackError::UnknownEdgeAttribute { name } => {
-                write!(f, "unknown edge attribute or shape {name:?}; rebake it with nav-pack")
-            }
-            PackError::UnknownStateKind { name } => {
-                write!(f, "unknown state kind {name:?}; rebake it with nav-pack")
-            }
-            PackError::SequenceInvalid { fault } => {
-                write!(f, "invalid state sequence ({fault}); rebake it with nav-pack")
-            }
+            error => write_rebake_fault(error, f),
+        }
+    }
+}
+
+fn write_rebake_fault(error: &PackError, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match error {
+        PackError::Io(_)
+        | PackError::BadMagic
+        | PackError::BadVersion(_)
+        | PackError::Truncated
+        | PackError::BadLength(_)
+        | PackError::TableInvalid { .. }
+        | PackError::MissingSection { .. }
+        | PackError::SectionVersion { .. }
+        | PackError::SectionLength { .. } => {
+            unreachable!("Display::fmt handles every container variant")
+        }
+        PackError::UnknownRequiredSection { id } => {
+            write!(f, "unknown required section {id}; rebake it with nav-pack")
+        }
+        PackError::UnknownTermKind { name } => {
+            write!(
+                f,
+                "unknown term kind or shape {name:?}; rebake it with nav-pack"
+            )
+        }
+        PackError::StringIndex { kind, index } => write!(
+            f,
+            "string index {index} for term {kind:?} is out of range; rebake it with nav-pack"
+        ),
+        PackError::UnknownEdgeAttribute { name } => {
+            write!(
+                f,
+                "unknown edge attribute or shape {name:?}; rebake it with nav-pack"
+            )
+        }
+        PackError::UnknownStateKind { name } => {
+            write!(f, "unknown state kind {name:?}; rebake it with nav-pack")
+        }
+        PackError::SequenceInvalid { fault } => {
+            write!(
+                f,
+                "invalid state sequence ({fault}); rebake it with nav-pack"
+            )
         }
     }
 }
@@ -332,45 +365,52 @@ fn decode_grid_body<R: PackRead>(mut r: R) -> Result<StepGrid, PackError> {
     };
     let width = read_u32(&mut r)? as usize;
     let height = read_u32(&mut r)? as usize;
-    if width == 0 || height == 0 || width > MAX_GRID || height > MAX_GRID {
-        return Err(PackError::BadLength(format!(
-            "grid {width}x{height} exceeds the {MAX_GRID} tile cap"
-        )));
-    }
-    let cells = width
-        .checked_mul(height)
-        .ok_or_else(|| PackError::BadLength("grid size overflows".into()))?;
+    let cells = checked_grid_cells(width, height)?;
     if cells > r.remaining() {
         return Err(PackError::Truncated);
     }
     let mut walk = vec![0u8; cells];
     r.read_bytes_exact(&mut walk)?;
-    let n_doors = read_u32(&mut r)? as usize;
+    let doors = read_grid_doors(&mut r)?;
+    Ok(StepGrid::from_parts(origin, width, height, walk, doors))
+}
+
+/// Grid dimensions must be nonzero, within [`MAX_GRID`], and their product
+/// must not overflow.
+fn checked_grid_cells(width: usize, height: usize) -> Result<usize, PackError> {
+    if width == 0 || height == 0 || width > MAX_GRID || height > MAX_GRID {
+        return Err(PackError::BadLength(format!(
+            "grid {width}x{height} exceeds the {MAX_GRID} tile cap"
+        )));
+    }
+    width
+        .checked_mul(height)
+        .ok_or_else(|| PackError::BadLength("grid size overflows".into()))
+}
+
+fn read_grid_doors<R: PackRead>(r: &mut R) -> Result<Vec<DoorEdge>, PackError> {
+    let n_doors = read_u32(r)? as usize;
     // Cap the preallocation at what the remaining bytes can hold; the reads
     // themselves still fail with Truncated past the real end.
     let remaining = r.remaining();
     let mut doors = Vec::with_capacity(n_doors.min(remaining / DOOR_BYTES));
     for _ in 0..n_doors {
         doors.push(DoorEdge {
-            loc: Tile {
-                x: read_i32(&mut r)?,
-                z: read_i32(&mut r)?,
-                level: read_i32(&mut r)?,
-            },
-            loc_id: read_i32(&mut r)?,
-            from: Tile {
-                x: read_i32(&mut r)?,
-                z: read_i32(&mut r)?,
-                level: read_i32(&mut r)?,
-            },
-            to: Tile {
-                x: read_i32(&mut r)?,
-                z: read_i32(&mut r)?,
-                level: read_i32(&mut r)?,
-            },
+            loc: read_grid_tile(r)?,
+            loc_id: read_i32(r)?,
+            from: read_grid_tile(r)?,
+            to: read_grid_tile(r)?,
         });
     }
-    Ok(StepGrid::from_parts(origin, width, height, walk, doors))
+    Ok(doors)
+}
+
+fn read_grid_tile<R: PackRead>(r: &mut R) -> Result<Tile, PackError> {
+    Ok(Tile {
+        x: read_i32(r)?,
+        z: read_i32(r)?,
+        level: read_i32(r)?,
+    })
 }
 
 /// Dispatch by magic. Only the legacy grid accepts trailing bytes.

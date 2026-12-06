@@ -198,11 +198,27 @@ pub struct PoiRecord {
 }
 impl PoiRecord {
     pub fn validate(&self) -> Result<(), MapError> {
+        self.validate_plane()?;
+        self.validate_placement()?;
+        self.footprint.validate()?;
+        self.validate_display()?;
+        if self.evidence.as_slice().is_empty() {
+            return Err(MapError::Invalid("missing POI evidence"));
+        }
+        self.validate_walk_target()?;
+        Ok(())
+    }
+
+    fn validate_plane(&self) -> Result<(), MapError> {
         if self.key.source.game_plane()? != Some(self.effective_plane)
             || self.display.plane != self.effective_plane
         {
             return Err(MapError::Invalid("POI plane conversion"));
         }
+        Ok(())
+    }
+
+    fn validate_placement(&self) -> Result<(), MapError> {
         if matches!(self.key.entity, EntityKind::Npc | EntityKind::Label)
             && matches!(self.key.source, SourceSpace::ClientVisual { .. })
         {
@@ -216,7 +232,10 @@ impl PoiRecord {
         {
             return Err(MapError::Invalid("non-LOC shape/rotation"));
         }
-        self.footprint.validate()?;
+        Ok(())
+    }
+
+    fn validate_display(&self) -> Result<(), MapError> {
         if !self.display.x.is_finite()
             || !self.display.z.is_finite()
             || self.display.x < f64::from(i32::MIN)
@@ -226,9 +245,10 @@ impl PoiRecord {
         {
             return Err(MapError::Invalid("display anchor"));
         }
-        if self.evidence.as_slice().is_empty() {
-            return Err(MapError::Invalid("missing POI evidence"));
-        }
+        Ok(())
+    }
+
+    fn validate_walk_target(&self) -> Result<(), MapError> {
         if let Some(target) = self.walk_target {
             target.tile.validate()?;
             if target.tile.plane != self.effective_plane {
@@ -262,16 +282,7 @@ pub fn classify_definition(
                 continue;
             };
             let op = op.trim();
-            let service = if op.eq_ignore_ascii_case("Bank") {
-                Some((PoiKind::Bank, Capability::Bank))
-            } else if op.eq_ignore_ascii_case("Trade") {
-                Some((PoiKind::Shop, Capability::Trade))
-            } else if op.eq_ignore_ascii_case("Pray-at") {
-                Some((PoiKind::Altar, Capability::Pray))
-            } else {
-                None
-            };
-            if let Some((kind, capability)) = service {
+            if let Some((kind, capability)) = operation_service(op) {
                 emit(
                     kind,
                     CapabilityEvidence::ClientOperation {
@@ -300,5 +311,17 @@ pub fn classify_definition(
             PoiKind::MapSymbol { symbol }
         };
         emit(kind, CapabilityEvidence::MapFunction { symbol });
+    }
+}
+
+fn operation_service(op: &str) -> Option<(PoiKind, Capability)> {
+    if op.eq_ignore_ascii_case("Bank") {
+        Some((PoiKind::Bank, Capability::Bank))
+    } else if op.eq_ignore_ascii_case("Trade") {
+        Some((PoiKind::Shop, Capability::Trade))
+    } else if op.eq_ignore_ascii_case("Pray-at") {
+        Some((PoiKind::Altar, Capability::Pray))
+    } else {
+        None
     }
 }

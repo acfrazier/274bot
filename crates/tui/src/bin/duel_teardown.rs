@@ -109,13 +109,20 @@ impl LiveDuelLogout {
         if self.forfeit_outcome && self.natural_outcome {
             self.failure = Some("duel result evidence conflicts".into());
         }
-
         if !pair.both_connected() && pair.any_connected_in_pen() {
             self.failure = Some("one duel account disconnected before both lobby returns".into());
         }
         if !pair.connected_slots_known() {
             self.pending = None;
         }
+        self.observe_lobby(pair);
+        if self.outcome_seen() && !self.confirmation_sent {
+            self.pending = None;
+        }
+        self.observe_stable_phase(pair);
+    }
+
+    fn observe_lobby(&mut self, pair: DuelPairObservation) {
         if pair.both_in_lobby() {
             if !self.outcome_seen() {
                 if self.confirmation_sent {
@@ -126,9 +133,9 @@ impl LiveDuelLogout {
             }
             self.pending = None;
         }
-        if self.outcome_seen() && !self.confirmation_sent {
-            self.pending = None;
-        }
+    }
+
+    fn observe_stable_phase(&mut self, pair: DuelPairObservation) {
         if self.phase == DuelLogoutPhase::AwaitStablePair {
             if let Some(pen) = pair.common_pen() {
                 self.pen = pen;
@@ -159,70 +166,79 @@ impl LiveDuelLogout {
         actor_snapshot: &api::snapshot::GameSnapshot,
     ) {
         self.observe_pair(pair);
+        if !self.plan_ready(pair, actor_snapshot) {
+            return;
+        }
+        let Some(actor_tile) = duel_actor_tile(actor_snapshot) else {
+            return;
+        };
+        if pair.primary.tile != Some(actor_tile) || !self.pen.contains(actor_tile) {
+            return;
+        }
+        match self.phase {
+            DuelLogoutPhase::AwaitStablePair => {}
+            DuelLogoutPhase::NeedApproach => self.plan_approach(actor_snapshot, actor_tile),
+            DuelLogoutPhase::Approaching => self.plan_approaching(actor_tile),
+            DuelLogoutPhase::AwaitPrompt => self.plan_confirmation(actor_snapshot),
+            DuelLogoutPhase::AwaitReturns => {}
+        }
+    }
+
+    fn plan_ready(
+        &self,
+        pair: DuelPairObservation,
+        actor_snapshot: &api::snapshot::GameSnapshot,
+    ) -> bool {
         if self.failure.is_some()
             || self.pending.is_some()
             || self.confirmation_sent
             || self.phase == DuelLogoutPhase::AwaitReturns
             || self.outcome_seen()
         {
-            return;
+            return false;
         }
-        if !pair.both_connected()
-            || !pair.primary.loaded
-            || !pair.peer.loaded
-            || pair.common_pen() != Some(self.pen)
-            || !actor_snapshot.ingame()
-            || actor_snapshot.scene_state() != 2
-            || !actor_snapshot.scene().available
-        {
-            return;
+        pair.both_connected()
+            && pair.primary.loaded
+            && pair.peer.loaded
+            && pair.common_pen() == Some(self.pen)
+            && actor_snapshot.ingame()
+            && actor_snapshot.scene_state() == 2
+            && actor_snapshot.scene().available
+    }
+
+    fn plan_approach(
+        &mut self,
+        actor_snapshot: &api::snapshot::GameSnapshot,
+        actor_tile: api::snapshot::WorldTile,
+    ) {
+        let (target, approach) =
+            match select_duel_trapdoor(actor_snapshot, &self.nav_world, self.pen, actor_tile) {
+                Ok(selected) => selected,
+                Err(error) => {
+                    self.failure = Some(error);
+                    return;
+                }
+            };
+        self.target = Some(target);
+        self.approach = Some(approach);
+        match duel_loc_operable_from(actor_snapshot, target, actor_tile, approach) {
+            Some(true) => self.pending = Some(DuelAction::Forfeit(target)),
+            Some(false) => self.pending = Some(DuelAction::Walk(approach)),
+            None => self.failure = Some("duel trapdoor reachability is unknown".into()),
         }
-        let Some((x, z, level)) = actor_snapshot.tile() else {
+    }
+
+    fn plan_approaching(&mut self, actor_tile: api::snapshot::WorldTile) {
+        let Some(target) = self.target else {
+            self.failure = Some("duel trapdoor target was not retained".into());
             return;
         };
-        let actor_tile = api::snapshot::WorldTile { x, z, level };
-        if pair.primary.tile != Some(actor_tile) || !self.pen.contains(actor_tile) {
+        let Some(approach) = self.approach else {
+            self.failure = Some("duel trapdoor approach was not retained".into());
             return;
-        }
-
-        match self.phase {
-            DuelLogoutPhase::AwaitStablePair => {}
-            DuelLogoutPhase::NeedApproach => {
-                let (target, approach) = match select_duel_trapdoor(
-                    actor_snapshot,
-                    &self.nav_world,
-                    self.pen,
-                    actor_tile,
-                ) {
-                    Ok(selected) => selected,
-                    Err(error) => {
-                        self.failure = Some(error);
-                        return;
-                    }
-                };
-                self.target = Some(target);
-                self.approach = Some(approach);
-                match duel_loc_operable_from(actor_snapshot, target, actor_tile, approach) {
-                    Some(true) => self.pending = Some(DuelAction::Forfeit(target)),
-                    Some(false) => self.pending = Some(DuelAction::Walk(approach)),
-                    None => self.failure = Some("duel trapdoor reachability is unknown".into()),
-                }
-            }
-            DuelLogoutPhase::Approaching => {
-                let Some(target) = self.target else {
-                    self.failure = Some("duel trapdoor target was not retained".into());
-                    return;
-                };
-                let Some(approach) = self.approach else {
-                    self.failure = Some("duel trapdoor approach was not retained".into());
-                    return;
-                };
-                if actor_tile == approach {
-                    self.pending = Some(DuelAction::Forfeit(target));
-                }
-            }
-            DuelLogoutPhase::AwaitPrompt => self.plan_confirmation(actor_snapshot),
-            DuelLogoutPhase::AwaitReturns => {}
+        };
+        if actor_tile == approach {
+            self.pending = Some(DuelAction::Forfeit(target));
         }
     }
 
@@ -231,31 +247,23 @@ impl LiveDuelLogout {
             self.failure = Some("engine refused forfeit: no_forfeit rule".into());
             return;
         }
-        let prompt_present = snapshot
-            .chat_modal_texts()
-            .iter()
-            .any(|text| text.trim().eq_ignore_ascii_case(DUEL_FORFEIT_PROMPT));
-        let has_chat_evidence = snapshot.modals().chat != -1
-            || !snapshot.chat_modal_texts().is_empty()
-            || !snapshot.chat_options().is_empty();
-        if prompt_present {
-            if snapshot.modals().chat == -1 || snapshot.chat_options().is_empty() {
-                return;
-            }
-            let options = snapshot.chat_options();
-            if options.len() != 2
-                || !options[0].text.trim().eq_ignore_ascii_case("Yes")
-                || !options[1].text.trim().eq_ignore_ascii_case("No")
-            {
-                self.failure =
-                    Some("forfeit prompt choices are not the expected Yes/No pair".into());
-                return;
-            }
-            self.prompt_seen = true;
-            self.pending = Some(DuelAction::ConfirmYes);
-        } else if has_chat_evidence || !snapshot.main_modal_texts().is_empty() {
+        if duel_forfeit_prompt_present(snapshot) {
+            self.confirm_forfeit_prompt(snapshot);
+        } else if duel_chat_evidence(snapshot) || !snapshot.main_modal_texts().is_empty() {
             self.failure = Some("unexpected or stale modal while awaiting forfeit prompt".into());
         }
+    }
+
+    fn confirm_forfeit_prompt(&mut self, snapshot: &api::snapshot::GameSnapshot) {
+        if snapshot.modals().chat == -1 || snapshot.chat_options().is_empty() {
+            return;
+        }
+        if !duel_forfeit_options_valid(snapshot) {
+            self.failure = Some("forfeit prompt choices are not the expected Yes/No pair".into());
+            return;
+        }
+        self.prompt_seen = true;
+        self.pending = Some(DuelAction::ConfirmYes);
     }
 
     pub(super) fn dispatch_frame(&mut self, client: &mut Client, session_boundary: bool) {
@@ -274,81 +282,31 @@ impl LiveDuelLogout {
         let Some(action) = self.pending.take() else {
             return;
         };
-        if self.failure.is_some()
-            || !self.pair.both_connected()
-            || !self.pair.connected_slots_known()
-            || self.pair.common_pen() != Some(self.pen)
-        {
+        if !duel_dispatch_ready(self) {
             return;
         }
-        let Some((x, z, level)) = self.snapshot.tile() else {
+        let Some(actor_tile) = duel_actor_tile(&self.snapshot) else {
             return;
         };
-        let actor_tile = api::snapshot::WorldTile { x, z, level };
         if self.pair.primary.tile != Some(actor_tile) || !self.pen.contains(actor_tile) {
             return;
         }
-
-        let send = match action {
-            DuelAction::Walk(tile) => {
-                if self.phase != DuelLogoutPhase::NeedApproach || !self.pen.contains(tile) {
-                    self.failure = Some("stale duel approach action".into());
-                    return;
-                }
-                if actor_tile == tile {
+        if let Some(send) = duel_prepare_send(self, action, actor_tile, client) {
+            match send {
+                api::interact::SendResult::Sent { tick, .. } => {
                     self.accepted(action);
-                    return;
+                    eprintln!(
+                        "[tui-play] duel teardown action={} actor={} tick={tick}",
+                        duel_action_label(action),
+                        self.actor
+                    );
                 }
-                let mut interactions = api::interact::Interactions::new(&self.snapshot, client);
-                interactions.walk(tile)
-            }
-            DuelAction::Forfeit(target) => {
-                if !matches!(
-                    self.phase,
-                    DuelLogoutPhase::NeedApproach | DuelLogoutPhase::Approaching
-                ) {
-                    self.failure = Some("stale duel forfeit action".into());
-                    return;
+                api::interact::SendResult::Refused { tick, reason } => {
+                    self.failure = Some(format!(
+                        "{} action refused at tick {tick}: {reason:?}",
+                        self.phase.label()
+                    ));
                 }
-                let Some(approach) = self.approach else {
-                    self.failure = Some("duel trapdoor approach was not retained".into());
-                    return;
-                };
-                match dispatch_duel_forfeit(&self.snapshot, target, actor_tile, approach, client) {
-                    Ok(Some(send)) => send,
-                    Ok(None) => return,
-                    Err(error) => {
-                        self.failure = Some(error.into());
-                        return;
-                    }
-                }
-            }
-            DuelAction::ConfirmYes => {
-                if self.phase != DuelLogoutPhase::AwaitPrompt
-                    || !self.prompt_seen
-                    || !snapshot_has_forfeit_prompt(&self.snapshot)
-                {
-                    return;
-                }
-                let mut interactions = api::interact::Interactions::new(&self.snapshot, client);
-                interactions.answer_choice(1)
-            }
-        };
-
-        match send {
-            api::interact::SendResult::Sent { tick, .. } => {
-                self.accepted(action);
-                eprintln!(
-                    "[tui-play] duel teardown action={} actor={} tick={tick}",
-                    duel_action_label(action),
-                    self.actor
-                );
-            }
-            api::interact::SendResult::Refused { tick, reason } => {
-                self.failure = Some(format!(
-                    "{} action refused at tick {tick}: {reason:?}",
-                    self.phase.label()
-                ));
             }
         }
     }
@@ -376,15 +334,15 @@ impl LiveDuelLogout {
             && self.target.is_some()
         {
             self.selection_trace_recorded = true;
-            let trace = duel_frame_trace(
-                "selection",
-                &self.snapshot,
+            let trace = duel_frame_trace(FrameTrace {
+                frame: "selection",
+                snapshot: &self.snapshot,
                 client,
-                self.pen,
+                pen: self.pen,
                 actor_tile,
-                self.target,
-                self.approach,
-            );
+                target: self.target,
+                approach: self.approach,
+            });
             eprintln!("LIVE_DUEL_FRAME_TRACE: {trace}");
         }
         if !self.approach_trace_recorded
@@ -393,15 +351,15 @@ impl LiveDuelLogout {
             && self.approach == Some(actor_tile)
         {
             self.approach_trace_recorded = true;
-            let trace = duel_frame_trace(
-                "first_ready_approach",
-                &self.snapshot,
+            let trace = duel_frame_trace(FrameTrace {
+                frame: "first_ready_approach",
+                snapshot: &self.snapshot,
                 client,
-                self.pen,
+                pen: self.pen,
                 actor_tile,
-                self.target,
-                self.approach,
-            );
+                target: self.target,
+                approach: self.approach,
+            });
             eprintln!("LIVE_DUEL_FRAME_TRACE: {trace}");
         }
     }
@@ -446,4 +404,107 @@ impl LiveDuelLogout {
     pub(super) fn diagnostic(&self) -> String {
         format!("stage={} {}", self.phase.label(), self.pair.diagnostic())
     }
+}
+
+fn duel_actor_tile(snapshot: &api::snapshot::GameSnapshot) -> Option<api::snapshot::WorldTile> {
+    let (x, z, level) = snapshot.tile()?;
+    Some(api::snapshot::WorldTile { x, z, level })
+}
+
+fn duel_forfeit_prompt_present(snapshot: &api::snapshot::GameSnapshot) -> bool {
+    snapshot
+        .chat_modal_texts()
+        .iter()
+        .any(|text| text.trim().eq_ignore_ascii_case(DUEL_FORFEIT_PROMPT))
+}
+
+fn duel_chat_evidence(snapshot: &api::snapshot::GameSnapshot) -> bool {
+    snapshot.modals().chat != -1
+        || !snapshot.chat_modal_texts().is_empty()
+        || !snapshot.chat_options().is_empty()
+}
+
+fn duel_forfeit_options_valid(snapshot: &api::snapshot::GameSnapshot) -> bool {
+    let options = snapshot.chat_options();
+    options.len() == 2
+        && options[0].text.trim().eq_ignore_ascii_case("Yes")
+        && options[1].text.trim().eq_ignore_ascii_case("No")
+}
+
+fn duel_dispatch_ready(duel: &LiveDuelLogout) -> bool {
+    duel.failure.is_none()
+        && duel.pair.both_connected()
+        && duel.pair.connected_slots_known()
+        && duel.pair.common_pen() == Some(duel.pen)
+}
+
+fn duel_prepare_send<'a>(
+    duel: &'a mut LiveDuelLogout,
+    action: DuelAction,
+    actor_tile: api::snapshot::WorldTile,
+    client: &'a mut Client,
+) -> Option<api::interact::SendResult<'a>> {
+    match action {
+        DuelAction::Walk(tile) => duel_send_walk(duel, tile, client),
+        DuelAction::Forfeit(target) => duel_send_forfeit(duel, target, actor_tile, client),
+        DuelAction::ConfirmYes => duel_send_confirm_yes(duel, client),
+    }
+}
+
+fn duel_send_walk<'a>(
+    duel: &'a mut LiveDuelLogout,
+    tile: api::snapshot::WorldTile,
+    client: &'a mut Client,
+) -> Option<api::interact::SendResult<'a>> {
+    if duel.phase != DuelLogoutPhase::NeedApproach || !duel.pen.contains(tile) {
+        duel.failure = Some("stale duel approach action".into());
+        return None;
+    }
+    if duel_actor_tile(&duel.snapshot) == Some(tile) {
+        duel.accepted(DuelAction::Walk(tile));
+        return None;
+    }
+    let mut interactions = api::interact::Interactions::new(&duel.snapshot, client);
+    Some(interactions.walk(tile))
+}
+
+fn duel_send_forfeit<'a>(
+    duel: &'a mut LiveDuelLogout,
+    target: DuelLoc,
+    actor_tile: api::snapshot::WorldTile,
+    client: &'a mut Client,
+) -> Option<api::interact::SendResult<'a>> {
+    if !matches!(
+        duel.phase,
+        DuelLogoutPhase::NeedApproach | DuelLogoutPhase::Approaching
+    ) {
+        duel.failure = Some("stale duel forfeit action".into());
+        return None;
+    }
+    let Some(approach) = duel.approach else {
+        duel.failure = Some("duel trapdoor approach was not retained".into());
+        return None;
+    };
+    match dispatch_duel_forfeit(&duel.snapshot, target, actor_tile, approach, client) {
+        Ok(Some(send)) => Some(send),
+        Ok(None) => None,
+        Err(error) => {
+            duel.failure = Some(error.into());
+            None
+        }
+    }
+}
+
+fn duel_send_confirm_yes<'a>(
+    duel: &'a mut LiveDuelLogout,
+    client: &'a mut Client,
+) -> Option<api::interact::SendResult<'a>> {
+    if duel.phase != DuelLogoutPhase::AwaitPrompt
+        || !duel.prompt_seen
+        || !snapshot_has_forfeit_prompt(&duel.snapshot)
+    {
+        return None;
+    }
+    let mut interactions = api::interact::Interactions::new(&duel.snapshot, client);
+    Some(interactions.answer_choice(1))
 }

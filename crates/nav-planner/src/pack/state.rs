@@ -83,6 +83,24 @@ pub(super) fn read_stat<R: PackRead>(reader: &mut R) -> Result<Vec<Arc<StateVar>
         }
         return Ok(Vec::new());
     }
+    let kinds = read_kind_names(reader, kind_count)?;
+    let var_count = read_u16(reader)? as usize;
+    if var_count > 256 {
+        return Err(PackError::BadLength(
+            "STAT variable count exceeds 256".into(),
+        ));
+    }
+    let mut vars = Vec::with_capacity(var_count);
+    for _ in 0..var_count {
+        vars.push(read_stat_var(reader, &kinds)?);
+    }
+    Ok(vars)
+}
+
+fn read_kind_names<R: PackRead>(
+    reader: &mut R,
+    kind_count: usize,
+) -> Result<Vec<String>, PackError> {
     let mut kinds = Vec::with_capacity(kind_count.min(reader.remaining()));
     for _ in 0..kind_count {
         let len = read_u8(reader)? as usize;
@@ -100,59 +118,68 @@ pub(super) fn read_stat<R: PackRead>(reader: &mut R) -> Result<Vec<Arc<StateVar>
         }
         kinds.push(name);
     }
-    let var_count = read_u16(reader)? as usize;
-    if var_count > 256 {
+    Ok(kinds)
+}
+
+fn read_stat_var<R: PackRead>(
+    reader: &mut R,
+    kinds: &[String],
+) -> Result<Arc<StateVar>, PackError> {
+    let kind = read_u8(reader)? as usize;
+    if kind >= kinds.len() {
+        return Err(PackError::BadLength("STAT variable kind is missing".into()));
+    }
+    let value_count = read_u8(reader)? as usize;
+    if !(2..=8).contains(&value_count) {
         return Err(PackError::BadLength(
-            "STAT variable count exceeds 256".into(),
+            "STAT variable must have 2..=8 values".into(),
         ));
     }
-    let mut vars = Vec::with_capacity(var_count);
-    for _ in 0..var_count {
-        let kind = read_u8(reader)? as usize;
-        if kind >= kinds.len() {
-            return Err(PackError::BadLength("STAT variable kind is missing".into()));
-        }
-        let value_count = read_u8(reader)? as usize;
-        if !(2..=8).contains(&value_count) {
+    let values = read_stat_values(reader, value_count)?;
+    Ok(Arc::new(StateVar {
+        values: values.into_boxed_slice(),
+    }))
+}
+
+fn read_stat_values<R: PackRead>(
+    reader: &mut R,
+    value_count: usize,
+) -> Result<Vec<StateValue>, PackError> {
+    let mut values = Vec::with_capacity(value_count);
+    for _ in 0..value_count {
+        let probe_count = read_u8(reader)? as usize;
+        if !(1..=4).contains(&probe_count) {
             return Err(PackError::BadLength(
-                "STAT variable must have 2..=8 values".into(),
+                "STAT value must have 1..=4 probes".into(),
             ));
         }
-        let mut values = Vec::with_capacity(value_count);
-        for _ in 0..value_count {
-            let probe_count = read_u8(reader)? as usize;
-            if !(1..=4).contains(&probe_count) {
-                return Err(PackError::BadLength(
-                    "STAT value must have 1..=4 probes".into(),
-                ));
-            }
-            let mut probes = Vec::with_capacity(probe_count);
-            for _ in 0..probe_count {
-                let at = tile(reader)?;
-                let layer = layer(read_u8(reader)?).ok_or_else(|| {
-                    PackError::BadLength("STAT probe layer is not in 0..=3".into())
-                })?;
-                let loc = read_i32(reader)?;
-                let content = match loc {
-                    -1 => SlotContent::Empty,
-                    id if id >= 0 => SlotContent::Loc(id),
-                    _ => return Err(PackError::BadLength("STAT probe loc is below -1".into())),
-                };
-                probes.push(Probe {
-                    tile: at,
-                    layer,
-                    content,
-                });
-            }
-            values.push(StateValue {
-                probes: probes.into_boxed_slice(),
-            });
-        }
-        vars.push(Arc::new(StateVar {
-            values: values.into_boxed_slice(),
-        }));
+        let probes = read_probes(reader, probe_count)?;
+        values.push(StateValue {
+            probes: probes.into_boxed_slice(),
+        });
     }
-    Ok(vars)
+    Ok(values)
+}
+
+fn read_probes<R: PackRead>(reader: &mut R, probe_count: usize) -> Result<Vec<Probe>, PackError> {
+    let mut probes = Vec::with_capacity(probe_count);
+    for _ in 0..probe_count {
+        let at = tile(reader)?;
+        let layer = layer(read_u8(reader)?)
+            .ok_or_else(|| PackError::BadLength("STAT probe layer is not in 0..=3".into()))?;
+        let loc = read_i32(reader)?;
+        let content = match loc {
+            -1 => SlotContent::Empty,
+            id if id >= 0 => SlotContent::Loc(id),
+            _ => return Err(PackError::BadLength("STAT probe loc is below -1".into())),
+        };
+        probes.push(Probe {
+            tile: at,
+            layer,
+            content,
+        });
+    }
+    Ok(probes)
 }
 
 struct RawAction {
@@ -177,45 +204,64 @@ pub(super) struct RawActs {
 }
 
 pub(super) fn read_acts<R: PackRead>(reader: &mut R) -> Result<RawActs, PackError> {
+    let actions = read_raw_actions(reader)?;
+    let paths = read_raw_paths(reader)?;
+    let sequences = read_raw_sequences(reader)?;
+    Ok(RawActs {
+        actions,
+        paths,
+        sequences,
+    })
+}
+
+fn read_raw_actions<R: PackRead>(reader: &mut R) -> Result<Vec<RawAction>, PackError> {
     let action_count = read_u16(reader)? as usize;
     if action_count > 256 {
         return Err(fault(SequenceFault::ActionCount));
     }
     let mut actions = Vec::with_capacity(action_count);
     for _ in 0..action_count {
-        let loc_id = read_i32(reader)?;
-        let option = read_u8(reader)?;
-        let at = tile(reader)?;
-        let layer = layer(read_u8(reader)?).ok_or_else(|| fault(SequenceFault::ActionLayer))?;
-        let stand = tile(reader)?;
-        let ticks = read_i32(reader)?;
-        if ticks < 0 {
-            return Err(fault(SequenceFault::ActionTicks));
-        }
-        let var = read_u16(reader)?;
-        let from = read_u8(reader)?;
-        let to = read_u8(reader)?;
-        let life = read_i32(reader)?;
-        if life <= 0 {
-            return Err(fault(SequenceFault::ActionLife));
-        }
-        let requirement_set = read_u32(reader)?;
-        if requirement_set != 0 {
-            return Err(fault(SequenceFault::ActionRequirement));
-        }
-        actions.push(RawAction {
-            loc_id,
-            option,
-            at,
-            layer,
-            stand,
-            ticks,
-            var,
-            from,
-            to,
-            life,
-        });
+        actions.push(read_raw_action(reader)?);
     }
+    Ok(actions)
+}
+
+fn read_raw_action<R: PackRead>(reader: &mut R) -> Result<RawAction, PackError> {
+    let loc_id = read_i32(reader)?;
+    let option = read_u8(reader)?;
+    let at = tile(reader)?;
+    let layer = layer(read_u8(reader)?).ok_or_else(|| fault(SequenceFault::ActionLayer))?;
+    let stand = tile(reader)?;
+    let ticks = read_i32(reader)?;
+    if ticks < 0 {
+        return Err(fault(SequenceFault::ActionTicks));
+    }
+    let var = read_u16(reader)?;
+    let from = read_u8(reader)?;
+    let to = read_u8(reader)?;
+    let life = read_i32(reader)?;
+    if life <= 0 {
+        return Err(fault(SequenceFault::ActionLife));
+    }
+    let requirement_set = read_u32(reader)?;
+    if requirement_set != 0 {
+        return Err(fault(SequenceFault::ActionRequirement));
+    }
+    Ok(RawAction {
+        loc_id,
+        option,
+        at,
+        layer,
+        stand,
+        ticks,
+        var,
+        from,
+        to,
+        life,
+    })
+}
+
+fn read_raw_paths<R: PackRead>(reader: &mut R) -> Result<Vec<Box<[WorldTile]>>, PackError> {
     let path_count = read_u16(reader)? as usize;
     if path_count > 256 {
         return Err(fault(SequenceFault::PathCount));
@@ -232,6 +278,10 @@ pub(super) fn read_acts<R: PackRead>(reader: &mut R) -> Result<RawActs, PackErro
         }
         paths.push(path.into_boxed_slice());
     }
+    Ok(paths)
+}
+
+fn read_raw_sequences<R: PackRead>(reader: &mut R) -> Result<Vec<Sequence>, PackError> {
     let sequence_count = read_u16(reader)? as usize;
     if sequence_count > 256 {
         return Err(fault(SequenceFault::SequenceCount));
@@ -247,11 +297,7 @@ pub(super) fn read_acts<R: PackRead>(reader: &mut R) -> Result<RawActs, PackErro
             crossing,
         });
     }
-    Ok(RawActs {
-        actions,
-        paths,
-        sequences,
-    })
+    Ok(sequences)
 }
 
 pub(super) fn finish_state(
@@ -267,8 +313,22 @@ pub(super) fn finish_state(
         paths: Vec::new(),
         sequences: Vec::new(),
     });
-    let mut actions = Vec::with_capacity(raw.actions.len());
-    for action in raw.actions {
+    let actions = finish_actions(&vars, raw.actions)?;
+    validate_sequence_indexes(&actions, &raw.paths, &raw.sequences)?;
+    Ok(Some(StateTables {
+        vars: vars.into_boxed_slice(),
+        actions: actions.into_boxed_slice(),
+        paths: raw.paths.into_boxed_slice(),
+        sequences: raw.sequences.into_boxed_slice(),
+    }))
+}
+
+fn finish_actions(
+    vars: &[Arc<StateVar>],
+    raw_actions: Vec<RawAction>,
+) -> Result<Vec<OperateAction>, PackError> {
+    let mut actions = Vec::with_capacity(raw_actions.len());
+    for action in raw_actions {
         let spec = vars
             .get(action.var as usize)
             .ok_or_else(|| fault(SequenceFault::StateVariable))?;
@@ -293,18 +353,21 @@ pub(super) fn finish_state(
             life: action.life,
         });
     }
-    for sequence in &raw.sequences {
+    Ok(actions)
+}
+
+fn validate_sequence_indexes(
+    actions: &[OperateAction],
+    paths: &[Box<[WorldTile]>],
+    sequences: &[Sequence],
+) -> Result<(), PackError> {
+    for sequence in sequences {
         if usize::from(sequence.action) >= actions.len() {
             return Err(fault(SequenceFault::ActionIndex));
         }
-        if usize::from(sequence.path) >= raw.paths.len() {
+        if usize::from(sequence.path) >= paths.len() {
             return Err(fault(SequenceFault::PathIndex));
         }
     }
-    Ok(Some(StateTables {
-        vars: vars.into_boxed_slice(),
-        actions: actions.into_boxed_slice(),
-        paths: raw.paths.into_boxed_slice(),
-        sequences: raw.sequences.into_boxed_slice(),
-    }))
+    Ok(())
 }

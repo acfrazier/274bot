@@ -1,5 +1,6 @@
 use mlua::{ffi, Error, Lua};
 
+#[rustfmt::skip]
 unsafe extern "C-unwind" fn step(state: *mut ffi::lua_State, _debug: *mut ffi::lua_Debug) {
     // SAFETY: `enable` installs this hook on the main state before any
     // coroutine exists. `exec_raw` and each `Thread::resume` hold mlua's
@@ -22,6 +23,7 @@ unsafe extern "C-unwind" fn step(state: *mut ffi::lua_State, _debug: *mut ffi::l
     }
 }
 
+#[rustfmt::skip]
 pub(super) fn enable(lua: &Lua) -> mlua::Result<()> {
     let mut installed = false;
     // SAFETY: `exec_raw` holds this VM's mlua lock and restores its stack. The

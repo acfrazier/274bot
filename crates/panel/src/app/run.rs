@@ -12,25 +12,8 @@ fn run_offline_prepare_fixture(args: &PanelArgs, scenario: &str) -> Result<(), S
     if profile_count == 0 {
         return Err(format!("scenario {scenario} has zero seed profiles"));
     }
-    let server_root = args
-        .server_root
-        .clone()
-        .or_else(|| std::env::var_os("BOT_SERVER_ROOT").map(PathBuf::from))
-        .ok_or("offline fixture preparation requires --server-root or BOT_SERVER_ROOT")?;
-    if !server_root.join("data/pack/server/obj.dat").is_file() {
-        return Err(format!(
-            "server root missing pack data: {} (pass --server-root or BOT_SERVER_ROOT)",
-            server_root.display()
-        ));
-    }
-    let identity_path = args
-        .fixture_path
-        .clone()
-        .unwrap_or_else(|| scenario_value.default_fixture_path());
-    let sav_dir = identity_path
-        .parent()
-        .map(|path| path.join(view.name()))
-        .unwrap_or_else(|| scenario_value.default_fixture_sav_dir());
+    let server_root = offline_server_root(args)?;
+    let (identity_path, sav_dir) = offline_fixture_paths(args, &scenario_value, &view);
     let profiles = frontend_core::live::LiveProfiles::mint(profile_count);
     let passwords = profiles
         .entries()
@@ -59,6 +42,41 @@ fn run_offline_prepare_fixture(args: &PanelArgs, scenario: &str) -> Result<(), S
     Ok(())
 }
 
+/// The server root for offline fixture preparation: `--server-root`, or
+/// `BOT_SERVER_ROOT`; refused when it carries no pack data.
+fn offline_server_root(args: &PanelArgs) -> Result<PathBuf, String> {
+    let server_root = args
+        .server_root
+        .clone()
+        .or_else(|| std::env::var_os("BOT_SERVER_ROOT").map(PathBuf::from))
+        .ok_or("offline fixture preparation requires --server-root or BOT_SERVER_ROOT")?;
+    if !server_root.join("data/pack/server/obj.dat").is_file() {
+        return Err(format!(
+            "server root missing pack data: {} (pass --server-root or BOT_SERVER_ROOT)",
+            server_root.display()
+        ));
+    }
+    Ok(server_root)
+}
+
+/// The fixture's identity file and server save directory: the CLI's
+/// `--fixture-path` when given, else the scenario's defaults.
+fn offline_fixture_paths(
+    args: &PanelArgs,
+    scenario_value: &frontend_core::live::Scenario,
+    view: &frontend_core::live::ScenarioView<'_>,
+) -> (PathBuf, PathBuf) {
+    let identity_path = args
+        .fixture_path
+        .clone()
+        .unwrap_or_else(|| scenario_value.default_fixture_path());
+    let sav_dir = identity_path
+        .parent()
+        .map(|path| path.join(view.name()))
+        .unwrap_or_else(|| scenario_value.default_fixture_sav_dir());
+    (identity_path, sav_dir)
+}
+
 fn init_panel_running(
     args: &mut PanelArgs,
     shot_state: Arc<Mutex<crate::window::ShotState>>,
@@ -66,20 +84,10 @@ fn init_panel_running(
     root: frontend_core::launch::StateRoot,
     service: Arc<frontend_core::launch::LocalStateService>,
 ) -> Result<(PanelState, StartupPreparation), window::PanelError> {
-    let session = Session::with_local_state(permit, root, service).map_err(|error| {
-        let message = error.to_string();
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
-        window::PanelError::StartupFailure(message)
-    })?;
+    let session =
+        Session::with_local_state(permit, root, service).map_err(panel_startup_failure)?;
     let mut state = PanelState::with_session(session, shot_state);
-    state.session.set_memory_override(args.memory_override);
-    state.session.set_nav_paints_override(args.nav_paints);
-    state.session.set_catalog_core_enabled(args.catalog_core);
-    state.session.set_pair_core_enabled(args.pair_core);
-    #[cfg(feature = "js")]
-    state.session.set_external_core_enabled(args.external_core);
-    #[cfg(feature = "js")]
-    state.session.set_external_ts(args.external_ts.clone());
+    apply_session_overrides(&mut state, args);
     let fixture_mode = if args.run_prepared {
         frontend_core::live::FixtureMode::RunPrepared
     } else {
@@ -92,24 +100,62 @@ fn init_panel_running(
         .session
         .configure_profile(args.profile.duplicate())
         .map_err(|error| window::PanelError::ServerProfile(error.to_string()))?;
-    let vault_pass = if args.vault_pass_stdin && matches!(args.mode, RunMode::Interactive) {
-        let exists = state
-            .session
-            .default_vault_exists()
-            .map_err(|error| window::PanelError::ServerProfile(error.to_string()))?;
-        match frontend_core::launch::obtain_passphrase("panel-play", true, exists) {
-            Ok(pass) => Some(pass),
-            Err(msg) => {
-                eprintln!("FAIL: {msg}");
-                exit_after_work_shutdown(1);
-            }
-        }
-    } else {
-        None
-    };
+    let vault_pass = vault_passphrase(&state, args)?;
     let boot = boot_for(&args.mode, vault_pass);
     #[cfg(feature = "memory-profile")]
-    let boot = match frontend_core::bench::BenchConfig::from_env() {
+    let boot = memory_boot(&state, boot);
+    Ok((state, StartupPreparation::new(boot)))
+}
+
+/// The startup failure mapping for a session that could not open: log the
+/// message, then carry it as a `StartupFailure`.
+fn panel_startup_failure(error: crate::session::SessionStartupError) -> window::PanelError {
+    let message = error.to_string();
+    api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup: {message}");
+    window::PanelError::StartupFailure(message)
+}
+
+/// The CLI overrides onto the fresh session: memory, nav paints, the
+/// catalog and pair cores, and the JS external-core settings.
+fn apply_session_overrides(state: &mut PanelState, args: &PanelArgs) {
+    state.session.set_memory_override(args.memory_override);
+    state.session.set_nav_paints_override(args.nav_paints);
+    state.session.set_catalog_core_enabled(args.catalog_core);
+    state.session.set_pair_core_enabled(args.pair_core);
+    #[cfg(feature = "js")]
+    state.session.set_external_core_enabled(args.external_core);
+    #[cfg(feature = "js")]
+    state.session.set_external_ts(args.external_ts.clone());
+}
+
+/// The vault passphrase for an interactive `--vault-pass-stdin` run: the
+/// default vault's existence decides the prompt, and a failed prompt exits.
+fn vault_passphrase(
+    state: &PanelState,
+    args: &PanelArgs,
+) -> Result<Option<frontend_core::launch::Passphrase>, window::PanelError> {
+    if !args.vault_pass_stdin || !matches!(args.mode, RunMode::Interactive) {
+        return Ok(None);
+    }
+    let exists = state
+        .session
+        .default_vault_exists()
+        .map_err(|error| window::PanelError::ServerProfile(error.to_string()))?;
+    match frontend_core::launch::obtain_passphrase("panel-play", true, exists) {
+        Ok(pass) => Ok(Some(pass)),
+        Err(msg) => {
+            eprintln!("FAIL: {msg}");
+            exit_after_work_shutdown(1);
+        }
+    }
+}
+
+#[cfg(feature = "memory-profile")]
+/// The boot for the memory benchmark: `BenchConfig::from_env` decides
+/// between the pending boot, a memory boot (after the live-benchmark class
+/// check) or a fatal config error.
+fn memory_boot(state: &PanelState, boot: Option<Boot>) -> Option<Boot> {
+    match frontend_core::bench::BenchConfig::from_env() {
         Ok(Some(config)) => {
             client::profiling::enable();
             // The profile is not bound yet (an unbound session reads as
@@ -118,10 +164,13 @@ fn init_panel_running(
                 .session
                 .launcher
                 .configured_class(state.session.ui.server_revision);
-            let live = class.map_err(|error| error.to_string()).and_then(|class| {
-                frontend_core::bench::require_live_benchmark(class)
-                    .map_err(|error| error.to_string())
-            });
+            let live = match class {
+                Ok(class) => match frontend_core::bench::require_live_benchmark(class) {
+                    Ok(()) => Ok(()),
+                    Err(error) => Err(error.to_string()),
+                },
+                Err(error) => Err(error.to_string()),
+            };
             if let Err(error) = live {
                 eprintln!("FAIL: {error}");
                 exit_after_work_shutdown(1);
@@ -133,8 +182,7 @@ fn init_panel_running(
             eprintln!("FAIL: {error}");
             exit_after_work_shutdown(1);
         }
-    };
-    Ok((state, StartupPreparation::new(boot)))
+    }
 }
 
 const STATE_ROOT_LOCK_WINDOW_TITLE: &str = "Another 274bot is running";
@@ -170,31 +218,35 @@ fn show_state_root_lock_refusal(
         |_, _, _, _| {},
         |_| {},
         shots,
-        move |ui, _gpu| {
-            let mut open = true;
-            let mut exit_requested = false;
-            ui.window(presentation.title)
-                .opened(&mut open)
-                // ImGui's default (60, 60) places the dialog partly outside
-                // this small OS window at scales below 1.5.
-                .position([0.0, 0.0], Condition::Always)
-                .flags(WindowFlags::NO_COLLAPSE | WindowFlags::ALWAYS_AUTO_RESIZE)
-                .size_constraints(
-                    scale_size(ui, [DIALOG_W, 80.0]),
-                    [scale_px(ui, DIALOG_W), scale_px(ui, 720.0)],
-                )
-                .build(|| {
-                    let _wrap = ui.push_text_wrap_pos(scale_px(ui, DIALOG_W - 16.0));
-                    ui.text_wrapped(&presentation.message);
-                    ui.spacing();
-                    let width = ui.content_region_avail()[0];
-                    if ui.button_with_size(presentation.exit_label, [width, 0.0]) {
-                        exit_requested = true;
-                    }
-                });
-            !open || exit_requested
-        },
+        move |ui, _gpu| lock_refusal_frame(ui, &presentation),
     )
+}
+
+/// One frame of the state-root lock refusal: the message window with its
+/// Exit button. Returns whether the window closed or Exit was pressed.
+fn lock_refusal_frame(ui: &Ui, presentation: &StateRootLockPresentation) -> bool {
+    let mut open = true;
+    let mut exit_requested = false;
+    ui.window(presentation.title)
+        .opened(&mut open)
+        // ImGui's default (60, 60) places the dialog partly outside
+        // this small OS window at scales below 1.5.
+        .position([0.0, 0.0], Condition::Always)
+        .flags(WindowFlags::NO_COLLAPSE | WindowFlags::ALWAYS_AUTO_RESIZE)
+        .size_constraints(
+            scale_size(ui, [DIALOG_W, 80.0]),
+            [scale_px(ui, DIALOG_W), scale_px(ui, 720.0)],
+        )
+        .build(|| {
+            let _wrap = ui.push_text_wrap_pos(scale_px(ui, DIALOG_W - 16.0));
+            ui.text_wrapped(&presentation.message);
+            ui.spacing();
+            let width = ui.content_region_avail()[0];
+            if ui.button_with_size(presentation.exit_label, [width, 0.0]) {
+                exit_requested = true;
+            }
+        });
+    !open || exit_requested
 }
 
 /// Resolve a normal event-loop return against a failure latched by a terminal
@@ -290,14 +342,119 @@ fn run_panel_inner(
     redraw_override: Option<RedrawMode>,
 ) -> Result<(), window::PanelError> {
     let non_interactive = !matches!(args.mode, RunMode::Interactive);
-    #[cfg(feature = "scenario-luau")]
-    let file_mode = args.mode.is_file();
     #[cfg(feature = "memory-profile")]
     let non_interactive = non_interactive
         || frontend_core::bench::BenchConfig::from_env()
             .ok()
             .flatten()
             .is_some();
+    let (root, permit) = acquire_state_root(non_interactive, present_refusal)?;
+    if let Some(scenario) = args.mode.prepare_fixture_name() {
+        return run_offline_prepare_fixture(&args, scenario).map_err(|e| {
+            eprintln!("FAIL: {e}");
+            exit_after_work_shutdown(1);
+        });
+    }
+    let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Panel);
+    wait_for_server_roster(&service)
+        .map_err(|error| window::PanelError::StartupFailure(error.to_string()))?;
+    let shot_state = new_shot_state();
+    let ready = init_panel_running(&mut args, Arc::clone(&shot_state), permit, root, service)?;
+    let running = Rc::new(RefCell::new(ready));
+    run_window(&args, running, shot_state, redraw_override)
+}
+
+/// The window run for a prepared panel: the config from the redraw
+/// override, the GPU init and shutdown handlers, and the per-frame pump.
+fn run_window(
+    _args: &PanelArgs,
+    running: Rc<RefCell<(PanelState, StartupPreparation)>>,
+    shot_state: Arc<Mutex<crate::window::ShotState>>,
+    redraw_override: Option<RedrawMode>,
+) -> Result<(), window::PanelError> {
+    #[cfg(feature = "scenario-luau")]
+    let file_mode = _args.mode.is_file();
+    let mut cfg = match redraw_override {
+        Some(redraw) => render_fixture_config(redraw),
+        None => runner_config(),
+    };
+    let window_title = running.borrow().0.session.app_title();
+    cfg.window_title.clone_from(&window_title);
+    let os_window: Arc<Mutex<Option<Arc<winit::window::Window>>>> = Arc::new(Mutex::new(None));
+    let os_window_init = Arc::clone(&os_window);
+    let terminal_failure = Arc::new(Mutex::new(None));
+    let terminal_failure_frame = Arc::clone(&terminal_failure);
+    let frame_running = Rc::clone(&running);
+    let result = window::run(
+        cfg,
+        amber_style,
+        gpu_init(os_window_init),
+        panel_gpu_shutdown(Rc::clone(&running)),
+        Arc::clone(&shot_state),
+        frame_pump(
+            false,
+            window_title,
+            frame_running,
+            os_window,
+            terminal_failure_frame,
+        ),
+    );
+    let failure = terminal_failure
+        .lock()
+        .expect("terminal_failure lock is never poisoned")
+        .take();
+    #[cfg(feature = "scenario-luau")]
+    let failure = file_scenario_failure(failure, file_mode, &running);
+    finish_panel_run(result, failure)
+}
+
+/// The GPU init handler: inject the client device and publish the OS
+/// window for the frame pump.
+fn gpu_init(
+    os_window_init: Arc<Mutex<Option<Arc<winit::window::Window>>>>,
+) -> impl FnMut(&Arc<winit::window::Window>, &wgpu::Device, &wgpu::Queue, &wgpu::SurfaceConfiguration)
+       + 'static {
+    move |window, device, queue, _| {
+        inject_client_gpu(device, queue);
+        *os_window_init
+            .lock()
+            .expect("os_window lock is never poisoned") = Some(Arc::clone(window));
+    }
+}
+
+/// The per-frame pump for the panel window: the startup drive, window
+/// binding, title sync and redraw request, then the UI frame.
+fn frame_pump(
+    mut presented: bool,
+    mut window_title: String,
+    frame_running: Rc<RefCell<(PanelState, StartupPreparation)>>,
+    os_window: Arc<Mutex<Option<Arc<winit::window::Window>>>>,
+    terminal_failure_frame: Arc<Mutex<Option<window::PanelError>>>,
+) -> impl FnMut(&Ui, &mut Gpu) -> bool + 'static {
+    move |ui, gpu| {
+        let _profile_draw = client::profiling::UI_DRAW.start();
+        let (state, startup) = &mut *frame_running.borrow_mut();
+        let first_frame = !presented;
+        if !first_frame && drive_startup_fails(state, startup, &terminal_failure_frame) {
+            return true;
+        }
+        presented = true;
+        bind_window(state, &os_window);
+        sync_window_title(state, &mut window_title);
+        if startup.needs_redraw(first_frame) {
+            request_startup_redraw(state);
+        }
+        let progress = startup_progress(startup, state.session.profile_generation());
+        ui_frame(ui, gpu, state, progress, &terminal_failure_frame)
+    }
+}
+
+/// The state root and its instance permit: the root under the bot home,
+/// refused (with the interactive refusal window) when already locked.
+fn acquire_state_root(
+    non_interactive: bool,
+    present_refusal: impl FnOnce(StateRootLockPresentation) -> Result<(), window::PanelError>,
+) -> Result<(frontend_core::launch::StateRoot, InstancePermit), window::PanelError> {
     let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
@@ -324,92 +481,81 @@ fn run_panel_inner(
             return Err(window::PanelError::StateRootLock(error));
         }
     };
-    if let Some(scenario) = args.mode.prepare_fixture_name() {
-        return run_offline_prepare_fixture(&args, scenario).map_err(|e| {
-            eprintln!("FAIL: {e}");
-            exit_after_work_shutdown(1);
-        });
-    }
-    let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Panel);
-    wait_for_server_roster(&service)
-        .map_err(|error| window::PanelError::StartupFailure(error.to_string()))?;
-    let shot_state = new_shot_state();
-    let ready = init_panel_running(&mut args, Arc::clone(&shot_state), permit, root, service)?;
-    let running = Rc::new(RefCell::new(ready));
-    let mut presented = false;
+    Ok((root, permit))
+}
 
-    let mut cfg = match redraw_override {
-        Some(redraw) => render_fixture_config(redraw),
-        None => runner_config(),
-    };
-    let mut window_title = running.borrow().0.session.app_title();
-    cfg.window_title.clone_from(&window_title);
-    let os_window: Arc<Mutex<Option<Arc<winit::window::Window>>>> = Arc::new(Mutex::new(None));
-    let os_window_init = Arc::clone(&os_window);
-    let terminal_failure = Arc::new(Mutex::new(None));
-    let terminal_failure_frame = Arc::clone(&terminal_failure);
-    let frame_running = Rc::clone(&running);
-    let result = window::run(
-        cfg,
-        amber_style,
-        move |window, device, queue, _| {
-            inject_client_gpu(device, queue);
-            *os_window_init
-                .lock()
-                .expect("os_window_init lock is never poisoned") = Some(Arc::clone(window));
-        },
-        panel_gpu_shutdown(Rc::clone(&running)),
-        Arc::clone(&shot_state),
-        move |ui, gpu| {
-            let _profile_draw = client::profiling::UI_DRAW.start();
-            let (state, startup) = &mut *frame_running.borrow_mut();
-            let first_frame = !presented;
-            if !first_frame {
-                if let Some(error) = drive_startup(state, startup) {
-                    *terminal_failure_frame
-                        .lock()
-                        .expect("terminal_failure_frame lock is never poisoned") = Some(error);
-                    return true;
-                }
-            }
-            presented = true;
-            if state.os_window.is_none() {
-                let bound_window = os_window
-                    .lock()
-                    .expect("os_window lock is never poisoned")
-                    .clone();
-                if let Some(window) = bound_window {
-                    state.os_window = Some(window);
-                    state.last_fit_need = None;
-                }
-            }
-            let title = state.session.app_title();
-            if title != window_title {
-                if let Some(window) = state.os_window.as_ref() {
-                    window.set_title(&title);
-                    window_title = title;
-                }
-            }
-            if startup.needs_redraw(first_frame) {
-                if let Some(w) = state.os_window.as_ref() {
-                    w.request_redraw();
-                }
-            }
-            let progress = startup_progress(startup, state.session.profile_generation());
-            ui_frame(ui, gpu, state, progress, &terminal_failure_frame)
-        },
+/// Drive the startup phases after the first frame; on a startup failure,
+/// latch it into the terminal-failure slot. Returns whether the frame must
+/// end the run.
+fn drive_startup_fails(
+    state: &mut PanelState,
+    startup: &mut StartupPreparation,
+    terminal_failure_frame: &Arc<Mutex<Option<window::PanelError>>>,
+) -> bool {
+    if let Some(error) = drive_startup(state, startup) {
+        *terminal_failure_frame
+            .lock()
+            .expect("terminal_failure_frame lock is never poisoned") = Some(error);
+        return true;
+    }
+    false
+}
+
+/// Bind the OS window into the panel state once, when the device thread
+/// published it.
+fn bind_window(state: &mut PanelState, os_window: &Arc<Mutex<Option<Arc<winit::window::Window>>>>) {
+    if state.os_window.is_none() {
+        let bound_window = os_window
+            .lock()
+            .expect("os_window lock is never poisoned")
+            .clone();
+        if let Some(window) = bound_window {
+            state.os_window = Some(window);
+            state.last_fit_need = None;
+        }
+    }
+}
+
+/// Follow the session's app title onto the OS window, tracking the last
+/// title pushed.
+fn sync_window_title(state: &mut PanelState, window_title: &mut String) {
+    let title = state.session.app_title();
+    if title != *window_title {
+        if let Some(window) = state.os_window.as_ref() {
+            window.set_title(&title);
+            *window_title = title;
+        }
+    }
+}
+
+/// Ask the OS window for a redraw while the startup preparation needs one.
+fn request_startup_redraw(state: &PanelState) {
+    if let Some(w) = state.os_window.as_ref() {
+        w.request_redraw();
+    }
+}
+
+#[cfg(feature = "scenario-luau")]
+/// The failure for a file scenario that closed before it passed, when no
+/// terminal failure was already latched.
+fn file_scenario_failure(
+    failure: Option<window::PanelError>,
+    file_mode: bool,
+    running: &Rc<RefCell<(PanelState, StartupPreparation)>>,
+) -> Option<window::PanelError> {
+    if failure.is_some() || !file_mode {
+        return failure;
+    }
+    let passed = matches!(
+        &running.borrow().0.live,
+        Some(LiveHarness::File(file)) if file.passed
     );
-    let failure = terminal_failure
-        .lock()
-        .expect("terminal_failure lock is never poisoned")
-        .take();
-    #[cfg(feature = "scenario-luau")]
-    let failure = failure.or_else(|| {
-        (file_mode
-            && !matches!(&running.borrow().0.live, Some(LiveHarness::File(file)) if file.passed))
-        .then(|| window::PanelError::StartupFailure("File scenario closed before it passed".into()))
-    });
-    finish_panel_run(result, failure)
+    if passed {
+        return failure;
+    }
+    Some(window::PanelError::StartupFailure(
+        "File scenario closed before it passed".into(),
+    ))
 }
 
 /// Release textures before their renderer drops, so a new renderer never reuses old

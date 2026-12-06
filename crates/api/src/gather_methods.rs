@@ -2,11 +2,12 @@
 //! and the JSON query adapters the V8 helpers read through it. The adapters take the catalog directly, so an
 //! unavailable family is an error token, never an empty list, and every incomplete fact says so in its row.
 
-use crate::selected::{EntityId, Gap, Knowledge, RequirementKind, SourceSpan};
+use crate::selected::{EntityId, Gap, Knowledge, SourceSpan};
 use serde_json::{json, Value};
 
 mod cache;
 mod catalog;
+mod rows;
 mod wire;
 
 pub use cache::{cached, prepare};
@@ -15,6 +16,11 @@ pub use catalog::{
     GatherTarget, GatherYield, LooseClass, LooseEntity, Nearest, RespawnFact, RespawnScale,
     RockFact, SpotId, SpotPage, TargetClass, TickArm, TickArmKind, TickArmTool, TickRollSignal,
     ToolUse, ZoneEffect, ZoneRule,
+};
+
+use rows::{
+    consume_rows_json, product_rows_json, requirement_rows_json, target_ids, target_rows_json,
+    tool_rows_json,
 };
 
 pub const FAMILY_UNAVAILABLE: &str = "family-unavailable:gather_methods";
@@ -36,10 +42,14 @@ pub fn gather_methods(
     let rows: Vec<Value> = catalog
         .methods()
         .iter()
-        .filter(|method| wanted.is_none_or(|skill| method.skill == skill))
+        .filter(|method| method_matches_skill(method, wanted))
         .map(|method| method_row(catalog, method))
         .collect();
     Ok(json!({ "rows": rows, "coverage": coverage(catalog) }))
+}
+
+fn method_matches_skill(method: &GatherMethod, wanted: Option<GatherSkill>) -> bool {
+    wanted.is_none_or(|skill| method.skill == skill)
 }
 
 /// Hazard (gas) rock locs of one mining method, with the resource keys the method mines: one row of the tiny
@@ -59,21 +69,31 @@ fn mining_rock_resources<'a>(
     let mut resources: Vec<_> = data
         .gather_resources_for("mining")
         .filter(|resource| resource.selectable)
-        .filter(|resource| {
-            resource.label == "Clay" || resource.label == "Coal" || resource.label.ends_with(" ore")
-        })
-        .filter(|resource| resource.key != "blurite" && resource.key != "gems")
-        .filter(|resource| {
-            hazards.iter().any(|hazard| {
-                hazard
-                    .resources
-                    .iter()
-                    .any(|key| key.eq_ignore_ascii_case(&resource.key))
-            })
-        })
+        .filter(|resource| is_mining_rock_label(resource))
+        .filter(|resource| !excluded_rock_key(&resource.key))
+        .filter(|resource| hazard_covers(hazards, &resource.key))
         .collect();
     resources.sort_by_key(|resource| resource.level);
     resources
+}
+
+fn is_mining_rock_label(resource: &crate::game_data::GatherResourceOption) -> bool {
+    resource.label == "Clay" || resource.label == "Coal" || resource.label.ends_with(" ore")
+}
+
+fn excluded_rock_key(key: &str) -> bool {
+    key == "blurite" || key == "gems"
+}
+
+fn hazard_covers(hazards: &[MiningHazard], key: &str) -> bool {
+    for hazard in hazards {
+        for res in &hazard.resources {
+            if res.eq_ignore_ascii_case(key) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Display names from selected clay/ore resources present in the hazard rows,
@@ -148,26 +168,41 @@ pub fn gas_rock_ids(
         return Err(FAMILY_UNAVAILABLE);
     };
     let mining_resources = mining_rock_resources(data, hazards);
-    let keep = |key: &String| {
-        key.eq_ignore_ascii_case("blurite")
-            || mining_resources.iter().any(|resource| {
-                key.eq_ignore_ascii_case(&resource.key)
-                    || key.eq_ignore_ascii_case(
-                        resource
-                            .label
-                            .strip_suffix(" ore")
-                            .unwrap_or(&resource.label),
-                    )
-            })
-    };
     let mut ids: Vec<i32> = hazards
         .iter()
-        .filter(|row| row.resources.iter().any(keep))
+        .filter(|row| gas_key_kept(row, &mining_resources))
         .flat_map(|row| row.locs.iter().copied())
         .collect();
     ids.sort_unstable();
     ids.dedup();
     Ok(ids)
+}
+
+fn gas_key_kept(
+    row: &MiningHazard,
+    mining_resources: &[&crate::game_data::GatherResourceOption],
+) -> bool {
+    row.resources
+        .iter()
+        .any(|key| gas_key_matches(key, mining_resources))
+}
+
+fn gas_key_matches(
+    key: &str,
+    mining_resources: &[&crate::game_data::GatherResourceOption],
+) -> bool {
+    if key.eq_ignore_ascii_case("blurite") {
+        return true;
+    }
+    mining_resources.iter().any(|resource| {
+        key.eq_ignore_ascii_case(&resource.key)
+            || key.eq_ignore_ascii_case(
+                resource
+                    .label
+                    .strip_suffix(" ore")
+                    .unwrap_or(&resource.label),
+            )
+    })
 }
 
 /// `{ rows }` of the methods a resource key names (trim, ASCII case-insensitive). Zero matches is
@@ -216,16 +251,45 @@ pub fn gather_placements(
     let Some(catalog) = catalog else {
         return Err(FAMILY_UNAVAILABLE_PLACEMENTS);
     };
-    let cursor = after
-        .map(|text| text.parse::<u32>().map(SpotId).map_err(|_| INVALID_ARGS))
-        .transpose()?;
+    let cursor = parse_cursor(after)?;
     let methods: Vec<&GatherMethod> = catalog.methods_for_resource(resource).collect();
     if methods.is_empty() {
         return Err(UNKNOWN_RESOURCE);
     }
+    let resource_ids = unique_resource_ids(catalog, &methods);
+    let gaps = gap_rows(&methods);
+    if !gaps.is_empty() {
+        return Ok(unknown_page(resource_ids, gaps));
+    }
+    let (rows, truncated) = collect_placement_rows(catalog, methods, region, cursor, limit)?;
+    let next = if truncated {
+        rows.last().map(|(_, spot)| spot.id.0.to_string())
+    } else {
+        None
+    };
+    Ok(json!({
+        "rows": rows.iter().map(|(method, spot)| spot_row(catalog, method, spot)).collect::<Vec<_>>(),
+        "truncated": truncated,
+        "next": next,
+        "resource_ids": resource_ids,
+        "qualification": "complete",
+    }))
+}
+
+fn parse_cursor(after: Option<&str>) -> Result<Option<SpotId>, &'static str> {
+    match after {
+        None => Ok(None),
+        Some(text) => match text.parse::<u32>() {
+            Ok(value) => Ok(Some(SpotId(value))),
+            Err(_) => Err(INVALID_ARGS),
+        },
+    }
+}
+
+fn unique_resource_ids(catalog: &GatherCatalog, methods: &[&GatherMethod]) -> Vec<Value> {
     let mut resource_ids: Vec<Value> = Vec::new();
     let mut seen: Vec<EntityId> = Vec::new();
-    for method in &methods {
+    for method in methods {
         for target in known_rows(&method.targets) {
             if target.class == TargetClass::Resource && !seen.contains(&target.entity) {
                 seen.push(target.entity);
@@ -233,28 +297,46 @@ pub fn gather_placements(
             }
         }
     }
-    let gaps: Vec<Value> = methods
-        .iter()
-        .filter_map(|method| first_gap(&method.spots).map(|gap| (method, gap)))
-        .map(|(method, gap)| json!({ "method": method.id.0, "gap": gap_json(gap) }))
-        .collect();
-    if !gaps.is_empty() {
-        return Ok(json!({
-            "rows": [],
-            "truncated": false,
-            "next": null,
-            "resource_ids": resource_ids,
-            "qualification": "unknown",
-            "gaps": gaps,
-        }));
+    resource_ids
+}
+
+fn gap_rows(methods: &[&GatherMethod]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for method in methods {
+        if let Some(gap) = first_gap(&method.spots) {
+            out.push(json!({ "method": method.id.0, "gap": gap_json(gap) }));
+        }
     }
+    out
+}
+
+fn unknown_page(resource_ids: Vec<Value>, gaps: Vec<Value>) -> Value {
+    json!({
+        "rows": [],
+        "truncated": false,
+        "next": null,
+        "resource_ids": resource_ids,
+        "qualification": "unknown",
+        "gaps": gaps,
+    })
+}
+
+type PlacementRows<'a> = (Vec<(&'a GatherMethod, &'a GatherSpot)>, bool);
+
+fn collect_placement_rows<'a>(
+    catalog: &'a GatherCatalog,
+    methods: Vec<&'a GatherMethod>,
+    region: &SceneRegionInput,
+    cursor: Option<SpotId>,
+    limit: usize,
+) -> Result<PlacementRows<'a>, &'static str> {
     let mut rows = Vec::new();
     let mut truncated = false;
     'methods: for method in methods {
         let spots = catalog
             .spots(method, region)
             .map_err(|_| FAMILY_UNAVAILABLE_PLACEMENTS)?
-            .filter(|spot| cursor.is_none_or(|cursor| spot.id > cursor));
+            .filter(|spot| after_cursor(cursor, spot.id));
         for spot in spots {
             if rows.len() >= limit {
                 truncated = true;
@@ -263,16 +345,11 @@ pub fn gather_placements(
             rows.push((method, spot));
         }
     }
-    let next = truncated
-        .then(|| rows.last().map(|(_, spot)| spot.id.0.to_string()))
-        .flatten();
-    Ok(json!({
-        "rows": rows.iter().map(|(method, spot)| spot_row(catalog, method, spot)).collect::<Vec<_>>(),
-        "truncated": truncated,
-        "next": next,
-        "resource_ids": resource_ids,
-        "qualification": "complete",
-    }))
+    Ok((rows, truncated))
+}
+
+fn after_cursor(cursor: Option<SpotId>, spot: SpotId) -> bool {
+    cursor.is_none_or(|cursor| spot > cursor)
 }
 
 fn accepted_skill(skill: &str) -> Result<GatherSkill, &'static str> {
@@ -356,21 +433,6 @@ fn respawn_json(fact: &Option<RespawnFact>) -> Value {
 
 fn method_row(catalog: &GatherCatalog, method: &GatherMethod) -> Value {
     let targets = known_rows(&method.targets);
-    let ids = |class: TargetClass, kind: Option<&str>| -> Vec<Value> {
-        targets
-            .iter()
-            .filter(|target| {
-                target.class == class
-                    && kind.is_none_or(|kind| kind_and_id(target.entity).0 == kind)
-            })
-            .map(|target| id_row(catalog, target.entity))
-            .collect()
-    };
-    let item = |item: i32| id_row(catalog, EntityId::Obj(item));
-    let gate = |gate: &Option<crate::selected::SkillMinimum>| match gate {
-        Some(gate) => json!({ "skill": gate.skill, "level": gate.level }),
-        None => Value::Null,
-    };
     let complete = [
         matches!(method.targets, Knowledge::Known(_)),
         matches!(method.products, Knowledge::Known(_)),
@@ -392,51 +454,16 @@ fn method_row(catalog: &GatherCatalog, method: &GatherMethod) -> Value {
         "resource_key": method.resources.first().map(|key| &*key.0),
         "resources": method.resources.iter().map(|key| &*key.0).collect::<Vec<_>>(),
         "op": op,
-        "loc_ids": ids(TargetClass::Resource, Some("loc")),
-        "npc_ids": ids(TargetClass::Resource, Some("npc")),
-        "empty_ids": ids(TargetClass::Depleted, None),
-        "hazard_ids": ids(TargetClass::Hazard, None),
-        "unclassified_ids": ids(TargetClass::Unclassified, None),
-        "targets": cell(&method.targets, |rows| Value::Array(rows.iter().map(|target| {
-            let (kind, id) = kind_and_id(target.entity);
-            json!({
-                "kind": kind,
-                "id": id,
-                "alias": catalog.alias(target.entity),
-                "op": target.op,
-                "class": class_name(target.class),
-                "respawn": cell(&target.respawn, respawn_json),
-            })
-        }).collect())),
-        "products": cell(&method.products, |rows| Value::Array(rows.iter().map(|row| {
-            let mut value = item(row.item);
-            value["level"] = json!(row.level);
-            value
-        }).collect())),
-        "tools": cell(&method.tools, |rows| Value::Array(rows.iter().map(|row| {
-            let mut value = item(row.item);
-            value["use_gate"] = gate(&row.use_gate);
-            value["wield_gate"] = gate(&row.wield_gate);
-            value
-        }).collect())),
-        "consumes": cell(&method.consumes, |rows| Value::Array(rows.iter().map(|row| {
-            let mut value = item(row.item);
-            value["count"] = json!(row.count);
-            value
-        }).collect())),
-        "requirements": cell(&method.requirements, |rows| Value::Array(rows.iter().map(|row| {
-            let mut value = json!({ "id": row.id.0, "source": span_text(&row.source) });
-            match &row.kind {
-                RequirementKind::Skill(minimum) => {
-                    value["kind"] = json!("skill");
-                    value["skill"] = json!(minimum.skill);
-                    value["level"] = json!(minimum.level);
-                }
-                RequirementKind::MembersWorld => value["kind"] = json!("members"),
-                other => value["kind"] = json!(format!("{other:?}")),
-            }
-            value
-        }).collect())),
+        "loc_ids": target_ids(catalog, targets, TargetClass::Resource, Some("loc")),
+        "npc_ids": target_ids(catalog, targets, TargetClass::Resource, Some("npc")),
+        "empty_ids": target_ids(catalog, targets, TargetClass::Depleted, None),
+        "hazard_ids": target_ids(catalog, targets, TargetClass::Hazard, None),
+        "unclassified_ids": target_ids(catalog, targets, TargetClass::Unclassified, None),
+        "targets": cell(&method.targets, |rows| target_rows_json(catalog, rows)),
+        "products": cell(&method.products, |rows| product_rows_json(catalog, rows)),
+        "tools": cell(&method.tools, |rows| tool_rows_json(catalog, rows)),
+        "consumes": cell(&method.consumes, |rows| consume_rows_json(catalog, rows)),
+        "requirements": cell(&method.requirements, |rows| requirement_rows_json(rows)),
         "placements": cell(&method.spots, |rows| json!({ "count": rows.len() })),
         "qualification": if complete { "complete" } else { "partial" },
     })

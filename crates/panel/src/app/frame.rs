@@ -13,10 +13,16 @@ fn frame_pumps(
     let now = Instant::now();
     let deadline = state.record.next_ui_deadline(now);
     #[cfg(feature = "memory-profile")]
-    let deadline = state.memory.as_ref().map_or(deadline, |run| {
-        let benchmark_due = run.next_poll_deadline(now);
-        Some(deadline.map_or(benchmark_due, |due| due.min(benchmark_due)))
-    });
+    let deadline = match state.memory.as_ref() {
+        Some(run) => {
+            let benchmark_due = run.next_poll_deadline(now);
+            Some(match deadline {
+                Some(due) => due.min(benchmark_due),
+                None => benchmark_due,
+            })
+        }
+        None => deadline,
+    };
     state
         .shot_state
         .lock()
@@ -45,76 +51,108 @@ fn frame_pumps_inner(
         return finish_recording_for_exit(&mut state.record, terminal_failure);
     }
     #[cfg(feature = "memory-profile")]
-    if let Some(run) = state.memory.as_mut() {
-        state.session.memory_focus(run);
-        #[cfg(feature = "render-diagnostics")]
-        let result = {
-            let core = &state.session.core;
-            run.poll_with_render_samples(core, |name| {
-                let slot = core.slot_io(name)?;
-                frontend_core::bench::sample_render_head(core, name, &slot.input, &slot.pixels)
-            })
-        };
-        #[cfg(not(feature = "render-diagnostics"))]
-        let result = run.poll(&state.session.core);
-        match result {
-            Ok(true) => {
-                // Quit joins workers before the GPU window and driver close.
-                state.session.retire_play();
-                if !state.record.is_finalizing() {
-                    eprintln!("PASS: memory panel observation complete");
-                }
-                return finish_recording_for_exit(&mut state.record, terminal_failure);
+    if let Some(exit) = pump_memory_run(state, terminal_failure) {
+        return exit;
+    }
+    state.session.poll_quester_paths_reload();
+    if let Some(exit) = pump_live_run(state, terminal_failure, wrote_shots) {
+        return exit;
+    }
+    false
+}
+
+#[cfg(feature = "memory-profile")]
+/// Polls the memory benchmark owner. `Some(true)` ends the run (the
+/// recording has been finalized or refused); `None` keeps the frame going.
+fn pump_memory_run(
+    state: &mut PanelState,
+    terminal_failure: &Mutex<Option<window::PanelError>>,
+) -> Option<bool> {
+    let run = state.memory.as_mut()?;
+    state.session.memory_focus(run);
+    #[cfg(feature = "render-diagnostics")]
+    let result = {
+        let core = &state.session.core;
+        run.poll_with_render_samples(core, |name| {
+            let slot = core.slot_io(name)?;
+            frontend_core::bench::sample_render_head(core, name, &slot.input, &slot.pixels)
+        })
+    };
+    #[cfg(not(feature = "render-diagnostics"))]
+    let result = run.poll(&state.session.core);
+    match result {
+        Ok(true) => {
+            // Quit joins workers before the GPU window and driver close.
+            state.session.retire_play();
+            if !state.record.is_finalizing() {
+                eprintln!("PASS: memory panel observation complete");
             }
-            Ok(false) => {}
-            Err(error) => {
-                state.session.retire_play();
-                eprintln!("FAIL: memory panel: {error}");
+            Some(finish_recording_for_exit(
+                &mut state.record,
+                terminal_failure,
+            ))
+        }
+        Ok(false) => None,
+        Err(error) => {
+            state.session.retire_play();
+            eprintln!("FAIL: memory panel: {error}");
+            *terminal_failure
+                .lock()
+                .expect("terminal_failure lock is never poisoned") =
+                Some(window::PanelError::MemoryRunFailure(error.to_string()));
+            Some(finish_recording_for_exit(
+                &mut state.record,
+                terminal_failure,
+            ))
+        }
+    }
+}
+
+/// Ticks the headed `--live` harness. `Some(true)` ends the run (the
+/// recording has been finalized or refused); `None` keeps the frame going.
+fn pump_live_run(
+    state: &mut PanelState,
+    terminal_failure: &Mutex<Option<window::PanelError>>,
+    wrote_shots: usize,
+) -> Option<bool> {
+    let live = state.live.as_mut()?;
+    let terminal_shot_status = state
+        .session
+        .core
+        .live_runner()
+        .terminal_shot()
+        .map(|label| {
+            state
+                .shot_state
+                .lock()
+                .expect("shot_state lock is never poisoned")
+                .status(label)
+        })
+        .unwrap_or(ShotStatus::Missing);
+    let failure = live.tick(
+        &mut state.session,
+        &terminal_shot_status,
+        Some(&state.shot_state),
+        wrote_shots,
+    );
+    if let Some(code) = live_exit_code(live, failure.as_deref()) {
+        // Keep submitting UI frames until the supervisor reports its
+        // terminal outcome, without waiting for a writer on this thread.
+        if code == 1 {
+            if let Some(msg) = failure.as_deref().or_else(|| live.failure()) {
+                eprintln!("FAIL: {msg}");
                 *terminal_failure
                     .lock()
                     .expect("terminal_failure lock is never poisoned") =
-                    Some(window::PanelError::MemoryRunFailure(error.to_string()));
-                return finish_recording_for_exit(&mut state.record, terminal_failure);
+                    Some(window::PanelError::LiveHarnessFailure(msg.to_owned()));
             }
         }
+        return Some(finish_recording_for_exit(
+            &mut state.record,
+            terminal_failure,
+        ));
     }
-    state.session.poll_quester_paths_reload();
-    if let Some(live) = state.live.as_mut() {
-        let terminal_shot_status = state
-            .session
-            .core
-            .live_runner()
-            .terminal_shot()
-            .map(|label| {
-                state
-                    .shot_state
-                    .lock()
-                    .expect("shot_state lock is never poisoned")
-                    .status(label)
-            })
-            .unwrap_or(ShotStatus::Missing);
-        let failure = live.tick(
-            &mut state.session,
-            &terminal_shot_status,
-            Some(&state.shot_state),
-            wrote_shots,
-        );
-        if let Some(code) = live_exit_code(live, failure.as_deref()) {
-            // Keep submitting UI frames until the supervisor reports its
-            // terminal outcome, without waiting for a writer on this thread.
-            if code == 1 {
-                if let Some(msg) = failure.as_deref().or_else(|| live.failure()) {
-                    eprintln!("FAIL: {msg}");
-                    *terminal_failure
-                        .lock()
-                        .expect("terminal_failure lock is never poisoned") =
-                        Some(window::PanelError::LiveHarnessFailure(msg.to_owned()));
-                }
-            }
-            return finish_recording_for_exit(&mut state.record, terminal_failure);
-        }
-    }
-    false
+    None
 }
 
 /// The per-frame UI body: the pump phase ([`frame_pumps`]), dock host,
@@ -147,27 +185,49 @@ pub(super) fn ui_frame(
         state.panel_dock_node = Some(id);
     }
     crate::fleet::window(ui, &mut state.session);
-    {
-        let focus = state
-            .session
-            .focus
-            .lock()
-            .expect("focus lock is never poisoned");
-        if let Some(slot) = focus
-            .focused
-            .as_deref()
-            .and_then(|name| state.session.core.slot_io(name))
-        {
-            slot.input
-                .set_keyboard_enabled(crate::input_capture::game_keyboard_available(ui));
-        }
-        state
-            .keyboard
-            .process_ownership(ui, &mut state.session.map_desk, focus.focused.as_deref());
-    }
+    keyboard_ownership(ui, state);
     ui.set_next_window_class(&game_class);
-    // Frame owner: identity replacement and close-release happen outside
-    // the Game window build closure so a rebind cannot keep stale buffers.
+    walk_map_frame(state, gpu);
+    game_window(ui, gpu, state, &title);
+    submit_staged_game_input(state);
+    #[cfg(feature = "render-diagnostics")]
+    gpu.note_rail_presence(state.session.multibox && !state.session.wall.grid);
+    if state.session.multibox && !state.session.wall.grid {
+        ui.set_next_window_class(&rail_window_class());
+        rail_window(ui, gpu, state);
+    }
+    overlay_windows(ui, &mut state.session, state.panel_dock_node);
+    discard_unconsumed_native_capture();
+    false
+}
+
+/// Keyboard ownership for the frame: the focused slot's input takes the
+/// keyboard only while the game pane owns it, then the desk re-checks who
+/// holds it.
+fn keyboard_ownership(ui: &Ui, state: &mut PanelState) {
+    let focus = state
+        .session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned");
+    if let Some(slot) = focus
+        .focused
+        .as_deref()
+        .and_then(|name| state.session.core.slot_io(name))
+    {
+        slot.input
+            .set_keyboard_enabled(crate::input_capture::game_keyboard_available(ui));
+    }
+    state
+        .keyboard
+        .process_ownership(ui, &mut state.session.map_desk, focus.focused.as_deref());
+}
+
+/// WalkTo map: sync the picked world's geometry, then release the renderer
+/// when WalkTo closes. Frame owner: identity replacement and close-release
+/// happen outside the Game window build closure so a rebind cannot keep
+/// stale buffers.
+fn walk_map_frame(state: &mut PanelState, gpu: &mut Gpu) {
     let nav = state.session.map_nav_pack_id();
     let geom = picker::pack().map(|world| {
         (
@@ -185,7 +245,11 @@ pub(super) fn ui_frame(
             state.walk_map.release(Some(gpu));
         }
     }
-    game_window(ui, gpu, state, &title);
+}
+
+/// The staged GameInput submit: one per frame at most, with a refused
+/// command latched as the panel error.
+fn submit_staged_game_input(state: &mut PanelState) {
     if state.session.map_desk.has_staged_game_input() {
         if let Some(submitted) = state
             .session
@@ -196,26 +260,22 @@ pub(super) fn ui_frame(
             }
         }
     }
-    #[cfg(feature = "render-diagnostics")]
-    gpu.note_rail_presence(state.session.multibox && !state.session.wall.grid);
-    if state.session.multibox && !state.session.wall.grid {
-        ui.set_next_window_class(&rail_window_class());
-        rail_window(ui, gpu, state);
-    }
-    // Called every frame; each returns early while closed and applies an
-    // opener's one-shot focus request just before its own Begin.
-    chooser_window(ui, &mut state.session, state.panel_dock_node);
-    settings_window(ui, &mut state.session);
-    debug_panel_window(ui, &mut state.session);
-    browse_window(ui, &mut state.session);
-    nav_settings_window(ui, &mut state.session);
-    script_prefs_window(ui, &mut state.session);
-    restart_settings_popup(ui, &mut state.session);
-    crate::world_picker::popup(ui, &mut state.session);
-    crate::loadouts::window(ui, &mut state.session);
-    crate::servers::window(ui, &mut state.session);
-    render_all_warn_window(ui, &mut state.session);
-    background_ack_window(ui, &mut state.session);
-    discard_unconsumed_native_capture();
-    false
+}
+
+/// The chooser, settings, debug, browse, nav, script-prefs and warning
+/// windows. Called every frame; each returns early while closed and applies
+/// an opener's one-shot focus request just before its own Begin.
+fn overlay_windows(ui: &Ui, session: &mut Session, panel_dock_node: Option<Id>) {
+    chooser_window(ui, session, panel_dock_node);
+    settings_window(ui, session);
+    debug_panel_window(ui, session);
+    browse_window(ui, session);
+    nav_settings_window(ui, session);
+    script_prefs_window(ui, session);
+    restart_settings_popup(ui, session);
+    crate::world_picker::popup(ui, session);
+    crate::loadouts::window(ui, session);
+    crate::servers::window(ui, session);
+    render_all_warn_window(ui, session);
+    background_ack_window(ui, session);
 }

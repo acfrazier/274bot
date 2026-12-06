@@ -54,12 +54,26 @@ impl MapRecordIndexBuilder {
         if self.position == length {
             return Ok(());
         }
+        self.validate_extent(length)?;
+        self.read_record_header(input, length)?;
+        Ok(())
+    }
+
+    fn validate_extent(&self, length: u64) -> Result<(), MapError> {
         if length - self.position < 8 {
             return Err(MapError::Truncated);
         }
         if self.records.len() == MAX_MAP_RECORDS {
             return Err(MapError::Limit("maps.bin record count"));
         }
+        Ok(())
+    }
+
+    fn read_record_header(
+        &mut self,
+        input: &mut (impl Read + Seek),
+        length: u64,
+    ) -> Result<(), MapError> {
         input.seek(SeekFrom::Start(self.position))?;
         let mut header = [0; 8];
         input.read_exact(&mut header)?;
@@ -72,6 +86,16 @@ impl MapRecordIndexBuilder {
         if bytes as usize > MAX_MAP_RECORD_BYTES {
             return Err(MapError::Limit("map record bytes"));
         }
+        self.append_record(input, id, bytes, length)
+    }
+
+    fn append_record(
+        &mut self,
+        input: &mut (impl Read + Seek),
+        id: u32,
+        bytes: u32,
+        length: u64,
+    ) -> Result<(), MapError> {
         let offset = self.position + 8;
         let end = offset
             .checked_add(u64::from(bytes))

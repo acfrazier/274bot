@@ -119,11 +119,9 @@ impl TakeSettlement {
         if self.settled {
             return None;
         }
-
         if !ready_scene || evidence.run != self.dispatch_stamp.run {
             return self.finish(TakeOutcome::Cancelled);
         }
-
         // Ignore pre-dispatch or out-of-order evidence. A same-tick snapshot
         // after the dispatch sequence is valid for an immediate floor pickup.
         if !evidence.meets(self.dispatch_stamp)
@@ -144,14 +142,7 @@ impl TakeSettlement {
         }
 
         if let Some(rows) = identical_rows {
-            let decreased = rows < self.last_rows;
-            self.last_rows = rows;
-            if decreased {
-                self.row_decrease_observed = true;
-            }
-            if decreased && rows == 0 && self.first_zero_rows_tick.is_none() {
-                self.first_zero_rows_tick = Some(evidence.tick);
-            }
+            self.note_rows(rows, evidence.tick);
         }
 
         let pack_unchanged = pack_count == Some(self.pack_baseline);
@@ -165,12 +156,35 @@ impl TakeSettlement {
 
         let ticks_after_dispatch = evidence.tick.saturating_sub(self.dispatch_stamp.tick);
         if ticks_after_dispatch < SETTLEMENT_TICKS {
-            return None;
+            None
+        } else {
+            // The fourth later edge is the final inventory fence. At that point an
+            // observed decrease is a penalty-free race; an unchanged positive row
+            // is a true failed key. Missing or changed evidence cancels neutrally.
+            self.final_outcome(pack_count, identical_rows)
         }
+    }
 
-        // The fourth later edge is the final inventory fence. At that point an
-        // observed decrease is a penalty-free race; an unchanged positive row
-        // is a true failed key. Missing or changed evidence cancels neutrally.
+    /// Record an observed identical-row count and its first zero crossing.
+    fn note_rows(&mut self, rows: usize, tick: u64) {
+        let decreased = rows < self.last_rows;
+        self.last_rows = rows;
+        if decreased {
+            self.row_decrease_observed = true;
+        }
+        if decreased && rows == 0 && self.first_zero_rows_tick.is_none() {
+            self.first_zero_rows_tick = Some(tick);
+        }
+    }
+
+    /// The terminal outcome at the final inventory fence: a penalty-free race
+    /// on an observed decrease, a true failed key on an unchanged positive row,
+    /// and a neutral cancel otherwise.
+    fn final_outcome(
+        &mut self,
+        pack_count: Option<i32>,
+        identical_rows: Option<usize>,
+    ) -> Option<TakeOutcome> {
         match (pack_count, identical_rows) {
             (Some(pack), Some(rows)) if pack == self.pack_baseline => {
                 if self.row_decrease_observed {

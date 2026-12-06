@@ -23,17 +23,22 @@ pub fn os_window_size(rail_open: bool) -> (f32, f32) {
     )
 }
 
+/// The rail's open state across a window resize: what it was before and
+/// what it is now.
+pub struct RailOpenState {
+    /// Whether the rail was open before the toggle.
+    pub rail_was_open: bool,
+    /// Whether the rail is open now.
+    pub rail_open: bool,
+}
+
 /// Next OS inner size when the rail opens or closes. Opening grows to
 /// at least the rail-open minimum. Closing subtracts [`RAIL_W`] (the
 /// MultiBox strip on the 274bot panel) and never goes below the
 /// closed minimum — a window the operator stretched keeps the extra.
-pub fn next_os_window_size(
-    current: (f32, f32),
-    rail_was_open: bool,
-    rail_open: bool,
-) -> (f32, f32) {
-    let (need_w, need_h) = os_window_size(rail_open);
-    if rail_was_open && !rail_open {
+pub fn next_os_window_size(current: (f32, f32), state: RailOpenState) -> (f32, f32) {
+    let (need_w, need_h) = os_window_size(state.rail_open);
+    if state.rail_was_open && !state.rail_open {
         ((current.0 - RAIL_W).max(need_w), current.1.max(need_h))
     } else {
         (current.0.max(need_w), current.1.max(need_h))
@@ -131,20 +136,39 @@ pub(crate) fn draw_status_dot(ui: &Ui, light: Light, width: f32) {
     ui.dummy([width, line_h]);
 }
 
+/// The focus state a rail tile's preview decision depends on.
+pub struct PreviewFocus {
+    /// Whether this tile's member is the focused member (callers read it
+    /// under the focus lock).
+    pub is_focused: bool,
+    /// Whether the wall only renders the selected member.
+    pub only_selected: bool,
+}
+
+/// Where a rail tile draws its blit.
+pub enum PreviewSurface {
+    /// The Game pane's grid tile.
+    Grid,
+    /// The MultiBox sidecar rail tile.
+    Rail,
+}
+
 /// Whether this rail/grid tile shows its blit. Sidecar + `only_selected` stays
 /// cap-only; grid + `only_selected` keeps the focused blit only (the grid *is*
 /// the Game pane). Default: grid keeps every blit; the sidecar folds the
-/// focused member (the Game pane already shows it). `is_focused` is whether
-/// `name` is the focused member (callers read it under the focus lock).
+/// focused member (the Game pane already shows it).
 pub fn rail_preview_open(
     name: &str,
-    is_focused: bool,
-    only_selected: bool,
-    grid: bool,
+    focus: PreviewFocus,
+    surface: PreviewSurface,
     preview: &std::collections::HashMap<String, bool>,
 ) -> bool {
-    if only_selected && !(grid && is_focused) {
+    let grid = matches!(surface, PreviewSurface::Grid);
+    if focus.only_selected && !(grid && focus.is_focused) {
         return false;
     }
-    preview.get(name).copied().unwrap_or(grid || !is_focused)
+    preview
+        .get(name)
+        .copied()
+        .unwrap_or(grid || !focus.is_focused)
 }

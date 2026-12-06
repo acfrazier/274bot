@@ -9,14 +9,14 @@
 //! `tui-play` wires it to the core's chat accessors.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use ratatui::buffer::Buffer;
-use ratatui::layout::{Position, Rect};
-use ratatui::style::{Color, Style};
-use ratatui::text::Line;
-use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 
 use api::snapshot::{ChatLineView, ChatOptionView};
 use frontend_core::scripts::{PaintButtonView, PaintView};
+use ratatui::layout::{Position, Rect};
+
+mod paint;
+
+pub(crate) use paint::paint_chrome_rows;
 
 /// One chat interaction the operator triggered. `Answer` carries the
 /// 1-based option index, matching `Interactions::answer_choice`.
@@ -70,21 +70,24 @@ pub fn chat_modal_open(view: &ChatView<'_>) -> bool {
     !view.modal_texts.is_empty() || !view.options.is_empty() || view.has_continue
 }
 
+/// A recorded paint frame counts as content when it advertises a title,
+/// body rows, buttons, a strip, a rail with names, a footer or tabs.
+fn paint_has_content(p: PaintView<'_>) -> bool {
+    p.title().is_some()
+        || !p.lines().is_empty()
+        || p.buttons().len() != 0
+        || p.strip().is_some()
+        || p.rail().is_some_and(|r| !r.names().is_empty())
+        || p.footer().is_some()
+        || p.tabs().len() != 0
+}
+
 impl<'a> ChatView<'a> {
     /// A recorded script paint is showing when the pane has one and the
     /// operator has not toggled back to the game chat. A modal always
     /// wins (the operator must answer the dialogue).
     fn paint_showing(&self) -> bool {
-        !self.show_game_chat
-            && self.script_paint.is_some_and(|p| {
-                p.title().is_some()
-                    || !p.lines().is_empty()
-                    || p.buttons().len() != 0
-                    || p.strip().is_some()
-                    || p.rail().is_some_and(|r| !r.names().is_empty())
-                    || p.footer().is_some()
-                    || p.tabs().len() != 0
-            })
+        !self.show_game_chat && self.script_paint.is_some_and(paint_has_content)
     }
 
     fn paint_button_count(&self) -> usize {
@@ -121,166 +124,6 @@ impl<'a> ChatView<'a> {
         u16::try_from(rows)
             .unwrap_or(u16::MAX)
             .clamp(DEFAULT_HEIGHT, MAX_PAINT_HEIGHT)
-    }
-}
-
-#[derive(Debug)]
-struct PaintButtonLayout {
-    index: usize,
-    row: Rect,
-    hit: Rect,
-    text: String,
-    /// A host control the run does not take now: drawn dim.
-    enabled: bool,
-}
-
-#[derive(Debug)]
-struct PaintChromeLayout {
-    row: Rect,
-    hit: Rect,
-    text: String,
-}
-
-#[derive(Debug)]
-pub(crate) struct PaintLayout {
-    content: Rect,
-    chrome: Vec<PaintChromeLayout>,
-    buttons: Vec<PaintButtonLayout>,
-    footer: Option<Rect>,
-}
-
-/// Compute the paint rows once for both rendering and pointer dispatch.
-/// Buttons are pinned to the bottom of the inner pane; if they cannot all
-/// fit, the visible window always contains the focused button.
-pub(crate) fn paint_chrome_rows(paint: PaintView<'_>) -> Vec<(String, String, String)> {
-    let mut rows = Vec::new();
-    if let Some(strip) = paint.strip() {
-        for name in strip.names() {
-            let marker = if strip.selected() == *name { "*" } else { " " };
-            rows.push((
-                format!("strip:{}", strip.id()),
-                name.clone(),
-                format!("[{marker}] {name}"),
-            ));
-        }
-    }
-    for band in paint.tabs() {
-        for name in band.names() {
-            let marker = if band.selected() == *name { "*" } else { " " };
-            rows.push((
-                format!("tabs:{}", band.id()),
-                name.clone(),
-                format!("  tab [{marker}] {name}"),
-            ));
-        }
-    }
-    if let Some(rail) = paint.rail() {
-        for name in rail.names() {
-            let marker = if rail.selected() == *name { "*" } else { " " };
-            rows.push((
-                format!("rail:{}", rail.id()),
-                name.clone(),
-                format!("  rail [{marker}] {name}"),
-            ));
-        }
-    }
-    rows
-}
-
-pub(crate) fn paint_layout(view: &ChatView<'_>, state: &ChatState, area: Rect) -> PaintLayout {
-    let inner = Block::default().borders(Borders::ALL).inner(area);
-    let paint = view.script_paint.expect("paint_layout requires paint");
-    let chrome_source = paint_chrome_rows(paint);
-    let button_count = view.paint_button_count();
-    let footer_rows = u16::from(paint.footer().is_some());
-    let mut budget = inner.height.saturating_sub(footer_rows);
-    let chrome_take = chrome_source.len().min(usize::from(budget));
-    budget = budget.saturating_sub(chrome_take as u16);
-    let visible_count = button_count.min(usize::from(budget));
-    if inner.width == 0 {
-        return PaintLayout {
-            content: inner,
-            chrome: Vec::new(),
-            buttons: Vec::new(),
-            footer: None,
-        };
-    }
-
-    let mut y = inner.y;
-    let chrome: Vec<PaintChromeLayout> = chrome_source
-        .into_iter()
-        .take(chrome_take)
-        .map(|(_key, _name, text)| {
-            let row = Rect::new(inner.x, y, inner.width, 1);
-            y = y.saturating_add(1);
-            let hit_width = Line::from(text.as_str())
-                .width()
-                .min(usize::from(inner.width)) as u16;
-            PaintChromeLayout {
-                row,
-                hit: Rect::new(row.x, row.y, hit_width, 1),
-                text,
-            }
-        })
-        .collect();
-    let footer = if footer_rows > 0 {
-        Some(Rect::new(
-            inner.x,
-            inner.y + inner.height - 1,
-            inner.width,
-            1,
-        ))
-    } else {
-        None
-    };
-    let focus = state.paint_choice.min(button_count.saturating_sub(1));
-    let first = if visible_count == 0 {
-        0
-    } else {
-        focus
-            .saturating_add(1)
-            .saturating_sub(visible_count)
-            .min(button_count.saturating_sub(visible_count))
-    };
-    let buttons_y = inner.y + inner.height - footer_rows - visible_count as u16;
-    let content_bottom = if visible_count > 0 {
-        buttons_y.saturating_sub(1)
-    } else if footer_rows > 0 {
-        inner.y + inner.height - footer_rows - 1
-    } else {
-        inner.y + inner.height
-    };
-    let content = Rect::new(inner.x, y, inner.width, content_bottom.saturating_sub(y));
-    let buttons = if visible_count == 0 {
-        Vec::new()
-    } else {
-        view.paint_buttons()
-            .skip(first)
-            .take(visible_count)
-            .enumerate()
-            .map(|(visible_index, button)| {
-                let index = first + visible_index;
-                let marker = if index == focus { "> " } else { "  " };
-                let text = format!("{marker}[{}] {}", index + 1, button.label());
-                let row = Rect::new(inner.x, buttons_y + visible_index as u16, inner.width, 1);
-                let hit_width = Line::from(text.as_str())
-                    .width()
-                    .min(usize::from(inner.width)) as u16;
-                PaintButtonLayout {
-                    index,
-                    row,
-                    hit: Rect::new(row.x, row.y, hit_width, 1),
-                    text,
-                    enabled: button.enabled(),
-                }
-            })
-            .collect()
-    };
-    PaintLayout {
-        content,
-        chrome,
-        buttons,
-        footer,
     }
 }
 
@@ -382,44 +225,9 @@ impl<'a, F: FnMut(ChatAction)> Chat<'a, F> {
             return ChatAction::None;
         }
         let action = if chat_modal_open(&self.view) {
-            if self.view.options.is_empty() {
-                ChatAction::Continue
-            } else {
-                // Options start after the border, the modal text lines, and
-                // one blank row (mirrors the render layout).
-                let text_lines: usize = self
-                    .view
-                    .modal_texts
-                    .iter()
-                    .map(|t| t.split('\n').count())
-                    .sum();
-                let options_start = area.y + 1 + text_lines as u16 + 1;
-                let offset = row.saturating_sub(options_start) as usize;
-                if offset < self.view.options.len() {
-                    self.state.choice = offset;
-                    ChatAction::Answer(offset + 1)
-                } else {
-                    ChatAction::None
-                }
-            }
+            self.modal_click_action(area, row)
         } else if self.view.paint_showing() {
-            let layout = paint_layout(&self.view, self.state, area);
-            if let Some(index) = layout
-                .chrome
-                .iter()
-                .position(|entry| entry.hit.contains(Position::new(col, row)))
-            {
-                ChatAction::PaintChrome(index)
-            } else {
-                layout
-                    .buttons
-                    .iter()
-                    .find(|button| button.hit.contains(Position::new(col, row)))
-                    .map_or(ChatAction::None, |button| {
-                        self.state.paint_choice = button.index;
-                        ChatAction::PaintButton(button.index)
-                    })
-            }
+            self.paint_click_action(area, col, row)
         } else if self.view.options.is_empty() {
             ChatAction::Continue
         } else {
@@ -429,6 +237,29 @@ impl<'a, F: FnMut(ChatAction)> Chat<'a, F> {
             (self.send)(action);
         }
         action
+    }
+
+    /// The modal click outcome: with no options any row continues; with
+    /// options, a row at or after the first option row answers it (options
+    /// start after the border, the modal text lines, and one blank row,
+    /// mirroring the render layout).
+    fn modal_click_action(&mut self, area: Rect, row: u16) -> ChatAction {
+        if self.view.options.is_empty() {
+            return ChatAction::Continue;
+        }
+        let text_lines: usize = self
+            .view
+            .modal_texts
+            .iter()
+            .map(|t| t.split('\n').count())
+            .sum();
+        let options_start = area.y + 1 + text_lines as u16 + 1;
+        let offset = row.saturating_sub(options_start) as usize;
+        if offset < self.view.options.len() {
+            self.state.choice = offset;
+            return ChatAction::Answer(offset + 1);
+        }
+        ChatAction::None
     }
 
     /// The confirm action for Space/Enter: the focused option when options
@@ -442,97 +273,6 @@ impl<'a, F: FnMut(ChatAction)> Chat<'a, F> {
             ChatAction::Continue
         } else {
             ChatAction::None
-        }
-    }
-}
-
-impl<'a, F: FnMut(ChatAction)> Widget for Chat<'a, F> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let title = if chat_modal_open(&self.view) {
-            "dialogue"
-        } else if self.view.paint_showing() {
-            "script paint"
-        } else {
-            "chat"
-        };
-        let block = Block::default().borders(Borders::ALL).title(title);
-        let inner = block.inner(area);
-        block.render(area, buf);
-        if chat_modal_open(&self.view) {
-            let mut lines: Vec<Line> = Vec::new();
-            for text in self.view.modal_texts {
-                for piece in text.split('\n') {
-                    lines.push(Line::from(piece.to_string()));
-                }
-            }
-            if !self.view.options.is_empty() {
-                lines.push(Line::from(""));
-                let focus = self.state.choice.min(self.view.options.len() - 1);
-                for (i, option) in self.view.options.iter().enumerate() {
-                    let marker = if i == focus { "> " } else { "  " };
-                    lines.push(Line::from(format!("{marker}{}", option.text)));
-                }
-                lines.push(Line::from(""));
-                lines.push(Line::from("Space/Enter: choose"));
-            } else if self.view.has_continue {
-                lines.push(Line::from(""));
-                lines.push(Line::from("— Space/Enter to continue —"));
-            }
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .render(inner, buf);
-        } else if let Some(paint) = self.view.script_paint.filter(|_| self.view.paint_showing()) {
-            // Paint-as-chat: the script's frame replaces the game ring
-            // (title + rows, rs2b0t paint shape). `p` toggles back. Controls
-            // are laid out separately so wrapped body text cannot clip or
-            // shift their hit targets.
-            let layout = paint_layout(&self.view, self.state, area);
-            let mut lines: Vec<Line> = Vec::new();
-            if let Some(t) = paint.title() {
-                lines.push(Line::from(t.to_owned()));
-            }
-            for row in paint.lines() {
-                lines.push(Line::from(row.clone()));
-            }
-            for chrome in &layout.chrome {
-                Paragraph::new(chrome.text.clone()).render(chrome.row, buf);
-            }
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .render(layout.content, buf);
-            if let Some(footer_row) = layout.footer {
-                if let Some(footer) = paint.footer() {
-                    Paragraph::new(footer.to_owned()).render(footer_row, buf);
-                }
-            }
-            for button in layout.buttons {
-                let style = if button.enabled {
-                    Style::default()
-                } else {
-                    Style::default().fg(Color::DarkGray)
-                };
-                Paragraph::new(button.text)
-                    .style(style)
-                    .render(button.row, buf);
-            }
-        } else {
-            let mut lines: Vec<Line> = Vec::new();
-            for line in self
-                .view
-                .lines
-                .iter()
-                .take(area.height.saturating_sub(2) as usize)
-            {
-                let who = line
-                    .username
-                    .as_deref()
-                    .map(|u| format!("{u}: "))
-                    .unwrap_or_default();
-                lines.push(Line::from(format!("{who}{}", line.text)));
-            }
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .render(inner, buf);
         }
     }
 }

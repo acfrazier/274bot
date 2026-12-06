@@ -97,20 +97,23 @@ impl ServerEditorUi {
         self.synced_version = Some(version);
         let current = self.selected.as_deref();
         let chosen = current
-            .and_then(|name| {
-                roster
-                    .servers()
-                    .servers
-                    .iter()
-                    .find(|p| p.name.eq_ignore_ascii_case(name))
-            })
-            .or_else(|| roster.servers().servers.first())
-            .cloned();
+            .and_then(|name| find_profile(roster, name))
+            .or_else(|| roster.servers().servers.first().cloned());
         if let Some(profile) = chosen {
             self.load_profile(&profile);
         }
         true
     }
+}
+
+/// The roster profile whose name matches `name`, ignoring ASCII case.
+fn find_profile(roster: &ServerRoster, name: &str) -> Option<LaunchProfile> {
+    roster
+        .servers()
+        .servers
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
+        .cloned()
 }
 
 /// Sync the editor form from the latest durable snapshot when opened or when
@@ -123,19 +126,15 @@ pub fn sync_from_roster(session: &mut Session) {
 
 /// Select `name` from the saved roster into the panel form buffers.
 pub fn select(session: &mut Session, name: &str) {
-    let found = session.core.server_roster().and_then(|roster| {
-        roster
-            .servers()
-            .servers
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(name))
-            .cloned()
-            .map(|profile| (roster.version(), profile))
-    });
-    if let Some((version, profile)) = found {
-        session.servers_ui.synced_version = Some(version);
-        session.servers_ui.load_profile(&profile);
-    }
+    let Some(roster) = session.core.server_roster() else {
+        return;
+    };
+    let Some(profile) = find_profile(roster, name) else {
+        return;
+    };
+    let version = roster.version();
+    session.servers_ui.synced_version = Some(version);
+    session.servers_ui.load_profile(&profile);
 }
 
 fn expected_version(session: &mut Session) -> Option<StoreVersion> {
@@ -206,154 +205,180 @@ pub fn window(ui: &Ui, session: &mut Session) {
         .size([520.0, 440.0], Condition::FirstUseEver)
         .build(|| {
             let pending = session.core.server_roster_pending();
-            match session.core.server_roster() {
-                Some(roster) => {
-                    ui.text(format!(
-                        "Saved roster v{} ({} servers) — edits apply on next selection.",
-                        roster.version().get(),
-                        roster.servers().servers.len()
-                    ));
-                }
-                None => {
-                    ui.text("Server profiles are still loading...");
-                }
-            }
-            if pending {
-                ui.text("Saving server roster...");
-            }
-            if let Some(status) = session.core.server_roster_status() {
-                ui.text_wrapped(status);
-            }
-            if let Some(error) = session
-                .servers_ui
-                .form_error
-                .as_deref()
-                .or_else(|| session.core.server_roster_error())
-            {
-                ui.text_wrapped(format!("Error: {error}"));
-            }
+            roster_status_lines(ui, session, pending);
             ui.separator();
-
-            let names: Vec<String> = session
-                .core
-                .server_roster()
-                .map(|roster| {
-                    roster
-                        .servers()
-                        .servers
-                        .iter()
-                        .map(|p| p.name.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let mut pick = None;
-            for name in &names {
-                let selected = session
-                    .servers_ui
-                    .selected
-                    .as_deref()
-                    .is_some_and(|cur| cur.eq_ignore_ascii_case(name));
-                if ui.selectable_config(name).selected(selected).build() {
-                    pick = Some(name.clone());
-                }
-            }
-            if let Some(name) = pick {
+            if let Some(name) = roster_pick_list(ui, session) {
                 select(session, &name);
             }
-
             ui.separator();
-            ui.input_text("Name", &mut session.servers_ui.name).build();
-            ui.input_text("Vault", &mut session.servers_ui.vault)
-                .build();
-            ui.text("Revision:");
-            for rev in [274u16, 289, 377] {
-                ui.same_line();
-                if ui.radio_button_bool(format!("{rev}"), session.servers_ui.revision == rev) {
-                    session.servers_ui.revision = rev;
-                }
-            }
-            ui.text("Transport:");
-            ui.same_line();
-            if ui.radio_button_bool("tcp", session.servers_ui.transport == LaunchTransport::Tcp) {
-                session.servers_ui.transport = LaunchTransport::Tcp;
-            }
-            ui.same_line();
-            if ui.radio_button_bool("wss", session.servers_ui.transport == LaunchTransport::Wss) {
-                session.servers_ui.transport = LaunchTransport::Wss;
-                session.servers_ui.allow_plaintext_offhost = false;
-            }
-            ui.input_text("Worlds", &mut session.servers_ui.worlds_text)
-                .build();
-            ui.input_text("Login key", &mut session.servers_ui.login_key_text)
-                .build();
-            ui.text("Members:");
-            for (label, value) in [("auto", None), ("true", Some(true)), ("false", Some(false))] {
-                ui.same_line();
-                if ui.radio_button_bool(label, session.servers_ui.members == value) {
-                    session.servers_ui.members = value;
-                }
-            }
-            if session.servers_ui.transport == LaunchTransport::Tcp {
-                ui.checkbox(
-                    "Allow plaintext offhost",
-                    &mut session.servers_ui.allow_plaintext_offhost,
-                );
-            }
-
-            ui.separator();
-            let disabled = ui.begin_disabled_with_cond(pending);
-            if ui.button("Save edit") {
-                match (
-                    session.servers_ui.selected.clone(),
-                    session.servers_ui.build_profile(),
-                ) {
-                    (Some(target), Ok(profile)) => {
-                        session.servers_ui.form_error = None;
-                        edit_server(session, &target, profile);
-                    }
-                    (None, _) => {
-                        session.servers_ui.form_error =
-                            Some("select a saved server to edit".into());
-                    }
-                    (_, Err(error)) => {
-                        session.servers_ui.form_error = Some(error);
-                    }
-                }
-            }
-            ui.same_line();
-            if ui.button("Add custom") {
-                match session.servers_ui.build_profile() {
-                    Ok(profile) => {
-                        session.servers_ui.form_error = None;
-                        add_custom(session, profile);
-                    }
-                    Err(error) => {
-                        session.servers_ui.form_error = Some(error);
-                    }
-                }
-            }
-            ui.same_line();
-            if ui.button("Remove") {
-                if let Some(target) = session.servers_ui.selected.clone() {
-                    session.servers_ui.form_error = None;
-                    remove_server(session, &target);
-                } else {
-                    session.servers_ui.form_error = Some("select a saved server to remove".into());
-                }
-            }
-
-            let presets = session.core.server_roster_available_presets();
-            if !presets.is_empty() {
-                ui.separator();
-                ui.text("Add shipped preset:");
-                for preset in presets {
-                    if ui.button(format!("Add preset: {}", preset.name)) {
-                        session.servers_ui.form_error = None;
-                        add_preset(session, &preset.name);
-                    }
-                }
-            }
-            drop(disabled);
+            server_form_fields(ui, session);
+            server_actions(ui, session, pending);
         });
     session.servers_open = open;
+}
+
+/// The roster version / loading / pending / status / error lines above the
+/// roster list.
+fn roster_status_lines(ui: &Ui, session: &Session, pending: bool) {
+    match session.core.server_roster() {
+        Some(roster) => {
+            ui.text(format!(
+                "Saved roster v{} ({} servers) — edits apply on next selection.",
+                roster.version().get(),
+                roster.servers().servers.len()
+            ));
+        }
+        None => {
+            ui.text("Server profiles are still loading...");
+        }
+    }
+    if pending {
+        ui.text("Saving server roster...");
+    }
+    if let Some(status) = session.core.server_roster_status() {
+        ui.text_wrapped(status);
+    }
+    if let Some(error) = session
+        .servers_ui
+        .form_error
+        .as_deref()
+        .or_else(|| session.core.server_roster_error())
+    {
+        ui.text_wrapped(format!("Error: {error}"));
+    }
+}
+
+/// The saved roster's server names, in roster order.
+fn roster_names(session: &Session) -> Vec<String> {
+    let Some(roster) = session.core.server_roster() else {
+        return Vec::new();
+    };
+    roster
+        .servers()
+        .servers
+        .iter()
+        .map(|p| p.name.clone())
+        .collect()
+}
+
+/// The roster name list; returns the name the operator picked, if any.
+fn roster_pick_list(ui: &Ui, session: &Session) -> Option<String> {
+    let names = roster_names(session);
+    let mut pick = None;
+    for name in &names {
+        let selected = session
+            .servers_ui
+            .selected
+            .as_deref()
+            .is_some_and(|cur| cur.eq_ignore_ascii_case(name));
+        if ui.selectable_config(name).selected(selected).build() {
+            pick = Some(name.clone());
+        }
+    }
+    pick
+}
+
+/// The editor form: name, vault, revision, transport, worlds, login key,
+/// members and the plaintext-offhost checkbox.
+fn server_form_fields(ui: &Ui, session: &mut Session) {
+    ui.input_text("Name", &mut session.servers_ui.name).build();
+    ui.input_text("Vault", &mut session.servers_ui.vault)
+        .build();
+    ui.text("Revision:");
+    for rev in [274u16, 289, 377] {
+        ui.same_line();
+        if ui.radio_button_bool(format!("{rev}"), session.servers_ui.revision == rev) {
+            session.servers_ui.revision = rev;
+        }
+    }
+    ui.text("Transport:");
+    ui.same_line();
+    if ui.radio_button_bool("tcp", session.servers_ui.transport == LaunchTransport::Tcp) {
+        session.servers_ui.transport = LaunchTransport::Tcp;
+    }
+    ui.same_line();
+    if ui.radio_button_bool("wss", session.servers_ui.transport == LaunchTransport::Wss) {
+        session.servers_ui.transport = LaunchTransport::Wss;
+        session.servers_ui.allow_plaintext_offhost = false;
+    }
+    ui.input_text("Worlds", &mut session.servers_ui.worlds_text)
+        .build();
+    ui.input_text("Login key", &mut session.servers_ui.login_key_text)
+        .build();
+    ui.text("Members:");
+    for (label, value) in [("auto", None), ("true", Some(true)), ("false", Some(false))] {
+        ui.same_line();
+        if ui.radio_button_bool(label, session.servers_ui.members == value) {
+            session.servers_ui.members = value;
+        }
+    }
+    if session.servers_ui.transport == LaunchTransport::Tcp {
+        ui.checkbox(
+            "Allow plaintext offhost",
+            &mut session.servers_ui.allow_plaintext_offhost,
+        );
+    }
+}
+
+/// The action row (Save edit / Add custom / Remove) and the shipped-preset
+/// list, disabled while a roster save is pending.
+fn server_actions(ui: &Ui, session: &mut Session, pending: bool) {
+    ui.separator();
+    let disabled = ui.begin_disabled_with_cond(pending);
+    if ui.button("Save edit") {
+        match (
+            session.servers_ui.selected.clone(),
+            session.servers_ui.build_profile(),
+        ) {
+            (Some(target), Ok(profile)) => {
+                session.servers_ui.form_error = None;
+                edit_server(session, &target, profile);
+            }
+            (None, _) => {
+                session.servers_ui.form_error = Some("select a saved server to edit".into());
+            }
+            (_, Err(error)) => {
+                session.servers_ui.form_error = Some(error);
+            }
+        }
+    }
+    ui.same_line();
+    if ui.button("Add custom") {
+        match session.servers_ui.build_profile() {
+            Ok(profile) => {
+                session.servers_ui.form_error = None;
+                add_custom(session, profile);
+            }
+            Err(error) => {
+                session.servers_ui.form_error = Some(error);
+            }
+        }
+    }
+    ui.same_line();
+    if ui.button("Remove") {
+        if let Some(target) = session.servers_ui.selected.clone() {
+            session.servers_ui.form_error = None;
+            remove_server(session, &target);
+        } else {
+            session.servers_ui.form_error = Some("select a saved server to remove".into());
+        }
+    }
+
+    preset_list(ui, session);
+    drop(disabled);
+}
+
+/// The shipped-preset add buttons, shown when presets exist.
+fn preset_list(ui: &Ui, session: &mut Session) {
+    let presets = session.core.server_roster_available_presets();
+    if !presets.is_empty() {
+        ui.separator();
+        ui.text("Add shipped preset:");
+        for preset in presets {
+            if ui.button(format!("Add preset: {}", preset.name)) {
+                session.servers_ui.form_error = None;
+                add_preset(session, &preset.name);
+            }
+        }
+    }
 }

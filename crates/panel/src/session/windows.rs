@@ -84,16 +84,15 @@ impl PanelWindow {
     /// Fleet's identity), so focus and docking find the same window.
     pub const fn title(self) -> &'static str {
         match self {
-            PanelWindow::Profiles => "Profiles",
-            PanelWindow::GeneralConfig => "General config",
-            PanelWindow::NavConfig => "Nav config",
-            PanelWindow::Loadouts => "Loadouts",
-            PanelWindow::Servers => "Servers",
-            PanelWindow::ScriptPrefs => "Script prefs",
-            PanelWindow::Log => "Log",
-            PanelWindow::Fleet => "Fleet###fleet-window",
-            PanelWindow::Debug => "Debug",
-            PanelWindow::Browse => crate::script_picker::BROWSE_WINDOW_TITLE,
+            PanelWindow::Profiles
+            | PanelWindow::GeneralConfig
+            | PanelWindow::NavConfig
+            | PanelWindow::Loadouts
+            | PanelWindow::Servers => self.config_window_title(),
+            PanelWindow::ScriptPrefs | PanelWindow::Log | PanelWindow::Fleet => {
+                self.tool_window_title()
+            }
+            PanelWindow::Debug | PanelWindow::Browse => self.debug_browse_title(),
             #[cfg(any(feature = "js", feature = "luau"))]
             PanelWindow::LoadScript => "Load script",
             #[cfg(feature = "js")]
@@ -101,26 +100,81 @@ impl PanelWindow {
             PanelWindow::WalkTo => "WalkTo",
         }
     }
+
+    const fn config_window_title(self) -> &'static str {
+        match self {
+            PanelWindow::Profiles => "Profiles",
+            PanelWindow::GeneralConfig => "General config",
+            PanelWindow::NavConfig => "Nav config",
+            PanelWindow::Loadouts => "Loadouts",
+            PanelWindow::Servers => "Servers",
+            _ => unreachable!(),
+        }
+    }
+
+    const fn tool_window_title(self) -> &'static str {
+        match self {
+            PanelWindow::ScriptPrefs => "Script prefs",
+            PanelWindow::Log => "Log",
+            PanelWindow::Fleet => "Fleet###fleet-window",
+            _ => unreachable!(),
+        }
+    }
+
+    const fn debug_browse_title(self) -> &'static str {
+        match self {
+            PanelWindow::Debug => "Debug",
+            PanelWindow::Browse => crate::script_picker::BROWSE_WINDOW_TITLE,
+            _ => unreachable!(),
+        }
+    }
 }
 
 impl Session {
     fn window_open_flag(&mut self, window: PanelWindow) -> &mut bool {
+        match window {
+            PanelWindow::Profiles
+            | PanelWindow::GeneralConfig
+            | PanelWindow::NavConfig
+            | PanelWindow::Loadouts
+            | PanelWindow::Servers => self.config_window_flag(window),
+            PanelWindow::ScriptPrefs | PanelWindow::Log | PanelWindow::Fleet => {
+                self.tool_window_flag(window)
+            }
+            PanelWindow::Debug | PanelWindow::Browse => self.debug_browse_flag(window),
+            #[cfg(any(feature = "js", feature = "luau"))]
+            PanelWindow::LoadScript => &mut self.script_load_open,
+            #[cfg(feature = "js")]
+            PanelWindow::ImportCatalog => &mut self.rs2b0t_catalog_open,
+            PanelWindow::WalkTo => &mut self.walkto_open,
+        }
+    }
+
+    fn config_window_flag(&mut self, window: PanelWindow) -> &mut bool {
         match window {
             PanelWindow::Profiles => &mut self.wall.chooser_open,
             PanelWindow::GeneralConfig => &mut self.global_settings_open,
             PanelWindow::NavConfig => &mut self.nav_settings_open,
             PanelWindow::Loadouts => &mut self.loadouts_open,
             PanelWindow::Servers => &mut self.servers_open,
+            _ => unreachable!(),
+        }
+    }
+
+    fn tool_window_flag(&mut self, window: PanelWindow) -> &mut bool {
+        match window {
             PanelWindow::ScriptPrefs => &mut self.script_prefs_open,
             PanelWindow::Log => &mut self.log_window_open,
             PanelWindow::Fleet => &mut self.fleet_open,
+            _ => unreachable!(),
+        }
+    }
+
+    fn debug_browse_flag(&mut self, window: PanelWindow) -> &mut bool {
+        match window {
             PanelWindow::Debug => &mut self.debug_panel_open,
             PanelWindow::Browse => &mut self.script_browse_open,
-            #[cfg(any(feature = "js", feature = "luau"))]
-            PanelWindow::LoadScript => &mut self.script_load_open,
-            #[cfg(feature = "js")]
-            PanelWindow::ImportCatalog => &mut self.rs2b0t_catalog_open,
-            PanelWindow::WalkTo => &mut self.walkto_open,
+            _ => unreachable!(),
         }
     }
 

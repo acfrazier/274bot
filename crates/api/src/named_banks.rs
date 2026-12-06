@@ -5,7 +5,7 @@
 use crate::selected::FactError;
 #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]
 use crate::selected::LOCAL_GAME_DATA_FAMILY;
-use crate::snapshot::{GameSnapshot, QuestListStatus, WorldTile};
+use crate::snapshot::{GameSnapshot, QuestListStatus, QuestStatusView, WorldTile};
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -59,6 +59,15 @@ static ZANARIS_QUEST: LazyLock<Option<&'static str>> = LazyLock::new(|| {
         .quest
 });
 
+/// The observed Zanaris-bank quest row for `snapshot`, if the quest is known.
+fn zanaris_quest_row(snapshot: &GameSnapshot) -> Option<&QuestStatusView> {
+    let quest = (*ZANARIS_QUEST)?;
+    snapshot
+        .quest_statuses()
+        .iter()
+        .find(|row| row.name.eq_ignore_ascii_case(quest))
+}
+
 /// Account eligibility for banks that have an additional access condition.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BankPreferences {
@@ -71,19 +80,18 @@ impl BankPreferences {
     pub fn for_account(snapshot: Option<&GameSnapshot>, allow_wilderness: bool) -> Self {
         let use_zanaris_bank = snapshot
             .filter(|snapshot| snapshot.ingame() && snapshot.quest_statuses_available())
-            .and_then(|snapshot| {
-                let quest = (*ZANARIS_QUEST)?;
-                snapshot
-                    .quest_statuses()
-                    .iter()
-                    .find(|row| row.name.eq_ignore_ascii_case(quest))
-            })
+            .and_then(zanaris_quest_row)
             .is_some_and(|row| row.status() == QuestListStatus::Complete);
         Self {
             use_mage_bank: allow_wilderness,
             use_zanaris_bank,
         }
     }
+}
+
+/// Whether the account's `skill` level meets `minimum`.
+fn skill_level_ok(skill: &impl Fn(i32) -> Option<i32>, id: i32, minimum: i32) -> bool {
+    skill(id).is_some_and(|level| level >= minimum)
 }
 
 impl BankDefinition {
@@ -94,7 +102,7 @@ impl BankDefinition {
         preferences: BankPreferences,
     ) -> bool {
         self.skill
-            .is_none_or(|(id, minimum)| skill(id).is_some_and(|level| level >= minimum))
+            .is_none_or(|(id, minimum)| skill_level_ok(&skill, id, minimum))
             && self.quest.is_none_or(quest_complete)
             && self.enabled_by_preferences(preferences)
     }

@@ -108,65 +108,95 @@ pub fn memory_draw_policy(
     match policy {
         RenderPolicy::RotatingAll => {
             f.only_render_selected = false;
-            for name in names {
-                f.renderer_by.insert(name.clone(), true);
-            }
+            render_members(f, names, true);
         }
         RenderPolicy::FixedOne => {
             // Historical --single-renderer / BOT_MEMORY_SINGLE_RENDERER path.
             f.game_pane_open = true;
             f.only_render_selected = true;
-            for name in names {
-                f.renderer_by.insert(name.clone(), false);
-            }
+            render_members(f, names, false);
         }
         RenderPolicy::FocusedOne => {
-            f.game_pane_open = true;
-            f.only_render_selected = true;
-            f.focused_50 = true;
-            f.sidecar_50 = false;
-            f.live_full_rate = false;
-            f.wall_open = true;
-            f.wall = names.to_vec();
-            for name in names {
-                f.renderer_by.insert(name.clone(), false);
-            }
+            force_wall_mode(
+                f,
+                names,
+                ForcedMode {
+                    only_render_selected: true,
+                    focused_50: true,
+                    live_full_rate: false,
+                },
+            );
+            render_members(f, names, false);
         }
         RenderPolicy::FocusedPlusBackground => {
-            f.game_pane_open = true;
-            f.only_render_selected = false;
-            f.focused_50 = true;
-            f.sidecar_50 = false;
-            f.live_full_rate = false;
-            f.wall_open = true;
-            f.wall = names.to_vec();
-            for name in names {
-                f.renderer_by.insert(name.clone(), true);
-            }
+            force_wall_mode(
+                f,
+                names,
+                ForcedMode {
+                    only_render_selected: false,
+                    focused_50: true,
+                    live_full_rate: false,
+                },
+            );
+            render_members(f, names, true);
         }
         RenderPolicy::Stress50 => {
-            f.game_pane_open = true;
-            f.only_render_selected = true;
-            f.focused_50 = true;
-            f.sidecar_50 = false;
-            f.live_full_rate = false;
-            f.wall_open = true;
-            f.wall = names.to_vec();
+            force_wall_mode(
+                f,
+                names,
+                ForcedMode {
+                    only_render_selected: true,
+                    focused_50: true,
+                    live_full_rate: false,
+                },
+            );
             for (index, name) in names.iter().enumerate() {
                 f.renderer_by.insert(name.clone(), index == 0);
             }
         }
         RenderPolicy::Stress50Full => {
-            f.game_pane_open = true;
-            f.only_render_selected = false;
-            f.focused_50 = false;
-            f.sidecar_50 = false;
-            f.live_full_rate = true;
-            f.wall_open = true;
-            f.wall = names.to_vec();
-            for name in names {
-                f.renderer_by.insert(name.clone(), true);
-            }
+            force_wall_mode(
+                f,
+                names,
+                ForcedMode {
+                    only_render_selected: false,
+                    focused_50: false,
+                    live_full_rate: true,
+                },
+            );
+            render_members(f, names, true);
         }
+    }
+}
+
+/// The wall and cadence knobs a low-end memory-profile mode forces on.
+#[cfg(feature = "memory-profile")]
+struct ForcedMode {
+    /// The wall's "only render selected" flag.
+    only_render_selected: bool,
+    /// The Game pane (focused) slot at 50 fps.
+    focused_50: bool,
+    /// Every drawing slot at 50 fps (the ephemeral live overlay).
+    live_full_rate: bool,
+}
+
+/// Force the Game pane open, the wall policy on for every named member and
+/// the cadence knobs of `mode` (`sidecar_50` is always cleared).
+#[cfg(feature = "memory-profile")]
+fn force_wall_mode(f: &mut Focus, names: &[String], mode: ForcedMode) {
+    f.game_pane_open = true;
+    f.only_render_selected = mode.only_render_selected;
+    f.focused_50 = mode.focused_50;
+    f.sidecar_50 = false;
+    f.live_full_rate = mode.live_full_rate;
+    f.wall_open = true;
+    f.wall = names.to_vec();
+}
+
+/// Set every named member's per-slot renderer override to `on`.
+#[cfg(feature = "memory-profile")]
+fn render_members(f: &mut Focus, names: &[String], on: bool) {
+    for name in names {
+        f.renderer_by.insert(name.clone(), on);
     }
 }

@@ -155,16 +155,10 @@ impl DebugCatalog {
     pub fn search_names(&self, kind: &str, query: &str, limit: usize) -> Vec<DebugName> {
         let kind = kind.trim().to_ascii_lowercase();
         if kind == "obj" || kind == "namedobj" {
-            return self.items.as_ref().map_or_else(Vec::new, |items| {
-                search_names(
-                    items.items().iter().filter_map(|item| {
-                        let alias = item.alias.as_deref()?;
-                        Some((item.id, alias, item.name.as_deref().unwrap_or(alias)))
-                    }),
-                    query,
-                    limit,
-                )
-            });
+            return match self.items.as_ref() {
+                Some(items) => search_names(item_name_rows(items), query, limit),
+                None => Vec::new(),
+            };
         }
         let family = if kind == "varbit" { "varp" } else { &kind };
         let Some(rows) = self.debug_names.get(family) else {
@@ -177,6 +171,17 @@ impl DebugCatalog {
             limit,
         )
     }
+}
+
+/// The selected items' rows for the name search: id, alias and display
+/// name, skipping items without an alias.
+fn item_name_rows(
+    items: &crate::game_data::SelectedGameData,
+) -> impl Iterator<Item = (i32, &str, &str)> + Clone + '_ {
+    items.items().iter().filter_map(|item| {
+        let alias = item.alias.as_deref()?;
+        Some((item.id, alias, item.name.as_deref().unwrap_or(alias)))
+    })
 }
 
 fn search_names<'a>(
@@ -193,29 +198,14 @@ fn search_names<'a>(
     let mut hits = Vec::new();
     for rank in 0..4 {
         for (id, alias, name) in rows.clone() {
-            let starts = |text: &[u8]| {
-                text.get(..needle.len())
-                    .is_some_and(|s| s.eq_ignore_ascii_case(needle))
+            let identity = if alias.eq_ignore_ascii_case(wanted) || numeric == Some(id) {
+                IdentityMatch::Exact
+            } else if name.eq_ignore_ascii_case(wanted) {
+                IdentityMatch::Named
+            } else {
+                IdentityMatch::Neither
             };
-            let contains = |text: &[u8]| {
-                text.windows(needle.len())
-                    .any(|s| s.eq_ignore_ascii_case(needle))
-            };
-            let exact = alias.eq_ignore_ascii_case(wanted) || numeric == Some(id);
-            let named = name.eq_ignore_ascii_case(wanted);
-            let matches = match rank {
-                0 => exact,
-                1 => !exact && named,
-                2 => !exact && !named && (starts(alias.as_bytes()) || starts(name.as_bytes())),
-                _ => {
-                    !exact
-                        && !named
-                        && !starts(alias.as_bytes())
-                        && !starts(name.as_bytes())
-                        && (contains(alias.as_bytes()) || contains(name.as_bytes()))
-                }
-            };
-            if matches {
+            if rank_matches(rank, identity, alias, name, needle) {
                 hits.push(DebugName {
                     id,
                     alias: alias.into(),
@@ -230,10 +220,85 @@ fn search_names<'a>(
     hits
 }
 
+/// Whether `text` starts with `needle`, ignoring ASCII case.
+fn text_starts_with(text: &[u8], needle: &[u8]) -> bool {
+    text.get(..needle.len())
+        .is_some_and(|s| s.eq_ignore_ascii_case(needle))
+}
+
+/// Whether `text` holds `needle`, ignoring ASCII case.
+fn text_contains(text: &[u8], needle: &[u8]) -> bool {
+    text.windows(needle.len())
+        .any(|s| s.eq_ignore_ascii_case(needle))
+}
+
+/// How a row's identity matched the query before the rank passes: an
+/// exact identity match, a display-name match, or neither.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IdentityMatch {
+    Exact,
+    Named,
+    Neither,
+}
+
+/// The search's rank table for one row: 0 exact identity, 1 display
+/// name, 2 prefix, 3 substring. Each pass excludes the stronger matches
+/// before it, so a row is returned by its weakest true pass only.
+fn rank_matches(
+    rank: usize,
+    identity: IdentityMatch,
+    alias: &str,
+    name: &str,
+    needle: &[u8],
+) -> bool {
+    match rank {
+        0 => identity == IdentityMatch::Exact,
+        1 => identity == IdentityMatch::Named,
+        2 => {
+            identity == IdentityMatch::Neither
+                && (text_starts_with(alias.as_bytes(), needle)
+                    || text_starts_with(name.as_bytes(), needle))
+        }
+        _ => {
+            identity == IdentityMatch::Neither
+                && !text_starts_with(alias.as_bytes(), needle)
+                && !text_starts_with(name.as_bytes(), needle)
+                && (text_contains(alias.as_bytes(), needle)
+                    || text_contains(name.as_bytes(), needle))
+        }
+    }
+}
+
 impl DebugCommand {
     /// Compose the exact cheat body and reject malformed shapes before it can
     /// reach the single existing CLIENT_CHEAT path.
     pub fn format_command(&self, values: &[String]) -> Result<String, String> {
+        self.check_wire_name()?;
+        self.check_argument_kinds()?;
+        if values.len() > self.args.len() {
+            return Err(format!(
+                "{} expects at most {} argument(s), got {}",
+                self.name,
+                self.args.len(),
+                values.len()
+            ));
+        }
+        let value_count = self.trim_optional_trailing(values);
+        self.check_values(values, value_count)?;
+        let command = self.compose(values, value_count);
+        if command.len() > MAX_COMMAND_BYTES {
+            return Err(format!(
+                "{} is {} bytes; debug cheats are limited to {} bytes",
+                self.name,
+                command.len(),
+                MAX_COMMAND_BYTES
+            ));
+        }
+        Ok(command)
+    }
+
+    /// The wire name exists and carries no control or whitespace character.
+    fn check_wire_name(&self) -> Result<(), String> {
         if self.name.is_empty() {
             return Err("debug command has no wire name".to_string());
         }
@@ -245,6 +310,11 @@ impl DebugCommand {
         {
             return Err(format!("{} has an invalid wire name", self.name));
         }
+        Ok(())
+    }
+
+    /// Every declared argument kind is one the catalog accepts.
+    fn check_argument_kinds(&self) -> Result<(), String> {
         for argument in &self.args {
             if !DEBUG_ARGUMENT_KINDS.contains(&argument.kind.as_str()) {
                 return Err(format!(
@@ -253,14 +323,11 @@ impl DebugCommand {
                 ));
             }
         }
-        if values.len() > self.args.len() {
-            return Err(format!(
-                "{} expects at most {} argument(s), got {}",
-                self.name,
-                self.args.len(),
-                values.len()
-            ));
-        }
+        Ok(())
+    }
+
+    /// Drop trailing empty values whose arguments are optional.
+    fn trim_optional_trailing(&self, values: &[String]) -> usize {
         let mut value_count = values.len();
         while value_count > 0
             && values[value_count - 1].is_empty()
@@ -268,6 +335,12 @@ impl DebugCommand {
         {
             value_count -= 1;
         }
+        value_count
+    }
+
+    /// Every carried value is a non-empty single ASCII token, and an `int`
+    /// argument parses as a signed 32-bit integer.
+    fn check_values(&self, values: &[String], value_count: usize) -> Result<(), String> {
         for (index, argument) in self.args.iter().enumerate() {
             if index >= value_count {
                 if !argument.optional {
@@ -301,19 +374,16 @@ impl DebugCommand {
                 ));
             }
         }
+        Ok(())
+    }
+
+    /// The cheat body: the wire name then each carried value, space joined.
+    fn compose(&self, values: &[String], value_count: usize) -> String {
         let mut command = self.name.clone();
         for value in values.iter().take(value_count) {
             command.push(' ');
             command.push_str(value);
         }
-        if command.len() > MAX_COMMAND_BYTES {
-            return Err(format!(
-                "{} is {} bytes; debug cheats are limited to {} bytes",
-                self.name,
-                command.len(),
-                MAX_COMMAND_BYTES
-            ));
-        }
-        Ok(command)
+        command
     }
 }

@@ -13,6 +13,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
 
+use crate::layout::centered;
+
 /// Which field of the form takes typing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NewProfileField {
@@ -64,52 +66,7 @@ impl NewProfileView {
         let popup_width = 56.min(area.width);
         let width = usize::from(popup_width.saturating_sub(2));
         let field_width = width.saturating_sub(11);
-        let username = tail(&self.username, field_width);
-        let mask = "*".repeat(self.password_len.min(field_width));
-        let mut password = mask;
-        if self.password_len > field_width {
-            password = format!("{} ({})", "*".repeat(field_width), self.password_len);
-            password = tail(&password, field_width + 1);
-        }
-        let bold = Style::default().add_modifier(Modifier::BOLD);
-        let mut lines = vec![
-            Line::from("Add a game account to the vault."),
-            Line::from("Type the account's own username and password."),
-            Line::from(""),
-            Line::styled(
-                format!(
-                    "{}Username: {}_",
-                    marker(self.field == NewProfileField::Username),
-                    username
-                ),
-                if self.field == NewProfileField::Username {
-                    bold
-                } else {
-                    Style::default()
-                },
-            ),
-            Line::styled(
-                format!(
-                    "{}Password: {}_",
-                    marker(self.field == NewProfileField::Password),
-                    password
-                ),
-                if self.field == NewProfileField::Password {
-                    bold
-                } else {
-                    Style::default()
-                },
-            ),
-            Line::from(""),
-        ];
-        if let Some(error) = &self.error {
-            lines.push(Line::styled(error.clone(), Style::default().fg(Color::Red)));
-            lines.push(Line::from(frontend_core::NOTHING_SAVED));
-        } else if self.saving {
-            lines.push(Line::from("Saving…"));
-        } else {
-            lines.push(Line::styled("[Save Enter]  [Close Esc]", bold));
-        }
+        let lines = self.form_lines(field_width);
         // Keep the full refusal and save notice above the fixed footer.
         let extra_error_rows = self.error.as_deref().map_or(0, |error| {
             wrapped_rows(error, width.max(1)).saturating_sub(1)
@@ -126,6 +83,7 @@ impl NewProfileView {
         if inner.height < 2 || inner.width < 12 {
             return popup;
         }
+        let bold = Style::default().add_modifier(Modifier::BOLD);
         let width = usize::from(inner.width);
         Paragraph::new(lines).wrap(Wrap { trim: false }).render(
             Rect::new(inner.x, inner.y, inner.width, inner.height - 1),
@@ -140,6 +98,55 @@ impl NewProfileView {
         );
         popup
     }
+
+    /// The form's lines: the intro, the two fields and the error, saving
+    /// or save footer.
+    fn form_lines(&self, field_width: usize) -> Vec<Line<'static>> {
+        let username = tail(&self.username, field_width);
+        let mask = "*".repeat(self.password_len.min(field_width));
+        let mut password = mask;
+        if self.password_len > field_width {
+            password = format!("{} ({})", "*".repeat(field_width), self.password_len);
+            password = tail(&password, field_width + 1);
+        }
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        let mut lines = vec![
+            Line::from("Add a game account to the vault."),
+            Line::from("Type the account's own username and password."),
+            Line::from(""),
+            field_line(
+                "Username",
+                username,
+                self.field == NewProfileField::Username,
+                bold,
+            ),
+            field_line(
+                "Password",
+                password,
+                self.field == NewProfileField::Password,
+                bold,
+            ),
+            Line::from(""),
+        ];
+        if let Some(error) = &self.error {
+            lines.push(Line::styled(error.clone(), Style::default().fg(Color::Red)));
+            lines.push(Line::from(frontend_core::NOTHING_SAVED));
+        } else if self.saving {
+            lines.push(Line::from("Saving…"));
+        } else {
+            lines.push(Line::styled("[Save Enter]  [Close Esc]", bold));
+        }
+        lines
+    }
+}
+
+/// One field line of the form: its marker, label, value and the bold of
+/// the field that takes typing.
+fn field_line(label: &str, value: String, active: bool, bold: Style) -> Line<'static> {
+    Line::styled(
+        format!("{}{label}: {value}_", marker(active)),
+        if active { bold } else { Style::default() },
+    )
 }
 
 /// Count the rows used by paragraph word wrapping.
@@ -190,15 +197,4 @@ fn tail(text: &str, width: usize) -> String {
         return text.to_string();
     }
     text.chars().skip(count - width).collect()
-}
-
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
 }

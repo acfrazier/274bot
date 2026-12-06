@@ -79,23 +79,9 @@ fn write_game_data_pack_identities(
     fs::write(out.join("game_data_pack_identities.rs"), generated)
 }
 
-fn main() -> io::Result<()> {
-    println!("cargo:rustc-check-cfg=cfg(no_local_game_data)");
-    println!("cargo:rustc-check-cfg=cfg(no_local_game_data_377)");
-    println!("cargo:rerun-if-env-changed=GITHUB_ACTIONS");
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=build_support/catalog_codegen.rs");
-    println!("cargo:rerun-if-changed=src/test_support/local_asset_path.rs");
-    println!("cargo:rerun-if-changed=src/test_support/local_asset_path_377.rs");
-
-    let manifest_dir =
-        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    fs::write(out.join("game_data_pack_identities.rs"), "&[]\n")?;
-    if env::var_os("CARGO_FEATURE_EMBEDDED_GAME_DATA").is_none() {
-        return Ok(());
-    }
-
+/// Resolve the local game-data assets, emitting rerun-if-changed for each.
+/// Returns the resolved paths and whether any are missing.
+fn emit_local_assets(manifest_dir: &Path) -> (Vec<PathBuf>, bool) {
     let mut paths = Vec::with_capacity(LOCAL_ASSETS.len());
     let mut missing = false;
     for relative in LOCAL_ASSETS {
@@ -109,6 +95,12 @@ fn main() -> io::Result<()> {
             None => missing = true,
         }
     }
+    (paths, missing)
+}
+
+/// Resolve the revision-377 local assets, emitting rerun-if-changed for each
+/// and watching the first missing asset's directory for creation.
+fn emit_377_assets(manifest_dir: &Path) -> (Vec<PathBuf>, bool) {
     let mut paths_377 = Vec::with_capacity(LOCAL_377_ASSETS.len());
     let mut missing_377 = false;
     let mut last_watched_dir = None;
@@ -137,28 +129,37 @@ fn main() -> io::Result<()> {
             }
         }
     }
-    if missing_377 {
-        println!("cargo:rustc-cfg=no_local_game_data_377");
-    }
-    if missing {
-        println!("cargo:rustc-cfg=no_local_game_data");
-        return Ok(());
-    }
+    (paths_377, missing_377)
+}
 
-    let bank_catalog_json = fs::read_to_string(manifest_dir.join(BANK_CATALOG_JSON))
-        .map_err(|error| io::Error::new(error.kind(), format!("{BANK_CATALOG_JSON}: {error}")))?;
-    let bank_catalog_rust = catalog_codegen::bank_catalog_rust(&bank_catalog_json)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let cook_catalog_json = fs::read_to_string(manifest_dir.join(COOK_CATALOG_JSON))
-        .map_err(|error| io::Error::new(error.kind(), format!("{COOK_CATALOG_JSON}: {error}")))?;
-    let cook_catalog_rust = catalog_codegen::cook_catalog_rust(&cook_catalog_json)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+/// Read one catalog JSON, codegen it, and map both failure kinds to `io::Error`.
+fn read_codegen<T>(
+    manifest_dir: &Path,
+    json_name: &str,
+    codegen: impl Fn(&str) -> Result<T, String>,
+) -> io::Result<T> {
+    let json = fs::read_to_string(manifest_dir.join(json_name))
+        .map_err(|error| io::Error::new(error.kind(), format!("{json_name}: {error}")))?;
+    codegen(&json).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
 
-    let gather_catalog_json = fs::read_to_string(manifest_dir.join(GATHER_CATALOG_JSON))
-        .map_err(|error| io::Error::new(error.kind(), format!("{GATHER_CATALOG_JSON}: {error}")))?;
-    let gather_catalog_rust = catalog_codegen::gather_catalog_rust(&gather_catalog_json)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-
+/// Read, codegen and write the bank, cook and gather catalogs.
+fn emit_catalogs(manifest_dir: &Path, out: &Path) -> io::Result<()> {
+    let bank_catalog_rust = read_codegen(
+        manifest_dir,
+        BANK_CATALOG_JSON,
+        catalog_codegen::bank_catalog_rust,
+    )?;
+    let cook_catalog_rust = read_codegen(
+        manifest_dir,
+        COOK_CATALOG_JSON,
+        catalog_codegen::cook_catalog_rust,
+    )?;
+    let gather_catalog_rust = read_codegen(
+        manifest_dir,
+        GATHER_CATALOG_JSON,
+        catalog_codegen::gather_catalog_rust,
+    )?;
     fs::write(out.join("bank_catalog.rs"), bank_catalog_rust)?;
     fs::write(out.join("cook_catalog.rs"), cook_catalog_rust)?;
     fs::write(out.join("gather_camps.rs"), gather_catalog_rust.camps)?;
@@ -168,7 +169,17 @@ fn main() -> io::Result<()> {
         gather_catalog_rust.cook,
     )?;
     fs::write(out.join("quest_junk.rs"), gather_catalog_rust.quest_junk)?;
+    Ok(())
+}
 
+/// Compress each revision's game-data pack, hashing it, and return the
+/// resulting pack identities.
+fn compress_game_data_packs(
+    out: &Path,
+    paths: &[PathBuf],
+    paths_377: &[PathBuf],
+    missing_377: bool,
+) -> io::Result<Vec<(i32, String, String, u64)>> {
     let source_377 = (!missing_377).then(|| (377, &paths_377[0]));
     let mut pack_identities = Vec::with_capacity(3);
     for (revision, source) in [(274, &paths[0]), (289, &paths[1])]
@@ -191,6 +202,37 @@ fn main() -> io::Result<()> {
             input.bytes,
         ));
     }
+    Ok(pack_identities)
+}
+
+fn main() -> io::Result<()> {
+    println!("cargo:rustc-check-cfg=cfg(no_local_game_data)");
+    println!("cargo:rustc-check-cfg=cfg(no_local_game_data_377)");
+    println!("cargo:rerun-if-env-changed=GITHUB_ACTIONS");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build_support/catalog_codegen.rs");
+    println!("cargo:rerun-if-changed=src/test_support/local_asset_path.rs");
+    println!("cargo:rerun-if-changed=src/test_support/local_asset_path_377.rs");
+
+    let manifest_dir =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    fs::write(out.join("game_data_pack_identities.rs"), "&[]\n")?;
+    if env::var_os("CARGO_FEATURE_EMBEDDED_GAME_DATA").is_none() {
+        return Ok(());
+    }
+
+    let (paths, missing) = emit_local_assets(&manifest_dir);
+    let (paths_377, missing_377) = emit_377_assets(&manifest_dir);
+    if missing_377 {
+        println!("cargo:rustc-cfg=no_local_game_data_377");
+    }
+    if missing {
+        println!("cargo:rustc-cfg=no_local_game_data");
+        return Ok(());
+    }
+    emit_catalogs(&manifest_dir, &out)?;
+    let pack_identities = compress_game_data_packs(&out, &paths, &paths_377, missing_377)?;
     write_game_data_pack_identities(&out, &pack_identities)?;
     Ok(())
 }

@@ -64,57 +64,24 @@ impl TuiSession {
             app.params_on_key(&mut commit, self.loadouts.store(), data.as_deref(), key)
         };
         if let Some((field, value, current)) = pending_setting {
-            let kind = if selection.compiled_id().is_some() {
-                frontend_core::command::CardKind::Native
-            } else {
-                frontend_core::command::CardKind::Script
-            };
-            self.scripts
-                .stage_setting(Some(&profile), &selection, &field, value);
-            if let Err(error) = self.submit_with(
+            save_param_setting(
+                self,
                 app,
-                OperatorCommand::SaveScriptSettings(kind),
-                Targets::Profile(&profile),
-            ) {
-                app.params_state = old_params_state;
-                match current {
-                    Some(value) => {
-                        app.params_bag.insert(field, value);
-                    }
-                    None => {
-                        app.params_bag.remove(&field);
-                    }
-                }
-                app.params_state.error = Some(format!("Save failed: {error}"));
-            }
+                ParamSave {
+                    profile: &profile,
+                    selection: &selection,
+                    rollback: &old_params_state,
+                    field,
+                    value,
+                    current,
+                },
+            );
         }
         if key.code == crossterm::event::KeyCode::Esc
             && was_open
             && (!app.params_state.open || (was_editing && !app.params_state.editing))
         {
-            let edit_key = app
-                .params_schema
-                .as_ref()
-                .iter()
-                .filter(|def| def.visible(&app.params_bag))
-                .nth(app.params_state.cursor)
-                .map(|field| {
-                    frontend_core::scripts::ParameterEditKey::new(
-                        Some(&profile),
-                        &selection,
-                        field.id(),
-                    )
-                });
-            if let Some(edit_key) = edit_key {
-                self.scripts.stage_parameter_discard(edit_key);
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::DiscardParameterText,
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
-            }
+            discard_param_edit(self, app, &profile, &selection);
         }
         self.apply_script_notice(app);
         action
@@ -195,9 +162,7 @@ impl TuiSession {
             return false;
         }
         if app.servers_state.target_name.is_empty() {
-            if let Some(roster) = self.core.server_roster() {
-                app.servers_state.fill_from_roster(roster);
-            }
+            refill_servers(self, app);
         }
         let server_count = self
             .core
@@ -209,81 +174,11 @@ impl TuiSession {
             .on_key(key, server_count, available_presets.len())
         {
             ServersIntent::None | ServersIntent::CyclePreset => {}
-            ServersIntent::SelectNext => {
-                if let Some(roster) = self.core.server_roster() {
-                    app.servers_state.fill_from_roster(roster);
-                }
-            }
-            ServersIntent::SaveEdit => match app.servers_state.build_profile() {
-                Ok(profile) => {
-                    let Some(expected) = app
-                        .servers_state
-                        .synced_version
-                        .or_else(|| self.core.server_roster().map(|r| r.version()))
-                    else {
-                        app.servers_state.local_error =
-                            Some("server roster is still loading".into());
-                        return true;
-                    };
-                    let target = app.servers_state.target_name.clone();
-                    app.servers_state.local_error = None;
-                    self.core.stage_edit_server(expected, target, profile);
-                    self.submit_server_roster(app, OperatorCommand::EditServer);
-                }
-                Err(error) => app.servers_state.local_error = Some(error),
-            },
-            ServersIntent::AddCustom => match app.servers_state.build_profile() {
-                Ok(profile) => {
-                    let Some(expected) = app
-                        .servers_state
-                        .synced_version
-                        .or_else(|| self.core.server_roster().map(|r| r.version()))
-                    else {
-                        app.servers_state.local_error =
-                            Some("server roster is still loading".into());
-                        return true;
-                    };
-                    app.servers_state.local_error = None;
-                    self.core.stage_add_server(expected, profile);
-                    self.submit_server_roster(app, OperatorCommand::AddServer);
-                }
-                Err(error) => app.servers_state.local_error = Some(error),
-            },
-            ServersIntent::Remove => {
-                let target = app.servers_state.target_name.clone();
-                if target.is_empty() {
-                    app.servers_state.local_error = Some("no server selected to remove".into());
-                } else if let Some(expected) = app
-                    .servers_state
-                    .synced_version
-                    .or_else(|| self.core.server_roster().map(|r| r.version()))
-                {
-                    app.servers_state.local_error = None;
-                    self.core.stage_remove_server(expected, target);
-                    self.submit_server_roster(app, OperatorCommand::RemoveServer);
-                } else {
-                    app.servers_state.local_error = Some("server roster is still loading".into());
-                }
-            }
-            ServersIntent::AddPreset => {
-                if let Some(preset) = available_presets
-                    .get(app.servers_state.preset_index)
-                    .or_else(|| available_presets.first())
-                {
-                    if let Some(expected) = app
-                        .servers_state
-                        .synced_version
-                        .or_else(|| self.core.server_roster().map(|r| r.version()))
-                    {
-                        app.servers_state.local_error = None;
-                        self.core.stage_add_server_preset(expected, &preset.name);
-                        self.submit_server_roster(app, OperatorCommand::AddServerPreset);
-                    } else {
-                        app.servers_state.local_error =
-                            Some("server roster is still loading".into());
-                    }
-                }
-            }
+            ServersIntent::SelectNext => refill_servers(self, app),
+            ServersIntent::SaveEdit => servers_save_edit(self, app),
+            ServersIntent::AddCustom => servers_add_custom(self, app),
+            ServersIntent::Remove => servers_remove(self, app),
+            ServersIntent::AddPreset => servers_add_preset(self, app, &available_presets),
         }
         true
     }
@@ -343,28 +238,9 @@ impl TuiSession {
                 changed = true;
             }
         }
-        // The shared saved-value rules (strict manifest cards) report a saved
-        // value they refuse, keyed by its field; nothing is replaced.
         #[cfg(feature = "js")]
-        {
-            let issues: Vec<(String, String)> = app
-                .params_schema
-                .as_ref()
-                .iter()
-                .filter(|def| def.visible(&app.params_bag))
-                .filter_map(|def| {
-                    self.scripts
-                        .manifest_value_issue(&self.core, &selection, &app.params_bag, def.id())
-                        .map(|issue| (def.id().to_owned(), issue))
-                })
-                .collect();
-            if issues != app.params_state.value_issues {
-                app.params_state.value_issues = issues;
-            }
-        }
+        refresh_value_issues(self, app, &selection);
         if changed {
-            // Cancellation has no writer failure event, but still restores
-            // the durable bag just as a failed write does.
             self.refresh_params_bag(app);
         }
     }
@@ -415,11 +291,191 @@ impl TuiSession {
         } else {
             app.error = Some("Apply to all: nothing prepared".into());
         }
-        // The popup repeats the report: the strip may be too narrow for it.
         app.params_state.report = self
             .scripts
             .last_settings_sync()
             .map(|report| report.summary().to_string());
         self.apply_script_notice(app);
     }
+}
+
+struct ParamSave<'a> {
+    profile: &'a str,
+    selection: &'a ScriptChoice,
+    rollback: &'a crate::script_params::ParamsState,
+    field: String,
+    value: serde_json::Value,
+    current: Option<serde_json::Value>,
+}
+
+fn save_param_setting(session: &mut TuiSession, app: &mut TuiApp, save: ParamSave<'_>) {
+    let kind = if save.selection.compiled_id().is_some() {
+        frontend_core::command::CardKind::Native
+    } else {
+        frontend_core::command::CardKind::Script
+    };
+    session
+        .scripts
+        .stage_setting(Some(save.profile), save.selection, &save.field, save.value);
+    if let Err(error) = session.submit_with(
+        app,
+        OperatorCommand::SaveScriptSettings(kind),
+        Targets::Profile(save.profile),
+    ) {
+        app.params_state = save.rollback.clone();
+        match save.current {
+            Some(value) => {
+                app.params_bag.insert(save.field, value);
+            }
+            None => {
+                app.params_bag.remove(&save.field);
+            }
+        }
+        app.params_state.error = Some(format!("Save failed: {error}"));
+    }
+}
+
+fn discard_param_edit(
+    session: &mut TuiSession,
+    app: &mut TuiApp,
+    profile: &str,
+    selection: &ScriptChoice,
+) {
+    if let Some(edit_key) = cur_edit_key(app, profile, selection) {
+        session.scripts.stage_parameter_discard(edit_key);
+        if let Err(error) = session.submit_with(
+            app,
+            OperatorCommand::DiscardParameterText,
+            Targets::Application,
+        ) {
+            app.error = Some(error);
+        }
+    }
+}
+
+fn cur_edit_key(
+    app: &TuiApp,
+    profile: &str,
+    selection: &ScriptChoice,
+) -> Option<frontend_core::scripts::ParameterEditKey> {
+    app.params_schema
+        .as_ref()
+        .iter()
+        .filter(|def| def.visible(&app.params_bag))
+        .nth(app.params_state.cursor)
+        .map(|field| {
+            frontend_core::scripts::ParameterEditKey::new(Some(profile), selection, field.id())
+        })
+}
+
+fn refill_servers(session: &mut TuiSession, app: &mut TuiApp) {
+    if let Some(roster) = session.core.server_roster() {
+        app.servers_state.fill_from_roster(roster);
+    }
+}
+
+fn servers_save_edit(session: &mut TuiSession, app: &mut TuiApp) {
+    match app.servers_state.build_profile() {
+        Ok(profile) => {
+            let Some(expected) = expected_server_version(session, app) else {
+                app.servers_state.local_error = Some("server roster is still loading".into());
+                return;
+            };
+            let target = app.servers_state.target_name.clone();
+            app.servers_state.local_error = None;
+            session.core.stage_edit_server(expected, target, profile);
+            session.submit_server_roster(app, OperatorCommand::EditServer);
+        }
+        Err(error) => app.servers_state.local_error = Some(error),
+    }
+}
+
+fn servers_add_custom(session: &mut TuiSession, app: &mut TuiApp) {
+    match app.servers_state.build_profile() {
+        Ok(profile) => {
+            let Some(expected) = expected_server_version(session, app) else {
+                app.servers_state.local_error = Some("server roster is still loading".into());
+                return;
+            };
+            app.servers_state.local_error = None;
+            session.core.stage_add_server(expected, profile);
+            session.submit_server_roster(app, OperatorCommand::AddServer);
+        }
+        Err(error) => app.servers_state.local_error = Some(error),
+    }
+}
+
+fn servers_remove(session: &mut TuiSession, app: &mut TuiApp) {
+    let target = app.servers_state.target_name.clone();
+    if target.is_empty() {
+        app.servers_state.local_error = Some("no server selected to remove".into());
+    } else if let Some(expected) = expected_server_version(session, app) {
+        app.servers_state.local_error = None;
+        session.core.stage_remove_server(expected, target);
+        session.submit_server_roster(app, OperatorCommand::RemoveServer);
+    } else {
+        app.servers_state.local_error = Some("server roster is still loading".into());
+    }
+}
+
+fn servers_add_preset(
+    session: &mut TuiSession,
+    app: &mut TuiApp,
+    available_presets: &[frontend_core::server_roster::LaunchProfile],
+) {
+    let Some(preset) = available_presets
+        .get(app.servers_state.preset_index)
+        .or_else(|| available_presets.first())
+    else {
+        return;
+    };
+    let Some(expected) = expected_server_version(session, app) else {
+        app.servers_state.local_error = Some("server roster is still loading".into());
+        return;
+    };
+    app.servers_state.local_error = None;
+    session.core.stage_add_server_preset(expected, &preset.name);
+    session.submit_server_roster(app, OperatorCommand::AddServerPreset);
+}
+
+fn expected_server_version(
+    session: &TuiSession,
+    app: &TuiApp,
+) -> Option<frontend_core::server_roster::StoreVersion> {
+    app.servers_state
+        .synced_version
+        .or(server_roster_version(session))
+}
+
+fn server_roster_version(
+    session: &TuiSession,
+) -> Option<frontend_core::server_roster::StoreVersion> {
+    session.core.server_roster().map(|roster| roster.version())
+}
+
+#[cfg(feature = "js")]
+fn refresh_value_issues(session: &TuiSession, app: &mut TuiApp, selection: &ScriptChoice) {
+    let issues: Vec<(String, String)> = app
+        .params_schema
+        .as_ref()
+        .iter()
+        .filter(|def| def.visible(&app.params_bag))
+        .filter_map(|def| manifest_issue_for(session, selection, &app.params_bag, def.id()))
+        .collect();
+    if issues != app.params_state.value_issues {
+        app.params_state.value_issues = issues;
+    }
+}
+
+#[cfg(feature = "js")]
+fn manifest_issue_for(
+    session: &TuiSession,
+    selection: &ScriptChoice,
+    bag: &serde_json::Map<String, serde_json::Value>,
+    field: &str,
+) -> Option<(String, String)> {
+    let issue = session
+        .scripts
+        .manifest_value_issue(&session.core, selection, bag, field)?;
+    Some((field.to_owned(), issue))
 }

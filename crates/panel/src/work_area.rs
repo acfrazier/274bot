@@ -6,6 +6,7 @@
 
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Size};
 use winit::event_loop::ActiveEventLoop;
+use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
 use super::{clamp_inner_size, clamp_outer_position};
@@ -133,14 +134,22 @@ fn work_area_for(window: &Window, event_loop: Option<&ActiveEventLoop>) -> Optio
 fn monitor_rect(window: &Window, event_loop: Option<&ActiveEventLoop>) -> Option<WorkArea> {
     let monitor = window
         .current_monitor()
-        .or_else(|| event_loop.and_then(|el| el.primary_monitor()))
-        .or_else(|| event_loop.and_then(|el| el.available_monitors().next()))?;
+        .or_else(|| primary_monitor(event_loop))
+        .or_else(|| first_available_monitor(event_loop))?;
     let pos = monitor.position();
     let size = monitor.size();
     Some(WorkArea {
         origin: (f64::from(pos.x), f64::from(pos.y)),
         size: (f64::from(size.width), f64::from(size.height)),
     })
+}
+
+fn primary_monitor(event_loop: Option<&ActiveEventLoop>) -> Option<MonitorHandle> {
+    event_loop.and_then(|el| el.primary_monitor())
+}
+
+fn first_available_monitor(event_loop: Option<&ActiveEventLoop>) -> Option<MonitorHandle> {
+    event_loop.and_then(|el| el.available_monitors().next())
 }
 
 #[cfg(target_os = "macos")]
@@ -181,8 +190,7 @@ fn macos_visible_frame(window: &Window) -> Option<WorkArea> {
     let visible = screen.visibleFrame();
     let scale = screen.backingScaleFactor();
     let screens = NSScreen::screens(mtm);
-    // AppKit's `screens[0]` is the menu-bar display, the same origin winit
-    // uses for the y-flip (`CGMainDisplayID`).
+
     let main_height = screens.first()?.frame().size.height;
     Some(cocoa_visible_frame_to_physical(
         (visible.origin.x, visible.origin.y),

@@ -20,7 +20,19 @@ use syn::visit::Visit;
 #[path = "../src/prelude.rs"]
 mod prelude;
 
-const BINDING_FILES: &[&str] = &["mod.rs", "host.rs", "convert.rs"];
+const BINDING_FILES: &[&str] = &[
+    "mod.rs",
+    "host.rs",
+    "convert/mod.rs",
+    "convert/values.rs",
+    "convert/log.rs",
+    "convert/settings.rs",
+    "convert/interact.rs",
+    "convert/items.rs",
+    "convert/combat.rs",
+    "convert/output.rs",
+    "convert/completion.rs",
+];
 const CORE_CRATES: &[&str] = &["script", "api", "vault"];
 const NUMERIC_TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32",
@@ -331,8 +343,8 @@ fn quote_expr(expr: &syn::Expr) -> String {
 }
 
 impl Census {
-    /// `bindings` is the binding directory (`mod.rs`, `host.rs`,
-    /// `convert.rs`); `outside` is every other source of the crate.
+    /// `bindings` is the binding directory (`mod.rs`, `host.rs`, the
+    /// `convert/` modules); `outside` is every other source of the crate.
     fn build(bindings: &[SourceFile], outside: &[SourceFile]) -> Self {
         let mut census = Census::default();
         for file in bindings {
@@ -524,16 +536,17 @@ impl Census {
             self.edges.insert(key, calls);
         }
         // Rule T3: every function that a binding reaches, other than a
-        // binding or a Host method, is a conversion helper of convert.rs.
+        // binding or a Host method, is a conversion helper of the convert/
+        // modules.
         for key in &self.reach.clone() {
             let function = &self.functions[key];
             if !bindings.contains(key)
                 && function.owner.as_deref() != Some("Host")
-                && function.file != "convert.rs"
+                && !function.file.starts_with("convert/")
             {
                 let file = function.file.clone();
                 self.violation(format!(
-                    "T3: `{key}` of {file} is reached from a binding: a helper outside convert.rs"
+                    "T3: `{key}` of {file} is reached from a binding: a helper outside convert/"
                 ));
             }
         }
@@ -826,7 +839,7 @@ impl Census {
                     callees.insert(name.clone());
                 }
                 None => self.violation(format!(
-                    "T3: `{key}` names `{}` outside convert.rs",
+                    "T3: `{key}` names `{}` outside convert/",
                     rest.join("::")
                 )),
             }
@@ -1547,7 +1560,7 @@ fn sources_with(edit: impl Fn(&str, String) -> String) -> Sources {
             .map(|file| file.name.as_str())
             .collect::<BTreeSet<_>>(),
         BINDING_FILES.iter().copied().collect::<BTreeSet<_>>(),
-        "the binding directory has exactly mod.rs, host.rs and convert.rs"
+        "the binding directory has exactly mod.rs, host.rs and the convert/ modules"
     );
     Sources { bindings, outside }
 }
@@ -2364,37 +2377,46 @@ fn the_prelude_is_the_only_luau_source() {
 
 #[test]
 fn the_prelude_names_no_api_member() {
+    // The prelude's text lives in two files: the head in `prelude_head.luau`
+    // at the crate root and the finish in `src/prelude.rs`. Both are the
+    // prelude, so neither may name an API member.
     let prelude = read(&crate_dir().join("src/prelude.rs"));
-    assert!(
-        !prelude.contains("api."),
-        "rule T9: the prelude names the API table"
-    );
+    let head = read(&crate_dir().join("prelude_head.luau"));
+    let preludes = [prelude, head];
+    for prelude in &preludes {
+        assert!(
+            !prelude.contains("api."),
+            "rule T9: the prelude names the API table"
+        );
+    }
     // The prelude may use a group name as an ordinary word (`status` is a
     // local of the wrappers); it must never index a table by it.
     for member in script_luau::api_members() {
         if let Some((group, _)) = member.path.split_once('.') {
-            assert!(
-                !prelude.contains(member.path),
-                "rule T9: the prelude names `{}`",
-                member.path
-            );
-            for access in [
-                format!("\"{group}\""),
-                format!("'{group}'"),
-                format!("[{group}]"),
-            ] {
+            for prelude in &preludes {
                 assert!(
-                    !prelude.contains(&access),
-                    "rule T9: the prelude indexes the group `{group}`"
+                    !prelude.contains(member.path),
+                    "rule T9: the prelude names `{}`",
+                    member.path
                 );
+                for access in [
+                    format!("\"{group}\""),
+                    format!("'{group}'"),
+                    format!("[{group}]"),
+                ] {
+                    assert!(
+                        !prelude.contains(&access),
+                        "rule T9: the prelude indexes the group `{group}`"
+                    );
+                }
+                let dotted = prelude
+                    .match_indices(&format!(".{group}"))
+                    .any(|(at, text)| {
+                        !prelude[at + text.len()..]
+                            .starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                    });
+                assert!(!dotted, "rule T9: the prelude indexes the group `{group}`");
             }
-            let dotted = prelude
-                .match_indices(&format!(".{group}"))
-                .any(|(at, text)| {
-                    !prelude[at + text.len()..]
-                        .starts_with(|c: char| c.is_alphanumeric() || c == '_')
-                });
-            assert!(!dotted, "rule T9: the prelude indexes the group `{group}`");
         }
     }
 }
@@ -2434,7 +2456,15 @@ fn the_size_stays_within_its_baseline() {
         ("mean_binding_lines", mean),
         ("largest_binding_lines", largest),
         ("bindings_dir_lines", file("mod.rs") + file("host.rs")),
-        ("convert_lines", file("convert.rs")),
+        (
+            "convert_lines",
+            sources
+                .bindings
+                .iter()
+                .filter(|source| source.name.starts_with("convert/"))
+                .map(|source| source.text.lines().count())
+                .sum::<usize>(),
+        ),
         ("prelude_lines", prelude),
         #[cfg(feature = "scenario-luau")]
         (
@@ -2515,7 +2545,7 @@ struct Fixture {
     name: &'static str,
     /// Appended to mod.rs; it holds `fn fixture_binding`.
     binding: &'static str,
-    /// Appended to convert.rs.
+    /// Appended to convert/mod.rs.
     convert: &'static str,
     /// Appended to runtime.rs.
     outside: &'static str,
@@ -2667,7 +2697,7 @@ const FIXTURES: &[Fixture] = &[
         binding: "fn fixture_binding(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply { Ok(Out::from(host.wait_next_tick()?)).and(fixture_policy(args)) }\nfn fixture_policy(_args: &Args) -> Reply { Ok(Out::Nothing) }",
         convert: "",
         outside: "",
-        expected: "a helper outside convert.rs",
+        expected: "a helper outside convert/",
     },
     Fixture {
         name: "21: Luau source in a string outside the prelude",
@@ -2695,7 +2725,7 @@ fn fixture_sources(fixture: &Fixture) -> Sources {
                 );
                 text.push_str(fixture.binding);
             }
-            "convert.rs" => text.push_str(fixture.convert),
+            "convert/mod.rs" => text.push_str(fixture.convert),
             "host.rs" if fixture.name.starts_with("17:") => {
                 text = text.replace(
                     "self.state.await_next_tick()",
