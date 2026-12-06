@@ -187,6 +187,42 @@ fn seat_terminal_publishable(terminal: SeatTerminal) -> Result<(), SeatPageError
 }
 
 fn validate_seat_page(page: &SeatPageInput<'_>) -> Result<(), SeatPageError> {
+    validate_page_counts(page)?;
+    let mut ids = SeatIds::new();
+    validate_live_rows(page, &mut ids)?;
+    validate_result_rows(page, &mut ids)?;
+    validate_result_values(page)?;
+    if ids.has_duplicate() {
+        return Err(SeatPageError::DuplicateSeatId);
+    }
+    Ok(())
+}
+
+/// Row identities collected across the live and result rows for the duplicate sweep.
+struct SeatIds {
+    ids: [u64; MAX_RESULTS],
+    len: usize,
+}
+
+impl SeatIds {
+    fn new() -> Self {
+        Self {
+            ids: [0u64; MAX_RESULTS],
+            len: 0,
+        }
+    }
+    fn push(&mut self, id: u64) {
+        self.ids[self.len] = id;
+        self.len += 1;
+    }
+    fn has_duplicate(&mut self) -> bool {
+        let ids = &mut self.ids[..self.len];
+        ids.sort_unstable();
+        ids.windows(2).any(|pair| pair[0] == pair[1])
+    }
+}
+
+fn validate_page_counts(page: &SeatPageInput<'_>) -> Result<(), SeatPageError> {
     if page.live.len() > MAX_SEAT_LIVE {
         return Err(SeatPageError::LiveTooLarge {
             len: page.live.len(),
@@ -200,14 +236,16 @@ fn validate_seat_page(page: &SeatPageInput<'_>) -> Result<(), SeatPageError> {
     if page.live.len() + page.results.len() > MAX_RESULTS {
         return Err(SeatPageError::CreditLimit);
     }
-    let mut ids = [0u64; MAX_RESULTS];
-    let mut id_count = 0usize;
     if page.live_details.len() != page.live.len() {
         return Err(SeatPageError::LiveDetailCountMismatch {
             live: page.live.len(),
             details: page.live_details.len(),
         });
     }
+    Ok(())
+}
+
+fn validate_live_rows(page: &SeatPageInput<'_>, ids: &mut SeatIds) -> Result<(), SeatPageError> {
     for (index, (entry, details)) in page.live.iter().zip(page.live_details).enumerate() {
         if entry.id != details.id {
             return Err(SeatPageError::LiveDetailIdMismatch { index });
@@ -215,33 +253,47 @@ fn validate_seat_page(page: &SeatPageInput<'_>) -> Result<(), SeatPageError> {
         if entry.parent == Some(entry.id) {
             return Err(SeatPageError::OwnParent { id: entry.id.get() });
         }
-        ids[id_count] = entry.id.get();
-        id_count += 1;
-        match details.prompt {
-            Some(prompt)
-                if entry.prompt == Some(prompt.sequence.get())
-                    && entry.decisions_consumed.checked_add(1) == Some(prompt.sequence.get()) =>
-            {
-                if prompt.args.len() > MAX_SEAT_BINARY_BYTES {
-                    return Err(SeatPageError::PromptArgsTooLarge {
-                        len: prompt.args.len(),
-                    });
-                }
-            }
-            None if entry.prompt.is_none() => {}
-            _ => return Err(SeatPageError::PromptSequenceMismatch { id: entry.id.get() }),
-        }
+        ids.push(entry.id.get());
+        validate_live_prompt(entry, details)?;
     }
+    Ok(())
+}
+
+fn validate_live_prompt(
+    entry: &SeatEntry,
+    details: &SeatLiveDetails<'_>,
+) -> Result<(), SeatPageError> {
+    match details.prompt {
+        Some(prompt)
+            if entry.prompt == Some(prompt.sequence.get())
+                && entry.decisions_consumed.checked_add(1) == Some(prompt.sequence.get()) =>
+        {
+            if prompt.args.len() > MAX_SEAT_BINARY_BYTES {
+                return Err(SeatPageError::PromptArgsTooLarge {
+                    len: prompt.args.len(),
+                });
+            }
+            Ok(())
+        }
+        None if entry.prompt.is_none() => Ok(()),
+        _ => Err(SeatPageError::PromptSequenceMismatch { id: entry.id.get() }),
+    }
+}
+
+fn validate_result_rows(page: &SeatPageInput<'_>, ids: &mut SeatIds) -> Result<(), SeatPageError> {
     let mut previous_seq = 0;
     for result in page.results.iter() {
         if result.seq == 0 || result.seq <= previous_seq {
             return Err(SeatPageError::UnorderedResults);
         }
-        ids[id_count] = result.id.get();
-        id_count += 1;
+        ids.push(result.id.get());
         seat_terminal_publishable(result.outcome)?;
         previous_seq = result.seq;
     }
+    Ok(())
+}
+
+fn validate_result_values(page: &SeatPageInput<'_>) -> Result<(), SeatPageError> {
     for (index, result_value) in page.result_values.iter().enumerate() {
         if result_value.value.len() > MAX_SEAT_BINARY_BYTES {
             return Err(SeatPageError::ResultValueTooLarge {
@@ -256,31 +308,28 @@ fn validate_seat_page(page: &SeatPageInput<'_>) -> Result<(), SeatPageError> {
                 id: result_value.id.get(),
             });
         }
-        let mut matching = page
-            .results
-            .iter()
-            .filter(|result| result.id == result_value.id);
-        let result = matching
-            .next()
-            .ok_or(SeatPageError::MissingTerminalResult {
-                id: result_value.id.get(),
-            })?;
-        if matching.next().is_some() {
-            return Err(SeatPageError::AmbiguousTerminalResult {
-                id: result_value.id.get(),
-            });
-        }
-        if !matches!(result.outcome, SeatTerminal::Done | SeatTerminal::Failed) {
+        let terminal = terminal_result_for(page, result_value.id)?;
+        if !matches!(terminal.outcome, SeatTerminal::Done | SeatTerminal::Failed) {
             return Err(SeatPageError::ResultValueOutcome {
                 id: result_value.id.get(),
             });
         }
     }
-    ids[..id_count].sort_unstable();
-    if ids[..id_count].windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(SeatPageError::DuplicateSeatId);
-    }
     Ok(())
+}
+
+fn terminal_result_for<'a>(
+    page: &SeatPageInput<'a>,
+    id: RequestId,
+) -> Result<&'a NativeSeatResult, SeatPageError> {
+    let mut matching = page.results.iter().filter(|result| result.id == id);
+    let result = matching
+        .next()
+        .ok_or(SeatPageError::MissingTerminalResult { id: id.get() })?;
+    if matching.next().is_some() {
+        return Err(SeatPageError::AmbiguousTerminalResult { id: id.get() });
+    }
+    Ok(result)
 }
 
 /// One coalesced, sequence-ordered in-isolate mirror revocation.

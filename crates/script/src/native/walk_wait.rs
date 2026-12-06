@@ -149,13 +149,20 @@ impl WalkSlot {
         if wait.settled.is_some() {
             return true;
         }
-        if observation.cancelled() {
-            wait.settled = Some(false);
+        if let Some(settled) = Self::settlement(wait, observation) {
+            wait.settled = Some(settled);
             return true;
         }
+        false
+    }
+
+    /// The settled value this observation reaches, if any; records the outcome match on the way.
+    fn settlement(wait: &mut Wait, observation: &impl Observation) -> Option<bool> {
+        if observation.cancelled() {
+            return Some(false);
+        }
         if observation.arrived(wait.key) {
-            wait.settled = Some(true);
-            return true;
+            return Some(true);
         }
         // Re-read merged observations: a delta may omit an already posted
         // terminal, and a prior failed outcome remains sticky.
@@ -167,14 +174,12 @@ impl WalkSlot {
                 wait.no_path = outcome.no_path;
             }
         }
-
-        if let Some(value) = wait.matched {
-            if !value || wait.blocked || observation.moving() == Some(false) {
-                wait.settled = Some(value);
-                return true;
+        match wait.matched {
+            Some(value) if !value || wait.blocked || observation.moving() == Some(false) => {
+                Some(value)
             }
+            _ => None,
         }
-        false
     }
 
     pub fn value(&self, token: u64) -> bool {
