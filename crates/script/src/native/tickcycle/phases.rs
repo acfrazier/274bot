@@ -10,7 +10,6 @@ impl TickCycle {
         edge: bool,
         policy: &mut TickPolicy,
     ) -> CycleStep {
-        let tick = signals.tick;
         match self.phase {
             Phase::Native {
                 roll_due,
@@ -31,98 +30,18 @@ impl TickCycle {
             Phase::Sent {
                 sent,
                 blind,
-                mut null_edge,
-            } => {
-                if !edge
-                    && tick == sent.saturating_add(1)
-                    && self.spec.delay_drop
-                    && null_edge
-                    && self.evidence.success(tick, tick)
-                {
-                    self.record_cycle(policy, Verdict::Delayed, CycleReason::Delayed, tick);
-                    self.phase = Phase::Idle {
-                        since: tick,
-                        fallback: None,
-                        pending: None,
-                    };
-                    return self.drive_idle(signals, policy);
-                }
-                if edge && tick == sent.saturating_add(1) {
-                    let act_evidence =
-                        self.spec.act_silent || self.evidence.contains_act(tick, tick);
-                    if is_landing(fresh, act_evidence) {
-                        let act = match self.spec.shape {
-                            Shape::Ending => {
-                                ActState::Owed(Obligation::due(ObligationKind::EndingClick, 1, 1))
-                            }
-                            Shape::Continuing if act_evidence => {
-                                if self.spec.act_silent {
-                                    ActState::Assumed
-                                } else {
-                                    ActState::Done
-                                }
-                            }
-                            Shape::Continuing => ActState::Owed(Obligation::due(
-                                ObligationKind::Act,
-                                0,
-                                1i8.saturating_sub(self.spec.act_min_d.min(i8::MAX as u8) as i8),
-                            )),
-                        };
-                        self.phase = Phase::Armed {
-                            armed: tick,
-                            roll_due: tick.saturating_add(2),
-                            act,
-                            late: false,
-                            null_edge: false,
-                        };
-                        return self.service_act(tick, edge, policy);
-                    }
-                    if self.spec.delay_drop && fresh == Some(AnimClass::Null) {
-                        if self.evidence.success(tick, tick) {
-                            self.record_cycle(policy, Verdict::Delayed, CycleReason::Delayed, tick);
-                            self.phase = Phase::Idle {
-                                since: tick,
-                                fallback: None,
-                                pending: None,
-                            };
-                            return self.drive_idle(signals, policy);
-                        }
-                        null_edge = true;
-                    }
-                    self.phase = Phase::Sent {
-                        sent,
-                        blind,
-                        null_edge,
-                    };
-                    return CycleStep::Wait;
-                }
-
-                if edge && tick == sent.saturating_add(2) {
-                    if is_late_landing(
-                        self.spec.shape,
-                        fresh,
-                        self.evidence.contains_act(tick, tick),
-                    ) {
-                        if self.spec.shape == Shape::Continuing {
-                            self.end_cycle(Verdict::Slip, CycleReason::LateBatch, tick, policy);
-                            self.start_fallback(tick);
-                            return self.fallback_step(tick);
-                        }
-                        self.phase = Phase::Armed {
-                            armed: tick,
-                            roll_due: tick.saturating_add(2),
-                            act: ActState::Owed(Obligation::due(ObligationKind::EndingClick, 1, 1)),
-                            late: true,
-                            null_edge: false,
-                        };
-                        return CycleStep::Wait;
-                    }
-                    self.end_cycle(Verdict::Lost, CycleReason::NoLanding, tick, policy);
-                    self.start_fallback(tick);
-                    return self.fallback_step(tick);
-                }
-                CycleStep::Wait
-            }
+                null_edge,
+            } => self.drive_sent(
+                signals,
+                fresh,
+                edge,
+                SentCarry {
+                    sent,
+                    blind,
+                    null_edge,
+                },
+                policy,
+            ),
             Phase::Armed {
                 armed,
                 roll_due,
@@ -143,6 +62,144 @@ impl TickCycle {
                 policy,
             ),
         }
+    }
+
+    /// One tick of a sent cycle: a delayed drop, the landing one tick after the
+    /// send, or the late or missing landing two ticks after it.
+    fn drive_sent(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        fresh: Option<AnimClass>,
+        edge: bool,
+        carry: SentCarry,
+        policy: &mut TickPolicy,
+    ) -> CycleStep {
+        let tick = signals.tick;
+        let SentCarry {
+            sent, null_edge, ..
+        } = carry;
+        if !edge
+            && tick == sent.saturating_add(1)
+            && self.spec.delay_drop
+            && null_edge
+            && self.evidence.success(tick, tick)
+        {
+            return self.delay_to_idle(signals, policy);
+        }
+        if edge && tick == sent.saturating_add(1) {
+            return self.sent_landing(signals, fresh, carry, policy);
+        }
+        if edge && tick == sent.saturating_add(2) {
+            return self.sent_late(signals, fresh, policy);
+        }
+        CycleStep::Wait
+    }
+
+    /// The landing one tick after the send: a landed act arms the roll, a null
+    /// edge may drop the cycle as delayed, and anything else keeps waiting.
+    fn sent_landing(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        fresh: Option<AnimClass>,
+        carry: SentCarry,
+        policy: &mut TickPolicy,
+    ) -> CycleStep {
+        let tick = signals.tick;
+        let SentCarry {
+            sent,
+            blind,
+            mut null_edge,
+        } = carry;
+        let act_evidence = self.spec.act_silent || self.evidence.contains_act(tick, tick);
+        if is_landing(fresh, act_evidence) {
+            let act = self.landed_act(act_evidence);
+            self.phase = Phase::Armed {
+                armed: tick,
+                roll_due: tick.saturating_add(2),
+                act,
+                late: false,
+                null_edge: false,
+            };
+            return self.service_act(tick, true, policy);
+        }
+        if self.spec.delay_drop && fresh == Some(AnimClass::Null) {
+            if self.evidence.success(tick, tick) {
+                return self.delay_to_idle(signals, policy);
+            }
+            null_edge = true;
+        }
+        self.phase = Phase::Sent {
+            sent,
+            blind,
+            null_edge,
+        };
+        CycleStep::Wait
+    }
+
+    /// The act a landing arms: an ending owes its click, a continuing cycle
+    /// owes its act unless the act was seen or assumed.
+    fn landed_act(&self, act_evidence: bool) -> ActState {
+        match self.spec.shape {
+            Shape::Ending => ActState::Owed(Obligation::due(ObligationKind::EndingClick, 1, 1)),
+            Shape::Continuing if act_evidence => {
+                if self.spec.act_silent {
+                    ActState::Assumed
+                } else {
+                    ActState::Done
+                }
+            }
+            Shape::Continuing => ActState::Owed(Obligation::due(
+                ObligationKind::Act,
+                0,
+                1i8.saturating_sub(self.spec.act_min_d.min(i8::MAX as u8) as i8),
+            )),
+        }
+    }
+
+    /// The landing two ticks after the send: a late landing slips (a continuing
+    /// cycle falls back at once, an ending one arms its late click), and no
+    /// landing loses the cycle.
+    fn sent_late(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        fresh: Option<AnimClass>,
+        policy: &mut TickPolicy,
+    ) -> CycleStep {
+        let tick = signals.tick;
+        if is_late_landing(
+            self.spec.shape,
+            fresh,
+            self.evidence.contains_act(tick, tick),
+        ) {
+            if self.spec.shape == Shape::Continuing {
+                self.end_cycle(Verdict::Slip, CycleReason::LateBatch, tick, policy);
+                self.start_fallback(tick);
+                return self.fallback_step(tick);
+            }
+            self.phase = Phase::Armed {
+                armed: tick,
+                roll_due: tick.saturating_add(2),
+                act: ActState::Owed(Obligation::due(ObligationKind::EndingClick, 1, 1)),
+                late: true,
+                null_edge: false,
+            };
+            return CycleStep::Wait;
+        }
+        self.end_cycle(Verdict::Lost, CycleReason::NoLanding, tick, policy);
+        self.start_fallback(tick);
+        self.fallback_step(tick)
+    }
+
+    /// A sent cycle that delivered without its act ends as delayed and goes idle.
+    fn delay_to_idle(&mut self, signals: &CycleSignals<'_>, policy: &mut TickPolicy) -> CycleStep {
+        let tick = signals.tick;
+        self.record_cycle(policy, Verdict::Delayed, CycleReason::Delayed, tick);
+        self.phase = Phase::Idle {
+            since: tick,
+            fallback: None,
+            pending: None,
+        };
+        self.drive_idle(signals, policy)
     }
 
     pub(super) fn drive_idle(
@@ -189,80 +246,24 @@ impl TickCycle {
         }
 
         if edge {
-            if let Some(due) = roll_due {
-                if rolled && tick <= due {
-                    if self.spec.depletes && success {
-                        self.phase = Phase::Idle {
-                            since: tick,
-                            fallback: fallback.filter(Obligation::asked),
-                            pending,
-                        };
-                        return self.drive_idle(signals, policy);
-                    }
-                    if !signals.menu_open && !pending_asked {
-                        self.phase = Phase::Native {
-                            roll_due: None,
-                            fallback,
-                            pending,
-                        };
-                        if fallback.is_some_and(|obligation| obligation.is_due_now()) {
-                            return self.fallback_step(tick);
-                        }
-                        return self.start_batch(signals, false, policy);
-                    }
-                    self.phase = Phase::Native {
-                        roll_due: None,
-                        fallback,
-                        pending,
-                    };
-                    return self
-                        .service_fallback(tick, policy)
-                        .unwrap_or(CycleStep::Wait);
-                }
-                if tick == due
-                    && !rolled
-                    && self.spec.roll_signal != RollSignal::Always
-                    && !signals.menu_open
-                    && !pending_asked
-                {
-                    self.phase = Phase::Native {
-                        roll_due: None,
-                        fallback,
-                        pending,
-                    };
-                    if fallback.is_some_and(|obligation| obligation.is_due_now()) {
-                        return self.fallback_step(tick);
-                    }
-                    return self.start_batch(signals, true, policy);
-                }
-                if tick == due && !rolled && self.spec.roll_signal == RollSignal::Always {
-                    roll_due = None;
-                }
-                if tick > due && !rolled {
-                    roll_due = None;
-                }
-            } else if rolled {
-                if self.spec.depletes && success {
-                    self.phase = Phase::Idle {
-                        since: tick,
-                        fallback: fallback.filter(Obligation::asked),
-                        pending,
-                    };
-                    return self.drive_idle(signals, policy);
-                }
-                if !signals.menu_open && !pending_asked {
-                    self.phase = Phase::Native {
-                        roll_due: None,
-                        fallback,
-                        pending,
-                    };
-                    if fallback.is_some_and(|obligation| obligation.is_due_now()) {
-                        return self.fallback_step(tick);
-                    }
-                    return self.start_batch(signals, false, policy);
-                }
+            let roll = NativeRoll {
+                rolled,
+                success,
+                pending_asked,
+            };
+            match self.native_roll_edge(
+                signals,
+                policy,
+                NativeCarry {
+                    roll_due,
+                    fallback,
+                    pending,
+                },
+                roll,
+            ) {
+                Ok(due) => roll_due = due,
+                Err(step) => return step,
             }
-
             if fresh == Some(AnimClass::Cast) {
                 roll_due =
                     Some(tick.saturating_add(u64::from(self.spec.native_arm.saturating_sub(1))));
@@ -280,170 +281,125 @@ impl TickCycle {
         CycleStep::Wait
     }
 
-    pub(super) fn drive_armed(
+    /// The edge's roll decision for a native phase. `Err` is the step the cycle
+    /// returns now; `Ok` is the roll window the phase keeps.
+    fn native_roll_edge(
         &mut self,
         signals: &CycleSignals<'_>,
-        fresh: Option<AnimClass>,
-        edge: bool,
-        carry: ArmedCarry,
+        policy: &mut TickPolicy,
+        carry: NativeCarry,
+        roll: NativeRoll,
+    ) -> Result<Option<u64>, CycleStep> {
+        let tick = signals.tick;
+        let Some(due) = carry.roll_due else {
+            return match self.native_roll_absent(signals, policy, carry, roll) {
+                Some(step) => Err(step),
+                None => Ok(None),
+            };
+        };
+        if let Some(step) = self.native_roll_in_window(signals, policy, carry, roll, due) {
+            return Err(step);
+        }
+        if tick == due
+            && !roll.rolled
+            && self.spec.roll_signal != RollSignal::Always
+            && !signals.menu_open
+            && !roll.pending_asked
+        {
+            return Err(self.native_start(signals, carry.fallback, carry.pending, true, policy));
+        }
+        let window_spent = !roll.rolled
+            && (tick > due || (tick == due && self.spec.roll_signal == RollSignal::Always));
+        Ok(if window_spent { None } else { Some(due) })
+    }
+
+    /// A roll that lands with no roll window open: a depleting success goes
+    /// idle, and any other roll starts a batch when the menu and pending act allow it.
+    fn native_roll_absent(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        policy: &mut TickPolicy,
+        carry: NativeCarry,
+        roll: NativeRoll,
+    ) -> Option<CycleStep> {
+        if !roll.rolled {
+            None
+        } else if self.spec.depletes && roll.success {
+            Some(self.native_to_idle(signals, carry.fallback, carry.pending, policy))
+        } else if !signals.menu_open && !roll.pending_asked {
+            Some(self.native_start(signals, carry.fallback, carry.pending, false, policy))
+        } else {
+            None
+        }
+    }
+
+    /// A roll that lands inside its window: a depleting success goes idle, a
+    /// clear menu starts a batch, and an open menu services the fallback.
+    fn native_roll_in_window(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        policy: &mut TickPolicy,
+        carry: NativeCarry,
+        roll: NativeRoll,
+        due: u64,
+    ) -> Option<CycleStep> {
+        let tick = signals.tick;
+        if !roll.rolled || tick > due {
+            return None;
+        }
+        if self.spec.depletes && roll.success {
+            return Some(self.native_to_idle(signals, carry.fallback, carry.pending, policy));
+        }
+        if !signals.menu_open && !roll.pending_asked {
+            return Some(self.native_start(signals, carry.fallback, carry.pending, false, policy));
+        }
+        self.phase = Phase::Native {
+            roll_due: None,
+            fallback: carry.fallback,
+            pending: carry.pending,
+        };
+        Some(
+            self.service_fallback(tick, policy)
+                .unwrap_or(CycleStep::Wait),
+        )
+    }
+
+    /// Start a batch from a native phase whose roll is spent. A due fallback
+    /// steps first.
+    fn native_start(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        fallback: Option<Obligation>,
+        pending: Option<Obligation>,
+        blind: bool,
         policy: &mut TickPolicy,
     ) -> CycleStep {
-        let ArmedCarry {
-            armed,
-            roll_due,
-            mut act,
-            late,
-            mut null_edge,
-        } = carry;
         let tick = signals.tick;
-
-        // A continuing act first observed after its landing edge is ambiguous.
-        // If a recovered Act receipt already resolved the one click obligation,
-        // that late line cannot justify asking for another recovery click.
-        if self.spec.shape == Shape::Continuing
-            && !late
-            && tick > armed
-            && self.evidence.contains_act(tick, tick)
-            && !self.evidence.contains_act(armed, tick)
-        {
-            self.end_cycle(Verdict::Slip, CycleReason::LateAct, tick, policy);
-            self.start_fallback(tick);
+        self.phase = Phase::Native {
+            roll_due: None,
+            fallback,
+            pending,
+        };
+        if fallback.is_some_and(|obligation| obligation.is_due_now()) {
             return self.fallback_step(tick);
         }
+        self.start_batch(signals, blind, policy)
+    }
 
-        if edge && tick == roll_due {
-            let success = self.spec.depletes
-                && fresh == Some(AnimClass::Null)
-                && self.evidence.success(tick, tick);
-            if is_rolled(
-                fresh,
-                RollFacts {
-                    act_line: self.evidence.contains_act(tick, tick),
-                    success,
-                },
-            ) {
-                return self.finish_armed_roll(
-                    signals,
-                    tick,
-                    ArmedRoll { late, success },
-                    if late {
-                        Self::late_slip_reason(self.spec.shape)
-                    } else {
-                        CycleReason::OnSchedule
-                    },
-                    policy,
-                );
-            }
-            if fresh == Some(AnimClass::Null) && !success {
-                null_edge = true;
-                self.phase = Phase::Armed {
-                    armed,
-                    roll_due,
-                    act,
-                    late,
-                    null_edge,
-                };
-                return CycleStep::Wait;
-            }
-            if self.spec.roll_signal != RollSignal::Always && !signals.menu_open {
-                let (verdict, reason) = if late {
-                    (Verdict::Slip, Self::late_slip_reason(self.spec.shape))
-                } else {
-                    (Verdict::Unobserved, CycleReason::PredictedRoll)
-                };
-                self.record_cycle(policy, verdict, reason, tick);
-                if policy.refresh_off(tick).is_some() {
-                    self.phase = Phase::Native {
-                        roll_due: None,
-                        fallback: None,
-                        pending: self.asked_act(act),
-                    };
-                    return CycleStep::Native(OffReason::UnstableTiming);
-                }
-                self.phase = Phase::Native {
-                    roll_due: None,
-                    fallback: None,
-                    pending: self.asked_act(act),
-                };
-                if late && self.spec.shape == Shape::Continuing {
-                    return CycleStep::Wait;
-                }
-                return self.start_batch(signals, true, policy);
-            }
-        }
-
-        if !edge
-            && tick == roll_due
-            && (null_edge || self.evidence.product_contains(roll_due, tick))
-            && (self.evidence.success(roll_due, tick)
-                || self.evidence.product_contains(roll_due, tick))
-        {
-            return self.finish_unobserved_roll(signals, tick, late, act, policy);
-        }
-
-        if edge && tick == roll_due.saturating_add(1) {
-            let success = self.spec.depletes
-                && fresh == Some(AnimClass::Null)
-                && self.evidence.success(tick, tick);
-            if is_rolled(
-                fresh,
-                RollFacts {
-                    act_line: self.evidence.contains_act(tick, tick),
-                    success,
-                },
-            ) {
-                return self.finish_armed_roll(
-                    signals,
-                    tick,
-                    ArmedRoll {
-                        late: true,
-                        success,
-                    },
-                    CycleReason::LateRoll,
-                    policy,
-                );
-            }
-            if self.evidence.product_contains(roll_due, tick) {
-                let (verdict, reason) = if late {
-                    (Verdict::Slip, Self::late_slip_reason(self.spec.shape))
-                } else {
-                    (Verdict::Unobserved, CycleReason::BoundedRoll)
-                };
-                self.record_cycle(policy, verdict, reason, tick);
-                if late && self.spec.shape == Shape::Ending {
-                    self.start_fallback(tick);
-                    return self.fallback_step(tick);
-                }
-                self.phase = Phase::Native {
-                    roll_due: None,
-                    fallback: None,
-                    pending: self.asked_act(act),
-                };
-                return CycleStep::Wait;
-            }
-            if self.spec.roll_signal == RollSignal::Always {
-                self.end_cycle(Verdict::Lost, CycleReason::MissingRoll, tick, policy);
-                self.start_fallback(tick);
-                return self.fallback_step(tick);
-            }
-        }
-
-        if let ActState::Owed(obligation) = act {
-            if obligation.expired() && edge {
-                self.end_cycle(Verdict::Lost, CycleReason::ActFailed, tick, policy);
-                self.start_fallback(tick);
-                return self.fallback_step(tick);
-            }
-            act = ActState::Owed(obligation);
-        }
-        self.phase = Phase::Armed {
-            armed,
-            roll_due,
-            act,
-            late,
-            null_edge,
+    /// Move a native phase to idle after a depleting success.
+    fn native_to_idle(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        fallback: Option<Obligation>,
+        pending: Option<Obligation>,
+        policy: &mut TickPolicy,
+    ) -> CycleStep {
+        self.phase = Phase::Idle {
+            since: signals.tick,
+            fallback: fallback.filter(Obligation::asked),
+            pending,
         };
-        self.service_act(tick, edge, policy)
+        self.drive_idle(signals, policy)
     }
 
     pub(super) fn finish_unobserved_roll(
@@ -737,8 +693,8 @@ pub(super) fn is_late_landing(shape: Shape, fresh: Option<AnimClass>, act_eviden
 /// depleting roll succeeded.
 #[derive(Clone, Copy)]
 pub(super) struct RollFacts {
-    act_line: bool,
-    success: bool,
+    pub(super) act_line: bool,
+    pub(super) success: bool,
 }
 
 pub(super) fn is_rolled(fresh: Option<AnimClass>, roll: RollFacts) -> bool {
@@ -747,9 +703,26 @@ pub(super) fn is_rolled(fresh: Option<AnimClass>, roll: RollFacts) -> bool {
         || roll.success
 }
 
+/// The `Phase::Sent` fields carried through one `drive_sent` step.
+#[derive(Clone, Copy)]
+pub(super) struct SentCarry {
+    sent: u64,
+    blind: bool,
+    null_edge: bool,
+}
+
+/// The roll facts one native edge decides on: whether a roll landed, whether
+/// it was a depleting success, and whether an act is already asked.
+#[derive(Clone, Copy)]
+pub(super) struct NativeRoll {
+    rolled: bool,
+    pub(super) success: bool,
+    pending_asked: bool,
+}
+
 /// One armed roll's verdict inputs: whether it came late and whether it succeeded.
 #[derive(Clone, Copy)]
 pub(super) struct ArmedRoll {
-    late: bool,
-    success: bool,
+    pub(super) late: bool,
+    pub(super) success: bool,
 }

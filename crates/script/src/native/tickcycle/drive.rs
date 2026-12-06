@@ -12,74 +12,114 @@ impl TickCycle {
         let previous_tick = self.last_tick;
         let edge = previous_tick.checked_add(1) == Some(signals.tick);
         let skipped = signals.tick > previous_tick && !edge;
-        let delta = signals.tick.saturating_sub(previous_tick);
-        if delta != 0 {
-            self.evidence.rebase(delta);
-            self.rebase_obligations(delta);
-            self.last_tick = signals.tick;
-        }
-
+        self.rebase_clock(signals.tick, previous_tick);
         let fresh = if edge {
-            match signals.anim {
-                Some(animation) if animation.serial != self.anim_serial => {
-                    self.anim_serial = animation.serial;
-                    Some(animation.class)
-                }
-                _ => None,
-            }
-        } else if skipped {
-            if let Some(animation) = signals.anim {
-                self.anim_serial = animation.serial;
-            }
-            None
+            self.fresh_animation(signals)
         } else {
+            if skipped {
+                self.record_serial(signals);
+            }
             None
         };
         self.evidence.observe(signals, edge);
 
-        if let Some(step) = self.consume_dispatch_receipt(signals.receipt, policy) {
-            if signals.content_refusal {
-                policy.disable(OffReason::ContentRefusal);
-                return self.off_step(signals.tick, OffReason::ContentRefusal, policy);
-            }
+        if let Some(step) = self.consume_receipt(signals, policy) {
             return step;
         }
-        if let Some(step) = self.consume_checked_receipt(signals.checked_receipt, policy) {
-            if signals.content_refusal {
-                policy.disable(OffReason::ContentRefusal);
-                return self.off_step(signals.tick, OffReason::ContentRefusal, policy);
-            }
+        if let Some(step) = self.drive_guard(signals, policy, skipped) {
             return step;
         }
-
-        if signals.content_refusal {
-            return self.handle_content_refusal(policy);
-        }
-
-        if skipped {
-            return self.handle_skipped_edge(signals, policy);
-        }
-
-        let off_reason = policy.refresh_off(signals.tick);
-        if signals.fletch {
-            let live = matches!(self.phase, Phase::Sent { .. } | Phase::Armed { .. });
-            if live {
-                self.end_cycle(Verdict::Lost, CycleReason::Fletch, signals.tick, policy);
-                self.start_fallback(signals.tick);
-                return self.fallback_step(signals.tick);
-            }
-            if matches!(self.phase, Phase::Native { .. } | Phase::Idle { .. })
-                && off_reason.is_none()
-            {
-                self.start_fallback(signals.tick);
-            }
-        }
-
-        if let Some(reason) = off_reason {
-            return self.off_step(signals.tick, reason, policy);
-        }
-
         self.drive_phase(signals, fresh, edge, policy)
+    }
+
+    /// Advance the cycle's clock by the ticks the observed clock moved, rebasing
+    /// its evidence and obligations when it moved at all.
+    fn rebase_clock(&mut self, tick: u64, previous_tick: u64) {
+        let delta = tick.saturating_sub(previous_tick);
+        if delta != 0 {
+            self.evidence.rebase(delta);
+            self.rebase_obligations(delta);
+            self.last_tick = tick;
+        }
+    }
+
+    /// The animation class an edge first shows: one whose serial is new.
+    fn fresh_animation(&mut self, signals: &CycleSignals<'_>) -> Option<AnimClass> {
+        match signals.anim {
+            Some(animation) if animation.serial != self.anim_serial => {
+                self.anim_serial = animation.serial;
+                Some(animation.class)
+            }
+            _ => None,
+        }
+    }
+
+    /// A skipped edge only records the animation serial it shows.
+    fn record_serial(&mut self, signals: &CycleSignals<'_>) {
+        if let Some(animation) = signals.anim {
+            self.anim_serial = animation.serial;
+        }
+    }
+
+    /// The step a dispatch or checked receipt lands on this tick. A content
+    /// refusal arriving with it turns the cycle off instead.
+    fn consume_receipt(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        policy: &mut TickPolicy,
+    ) -> Option<CycleStep> {
+        let step = self
+            .consume_dispatch_receipt(signals.receipt, policy)
+            .or_else(|| self.consume_checked_receipt(signals.checked_receipt, policy))?;
+        if signals.content_refusal {
+            policy.disable(OffReason::ContentRefusal);
+            return Some(self.off_step(signals.tick, OffReason::ContentRefusal, policy));
+        }
+        Some(step)
+    }
+
+    /// The steps that take precedence over the phase drive: a content refusal,
+    /// a skipped edge, a fletch fallback, and an off window.
+    fn drive_guard(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        policy: &mut TickPolicy,
+        skipped: bool,
+    ) -> Option<CycleStep> {
+        if signals.content_refusal {
+            return Some(self.handle_content_refusal(policy));
+        }
+        if skipped {
+            return Some(self.handle_skipped_edge(signals, policy));
+        }
+        let off_reason = policy.refresh_off(signals.tick);
+        if let Some(step) = self.fletch_step(signals, policy, off_reason) {
+            return Some(step);
+        }
+        off_reason.map(|reason| self.off_step(signals.tick, reason, policy))
+    }
+
+    /// A fletch sighting ends a live cycle as lost and starts its fallback;
+    /// an idle or native cycle starts the fallback while the window is open.
+    fn fletch_step(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        policy: &mut TickPolicy,
+        off_reason: Option<OffReason>,
+    ) -> Option<CycleStep> {
+        if !signals.fletch {
+            return None;
+        }
+        let live = matches!(self.phase, Phase::Sent { .. } | Phase::Armed { .. });
+        if live {
+            self.end_cycle(Verdict::Lost, CycleReason::Fletch, signals.tick, policy);
+            self.start_fallback(signals.tick);
+            return Some(self.fallback_step(signals.tick));
+        }
+        if matches!(self.phase, Phase::Native { .. } | Phase::Idle { .. }) && off_reason.is_none() {
+            self.start_fallback(signals.tick);
+        }
+        None
     }
 
     /// The consumer calls this only after its emission succeeds.

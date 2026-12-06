@@ -25,131 +25,15 @@ impl<R> GameplaySeat<R> {
         cancelled: bool,
         api_foreground: bool,
     ) -> Result<Admission, SeatError> {
-        if self.held {
-            return Ok(Admission::Deferred);
-        }
-        if self.stopped || stamp.run() != self.run {
-            return Ok(Admission::Stale);
-        }
         let id = stamp.id();
-        if self.live.iter().any(|entry| entry.id == id)
-            || self.results.iter().any(|result| result.id == id)
-        {
-            return Ok(Admission::Duplicate);
+        if let Some(admission) = self.start_gate(&stamp, cancelled)? {
+            return Ok(admission);
         }
-        if self.live.len() + self.results.len() == MAX_RESULTS {
-            return Ok(Admission::Deferred);
-        }
-        if cancelled {
-            self.publish(
-                id,
-                SeatTerminal::Aborted(AbortReason::ParentAborted),
-                None,
-                true,
-            )?;
-            return Ok(Admission::Cancelled);
-        }
-        let mut parent = stamp.parent();
-        if let Some(id) = parent {
-            match self.lookup(id) {
-                AuthorityStatus::Live if self.entry(id).is_some() => {}
-                AuthorityStatus::Completed => parent = None,
-                AuthorityStatus::Expired => {
-                    self.publish(
-                        stamp.id(),
-                        SeatTerminal::Refused(Refusal::HistoryExpired),
-                        None,
-                        false,
-                    )?;
-                    return Ok(Admission::Refused(Refusal::HistoryExpired));
-                }
-                AuthorityStatus::Live | AuthorityStatus::Pending | AuthorityStatus::Revoked => {
-                    self.publish(
-                        stamp.id(),
-                        SeatTerminal::Refused(Refusal::ParentNotLive),
-                        None,
-                        false,
-                    )?;
-                    return Ok(Admission::Refused(Refusal::ParentNotLive));
-                }
-            }
-        }
-        let class = kind.policy().class();
-        let mut victim = None;
-        let depth = if let Some(parent_id) = parent {
-            if matches!(class, RequestClass::Session(_)) {
-                return self.refuse(id, Refusal::Busy);
-            }
-            let parent_entry = self.entry(parent_id).expect("checked live parent");
-            if parent_entry.depth as usize >= MAX_LINEAGE_DEPTH {
-                return self.refuse(id, Refusal::LineageDepth);
-            }
-            let (chain, _) = self.chain(parent_id);
-            if group(kind).is_some_and(|g| {
-                chain.into_iter().flatten().any(|ancestor| {
-                    self.entry(ancestor)
-                        .is_some_and(|entry| group(entry.kind) == Some(g))
-                })
-            }) {
-                return self.refuse(id, Refusal::Busy);
-            }
-            victim = self
-                .live
-                .iter()
-                .find(|entry| {
-                    entry.parent == Some(parent_id)
-                        && matches!(entry.kind.policy().class(), RequestClass::Capability)
-                        && group(kind).is_some_and(|g| group(entry.kind) == Some(g))
-                })
-                .map(|entry| entry.id);
-            if victim.is_none()
-                && self.live.iter().any(|entry| {
-                    entry.parent == Some(parent_id) && entry.origin == ChildOrigin::Started
-                })
-            {
-                return self.refuse(id, Refusal::ParentBusy);
-            }
-            if victim.is_none() {
-                victim = self.live.iter().find_map(|entry| {
-                    (matches!(entry.kind.policy().class(), RequestClass::Capability)
-                        && group(kind).is_some_and(|g| group(entry.kind) == Some(g))
-                        && !self.has_descendant(entry.id, parent_id))
-                    .then_some(entry.id)
-                });
-            }
-            parent_entry.depth + 1
-        } else {
-            // Admission is ordered: a Session may start beside existing
-            // capability roots. Other Session roots block a new root,
-            // including a Capability under Hunt's non-filtering foreground.
-            // A busy CastNpc root alone reaches its no-dispatch false result.
-            let busy_cast_npc =
-                kind == NativeKind::CastNpc && api_foreground && self.foreground().is_some();
-            if self.session().is_some() && !busy_cast_npc {
-                return self.refuse(id, Refusal::Busy);
-            }
-            if matches!(class, RequestClass::Capability) {
-                victim = self.live.iter().find_map(|entry| {
-                    (matches!(entry.kind.policy().class(), RequestClass::Capability)
-                        && group(kind).is_some_and(|g| group(entry.kind) == Some(g)))
-                    .then_some(entry.id)
-                });
-            }
-            if self.roots() == MAX_ROOTS
-                && victim
-                    .is_none_or(|target| self.entry(target).is_some_and(|e| e.parent.is_some()))
-            {
-                return self.refuse(id, Refusal::Busy);
-            }
-            1
+        let (parent, depth, victim) = match self.start_placement(&stamp, kind, api_foreground) {
+            Ok(placed) => placed,
+            Err(reason) => return self.refuse(id, reason),
         };
-        let mut removed = [None; MAX_LIVE];
-        let mut count = 0;
-        if let Some(victim) = victim {
-            self.subtree_leaf_first(victim, &mut removed, &mut count);
-            removed[count] = Some(victim);
-            count += 1;
-        }
+        let (removed, count) = self.removed_set(victim);
         let removed = &removed[..count];
         if self.live.len() - removed.len() + 1 > MAX_LIVE
             || self.projected_leaves(removed, parent) > MAX_LIVE_LEAVES
@@ -159,6 +43,197 @@ impl<R> GameplaySeat<R> {
         if kind == NativeKind::Walk && !self.can_reserve_walk(id) {
             return Ok(Admission::Deferred);
         }
+        self.admit_started(id, kind, parent, depth, victim)
+    }
+
+    /// The refusals and answers that come before a start is placed: a held or
+    /// stale start, a duplicate, a full seat and a cancelled parent.
+    fn start_gate(
+        &mut self,
+        stamp: &RequestStamp,
+        cancelled: bool,
+    ) -> Result<Option<Admission>, SeatError> {
+        if self.held {
+            return Ok(Some(Admission::Deferred));
+        }
+        if self.stopped || stamp.run() != self.run {
+            return Ok(Some(Admission::Stale));
+        }
+        let id = stamp.id();
+        if self.live.iter().any(|entry| entry.id == id)
+            || self.results.iter().any(|result| result.id == id)
+        {
+            return Ok(Some(Admission::Duplicate));
+        }
+        if self.live.len() + self.results.len() == MAX_RESULTS {
+            return Ok(Some(Admission::Deferred));
+        }
+        if cancelled {
+            self.publish(
+                id,
+                SeatTerminal::Aborted(AbortReason::ParentAborted),
+                None,
+                true,
+            )?;
+            return Ok(Some(Admission::Cancelled));
+        }
+        Ok(None)
+    }
+
+    /// The live parent a start hangs from; `None` when the parent already
+    /// completed, or the refusal a parent in any other state draws.
+    fn live_parent(&self, id: RequestId) -> Result<Option<RequestId>, Refusal> {
+        match self.lookup(id) {
+            AuthorityStatus::Live if self.entry(id).is_some() => Ok(Some(id)),
+            AuthorityStatus::Completed => Ok(None),
+            AuthorityStatus::Expired => Err(Refusal::HistoryExpired),
+            AuthorityStatus::Live | AuthorityStatus::Pending | AuthorityStatus::Revoked => {
+                Err(Refusal::ParentNotLive)
+            }
+        }
+    }
+
+    /// The parent a start hangs from and the depth and capability root it
+    /// takes; the refusal a start draws when its parent or placement refuses it.
+    fn start_placement(
+        &self,
+        stamp: &RequestStamp,
+        kind: NativeKind,
+        api_foreground: bool,
+    ) -> Result<(Option<RequestId>, u8, Option<RequestId>), Refusal> {
+        let parent = match stamp.parent() {
+            Some(parent_id) => self.live_parent(parent_id)?,
+            None => None,
+        };
+        let (depth, victim) = match parent {
+            Some(parent_id) => self.child_placement(kind, parent_id)?,
+            None => self.root_placement(kind, api_foreground)?,
+        };
+        Ok((parent, depth, victim))
+    }
+
+    /// The depth and capability root a child start under `parent_id` takes,
+    /// or the refusal that keeps it out.
+    fn child_placement(
+        &self,
+        kind: NativeKind,
+        parent_id: RequestId,
+    ) -> Result<(u8, Option<RequestId>), Refusal> {
+        if matches!(kind.policy().class(), RequestClass::Session(_)) {
+            return Err(Refusal::Busy);
+        }
+        let parent_entry = self.entry(parent_id).expect("checked live parent");
+        if parent_entry.depth as usize >= MAX_LINEAGE_DEPTH {
+            return Err(Refusal::LineageDepth);
+        }
+        let (chain, _) = self.chain(parent_id);
+        if self.ancestor_in_group(chain, kind) {
+            return Err(Refusal::Busy);
+        }
+        let mut victim = self
+            .live
+            .iter()
+            .find(|entry| {
+                entry.parent == Some(parent_id)
+                    && matches!(entry.kind.policy().class(), RequestClass::Capability)
+                    && same_group(kind, entry.kind)
+            })
+            .map(|entry| entry.id);
+        if victim.is_none()
+            && self.live.iter().any(|entry| {
+                entry.parent == Some(parent_id) && entry.origin == ChildOrigin::Started
+            })
+        {
+            return Err(Refusal::ParentBusy);
+        }
+        if victim.is_none() {
+            victim = self.live.iter().find_map(|entry| {
+                (matches!(entry.kind.policy().class(), RequestClass::Capability)
+                    && same_group(kind, entry.kind)
+                    && !self.has_descendant(entry.id, parent_id))
+                .then_some(entry.id)
+            });
+        }
+        Ok((parent_entry.depth + 1, victim))
+    }
+
+    /// Whether an ancestor in `chain` runs the same native group as `kind`.
+    fn ancestor_in_group(
+        &self,
+        chain: [Option<RequestId>; MAX_LINEAGE_DEPTH],
+        kind: NativeKind,
+    ) -> bool {
+        chain
+            .into_iter()
+            .flatten()
+            .any(|ancestor| self.in_group(ancestor, kind))
+    }
+
+    /// Whether the live row `id` runs the same native group as `kind`.
+    fn in_group(&self, id: RequestId, kind: NativeKind) -> bool {
+        self.entry(id)
+            .is_some_and(|entry| same_group(kind, entry.kind))
+    }
+
+    /// Whether the live row `id` has a parent.
+    fn is_child_row(&self, id: RequestId) -> bool {
+        self.entry(id).and_then(|entry| entry.parent).is_some()
+    }
+
+    /// The depth and capability root a root start takes, or the refusal that
+    /// keeps it out.
+    fn root_placement(
+        &self,
+        kind: NativeKind,
+        api_foreground: bool,
+    ) -> Result<(u8, Option<RequestId>), Refusal> {
+        // Admission is ordered: a Session may start beside existing
+        // capability roots. Other Session roots block a new root,
+        // including a Capability under Hunt's non-filtering foreground.
+        // A busy CastNpc root alone reaches its no-dispatch false result.
+        let class = kind.policy().class();
+        let busy_cast_npc =
+            kind == NativeKind::CastNpc && api_foreground && self.foreground().is_some();
+        if self.session().is_some() && !busy_cast_npc {
+            return Err(Refusal::Busy);
+        }
+        let victim = if matches!(class, RequestClass::Capability) {
+            self.live.iter().find_map(|entry| {
+                (matches!(entry.kind.policy().class(), RequestClass::Capability)
+                    && same_group(kind, entry.kind))
+                .then_some(entry.id)
+            })
+        } else {
+            None
+        };
+        if self.roots() == MAX_ROOTS && victim.is_none_or(|target| self.is_child_row(target)) {
+            return Err(Refusal::Busy);
+        }
+        Ok((1, victim))
+    }
+
+    /// The victim's subtree, leaves first with the victim last, and its length.
+    fn removed_set(&self, victim: Option<RequestId>) -> ([Option<RequestId>; MAX_LIVE], usize) {
+        let mut removed = [None; MAX_LIVE];
+        let mut count = 0;
+        if let Some(victim) = victim {
+            self.subtree_leaf_first(victim, &mut removed, &mut count);
+            removed[count] = Some(victim);
+            count += 1;
+        }
+        (removed, count)
+    }
+
+    /// Revoke the superseded capability, reserve a walk slot and record the
+    /// started row as live.
+    fn admit_started(
+        &mut self,
+        id: RequestId,
+        kind: NativeKind,
+        parent: Option<RequestId>,
+        depth: u8,
+        victim: Option<RequestId>,
+    ) -> Result<Admission, SeatError> {
         if let Some(victim) = victim {
             self.revoke(victim, AbortReason::Superseded)?;
         }
@@ -225,4 +300,9 @@ impl<R> GameplaySeat<R> {
     pub fn push_policy(&mut self, payload: R, source: EmissionSource) -> Result<(), SeatError> {
         self.push_with_walk(payload, EmissionClass::Lifecycle, source, None, None, true)
     }
+}
+
+/// Whether `kind` and `other` belong to the same native group.
+fn same_group(kind: NativeKind, other: NativeKind) -> bool {
+    group(kind).is_some_and(|g| group(other) == Some(g))
 }

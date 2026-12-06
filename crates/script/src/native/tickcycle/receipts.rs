@@ -66,39 +66,10 @@ impl TickCycle {
         let request_id = NonZeroU64::new(request_id)?;
         match self.phase {
             Phase::Armed {
-                armed,
-                roll_due,
                 act: ActState::Owed(obligation),
-                late,
-                null_edge,
+                ..
             } if obligation.request_id == Some(request_id) => {
-                if accepted {
-                    policy.add_wire_events(2);
-                    // A continuing Act is only a recovered host click: its receipt
-                    // cannot prove the original terminal row executed in time.
-                    let recovered_act = self.spec.shape == Shape::Continuing
-                        && obligation.kind == ObligationKind::Act;
-                    self.phase = Phase::Armed {
-                        armed,
-                        roll_due,
-                        act: ActState::Done,
-                        late: late || recovered_act,
-                        null_edge,
-                    };
-                    None
-                } else {
-                    self.end_cycle(
-                        Verdict::Lost,
-                        CycleReason::ActFailed,
-                        self.last_tick,
-                        policy,
-                    );
-                    if let Phase::Native { pending, .. } = &mut self.phase {
-                        *pending = None;
-                    }
-                    self.start_fallback(self.last_tick);
-                    Some(self.fallback_step(self.last_tick))
-                }
+                self.consume_armed_act(obligation, accepted, policy)
             }
             Phase::Native {
                 fallback: Some(obligation),
@@ -108,23 +79,7 @@ impl TickCycle {
                 fallback: Some(obligation),
                 ..
             } if obligation.request_id == Some(request_id) => {
-                if obligation.kind == ObligationKind::Fallback {
-                    if accepted {
-                        policy.add_wire_events(2);
-                        policy.stats.fallback_clicks =
-                            policy.stats.fallback_clicks.saturating_add(1);
-                    } else {
-                        policy.stats.fallback_failed =
-                            policy.stats.fallback_failed.saturating_add(1);
-                    }
-                }
-                match &mut self.phase {
-                    Phase::Native { fallback, .. } | Phase::Idle { fallback, .. } => {
-                        *fallback = None
-                    }
-                    _ => unreachable!(),
-                }
-                None
+                self.consume_fallback_receipt(obligation.kind, accepted, policy)
             }
             Phase::Native {
                 pending: Some(obligation),
@@ -134,17 +89,85 @@ impl TickCycle {
                 pending: Some(obligation),
                 ..
             } if obligation.request_id == Some(request_id) => {
-                if accepted {
-                    policy.add_wire_events(2);
-                }
-                match &mut self.phase {
-                    Phase::Native { pending, .. } | Phase::Idle { pending, .. } => *pending = None,
-                    _ => unreachable!(),
-                }
-                None
+                self.consume_pending_receipt(accepted, policy)
             }
             _ => None,
         }
+    }
+
+    /// The checked receipt of an armed act. An accepted continuing Act is only
+    /// a recovered host click, so it marks the cycle late; a refused one ends
+    /// the cycle as failed and starts its fallback.
+    fn consume_armed_act(
+        &mut self,
+        obligation: Obligation,
+        accepted: bool,
+        policy: &mut TickPolicy,
+    ) -> Option<CycleStep> {
+        if accepted {
+            policy.add_wire_events(2);
+            // A continuing Act is only a recovered host click: its receipt
+            // cannot prove the original terminal row executed in time.
+            let recovered_act =
+                self.spec.shape == Shape::Continuing && obligation.kind == ObligationKind::Act;
+            if let Phase::Armed { act, late, .. } = &mut self.phase {
+                *act = ActState::Done;
+                *late = *late || recovered_act;
+            }
+            None
+        } else {
+            self.end_cycle(
+                Verdict::Lost,
+                CycleReason::ActFailed,
+                self.last_tick,
+                policy,
+            );
+            if let Phase::Native { pending, .. } = &mut self.phase {
+                *pending = None;
+            }
+            self.start_fallback(self.last_tick);
+            Some(self.fallback_step(self.last_tick))
+        }
+    }
+
+    /// The checked receipt of a fallback click: a fallback's own outcome is
+    /// counted, and the fallback obligation is cleared either way.
+    fn consume_fallback_receipt(
+        &mut self,
+        kind: ObligationKind,
+        accepted: bool,
+        policy: &mut TickPolicy,
+    ) -> Option<CycleStep> {
+        if kind == ObligationKind::Fallback {
+            if accepted {
+                policy.add_wire_events(2);
+                policy.stats.fallback_clicks = policy.stats.fallback_clicks.saturating_add(1);
+            } else {
+                policy.stats.fallback_failed = policy.stats.fallback_failed.saturating_add(1);
+            }
+        }
+        match &mut self.phase {
+            Phase::Native { fallback, .. } | Phase::Idle { fallback, .. } => *fallback = None,
+            _ => unreachable!(),
+        }
+        None
+    }
+
+    /// The checked receipt of a pending act: an accepted one counts its wire
+    /// events, and the pending obligation is cleared either way.
+    fn consume_pending_receipt(
+        &mut self,
+        accepted: bool,
+        policy: &mut TickPolicy,
+    ) -> Option<CycleStep> {
+        if accepted {
+            policy.add_wire_events(2);
+        }
+        match &mut self.phase {
+            Phase::Native { pending, .. } | Phase::Idle { pending, .. } => *pending = None,
+            _ => unreachable!(),
+        }
+        None
     }
 
     pub(super) fn handle_content_refusal(&mut self, policy: &mut TickPolicy) -> CycleStep {

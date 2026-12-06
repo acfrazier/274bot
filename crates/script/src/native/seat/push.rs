@@ -154,6 +154,46 @@ impl<R> GameplaySeat<R> {
             source,
             EmissionSource::Pending { .. } | EmissionSource::PendingMirror { .. }
         );
+        let (parent, owner_session) = self.lineage_parent(source, owner)?;
+        let (chain, chain_len) = self.lineage_chain(source, parent);
+        let (ancestors, len, session) =
+            self.lineage_ancestors(owner, owner_session, &chain[..chain_len])?;
+        let lease = CapturedAuthority::new(owner, &ancestors[..len], session)
+            .map_err(|_| SeatError::InvalidAuthority)?;
+        let status = self.lineage_status(source, owner);
+        let ancestor_revoked = ancestors[..len].iter().copied().any(|id| {
+            matches!(
+                self.lookup(id),
+                AuthorityStatus::Revoked | AuthorityStatus::Expired
+            )
+        });
+        Ok((
+            Some(lease),
+            if pending {
+                AdmissionWitness::Pending
+            } else {
+                AdmissionWitness::Admitted
+            },
+            if status == AuthorityStatus::Expired {
+                EmissionProof::ExpiredLookup
+            } else {
+                EmissionProof::Proven
+            },
+            if status == AuthorityStatus::Revoked || ancestor_revoked {
+                AuthorityBoundary::Revoked
+            } else {
+                AuthorityBoundary::Preserved
+            },
+        ))
+    }
+
+    /// The parent a lineage row hangs from and the session it captured; refuses
+    /// a row whose parent is still pending unless it is a pending mirror.
+    fn lineage_parent(
+        &mut self,
+        source: EmissionSource,
+        owner: RequestId,
+    ) -> Result<(Option<RequestId>, Option<RequestId>), SeatError> {
         let (parent, owner_session) = match source {
             EmissionSource::Owner(_) => {
                 if let Some(entry) = self.entry(owner) {
@@ -180,7 +220,16 @@ impl<R> GameplaySeat<R> {
             self.dropped += 1;
             return Err(SeatError::ProtocolDefect);
         }
-        let (chain, mut len) = if let EmissionSource::PendingMirror {
+        Ok((parent, owner_session))
+    }
+
+    /// The ancestor chain of a lineage row, led by its pending owner for a pending mirror.
+    fn lineage_chain(
+        &self,
+        source: EmissionSource,
+        parent: Option<RequestId>,
+    ) -> ([Option<RequestId>; MAX_LINEAGE_DEPTH], usize) {
+        if let EmissionSource::PendingMirror {
             pending, parent, ..
         } = source
         {
@@ -194,30 +243,38 @@ impl<R> GameplaySeat<R> {
             (chain, (length + 1).min(MAX_LINEAGE_DEPTH))
         } else {
             parent.map_or(([None; MAX_LINEAGE_DEPTH], 0), |id| self.chain(id))
-        };
+        }
+    }
+
+    /// The ancestors a lease captures (the owner's chain plus the session it
+    /// belongs to) and the session itself. Refuses a lease with no room left.
+    fn lineage_ancestors(
+        &self,
+        owner: RequestId,
+        owner_session: Option<RequestId>,
+        chain: &[Option<RequestId>],
+    ) -> Result<([RequestId; MAX_LINEAGE_DEPTH], usize, Option<RequestId>), SeatError> {
         let mut ancestors = [owner; MAX_LINEAGE_DEPTH];
-        for (slot, ancestor) in ancestors.iter_mut().zip(chain[..len].iter().flatten()) {
+        for (slot, ancestor) in ancestors.iter_mut().zip(chain.iter().flatten()) {
             *slot = *ancestor;
         }
-        let session = owner_session.or_else(|| {
-            chain[..len]
-                .iter()
-                .flatten()
-                .copied()
-                .find_map(|id| self.captured_session(id))
-        });
-        if let Some(session) =
+        let mut len = chain.len();
+        let session = owner_session.or_else(|| self.chain_session(chain));
+        if let Some(extra) =
             session.filter(|session| *session != owner && !ancestors[..len].contains(session))
         {
             if len == ancestors.len() {
                 return Err(SeatError::InvalidAuthority);
             }
-            ancestors[len] = session;
+            ancestors[len] = extra;
             len += 1;
         }
-        let lease = CapturedAuthority::new(owner, &ancestors[..len], session)
-            .map_err(|_| SeatError::InvalidAuthority)?;
-        let status = if matches!(
+        Ok((ancestors, len, session))
+    }
+
+    /// The owner's authority status: a mirror is judged by the mirror floor and revocations.
+    fn lineage_status(&self, source: EmissionSource, owner: RequestId) -> AuthorityStatus {
+        if matches!(
             source,
             EmissionSource::Mirror { .. } | EmissionSource::PendingMirror { .. }
         ) {
@@ -230,31 +287,16 @@ impl<R> GameplaySeat<R> {
             }
         } else {
             self.lookup(owner)
-        };
-        let ancestor_revoked = ancestors[..len].iter().copied().any(|id| {
-            matches!(
-                self.lookup(id),
-                AuthorityStatus::Revoked | AuthorityStatus::Expired
-            )
-        });
-        Ok((
-            Some(lease),
-            if pending {
-                AdmissionWitness::Pending
-            } else {
-                AdmissionWitness::Admitted
-            },
-            if status == AuthorityStatus::Expired {
-                EmissionProof::ExpiredLookup
-            } else {
-                EmissionProof::Proven
-            },
-            if status == AuthorityStatus::Revoked || ancestor_revoked {
-                AuthorityBoundary::Revoked
-            } else {
-                AuthorityBoundary::Preserved
-            },
-        ))
+        }
+    }
+
+    /// The first session an ancestor in `chain` captured, if any.
+    fn chain_session(&self, chain: &[Option<RequestId>]) -> Option<RequestId> {
+        chain
+            .iter()
+            .flatten()
+            .copied()
+            .find_map(|id| self.captured_session(id))
     }
 }
 

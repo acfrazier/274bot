@@ -39,6 +39,7 @@ mod evidence;
 pub(crate) use evidence::*;
 mod cycle;
 pub(crate) use cycle::*;
+mod armed;
 mod drive;
 mod phases;
 mod receipts;

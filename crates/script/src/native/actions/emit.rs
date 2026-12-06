@@ -162,37 +162,58 @@ impl ActionContext<'_> {
         let owner = self.owner()?;
         let len = validate_batch(&rows, self.revision)?;
         self.check_batch_room(&owner, len)?;
+        let first_id = self.reserve_batch_ids(&owner, len)?;
+        self.commit_batch_rows(&owner, first_id, &mut rows[..len]);
+        owner.set_latest_batch(first_id);
+        Ok(first_id.get())
+    }
+
+    /// Take the `len` ids of a batch once the owner, its batch room and the
+    /// tick budget admit it; a refusal after the ids are acquired releases them.
+    fn reserve_batch_ids(
+        &mut self,
+        owner: &Arc<Owner>,
+        len: usize,
+    ) -> Result<NonZeroU64, ActionError> {
         let ledger = self.ledger.as_ref().expect("owner checked");
         let first_id = ledger.id_range(len)?;
         if !owner.acquire_batch(first_id, len) {
             return Err(ActionError::BudgetExhausted);
         }
         if !owner.live() {
-            release_batch(&owner, first_id, len);
+            release_batch(owner, first_id, len);
             return Err(ActionError::Cancelled);
         }
         if !self.budget.batch() {
-            release_batch(&owner, first_id, len);
+            release_batch(owner, first_id, len);
             return Err(ActionError::BudgetExhausted);
         }
+        Ok(first_id)
+    }
 
+    /// Commit the reserved id range and queue one host action per validated row.
+    fn commit_batch_rows(
+        &mut self,
+        owner: &Arc<Owner>,
+        first_id: NonZeroU64,
+        rows: &mut [Option<InteractReq>],
+    ) {
+        let observed_walk_outcome_seq = self.observed_walk_outcome_seq;
         let ledger = self.ledger.as_mut().expect("owner checked");
-        ledger.commit_id_range(first_id, len);
-        for (offset, row) in rows.iter_mut().take(len).enumerate() {
+        ledger.commit_id_range(first_id, rows.len());
+        for (offset, row) in rows.iter_mut().enumerate() {
             let request = row.take().expect("validated compact batch prefix");
             let request_id =
                 NonZeroU64::new(first_id.get() + offset as u64).expect("validated id range");
             ledger.outbox.push(HostAction {
-                custody: HostCustody::owner(Arc::clone(&owner)),
+                custody: HostCustody::owner(Arc::clone(owner)),
                 request_id,
                 detail: HostActionDetail::Batch(first_id),
                 effect: HostEffect::Interaction(request),
-                observed_walk_outcome_seq: self.observed_walk_outcome_seq,
+                observed_walk_outcome_seq,
                 protected_items: None,
             });
         }
-        owner.set_latest_batch(first_id);
-        Ok(first_id.get())
     }
 
     /// The budget, outbox and owner batch room a batch of `len` rows needs before its ids are taken.
