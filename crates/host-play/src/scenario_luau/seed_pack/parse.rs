@@ -7,10 +7,10 @@ use super::super::super::fixtures;
 use super::model::{Confirmation, PackOperation, ParamKind, Precondition, Scope, StateMatchSpec};
 use super::template::parse_template;
 use super::toml::{ensure_fields, integer_field, required_item, string_field};
-use super::validate::{validate_operation_name, validate_parameter_name};
-use super::{NameTable, SeedPack};
+use super::validate::{validate_operation_name, validate_parameter_name, validate_tile};
+use super::NameTable;
 
-fn insert_operation(
+pub(super) fn insert_operation(
     operations: &mut BTreeMap<String, PackOperation>,
     table: &dyn TableLike,
 ) -> Result<(), String> {

@@ -17,6 +17,7 @@ mod snapshot_check;
 mod snapshot_proof;
 
 pub use crate::file_journal::{FileJournal, Mark};
+pub use args::{empty, take_string};
 pub use check::{CheckField, CheckSignature, FileCheck, FILE_CHECK_ENTRIES, FILE_CHECK_SIGNATURES};
 pub(crate) use container::Slots;
 pub use container::{

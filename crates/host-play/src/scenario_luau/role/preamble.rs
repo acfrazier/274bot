@@ -114,7 +114,7 @@ impl Role {
         state: &mut State,
         client: &mut Client,
         snapshot: &GameSnapshot,
-        session: SessionKey,
+        session: u64,
         player_info: u64,
         relog: bool,
     ) -> Result<bool, String> {
@@ -143,7 +143,7 @@ impl Role {
         state: &mut State,
         snapshot: &GameSnapshot,
         arm: &SlotArm,
-        session: SessionKey,
+        session: u64,
         chat: i32,
     ) -> Result<(), String> {
         if snapshot.gens().session != session {
@@ -199,7 +199,7 @@ impl Role {
         &self,
         state: &mut State,
         snapshot: &GameSnapshot,
-        session: SessionKey,
+        session: u64,
         chat: i32,
     ) -> Result<bool, String> {
         if snapshot.gens().session != session {

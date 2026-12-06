@@ -1,7 +1,7 @@
 use super::*;
 
 impl PendingSeed {
-    pub(super) fn sent_commands(&self) -> (&str, Option<&str>) {
+    pub(in crate::scenario_luau) fn sent_commands(&self) -> (&str, Option<&str>) {
         match &self.action {
             PendingAction::Teleport { command, .. }
             | PendingAction::Give { command, .. }

@@ -163,11 +163,14 @@ impl SlotLoginState {
             }
             Ok(false) => true,
             Err(error) => {
-                mark_startup_error(
-                    &args.slot_statuses,
-                    username,
-                    format!("public world preference failed: {error}"),
-                );
+                if let Some(row) = lock_statuses(&args.slot_statuses)
+                    .iter_mut()
+                    .find(|s| s.username == username)
+                {
+                    row.startup_phase = StartupPhase::Error;
+                    row.startup_phase_started = Instant::now();
+                    row.error = Some(format!("public world preference failed: {error}"));
+                }
                 args.arm.hold_login_on_error();
                 false
             }

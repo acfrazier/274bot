@@ -2,7 +2,7 @@ use api::snapshot::WorldTile;
 use serde_json::Value;
 
 use super::super::super::fixtures;
-use super::{NameTable, ResolvedName};
+use super::{NameTable, ResolvedName, MAX_GRANT_BYTES};
 
 pub(super) fn validate_command_name(name: &str) -> Result<(), String> {
     let name = name.strip_prefix('~').unwrap_or(name);

@@ -1,18 +1,20 @@
 use super::*;
 
-pub(super) struct SeedSources<'a> {
-    cheat_handler: &'a str,
-    stat_encoder: &'a str,
-    network_player: &'a str,
-    controls_varp: &'a str,
-    controls_interface: &'a str,
-    cheat_other: &'a str,
-    cheat_clear_inventory: &'a str,
-    cheat_bank: &'a str,
-    cheat_debug: &'a str,
+pub(in crate::scenario_luau) struct SeedSources<'a> {
+    pub(super) cheat_handler: &'a str,
+    pub(super) stat_encoder: &'a str,
+    pub(super) network_player: &'a str,
+    pub(super) controls_varp: &'a str,
+    pub(super) controls_interface: &'a str,
+    pub(super) cheat_other: &'a str,
+    pub(super) cheat_clear_inventory: &'a str,
+    pub(super) cheat_bank: &'a str,
+    pub(super) cheat_debug: &'a str,
 }
 
-pub(super) fn verify_seed_sources(sources: SeedSources<'_>) -> Result<(), String> {
+pub(in crate::scenario_luau) fn verify_seed_sources(
+    sources: SeedSources<'_>,
+) -> Result<(), String> {
     let SeedSources {
         cheat_handler,
         stat_encoder,
@@ -99,14 +101,17 @@ fn verify_clear_scripts(
     Ok(())
 }
 
-pub(super) fn compact_source(source: &str) -> String {
+pub(in crate::scenario_luau) fn compact_source(source: &str) -> String {
     source
         .chars()
         .filter(|character| !character.is_whitespace())
         .collect()
 }
 
-pub(super) fn parse_named_constant(source: &str, name: &str) -> Result<i32, String> {
+pub(in crate::scenario_luau) fn parse_named_constant(
+    source: &str,
+    name: &str,
+) -> Result<i32, String> {
     let mut found = None;
     for raw_line in source.lines() {
         let line = raw_line.split("//").next().unwrap_or("").trim();
@@ -227,7 +232,7 @@ fn block_close_index(
     ))
 }
 
-pub(super) fn delimited_body<'a>(
+pub(in crate::scenario_luau) fn delimited_body<'a>(
     source: &'a str,
     marker: &str,
     open: u8,
@@ -257,7 +262,7 @@ fn keep_newline(result: &mut String, byte: u8) {
     }
 }
 
-pub(super) fn strip_comments(source: &str) -> String {
+pub(in crate::scenario_luau) fn strip_comments(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut result = String::with_capacity(source.len());
     let mut index = 0;
@@ -302,7 +307,7 @@ fn block_comment_step(result: &mut String, bytes: &[u8], index: usize) -> (usize
     (index + 1, true)
 }
 
-pub(super) fn parse_quoted(source: &str) -> Result<&str, String> {
+pub(in crate::scenario_luau) fn parse_quoted(source: &str) -> Result<&str, String> {
     let bytes = source.as_bytes();
     if bytes.len() < 2 || !matches!(bytes[0], b'\'' | b'"') || bytes[bytes.len() - 1] != bytes[0] {
         return Err("PlayerStatMap contains an invalid string alias".into());

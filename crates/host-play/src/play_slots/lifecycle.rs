@@ -11,6 +11,7 @@ use api::hostlog::{Category, Level};
 use api::identity::SlotKeyMinter;
 use api::lifecycle::Intent;
 use host::{wake_channel, FrameBuf, SlotInput, SlotPark, SlotRender, SlotWake};
+use script::local_state::SlotState;
 use vault::Profile;
 
 #[cfg(all(
@@ -401,8 +402,14 @@ impl Play {
         // released before the next is acquired, so this adds no lock-order edge.
         let username = profile.username.clone();
         let slot_input = input.unwrap_or_else(SlotInput::new);
-        self.bind_slot_script_registries(&username, &slot_input);
-        let slot_bank = self.resolve_slot_bank(&username);
+        // One resolution feeds both the local-state binding and the bank hint,
+        // so a name the server would refuse at login warns once.
+        let slot_state = self
+            .local_state
+            .as_ref()
+            .and_then(|state| state.slot_state(&username));
+        self.bind_slot_script_registries(&username, &slot_input, slot_state.as_ref());
+        let slot_bank = self.resolve_slot_bank(&username, slot_state.as_ref());
         self.publish_slot_status_row(&username, world_round.as_ref());
         #[cfg(feature = "js")]
         let slot_channels = self.scripting.channels.slot(&profile.username);
@@ -567,7 +574,12 @@ impl Play {
 
     /// Bind the slot's script registries, local-state capability and nav bot
     /// before the worker can run.
-    fn bind_slot_script_registries(&mut self, username: &str, slot_input: &SlotInput) {
+    fn bind_slot_script_registries(
+        &mut self,
+        username: &str,
+        slot_input: &SlotInput,
+        slot_state: Option<&Arc<SlotState>>,
+    ) {
         let slot_script = script_slot_or_insert(&self.scripting.scripts, username);
         slot_script
             .lock()
@@ -585,7 +597,7 @@ impl Play {
                 self.connection.game_host(),
                 self.connection.game_port(),
             ));
-        self.bind_slot_local_state(username, &slot_script);
+        Self::bind_slot_local_state(&slot_script, slot_state);
         self.scripting
             .cheats
             .lock()
@@ -605,12 +617,8 @@ impl Play {
     /// plus the account identity, resolved here on the spawning thread
     /// from the composition's explicit root and namespace. A name the
     /// server would refuse at login gets none, with one warning line.
-    fn bind_slot_local_state(&mut self, username: &str, slot_script: &ScriptSlot) {
-        let slot_state = self
-            .local_state
-            .as_ref()
-            .and_then(|state| state.slot_state(username));
-        if let Some(state) = &slot_state {
+    fn bind_slot_local_state(slot_script: &ScriptSlot, slot_state: Option<&Arc<SlotState>>) {
+        if let Some(state) = slot_state {
             slot_script
                 .lock()
                 .expect("slot_script mutex poisoned")
@@ -635,7 +643,11 @@ impl Play {
 
     /// The slot thread's one handle on the account's bank memory and hint
     /// file, resolved here on the spawning thread.
-    fn resolve_slot_bank(&mut self, username: &str) -> crate::slot_bank_memory::SlotBankMemory {
+    fn resolve_slot_bank(
+        &mut self,
+        username: &str,
+        slot_state: Option<&Arc<SlotState>>,
+    ) -> crate::slot_bank_memory::SlotBankMemory {
         // The account's bank memory, keyed by the login identity every
         // spelling of the name shares (its hint identity), and its hint
         // port on the process state service, both resolved here on the
@@ -647,11 +659,7 @@ impl Play {
                 .entry(crate::slot_bank_memory::memory_key(username).into_owned())
                 .or_default(),
         );
-        let slot_state = self
-            .local_state
-            .as_ref()
-            .and_then(|state| state.slot_state(username));
-        let bank_hint = match (&self.local_state, &slot_state) {
+        let bank_hint = match (&self.local_state, slot_state) {
             (Some(composition), Some(state)) => Some(crate::slot_bank_memory::SlotHintPort::new(
                 Arc::clone(composition.service()),
                 state.identity(api::local_state::LocalStateDomain::BankHints),

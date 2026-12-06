@@ -15,8 +15,10 @@ use api::host_log;
 use api::hostlog::{Category, Level};
 #[cfg(any(feature = "js", feature = "luau"))]
 use api::snapshot::GameSnapshot;
+#[cfg(feature = "js")]
+use script::surface::InputDelivery;
 #[cfg(any(feature = "js", feature = "luau"))]
-use script::surface::{InputDelivery, LentOutcome, SurfaceWake};
+use script::surface::{LentOutcome, SurfaceWake};
 #[cfg(any(feature = "js", feature = "luau"))]
 use script::{ScriptCtx, SlotScript};
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -158,6 +160,7 @@ fn snapshot_nav_state(
 #[derive(Clone, Copy)]
 struct PagePost {
     walk_seq: u64,
+    #[cfg(feature = "js")]
     force_banks: bool,
 }
 
@@ -182,8 +185,6 @@ pub(super) fn post_surface_page(
     let world_id = frame.world.as_ref().map(|w| Arc::as_ptr(w) as usize);
     #[cfg(feature = "js")]
     let force_banks = world_id.is_some_and(|id| slot.last_world_id() != Some(id));
-    #[cfg(not(feature = "js"))]
-    let force_banks = false;
     #[cfg(feature = "js")]
     let npc_boxes = frame.npc_boxes;
     #[cfg(not(feature = "js"))]
@@ -192,6 +193,7 @@ pub(super) fn post_surface_page(
     let posted_nav = snapshot_nav_state(frame.navs, frame.name, tick_input.bank_selection);
     let post = PagePost {
         walk_seq: posted_nav.walk.seq,
+        #[cfg(feature = "js")]
         force_banks,
     };
     let (withdraw_x_result_seq, withdraw_x_result) = slot.withdraw_x_result();

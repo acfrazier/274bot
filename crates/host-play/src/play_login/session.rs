@@ -12,6 +12,11 @@ use api::lifecycle::{
 #[cfg(test)]
 use super::lifecycle::K4CancelGuard;
 use super::*;
+#[cfg(all(
+    feature = "scenario-luau",
+    any(feature = "live-harness", feature = "test-support")
+))]
+use api::lifecycle::LoginLatch;
 /// One scene observation and the holds that apply to the session.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SessionObservation {

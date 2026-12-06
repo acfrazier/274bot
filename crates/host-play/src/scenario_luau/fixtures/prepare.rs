@@ -1,7 +1,7 @@
 use super::*;
 
 impl FixtureDefinitions {
-    pub(super) fn prepare_seed(
+    pub(in crate::scenario_luau) fn prepare_seed(
         &self,
         operation: BuiltinSeed,
         args: &Map<String, Value>,
@@ -134,7 +134,7 @@ impl FixtureDefinitions {
         })
     }
 
-    pub(super) fn prepare_getvar(
+    pub(in crate::scenario_luau) fn prepare_getvar(
         &self,
         args: &Map<String, Value>,
     ) -> Result<(VariableDefinition, ExpectedValue), String> {

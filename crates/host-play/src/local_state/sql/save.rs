@@ -317,6 +317,7 @@ impl Db {
                         // would settle "unchanged" or apply twice) nor
                         // reported as not saved, and a refused reopening
                         // keeps that state in front of its own cause.
+                        self.point("commit-uncertain-unresolved");
                         let cause = uncertain_cause(&failure);
                         Ok(Err(Commit::Unresolved {
                             detail: unresolved_detail(&error, Some(cause)),

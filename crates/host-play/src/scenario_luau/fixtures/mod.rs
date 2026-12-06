@@ -100,7 +100,7 @@ enum VariableKind {
 }
 
 #[derive(Debug, Clone)]
-struct VarpDefinition {
+pub(in crate::scenario_luau) struct VarpDefinition {
     debug_name: String,
     kind: VariableKind,
     scope: u8,
@@ -110,7 +110,7 @@ struct VarpDefinition {
 }
 
 #[derive(Debug, Clone)]
-struct RawVarbitDefinition {
+pub(in crate::scenario_luau) struct RawVarbitDefinition {
     debug_name: String,
     base_varp: i32,
     start_bit: u8,
@@ -118,7 +118,7 @@ struct RawVarbitDefinition {
 }
 
 #[derive(Debug, Clone)]
-struct VariableDefinition {
+pub(in crate::scenario_luau) struct VariableDefinition {
     name: String,
     id: i32,
     kind: VariableKind,
@@ -156,7 +156,7 @@ impl VariableDefinition {
 }
 
 #[derive(Debug, Clone)]
-struct SkillDefinition {
+pub(in crate::scenario_luau) struct SkillDefinition {
     id: i32,
     name: String,
 }
@@ -189,12 +189,8 @@ mod varps;
 pub(super) use args::*;
 pub(super) use checks::*;
 pub(super) use engine_skills::*;
-pub(super) use load::*;
 pub(super) use packs::*;
 pub(super) use pending::*;
-pub(super) use pending_seed::*;
-pub(super) use prepare::*;
 pub(super) use receipts::*;
 pub(super) use sources::*;
-pub(super) use start::*;
 pub(super) use varps::*;

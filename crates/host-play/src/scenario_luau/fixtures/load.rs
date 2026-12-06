@@ -438,13 +438,13 @@ impl FixtureDefinitions {
         hasher.update(b"host-play-scenario-fixtures-v1\0");
         hasher.update(revision.to_be_bytes());
 
-        let binary = read_binary_inputs(engine, content, bound_jag_dir, &mut hasher)?;
+        let mut binary = read_binary_inputs(engine, content, bound_jag_dir, &mut hasher)?;
         let text_inputs = read_text_inputs(revision, engine, content, &mut hasher)?;
 
         let (varps, raw_varbits) = decode_varp_and_varbit_records_with_archive(
-            binary.varp_dat,
-            binary.varbit_dat,
-            binary.config_bytes,
+            std::mem::take(&mut binary.varp_dat),
+            std::mem::take(&mut binary.varbit_dat),
+            std::mem::take(&mut binary.config_bytes),
         )?;
         let names = parse_pack_names(&binary, varps.len(), raw_varbits.len())?;
         let variables =
@@ -481,7 +481,7 @@ impl FixtureDefinitions {
             .map(|definition| definition.id)
     }
 
-    pub(super) fn resolve_pack_name(
+    pub(in crate::scenario_luau) fn resolve_pack_name(
         &self,
         selected: &SelectedGameData,
         table: NameTable,

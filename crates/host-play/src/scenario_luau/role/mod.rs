@@ -434,7 +434,7 @@ impl Role {
             run.fail(format!("{} ({phase}): {error}", self.name));
         }
     }
-    pub(super) fn finish_receipt(&self, state: &State, resolved: bool, logout: &str) {
+    fn finish_receipt(&self, state: &State, resolved: bool, logout: &str) {
         let _ = self.result.set(json!({"role":self.name,"role_id":self.id,"account":self.account,"resolved":resolved,"gameplay_checks":state.gameplay_checks,
             "gameplay_witness":state.witness,"logout":logout,"records":state.records,"script_notes":state.notes,
             "outcome_class":if state.product_phase {"product_or_oracle"} else {"fixture"},
@@ -449,12 +449,7 @@ impl Role {
             })),
             "dock_end":self.dock.end().as_ref().map(end_record),"first_fault":self.dock.fault().as_ref().map(fault_record)}));
     }
-    pub(super) fn complete(
-        &self,
-        state: &State,
-        seq: u64,
-        payload: ExtensionPayload,
-    ) -> Result<(), String> {
+    fn complete(&self, state: &State, seq: u64, payload: ExtensionPayload) -> Result<(), String> {
         self.dock
             .complete(state.binding.ok_or("unbound completion")?, seq, payload)
             .map_err(|err| format!("{err:?}"))

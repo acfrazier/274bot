@@ -1,3 +1,4 @@
+#[path = "seed_pack/mod.rs"]
 pub(in crate::scenario_luau) mod seed_pack;
 
 use std::{

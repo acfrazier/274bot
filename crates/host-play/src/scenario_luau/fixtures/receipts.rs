@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn update_inventory_receipt(
+pub(in crate::scenario_luau) fn update_inventory_receipt(
     baseline: &ScenarioObserveWatermark,
     current: &ScenarioObserveWatermark,
     events: &[Option<AppliedEvent>],
@@ -61,7 +61,7 @@ pub(super) fn update_inventory_receipt(
     Ok(())
 }
 
-pub(super) fn update_stat_receipt(
+pub(in crate::scenario_luau) fn update_stat_receipt(
     baseline: &ScenarioObserveWatermark,
     current: &ScenarioObserveWatermark,
     events: &[Option<AppliedEvent>],
@@ -97,7 +97,7 @@ pub(super) fn update_stat_receipt(
     Ok(())
 }
 
-pub(super) fn update_varp_receipt(
+pub(in crate::scenario_luau) fn update_varp_receipt(
     baseline: &ScenarioObserveWatermark,
     current: &ScenarioObserveWatermark,
     events: &[Option<AppliedEvent>],
@@ -132,7 +132,7 @@ pub(super) fn update_varp_receipt(
     Ok(())
 }
 
-pub(super) fn fresh_domain_receipt(
+pub(in crate::scenario_luau) fn fresh_domain_receipt(
     baseline: &ScenarioObserveWatermark,
     current: &ScenarioObserveWatermark,
     applied: &AppliedEvent,
@@ -159,18 +159,21 @@ pub(super) fn fresh_domain_receipt(
     }))
 }
 
-pub(super) fn is_newer(candidate: DomainReceipt, current: Option<DomainReceipt>) -> bool {
+pub(in crate::scenario_luau) fn is_newer(
+    candidate: DomainReceipt,
+    current: Option<DomainReceipt>,
+) -> bool {
     current.is_none_or(|old| {
         (candidate.application_serial, candidate.application_order)
             > (old.application_serial, old.application_order)
     })
 }
 
-pub(super) fn receipt_json(receipt: &InventoryObservation) -> Value {
+pub(in crate::scenario_luau) fn receipt_json(receipt: &InventoryObservation) -> Value {
     inventory_receipt_json(receipt)
 }
 
-pub(super) fn inventory_receipt_json(receipt: &InventoryObservation) -> Value {
+pub(in crate::scenario_luau) fn inventory_receipt_json(receipt: &InventoryObservation) -> Value {
     json!({
         "source_serial": receipt.receipt.source_serial,
         "application_serial": receipt.receipt.application_serial,
@@ -183,7 +186,7 @@ pub(super) fn inventory_receipt_json(receipt: &InventoryObservation) -> Value {
     })
 }
 
-pub(super) fn stat_receipt_json(receipt: &StatObservation) -> Value {
+pub(in crate::scenario_luau) fn stat_receipt_json(receipt: &StatObservation) -> Value {
     json!({
         "source_serial": receipt.receipt.source_serial,
         "application_serial": receipt.receipt.application_serial,
@@ -194,7 +197,7 @@ pub(super) fn stat_receipt_json(receipt: &StatObservation) -> Value {
     })
 }
 
-pub(super) fn varp_receipt_json(receipt: &VarpObservation) -> Value {
+pub(in crate::scenario_luau) fn varp_receipt_json(receipt: &VarpObservation) -> Value {
     json!({
         "source_serial": receipt.receipt.source_serial,
         "application_serial": receipt.receipt.application_serial,

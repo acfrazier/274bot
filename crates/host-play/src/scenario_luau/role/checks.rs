@@ -4,7 +4,7 @@ use super::*;
 
 /// Results of one check sweep, applied to the role once every check is visited.
 #[derive(Default)]
-struct CheckSweep {
+pub(super) struct CheckSweep {
     finished: Vec<Value>,
     closed_terminal: Option<(u64, u64, Value)>,
     labelled: Vec<(String, u64, Vec<u64>)>,
@@ -12,7 +12,7 @@ struct CheckSweep {
 }
 
 /// What one check's proof or signal matched on this poll.
-struct CheckMatch<'a> {
+pub(super) struct CheckMatch<'a> {
     proof: Option<&'a FileCheck>,
     signal_actor: Option<u32>,
     matched: Option<Vec<u64>>,

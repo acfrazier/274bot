@@ -1,13 +1,13 @@
 use super::*;
 
-pub(super) fn validate_reason(why: &str) -> Result<(), String> {
+pub(in crate::scenario_luau) fn validate_reason(why: &str) -> Result<(), String> {
     if why.is_empty() || why.len() > MAX_REASON_BYTES {
         return Err("why must contain 1 through 160 bytes".into());
     }
     Ok(())
 }
 
-pub(super) fn require_keys(
+pub(in crate::scenario_luau) fn require_keys(
     args: &Map<String, Value>,
     required: &[&str],
     optional: &[&str],
@@ -25,13 +25,16 @@ pub(super) fn require_keys(
     Ok(())
 }
 
-pub(super) fn string_arg<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
+pub(in crate::scenario_luau) fn string_arg<'a>(
+    args: &'a Map<String, Value>,
+    key: &str,
+) -> Result<&'a str, String> {
     args.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("fixture argument {key} must be a string"))
 }
 
-pub(super) fn integer_arg(
+pub(in crate::scenario_luau) fn integer_arg(
     args: &Map<String, Value>,
     key: &str,
     minimum: i64,
@@ -66,7 +69,7 @@ pub(super) fn integer_arg(
     i32::try_from(parsed).map_err(|_| format!("fixture argument {key} is out of range"))
 }
 
-pub(super) fn validate_name(name: &str, field: &str) -> Result<(), String> {
+pub(in crate::scenario_luau) fn validate_name(name: &str, field: &str) -> Result<(), String> {
     if name.is_empty()
         || name
             .bytes()
@@ -79,14 +82,17 @@ pub(super) fn validate_name(name: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn checked_command(command: String) -> Result<String, String> {
+pub(in crate::scenario_luau) fn checked_command(command: String) -> Result<String, String> {
     if command.len() > MAX_COMMAND_BYTES {
         return Err("fixture command exceeds the engine's 80-byte line limit".into());
     }
     Ok(command)
 }
 
-pub(super) fn send_cheat_once(client: &mut Client, command: &str) -> Result<(), String> {
+pub(in crate::scenario_luau) fn send_cheat_once(
+    client: &mut Client,
+    command: &str,
+) -> Result<(), String> {
     match api::interact::cheat(client, command) {
         client::CheatSend::Sent => Ok(()),
         client::CheatSend::Refused(reason) => {

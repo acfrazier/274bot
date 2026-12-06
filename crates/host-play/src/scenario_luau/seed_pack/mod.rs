@@ -20,9 +20,7 @@ use sha2::{Digest, Sha256};
 use toml_edit::TableLike;
 
 use super::super::fixtures::{self, FixtureDefinitions, SeedPolicy, MAX_REASON_BYTES};
-use model::{
-    Confirmation, PackOperation, ParamKind, Precondition, ResolvedOperation, Scope, Template,
-};
+use model::{PackOperation, ParamKind, Precondition, ResolvedOperation, Scope};
 use parse::insert_operation;
 use read::read_pack;
 use state::{resolve_state_match, ResolvedStateMatch};

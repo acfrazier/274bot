@@ -1,26 +1,26 @@
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SetVarConfirmation {
+pub(in crate::scenario_luau) enum SetVarConfirmation {
     State,
     Operation,
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum ExpectedValue {
+pub(in crate::scenario_luau) enum ExpectedValue {
     Integer(i32),
     String(String),
 }
 
 impl ExpectedValue {
-    pub(super) fn text(&self) -> String {
+    pub(in crate::scenario_luau) fn text(&self) -> String {
         match self {
             Self::Integer(value) => value.to_string(),
             Self::String(value) => value.clone(),
         }
     }
 
-    pub(super) fn json_value(&self) -> Value {
+    pub(in crate::scenario_luau) fn json_value(&self) -> Value {
         match self {
             Self::Integer(value) => json!(value),
             Self::String(value) => json!(value),
@@ -28,7 +28,7 @@ impl ExpectedValue {
     }
 }
 
-pub(super) enum PreparedSeed {
+pub(in crate::scenario_luau) enum PreparedSeed {
     Teleport {
         x: i32,
         z: i32,
@@ -70,7 +70,7 @@ pub(super) enum PreparedSeed {
 }
 
 impl PreparedSeed {
-    pub(super) fn domain_selection(&self) -> DecodedDomainSelection {
+    pub(in crate::scenario_luau) fn domain_selection(&self) -> DecodedDomainSelection {
         match self {
             Self::Give { .. } | Self::ClearInventory => {
                 DecodedDomainSelection::new().carried_inventory()
@@ -94,15 +94,19 @@ impl PreparedSeed {
     }
 }
 
-pub(super) struct GetVarWait {
-    prefix: String,
-    expected: ExpectedValue,
-    expected_text: String,
-    chat_sequence: Option<i32>,
+pub(in crate::scenario_luau) struct GetVarWait {
+    pub(in crate::scenario_luau) prefix: String,
+    pub(in crate::scenario_luau) expected: ExpectedValue,
+    pub(in crate::scenario_luau) expected_text: String,
+    pub(in crate::scenario_luau) chat_sequence: Option<i32>,
 }
 
 impl GetVarWait {
-    pub(super) fn new(name: &str, expected: ExpectedValue, chat_sequence: Option<i32>) -> Self {
+    pub(in crate::scenario_luau) fn new(
+        name: &str,
+        expected: ExpectedValue,
+        chat_sequence: Option<i32>,
+    ) -> Self {
         let prefix = format!("get {name}: ");
         let expected_text = expected.text();
         Self {
@@ -113,7 +117,7 @@ impl GetVarWait {
         }
     }
 
-    pub(super) fn observe_reply(
+    pub(in crate::scenario_luau) fn observe_reply(
         &self,
         snapshot: &GameSnapshot,
     ) -> Result<Option<GetVarReply>, String> {
@@ -145,22 +149,22 @@ impl GetVarWait {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct GetVarReply {
-    line: String,
-    sequence: i32,
-    value: ExpectedValue,
+pub(in crate::scenario_luau) struct GetVarReply {
+    pub(in crate::scenario_luau) line: String,
+    pub(in crate::scenario_luau) sequence: i32,
+    pub(in crate::scenario_luau) value: ExpectedValue,
 }
 
 pub struct PendingGetvar {
-    why: Box<str>,
-    artifact_sha256: Box<str>,
-    baseline: ScenarioObserveWatermark,
-    start_tick: u32,
-    tick_budget: u32,
-    command: String,
-    definition: VariableDefinition,
-    readback: GetVarWait,
-    reply: Option<GetVarReply>,
+    pub(in crate::scenario_luau) why: Box<str>,
+    pub(in crate::scenario_luau) artifact_sha256: Box<str>,
+    pub(in crate::scenario_luau) baseline: ScenarioObserveWatermark,
+    pub(in crate::scenario_luau) start_tick: u32,
+    pub(in crate::scenario_luau) tick_budget: u32,
+    pub(in crate::scenario_luau) command: String,
+    pub(in crate::scenario_luau) definition: VariableDefinition,
+    pub(in crate::scenario_luau) readback: GetVarWait,
+    pub(in crate::scenario_luau) reply: Option<GetVarReply>,
 }
 
 impl PendingGetvar {
@@ -208,17 +212,17 @@ impl PendingGetvar {
 }
 
 pub struct PendingSeed {
-    operation: BuiltinSeed,
-    why: Box<str>,
-    artifact_sha256: Box<str>,
-    baseline: ScenarioObserveWatermark,
-    start_tick: u32,
-    chat_sequence: Option<i32>,
-    tick_budget: u32,
-    action: PendingAction,
+    pub(in crate::scenario_luau) operation: BuiltinSeed,
+    pub(in crate::scenario_luau) why: Box<str>,
+    pub(in crate::scenario_luau) artifact_sha256: Box<str>,
+    pub(in crate::scenario_luau) baseline: ScenarioObserveWatermark,
+    pub(in crate::scenario_luau) start_tick: u32,
+    pub(in crate::scenario_luau) chat_sequence: Option<i32>,
+    pub(in crate::scenario_luau) tick_budget: u32,
+    pub(in crate::scenario_luau) action: PendingAction,
 }
 
-pub(super) enum PendingAction {
+pub(in crate::scenario_luau) enum PendingAction {
     Teleport {
         x: i32,
         z: i32,
@@ -275,39 +279,39 @@ pub(super) enum PendingAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct DomainReceipt {
-    source_serial: u64,
-    application_serial: u64,
-    application_order: u32,
+pub(in crate::scenario_luau) struct DomainReceipt {
+    pub(in crate::scenario_luau) source_serial: u64,
+    pub(in crate::scenario_luau) application_serial: u64,
+    pub(in crate::scenario_luau) application_order: u32,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct InventoryObservation {
-    receipt: DomainReceipt,
-    component: i32,
-    slot: Option<usize>,
-    item_id: Option<i32>,
-    count: Option<i32>,
-    form: &'static str,
+pub(in crate::scenario_luau) struct InventoryObservation {
+    pub(in crate::scenario_luau) receipt: DomainReceipt,
+    pub(in crate::scenario_luau) component: i32,
+    pub(in crate::scenario_luau) slot: Option<usize>,
+    pub(in crate::scenario_luau) item_id: Option<i32>,
+    pub(in crate::scenario_luau) count: Option<i32>,
+    pub(in crate::scenario_luau) form: &'static str,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct StatObservation {
-    receipt: DomainReceipt,
-    skill_id: i32,
-    current_level: i32,
-    wire_xp: i32,
+pub(in crate::scenario_luau) struct StatObservation {
+    pub(in crate::scenario_luau) receipt: DomainReceipt,
+    pub(in crate::scenario_luau) skill_id: i32,
+    pub(in crate::scenario_luau) current_level: i32,
+    pub(in crate::scenario_luau) wire_xp: i32,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct VarpObservation {
-    receipt: DomainReceipt,
-    id: i32,
-    value: i32,
+pub(in crate::scenario_luau) struct VarpObservation {
+    pub(in crate::scenario_luau) receipt: DomainReceipt,
+    pub(in crate::scenario_luau) id: i32,
+    pub(in crate::scenario_luau) value: i32,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct ChatObservation {
-    pub(super) line: String,
-    pub(super) sequence: i32,
+pub(in crate::scenario_luau) struct ChatObservation {
+    pub(in crate::scenario_luau) line: String,
+    pub(in crate::scenario_luau) sequence: i32,
 }

@@ -1,7 +1,7 @@
 use super::*;
 
 impl Role {
-    pub(super) fn pending_shot(&self) -> Option<FileShotRequest> {
+    pub(in crate::scenario_luau) fn pending_shot(&self) -> Option<FileShotRequest> {
         self.shot
             .lock()
             .as_ref()
@@ -9,7 +9,7 @@ impl Role {
             .map(|shot| shot.request.clone())
     }
 
-    pub(super) fn complete_shot(
+    pub(in crate::scenario_luau) fn complete_shot(
         &self,
         request: &FileShotRequest,
         presented_tick: u64,

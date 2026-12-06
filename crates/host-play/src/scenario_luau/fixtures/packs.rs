@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn read_hashed(
+pub(in crate::scenario_luau) fn read_hashed(
     path: &Path,
     label: &str,
     maximum: u64,
@@ -18,7 +18,11 @@ pub(super) fn read_hashed(
     Ok(bytes)
 }
 
-pub(super) fn read_bounded(path: &Path, label: &str, maximum: u64) -> Result<Vec<u8>, String> {
+pub(in crate::scenario_luau) fn read_bounded(
+    path: &Path,
+    label: &str,
+    maximum: u64,
+) -> Result<Vec<u8>, String> {
     let file =
         File::open(path).map_err(|error| format!("could not open {label}: {:?}", error.kind()))?;
     let declared = file
@@ -39,11 +43,14 @@ pub(super) fn read_bounded(path: &Path, label: &str, maximum: u64) -> Result<Vec
     Ok(bytes)
 }
 
-pub(super) fn source_text(bytes: Vec<u8>, label: &str) -> Result<String, String> {
+pub(in crate::scenario_luau) fn source_text(bytes: Vec<u8>, label: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{label} is not valid UTF-8"))
 }
 
-pub(super) fn parse_name_pack(bytes: &[u8], label: &str) -> Result<BTreeMap<i32, String>, String> {
+pub(in crate::scenario_luau) fn parse_name_pack(
+    bytes: &[u8],
+    label: &str,
+) -> Result<BTreeMap<i32, String>, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{label} is not valid UTF-8"))?;
     let mut by_id = BTreeMap::new();
     let mut names = BTreeSet::new();
@@ -71,7 +78,7 @@ pub(super) fn parse_name_pack(bytes: &[u8], label: &str) -> Result<BTreeMap<i32,
     Ok(by_id)
 }
 
-pub(super) fn validate_pack_ids(
+pub(in crate::scenario_luau) fn validate_pack_ids(
     pack: &BTreeMap<i32, String>,
     definition_count: usize,
     label: &str,
@@ -89,7 +96,7 @@ fn id_outside_table(id: i32, definition_count: usize) -> bool {
     usize::try_from(id).map_or(true, |id| id >= definition_count)
 }
 
-pub(super) fn record_count(bytes: &[u8], label: &str) -> Result<usize, String> {
+pub(in crate::scenario_luau) fn record_count(bytes: &[u8], label: &str) -> Result<usize, String> {
     if bytes.len() < 2 {
         return Err(format!("{label} has no record count"));
     }

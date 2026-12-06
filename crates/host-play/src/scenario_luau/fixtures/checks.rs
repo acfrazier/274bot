@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn check_watermark(
+pub(in crate::scenario_luau) fn check_watermark(
     baseline: &ScenarioObserveWatermark,
     current: &ScenarioObserveWatermark,
 ) -> Result<(), String> {
@@ -15,13 +15,13 @@ pub(super) fn check_watermark(
     Ok(())
 }
 
-pub(super) struct SetVarReadback<'a> {
-    reply: &'a GetVarReply,
-    base_varp_value: Option<i32>,
-    receipt: Option<&'a VarpObservation>,
+pub(in crate::scenario_luau) struct SetVarReadback<'a> {
+    pub(super) reply: &'a GetVarReply,
+    pub(super) base_varp_value: Option<i32>,
+    pub(super) receipt: Option<&'a VarpObservation>,
 }
 
-pub(super) fn set_var_result(
+pub(in crate::scenario_luau) fn set_var_result(
     pending: &PendingSeed,
     variable: &VariableDefinition,
     value: i32,
@@ -70,7 +70,7 @@ pub(super) fn set_var_result(
     })
 }
 
-pub(super) fn snapshot_base_varp_value(
+pub(in crate::scenario_luau) fn snapshot_base_varp_value(
     variable: &VariableDefinition,
     snapshot: &GameSnapshot,
 ) -> Option<i32> {
@@ -81,7 +81,7 @@ pub(super) fn snapshot_base_varp_value(
         .map(|row| row.value)
 }
 
-pub(super) fn variable_value_matches(
+pub(in crate::scenario_luau) fn variable_value_matches(
     variable: &VariableDefinition,
     requested: i32,
     base_value: i32,
@@ -92,7 +92,7 @@ pub(super) fn variable_value_matches(
     }
 }
 
-pub(super) fn varp_state_matches(
+pub(in crate::scenario_luau) fn varp_state_matches(
     variable: &VariableDefinition,
     requested: i32,
     receipt: &VarpObservation,
@@ -103,7 +103,7 @@ pub(super) fn varp_state_matches(
         && variable_value_matches(variable, requested, receipt.value)
 }
 
-pub(super) fn snapshot_stat_matches(
+pub(in crate::scenario_luau) fn snapshot_stat_matches(
     snapshot: &GameSnapshot,
     skill_id: i32,
     level: i32,
@@ -118,7 +118,7 @@ pub(super) fn snapshot_stat_matches(
     })
 }
 
-pub(super) fn require_snapshot_skill(
+pub(in crate::scenario_luau) fn require_snapshot_skill(
     snapshot: &GameSnapshot,
     skill_id: i32,
     name: &str,
@@ -137,7 +137,12 @@ pub(super) fn require_snapshot_skill(
     Ok(())
 }
 
-pub(super) fn teleport_state_matches(snapshot: &GameSnapshot, x: i32, z: i32, level: i32) -> bool {
+pub(in crate::scenario_luau) fn teleport_state_matches(
+    snapshot: &GameSnapshot,
+    x: i32,
+    z: i32,
+    level: i32,
+) -> bool {
     if !snapshot.ingame() || snapshot.scene_state() != 2 || !snapshot.scene().available {
         return false;
     }
@@ -168,7 +173,9 @@ pub(super) fn teleport_state_matches(snapshot: &GameSnapshot, x: i32, z: i32, le
         && snapshot.map_flag().is_none()
 }
 
-pub(super) fn require_fixture_idle(snapshot: &GameSnapshot) -> Result<(), String> {
+pub(in crate::scenario_luau) fn require_fixture_idle(
+    snapshot: &GameSnapshot,
+) -> Result<(), String> {
     if snapshot.modals().main >= 0 || snapshot.modals().chat >= 0 {
         return Err("fixture command requires no main or chat modal".into());
     }
@@ -181,7 +188,7 @@ pub(super) fn require_fixture_idle(snapshot: &GameSnapshot) -> Result<(), String
     Ok(())
 }
 
-pub(super) fn protected_effects_match(
+pub(in crate::scenario_luau) fn protected_effects_match(
     variable: &VariableDefinition,
     snapshot: &GameSnapshot,
 ) -> bool {
@@ -192,25 +199,32 @@ pub(super) fn protected_effects_match(
     }
 }
 
-pub(super) fn interfaces_closed(snapshot: &GameSnapshot) -> bool {
+pub(in crate::scenario_luau) fn interfaces_closed(snapshot: &GameSnapshot) -> bool {
     snapshot.modals().main < 0 && snapshot.modals().side < 0 && snapshot.modals().chat < 0
 }
 
-pub(super) fn require_inventory_ready(snapshot: &GameSnapshot) -> Result<(), String> {
+pub(in crate::scenario_luau) fn require_inventory_ready(
+    snapshot: &GameSnapshot,
+) -> Result<(), String> {
     if snapshot.inventory_size() <= 0 {
         return Err("carried inventory is not present in the current snapshot".into());
     }
     Ok(())
 }
 
-pub(super) fn require_ingame_snapshot(snapshot: &GameSnapshot) -> Result<(), String> {
+pub(in crate::scenario_luau) fn require_ingame_snapshot(
+    snapshot: &GameSnapshot,
+) -> Result<(), String> {
     if !snapshot.attached() || !snapshot.ingame() || snapshot.local_player().is_none() {
         return Err("fixture command requires an attached in-game local player".into());
     }
     Ok(())
 }
 
-pub(super) fn inventory_count(snapshot: &GameSnapshot, item_id: i32) -> Result<i64, String> {
+pub(in crate::scenario_luau) fn inventory_count(
+    snapshot: &GameSnapshot,
+    item_id: i32,
+) -> Result<i64, String> {
     let mut total = 0_i64;
     for (id, count) in snapshot.inv().iter() {
         if *id == item_id {
@@ -222,24 +236,27 @@ pub(super) fn inventory_count(snapshot: &GameSnapshot, item_id: i32) -> Result<i
     Ok(total)
 }
 
-pub(super) fn chat_head_sequence(snapshot: &GameSnapshot) -> Option<i32> {
+pub(in crate::scenario_luau) fn chat_head_sequence(snapshot: &GameSnapshot) -> Option<i32> {
     snapshot.chat_lines().first().map(|line| line.sequence)
 }
 
-pub(super) fn sequence_after(sequence: i32, baseline: Option<i32>) -> bool {
+pub(in crate::scenario_luau) fn sequence_after(sequence: i32, baseline: Option<i32>) -> bool {
     match baseline {
         Some(baseline) => sequence.wrapping_sub(baseline) > 0,
         None => true,
     }
 }
 
-pub(super) fn has_fresh_access_refusal(snapshot: &GameSnapshot, baseline: Option<i32>) -> bool {
+pub(in crate::scenario_luau) fn has_fresh_access_refusal(
+    snapshot: &GameSnapshot,
+    baseline: Option<i32>,
+) -> bool {
     snapshot.chat_lines().iter().any(|line| {
         line.type_ == 0 && sequence_after(line.sequence, baseline) && line.text == ACCESS_REFUSAL
     })
 }
 
-pub(super) fn find_fresh_exact_chat(
+pub(in crate::scenario_luau) fn find_fresh_exact_chat(
     snapshot: &GameSnapshot,
     baseline: Option<i32>,
     expected: &str,
@@ -260,7 +277,7 @@ pub(super) fn find_fresh_exact_chat(
     Ok(found)
 }
 
-pub(super) fn unconfirmed_bank_result(
+pub(in crate::scenario_luau) fn unconfirmed_bank_result(
     pending: &PendingSeed,
     command: &str,
     requested: Value,

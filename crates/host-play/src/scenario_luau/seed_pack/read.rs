@@ -1,3 +1,4 @@
+use super::MAX_PACK_BYTES;
 use std::{fs::File, io::Read, path::Path};
 
 pub(super) fn read_pack(path: &Path) -> Result<Vec<u8>, String> {

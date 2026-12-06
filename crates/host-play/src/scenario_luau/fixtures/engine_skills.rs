@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn parse_engine_skills(
+pub(in crate::scenario_luau) fn parse_engine_skills(
     source: &str,
 ) -> Result<(BTreeMap<String, SkillDefinition>, Vec<bool>), String> {
     let enum_ids = parse_skill_enum(source)?;
@@ -149,7 +149,7 @@ fn build_skill_definitions(
 /// `PlayerStatEnabled` enables SLAYER and FARMING, `PlayerStat.ts:51`) has no
 /// client stat receipt, so it is removed from the seedable set rather than
 /// confirmed by guess. A client-used slot the engine disables still fails.
-pub(super) fn validate_client_skills(
+pub(in crate::scenario_luau) fn validate_client_skills(
     skills: &mut BTreeMap<String, SkillDefinition>,
     enabled: &[bool],
 ) -> Result<(), String> {
@@ -173,7 +173,7 @@ pub(super) fn validate_client_skills(
     Ok(())
 }
 
-pub(super) fn parse_engine_xp_table(source: &str) -> Result<Vec<i32>, String> {
+pub(in crate::scenario_luau) fn parse_engine_xp_table(source: &str) -> Result<Vec<i32>, String> {
     let compact: String = source
         .chars()
         .filter(|character| !character.is_whitespace())
@@ -209,7 +209,7 @@ pub(super) fn parse_engine_xp_table(source: &str) -> Result<Vec<i32>, String> {
     Ok(table)
 }
 
-pub(super) fn engine_xp_tenths(table: &[i32], level: i32) -> Result<i32, String> {
+pub(in crate::scenario_luau) fn engine_xp_tenths(table: &[i32], level: i32) -> Result<i32, String> {
     if level == 1 {
         return Ok(0);
     }

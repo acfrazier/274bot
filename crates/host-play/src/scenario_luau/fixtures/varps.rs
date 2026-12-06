@@ -1,13 +1,13 @@
 use super::*;
 
-pub(super) struct Cursor<'a> {
+pub(in crate::scenario_luau) struct Cursor<'a> {
     bytes: &'a [u8],
     offset: usize,
     label: &'static str,
 }
 
 impl<'a> Cursor<'a> {
-    pub(super) fn new(bytes: &'a [u8], label: &'static str) -> Self {
+    pub(in crate::scenario_luau) fn new(bytes: &'a [u8], label: &'static str) -> Self {
         Self {
             bytes,
             offset: 0,
@@ -15,7 +15,7 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    pub(super) fn byte(&mut self) -> Result<u8, String> {
+    pub(in crate::scenario_luau) fn byte(&mut self) -> Result<u8, String> {
         let value = *self
             .bytes
             .get(self.offset)
@@ -24,13 +24,13 @@ impl<'a> Cursor<'a> {
         Ok(value)
     }
 
-    pub(super) fn u16(&mut self) -> Result<u16, String> {
+    pub(in crate::scenario_luau) fn u16(&mut self) -> Result<u16, String> {
         let high = self.byte()?;
         let low = self.byte()?;
         Ok(u16::from_be_bytes([high, low]))
     }
 
-    pub(super) fn packed_name(&mut self) -> Result<String, String> {
+    pub(in crate::scenario_luau) fn packed_name(&mut self) -> Result<String, String> {
         let start = self.offset;
         while let Some(byte) = self.bytes.get(self.offset) {
             // Engine Packet.gjstr defaults to LF, not NUL.
@@ -46,7 +46,7 @@ impl<'a> Cursor<'a> {
         Err(format!("{} has an unterminated string", self.label))
     }
 
-    pub(super) fn finish(self) -> Result<(), String> {
+    pub(in crate::scenario_luau) fn finish(self) -> Result<(), String> {
         if self.offset != self.bytes.len() {
             return Err(format!("{} contains trailing bytes", self.label));
         }
@@ -54,7 +54,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-pub(super) fn decode_varp_and_varbit_records_with_archive(
+pub(in crate::scenario_luau) fn decode_varp_and_varbit_records_with_archive(
     server_varp_bytes: Vec<u8>,
     server_varbit_bytes: Vec<u8>,
     config_bytes: Vec<u8>,
@@ -82,7 +82,7 @@ fn decode_archive_records(
     Ok((varps, varbits))
 }
 
-pub(super) fn decode_varps(
+pub(in crate::scenario_luau) fn decode_varps(
     server_bytes: &[u8],
     client_bytes: &[u8],
 ) -> Result<Vec<VarpDefinition>, String> {
@@ -112,7 +112,7 @@ pub(super) fn decode_varps(
     Ok(definitions)
 }
 
-pub(super) fn decode_varp_record(
+pub(in crate::scenario_luau) fn decode_varp_record(
     cursor: &mut Cursor<'_>,
     definition: &mut VarpDefinition,
 ) -> Result<(), String> {
@@ -145,7 +145,7 @@ fn decode_variable_kind(cursor: &mut Cursor<'_>) -> Result<VariableKind, String>
     })
 }
 
-pub(super) fn decode_varbits(
+pub(in crate::scenario_luau) fn decode_varbits(
     server_bytes: &[u8],
     client_bytes: &[u8],
 ) -> Result<Vec<RawVarbitDefinition>, String> {
@@ -183,7 +183,7 @@ pub(super) fn decode_varbits(
     Ok(definitions)
 }
 
-pub(super) fn decode_varbit_record(
+pub(in crate::scenario_luau) fn decode_varbit_record(
     cursor: &mut Cursor<'_>,
     definition: &mut RawVarbitDefinition,
 ) -> Result<(), String> {
@@ -204,7 +204,7 @@ pub(super) fn decode_varbit_record(
     }
 }
 
-pub(super) fn validate_unique_variable_names(
+pub(in crate::scenario_luau) fn validate_unique_variable_names(
     variables: &BTreeMap<String, VariableDefinition>,
 ) -> Result<(), String> {
     for (name, variable) in variables {
