@@ -16,7 +16,7 @@ use super::search_options::FindOptions;
 use super::search_options::KernelLimits;
 use super::search_options::KernelPolicy;
 use super::search_options::SearchEnv;
-use super::sync::work_unit;
+use super::sync::{reverse_cooperative, work_unit};
 use super::target_costs::ReverseProof;
 use super::target_costs::SearchCapacities;
 use super::*;
@@ -42,7 +42,8 @@ impl RouteTrace {
         essence: Option<EssenceSession>,
     ) -> Result<Self, SearchCursorError> {
         let count = count_trace_steps(origin, destination, came_from).await?;
-        let steps = pack_trace_steps(origin, destination, came_from, count).await?;
+        let mut steps = pack_trace_steps(origin, destination, came_from, count).await?;
+        reverse_cooperative(&mut steps).await;
         Ok(Self {
             origin,
             destination,

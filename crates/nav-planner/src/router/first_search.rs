@@ -119,15 +119,16 @@ impl<'a> FirstPartitionRun<'a> {
         partition: FirstCompletionPartition<'a>,
         zones: Option<&'a ZoneFilter<'_>>,
     ) -> PartitionMerge {
-        let mut merge = self.run(partition.preferred, partition.fallbacks, zones);
         if partition.preferred.is_empty() {
+            let mut merge = self.run(partition.fallbacks, &[], zones);
             let fallback = match std::mem::replace(&mut merge.route, Err(RouteError::NoPath)) {
                 Ok(route) => FallbackRoute::Routed(route),
                 Err(error) => FallbackRoute::Failed(error),
             };
             merge.fallback = Some(fallback);
+            return merge;
         }
-        merge
+        self.run(partition.preferred, partition.fallbacks, zones)
     }
 
     /// The merge before any partition pass: the shared safe pass.
@@ -139,8 +140,8 @@ impl<'a> FirstPartitionRun<'a> {
     /// routed fallback, or a preferred route other than `NoPath` or
     /// `BudgetExhausted`. Ordered searches always retry.
     fn settled_enough(merge: &PartitionMerge) -> bool {
-        !matches!(merge.fallback.as_ref(), Some(FallbackRoute::Routed(_)))
-            && matches!(
+        matches!(merge.fallback.as_ref(), Some(FallbackRoute::Routed(_)))
+            || !matches!(
                 merge.route,
                 Err(RouteError::NoPath | RouteError::BudgetExhausted)
             )

@@ -315,8 +315,7 @@ pub(super) async fn granted_sweep(
         let first_index = sweep.partitions.target_index_at(start)?;
         let first_key_range = sweep.partitions.target_key_range(first_index)?;
         let first_key = &sweep.zone_keys[first_key_range];
-        let end =
-            partition_run_end(sweep.partitions, sweep.zone_keys, first_index, first_key).await?;
+        let end = partition_run_end(sweep.partitions, sweep.zone_keys, start, first_key).await?;
         if first_key.is_empty() && granted == ZoneExempt::NONE {
             start = end;
             continue;

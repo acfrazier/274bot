@@ -327,8 +327,8 @@ impl<'a> FirstGoals<'a> {
         cost: TargetCost,
     ) -> Result<Settle, SearchCursorError> {
         let settled = cost.settled_at;
-        if self.settle_ordered_found(tile, cost).await? {
-            return Ok(self.settle_ordered_decision());
+        if let Some(decision) = self.settle_ordered_found(tile, cost).await? {
+            return Ok(decision);
         }
         if settled > self.preferred.budget {
             self.preferred.close(RouteError::BudgetExhausted);
@@ -354,20 +354,20 @@ impl<'a> FirstGoals<'a> {
         &mut self,
         tile: WorldTile,
         cost: TargetCost,
-    ) -> Result<bool, SearchCursorError> {
+    ) -> Result<Option<Settle>, SearchCursorError> {
         if !self.preferred.ordered {
-            return Ok(false);
+            return Ok(None);
         }
         let Some((_, found)) = self.preferred.found else {
-            return Ok(false);
+            return Ok(None);
         };
         if cost.ticks > found.ticks || cost.settled_at > self.preferred.budget {
-            return Ok(true);
+            return Ok(Some(Settle::Stop));
         }
         if self.preferred.targets.contains(&tile) {
             self.preferred.accept_ordered(tile, cost).await;
         }
-        Ok(true)
+        Ok(Some(self.settle_ordered_decision()))
     }
 
     /// The decision an ordered found-settle reports: the first rank stops,

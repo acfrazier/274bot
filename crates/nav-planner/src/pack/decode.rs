@@ -288,7 +288,7 @@ fn read_optional_entry<R: Read + Seek>(
 }
 
 fn finish_collision(slots: &mut WorldSlots) -> Result<WorldCollision, PackError> {
-    let geometry = required(slots.geometry.take(), Id::GEOM)?;
+    let geometry = required(slots.geometry.value, Id::GEOM)?;
     let walk = required(slots.walk.take(), Id::WALK)?;
     let blocked = required(slots.blocked.take(), Id::BLKD)?;
     if walk.len() != geometry.cells() {

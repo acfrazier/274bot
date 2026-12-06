@@ -150,7 +150,9 @@ fn advance_match_placements(cursor: &mut CatalogueCursor) -> Result<CatalogueAct
     }
     if cursor.matching_placement >= placement_count {
         cursor.matching_marker += 1;
-        reset_matching_cursor(cursor);
+        cursor.matching_placement = 0;
+        cursor.matching_quest_entry = 0;
+        cursor.matching_quest_target_end = 0;
         cursor.phase = CataloguePhase::MatchPlacements;
         return Ok(CatalogueAction::Transition);
     }
@@ -173,10 +175,12 @@ fn advance_match_placements(cursor: &mut CatalogueCursor) -> Result<CatalogueAct
     }
     let candidate = match_candidate(cursor, retained_start)?;
     match marker_match.kind {
-        MapMarkerKind::RareTrees => match_rare_tree(cursor, candidate, entry)?,
-        MapMarkerKind::QuestStart => match_quest_placement(cursor, candidate, entry, marker_match)?,
+        MapMarkerKind::RareTrees => {
+            match_rare_tree(cursor, candidate, entry)?;
+            Ok(CatalogueAction::Unit)
+        }
+        MapMarkerKind::QuestStart => match_quest_placement(cursor, candidate, entry, marker_match),
     }
-    Ok(CatalogueAction::Unit)
 }
 
 fn retained_square_start(cursor: &CatalogueCursor) -> usize {
@@ -256,19 +260,19 @@ fn match_quest_placement(
     candidate: RetainedCandidate,
     entry: MapIndexEntry,
     marker_match: MapMarkerMatch,
-) -> Result<(), MapError> {
+) -> Result<CatalogueAction, MapError> {
     let target_id = i32::try_from(candidate.placement.id)
         .map_err(|_| MapError::Invalid("quest-start location id"))?;
     if cursor.matching_quest_target_end == 0 && !open_quest_target_range(cursor, target_id) {
         skip_quest_placement(cursor);
-        return Ok(());
+        return Ok(CatalogueAction::Unit);
     }
     if cursor.matching_quest_entry >= cursor.matching_quest_target_end {
         cursor.matching_placement += 1;
         cursor.matching_quest_entry = 0;
         cursor.matching_quest_target_end = 0;
         cursor.phase = CataloguePhase::MatchPlacements;
-        return Ok(());
+        return Ok(CatalogueAction::Transition);
     }
     let entry_index = cursor.quest_loc_targets[cursor.matching_quest_entry].1;
     cursor.matching_quest_entry += 1;
@@ -277,7 +281,7 @@ fn match_quest_placement(
         record_quest_loc_match(cursor, entry_index, candidate, entry, marker_match)?;
     }
     cursor.phase = CataloguePhase::MatchPlacements;
-    Ok(())
+    Ok(CatalogueAction::Unit)
 }
 
 fn open_quest_target_range(cursor: &mut CatalogueCursor, target_id: i32) -> bool {

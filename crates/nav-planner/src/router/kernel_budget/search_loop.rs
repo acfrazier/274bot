@@ -275,7 +275,7 @@ async fn settle_popped<B: Budget>(
         run.seed.reached.entry(cur).or_insert(node.balance());
     }
     if budget_stop_pending(run.goals, counters.expanded, run.policy.budget) {
-        return PopOutcome::Stop(counters.expanded, SearchStop::Budget);
+        return PopOutcome::Stop(run.policy.budget, SearchStop::Budget);
     }
     if let SettleOutcome::Settled(settled, stop) =
         settle_label(run.goals, cur, current_cost, counters.expanded).await
@@ -288,7 +288,7 @@ async fn settle_popped<B: Budget>(
         return PopOutcome::Stop(settled, stop);
     }
     if counters.expanded > run.policy.budget {
-        return PopOutcome::Stop(counters.expanded, SearchStop::Budget);
+        return PopOutcome::Stop(run.policy.budget, SearchStop::Budget);
     }
     PopOutcome::Continue(PoppedLabel {
         node_id,
