@@ -36,11 +36,13 @@ impl GatherTiming {
                 TickRollSignal::Sometimes => RollSignal::Sometimes,
                 TickRollSignal::Never => RollSignal::Never,
             },
-            arm.delay_drop,
-            arm.depletes,
+            crate::native::tickcycle::CycleFlags {
+                delay_drop: arm.delay_drop,
+                depletes: arm.depletes,
+                act_silent: arm.act_silent,
+            },
             tool_fact.map(|row| row.native_arm).or(arm.native_arm)?,
             arm.act_min_d,
-            arm.act_silent,
         ))
     }
 }

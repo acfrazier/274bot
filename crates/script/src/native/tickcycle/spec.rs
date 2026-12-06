@@ -13,24 +13,30 @@ pub(crate) struct CycleSpec {
     pub(crate) act_silent: bool,
 }
 
+/// The three behaviour flags a cycle spec carries.
+#[derive(Clone, Copy)]
+pub(crate) struct CycleFlags {
+    pub(crate) delay_drop: bool,
+    pub(crate) depletes: bool,
+    pub(crate) act_silent: bool,
+}
+
 impl CycleSpec {
     pub(crate) const fn new(
         shape: Shape,
         roll_signal: RollSignal,
-        delay_drop: bool,
-        depletes: bool,
+        flags: CycleFlags,
         native_arm: u8,
         act_min_d: u8,
-        act_silent: bool,
     ) -> Self {
         Self {
             shape,
             roll_signal,
-            delay_drop,
-            depletes,
+            delay_drop: flags.delay_drop,
+            depletes: flags.depletes,
             native_arm,
             act_min_d,
-            act_silent,
+            act_silent: flags.act_silent,
         }
     }
 }
