@@ -124,6 +124,7 @@ pub fn for_revision(revision: ClientRevision) -> Result<Arc<SelectedGameData>, G
     }
 }
 
+#[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
 fn init_embedded_game_data(
     bytes: &'static [u8],
     revision: ClientRevision,
