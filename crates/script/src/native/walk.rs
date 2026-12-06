@@ -251,11 +251,20 @@ fn quest_list_status_observed(
     if has_complete_gate {
         return true;
     }
-    snapshot.quest_statuses().is_some_and(|rows| {
-        rows.value
-            .iter()
-            .any(|row| row.status() != api::snapshot::QuestListStatus::Unknown)
-    })
+    snapshot
+        .quest_statuses()
+        .is_some_and(|rows| any_known_quest_status(rows.value))
+}
+
+fn any_known_quest_status(rows: &[api::snapshot::QuestStatusView]) -> bool {
+    rows.iter()
+        .any(|row| row.status() != api::snapshot::QuestListStatus::Unknown)
+}
+
+fn reach_walkable(snapshot: SnapshotView<'_>, tile: api::WorldTile) -> bool {
+    snapshot
+        .reach()
+        .is_some_and(|reach| reach.value.walkable(tile))
 }
 
 impl Observation for Frame<'_> {
@@ -288,9 +297,7 @@ impl Observation for Frame<'_> {
         match (self.arrival, self.loc_id) {
             (ArrivalKind::Area, None) => {
                 api::query::arrived_in_area(here, key.tile, key.radius, |tile| {
-                    self.snapshot
-                        .reach()
-                        .is_some_and(|reach| reach.value.walkable(tile))
+                    reach_walkable(self.snapshot, tile)
                 })
             }
             (ArrivalKind::Area, Some(_)) => false,
@@ -464,6 +471,50 @@ impl NativeMachine for Walk {
         {
             return Poll::Ready(Ok(receipt.clone()));
         }
+        self.track_progress(cx, request_id);
+        let expired = cx.eligible_ticks() >= self.deadline;
+        if !cx.evidence().meets(self.replay.required_after) {
+            return pending_or_expire(cx, request_id, expired);
+        }
+        if self.quest_evidence_needed(cx, request_id) {
+            return self.poll_quest_evidence(cx, request_id, expired);
+        }
+        self.poll_follow(cx, request_id, key, expired)
+    }
+
+    fn cancel(&mut self) {
+        self.wait.reset();
+    }
+}
+
+/// Each start of an enforced clock in the follower is a progress post with the eligible count
+/// of the post itself, so a late read of the post does not stretch the deadline.
+fn pending_or_expire(
+    cx: &mut ActionContext<'_>,
+    request_id: u64,
+    expired: bool,
+) -> Poll<Result<WalkReceipt, ActionError>> {
+    if !expired {
+        return Poll::Pending;
+    }
+    cx.cancel_request(request_id);
+    Poll::Ready(Ok(deadline_failure_receipt(request_id, cx.evidence())))
+}
+
+fn with_detail(mut receipt: WalkReceipt, detail: &'static str) -> WalkReceipt {
+    receipt.detail = Some(Arc::from(detail));
+    receipt
+}
+
+/// What one quest-list observation tick reached.
+enum QuestWait {
+    Observed,
+    Pending,
+    Exhausted,
+}
+
+impl Walk {
+    fn track_progress(&mut self, cx: &ActionContext<'_>, request_id: u64) {
         // Each start of an enforced clock in the follower is a progress post
         // with the eligible count of the post itself, so a late read of the
         // post does not stretch the deadline.
@@ -473,81 +524,105 @@ impl NativeMachine for Walk {
                 self.deadline = baseline.saturating_add(u64::from(clock)).saturating_add(1);
             }
         }
-        let expired = cx.eligible_ticks() >= self.deadline;
-        if !cx.evidence().meets(self.replay.required_after) {
-            if expired {
-                cx.cancel_request(request_id);
-                return Poll::Ready(Ok(deadline_failure_receipt(request_id, cx.evidence())));
-            }
-            return Poll::Pending;
-        }
+    }
 
-        let needs_quest_evidence = cx.walk_receipt(request_id).is_some_and(|receipt| {
+    fn quest_evidence_needed(&self, cx: &ActionContext<'_>, request_id: u64) -> bool {
+        cx.walk_receipt(request_id).is_some_and(|receipt| {
             receipt.evidence.meets(self.replay.required_after)
                 && matches!(&receipt.end, WalkEnd::NeedsEvidence(_))
-        });
-        if needs_quest_evidence {
-            if expired {
-                cx.cancel_request(request_id);
-                return Poll::Ready(Ok(deadline_failure_receipt(request_id, cx.evidence())));
-            }
-            let receipt = cx
-                .walk_receipt(request_id)
-                .expect("quest-evidence receipt remains correlated")
-                .clone();
-            if self.quest_list_retry_used {
-                let mut refused = receipt;
-                refused.detail = Some(Arc::from(
-                    "fresh route still needs quest evidence after one quest-list-triggered retry",
-                ));
-                return Poll::Ready(Ok(refused));
-            }
-            let WalkEnd::NeedsEvidence(gates) = &receipt.end else {
-                unreachable!("quest-evidence receipt was checked above");
-            };
-            let first_observation = self.quest_list_wait_since.is_none();
-            let tick = cx.evidence().tick;
-            let started = self.quest_list_wait_since.get_or_insert(tick);
-            let snapshot = cx.snapshot();
-            let quest_rows = snapshot.quest_statuses().map(|statuses| statuses.value);
-            // The catalog is prepared off-pump. This access only borrows its
-            // cached rows and uses the provider's canonical ID-to-display match.
-            let data = match api::game_data::for_revision(cx.revision()) {
-                Ok(data) => data,
-                Err(error) => {
-                    return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
-                        error.to_string(),
-                    ))));
-                }
-            };
-            let quests = data.try_quests();
-            let gate_status_observed =
-                quest_list_status_observed(gates, quests.as_deref(), snapshot);
-            if first_observation || tick != *started {
-                api::host_log!(
-                    api::hostlog::Category::NavTrace,
-                    api::hostlog::Level::Debug,
-                    "walk-quest-list-observation request={} tick={} gates={gates:?} gate_status_observed={} rows={quest_rows:?}",
-                    request_id,
-                    tick,
-                    gate_status_observed,
-                );
-            }
-            if gate_status_observed {
-                if let Err(error) = self.replan_after_quest_list_wait(cx) {
-                    return Poll::Ready(Err(error));
-                }
-                return Poll::Pending;
-            }
-            if tick.saturating_sub(*started) < QUEST_LIST_STATUS_WAIT_TICKS {
-                return Poll::Pending;
-            }
-            let mut refused = receipt;
-            refused.detail = Some(Arc::from(
-                "no usable quest-list status was observed after one game tick",
-            ));
-            return Poll::Ready(Ok(refused));
+        })
+    }
+
+    fn poll_quest_evidence(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        request_id: u64,
+        expired: bool,
+    ) -> Poll<Result<WalkReceipt, ActionError>> {
+        if expired {
+            return pending_or_expire(cx, request_id, true);
         }
+        let receipt = cx
+            .walk_receipt(request_id)
+            .expect("quest-evidence receipt remains correlated")
+            .clone();
+        self.quest_evidence_outcome(cx, request_id, receipt)
+    }
+
+    fn quest_evidence_outcome(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        request_id: u64,
+        receipt: WalkReceipt,
+    ) -> Poll<Result<WalkReceipt, ActionError>> {
+        if self.quest_list_retry_used {
+            return Poll::Ready(Ok(with_detail(
+                receipt,
+                "fresh route still needs quest evidence after one quest-list-triggered retry",
+            )));
+        }
+        match self.observe_quest_status(cx, request_id, &receipt) {
+            Ok(QuestWait::Observed) => match self.replan_after_quest_list_wait(cx) {
+                Ok(()) => Poll::Pending,
+                Err(error) => Poll::Ready(Err(error)),
+            },
+            Ok(QuestWait::Pending) => Poll::Pending,
+            Ok(QuestWait::Exhausted) => Poll::Ready(Ok(with_detail(
+                receipt,
+                "no usable quest-list status was observed after one game tick",
+            ))),
+            Err(error) => Poll::Ready(Err(error)),
+        }
+    }
+
+    fn observe_quest_status(
+        &mut self,
+        cx: &ActionContext<'_>,
+        request_id: u64,
+        receipt: &WalkReceipt,
+    ) -> Result<QuestWait, ActionError> {
+        let WalkEnd::NeedsEvidence(gates) = &receipt.end else {
+            unreachable!("quest-evidence receipt was checked above");
+        };
+        let first_observation = self.quest_list_wait_since.is_none();
+        let tick = cx.evidence().tick;
+        let started = *self.quest_list_wait_since.get_or_insert(tick);
+        let snapshot = cx.snapshot();
+        let quest_rows = snapshot.quest_statuses().map(|statuses| statuses.value);
+        // The catalog is prepared off-pump. This access only borrows its
+        // cached rows and uses the provider's canonical ID-to-display match.
+        let data = api::game_data::for_revision(cx.revision())
+            .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?;
+        let quests = data.try_quests();
+        let gate_status_observed =
+            quest_list_status_observed(gates, quests.as_deref(), snapshot);
+        if first_observation || tick != started {
+            api::host_log!(
+                api::hostlog::Category::NavTrace,
+                api::hostlog::Level::Debug,
+                "walk-quest-list-observation request={} tick={} gates={gates:?} gate_status_observed={} rows={quest_rows:?}",
+                request_id,
+                tick,
+                gate_status_observed,
+            );
+        }
+        if gate_status_observed {
+            return Ok(QuestWait::Observed);
+        }
+        if tick.saturating_sub(started) < QUEST_LIST_STATUS_WAIT_TICKS {
+            return Ok(QuestWait::Pending);
+        }
+        Ok(QuestWait::Exhausted)
+    }
+
+    /// The follower's own outcome: the host receipt, the owner's observed frame, and the arrival.
+    fn poll_follow(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        request_id: u64,
+        key: WalkKey,
+        expired: bool,
+    ) -> Poll<Result<WalkReceipt, ActionError>> {
         let receipt = cx
             .walk_receipt(request_id)
             .filter(|receipt| receipt.evidence.meets(self.replay.required_after));
@@ -572,11 +647,7 @@ impl NativeMachine for Walk {
             goal: receipt.and_then(|receipt| receipt.goal),
         };
         if !self.wait.poll(request_id, &frame) {
-            if expired {
-                cx.cancel_request(request_id);
-                return Poll::Ready(Ok(deadline_failure_receipt(request_id, cx.evidence())));
-            }
-            return Poll::Pending;
+            return pending_or_expire(cx, request_id, expired);
         }
         if let Some(receipt) = receipt {
             if !matches!(receipt.end, WalkEnd::Arrived | WalkEnd::RouteEnded) {
@@ -587,13 +658,8 @@ impl NativeMachine for Walk {
         // the next tick: this tick's locs can still be the old ones, and the
         // owner's next click would choose from them.
         if cx.entered_scene() {
-            if expired {
-                cx.cancel_request(request_id);
-                return Poll::Ready(Ok(deadline_failure_receipt(request_id, cx.evidence())));
-            }
-            return Poll::Pending;
+            return pending_or_expire(cx, request_id, expired);
         }
-
         if frame.arrived(key) {
             let detail = receipt.and_then(|receipt| receipt.detail.clone());
             return Poll::Ready(Ok(WalkReceipt {
@@ -610,15 +676,7 @@ impl NativeMachine for Walk {
         }
         match receipt {
             Some(receipt) => Poll::Ready(Ok(receipt.clone())),
-            None if expired => {
-                cx.cancel_request(request_id);
-                Poll::Ready(Ok(deadline_failure_receipt(request_id, cx.evidence())))
-            }
-            None => Poll::Pending,
+            None => pending_or_expire(cx, request_id, expired),
         }
-    }
-
-    fn cancel(&mut self) {
-        self.wait.reset();
     }
 }

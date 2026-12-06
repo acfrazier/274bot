@@ -81,9 +81,7 @@ impl WalkRecoveryFailure {
                     } = *receipt;
                     ActionError::WalkRefused(Arc::new(WalkDenial {
                         reason,
-                        detail: detail.or_else(|| {
-                            assessment.map(|assessment| Arc::clone(&assessment.reason))
-                        }),
+                        detail: detail.or_else(|| assessment.map(assessment_reason)),
                     }))
                 }
                 _ => match receipt.into_arrival() {
@@ -297,39 +295,45 @@ impl WalkRecovery {
         }
         let fresh = (!self.fresh_spent).then_some(WalkAttempt::Fresh);
         let alternative = self.remaining_alternative();
-        let candidate = match &self.phase {
+        match self.recovery_candidate(frame, new_session, fresh, alternative) {
+            Ok(Some(attempt)) => Poll::Ready(Ok(attempt)),
+            Ok(None) => self.finish(),
+            Err(done) => done,
+        }
+    }
+
+    /// The attempt this frame may issue, or the early outcome the recovery phase reaches.
+    fn recovery_candidate(
+        &mut self,
+        frame: WalkRecoveryFrame<'_>,
+        new_session: bool,
+        fresh: Option<WalkAttempt>,
+        alternative: Option<WalkAttempt>,
+    ) -> Result<Option<WalkAttempt>, Poll<Result<WalkAttempt, WalkRecoveryFailure>>> {
+        match &self.phase {
             Phase::Following { .. } if new_session => {
                 if let Some(attempt) = fresh {
-                    return Poll::Ready(Ok(attempt));
+                    return Err(Poll::Ready(Ok(attempt)));
                 }
                 self.end();
-                return Poll::Ready(Err(WalkRecoveryFailure::Interrupted(
+                Err(Poll::Ready(Err(WalkRecoveryFailure::Interrupted(
                     ActionError::Failed(Arc::from("walk dropped on reconnect")),
-                )));
+                ))))
             }
-            Phase::Suspended(_) => Some(WalkAttempt::Reissue),
+            Phase::Suspended(_) => Ok(Some(WalkAttempt::Reissue)),
             Phase::Recover => {
                 let recovery = self.pending_recovery();
-                match recovery.retry {
+                Ok(match recovery.retry {
                     Retry::FreshFirst => fresh.or(alternative),
                     Retry::DifferentTile(from) => {
-                        alternative.or_else(|| fresh.filter(|_| moved(from, frame.here)))
+                        alternative.or_else(|| fresh_if_moved(fresh, from, frame.here))
                     }
-                    Retry::ChangedRisk(from) => alternative.or_else(|| {
-                        fresh.filter(|_| {
-                            moved(from, frame.here)
-                                || recovery.risk.is_some_and(|before| {
-                                    frame
-                                        .risk()
-                                        .is_some_and(|after| risk_changed(&before, &after))
-                                })
-                        })
-                    }),
-                }
+                    Retry::ChangedRisk(from) => alternative
+                        .or_else(|| fresh_if_risk_changed(fresh, from, recovery.risk.as_ref(), frame)),
+                })
             }
-            _ => return Poll::Pending,
-        };
-        candidate.map_or_else(|| self.finish(), |attempt| Poll::Ready(Ok(attempt)))
+            _ => Err(Poll::Pending),
+        }
     }
 
     /// The owner found no remaining distinct target. Keep the last failure;
@@ -374,15 +378,40 @@ fn moved(before: Option<WorldTile>, after: Option<WorldTile>) -> bool {
         .is_some_and(|(before, after)| before != after)
 }
 
+fn fresh_if_moved(
+    fresh: Option<WalkAttempt>,
+    from: Option<WorldTile>,
+    here: Option<WorldTile>,
+) -> Option<WalkAttempt> {
+    fresh.filter(|_| moved(from, here))
+}
+
+fn fresh_if_risk_changed(
+    fresh: Option<WalkAttempt>,
+    from: Option<WorldTile>,
+    before: Option<&RiskInput>,
+    frame: WalkRecoveryFrame<'_>,
+) -> Option<WalkAttempt> {
+    fresh.filter(|_| moved(from, frame.here) || risk_changed_since(before, frame))
+}
+
+/// Whether both the recorded and the current risk facts exist and differ.
+fn risk_changed_since(before: Option<&RiskInput>, frame: WalkRecoveryFrame<'_>) -> bool {
+    match (before, frame.risk()) {
+        (Some(before), Some(after)) => risk_changed(before, &after),
+        _ => false,
+    }
+}
+
+fn assessment_reason(assessment: Arc<crate::combat::RouteAssessment>) -> Arc<str> {
+    Arc::clone(&assessment.reason)
+}
+
 fn risk_changed(before: &RiskInput, after: &RiskInput) -> bool {
     let before_live = &before.live[..usize::from(before.live_len)];
     let after_live = &after.live[..usize::from(after.live_len)];
     let same_live = before_live.len() == after_live.len()
-        && before_live.iter().all(|row| {
-            after_live
-                .iter()
-                .any(|other| row.actor == other.actor && row.ident == other.ident)
-        });
+        && before_live.iter().all(|row| live_row_present(row, after_live));
     !before.missing_facts()
         && !after.missing_facts()
         && !before.overflow()
@@ -392,6 +421,11 @@ fn risk_changed(before: &RiskInput, after: &RiskInput) -> bool {
             || before.food_counts != after.food_counts
             || before.poison != after.poison
             || !same_live)
+}
+
+fn live_row_present(row: &crate::combat::risk::LiveRow, live: &[crate::combat::risk::LiveRow]) -> bool {
+    live.iter()
+        .any(|other| row.actor == other.actor && row.ident == other.ident)
 }
 
 fn classify(
