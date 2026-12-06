@@ -9,7 +9,7 @@ use super::{
 use api::interact::server_ordered::{ServerOrderedDispatch, ServerOrderedRequest};
 use api::snapshot::{GameSnapshot, WorldTile};
 use script::native::HostAuthority;
-use script::surface::{ServerOrderedEnvelope, ServerOrderedPayload};
+use script::surface::ServerOrderedEnvelope;
 use std::sync::Arc;
 
 impl TickEngineTestHook {
@@ -59,7 +59,7 @@ impl TickEngineTestHook {
         });
     }
 
-    fn packet_committed(&self, opcode: u8, encoded_length: usize) {
+    pub(super) fn packet_committed(&self, opcode: u8, encoded_length: usize) {
         let (controller, packet, revoke) = {
             let mut state = self.state.lock().expect("tick-engine hook poisoned");
             let host_frame = state.next_host_frame;
@@ -97,7 +97,7 @@ impl TickEngineTestHook {
         }
     }
 
-    fn end_dispatch(&self, request_id: u64) {
+    pub(super) fn end_dispatch(&self, request_id: u64) {
         let (controller, ended, host_frame) = {
             let mut state = self.state.lock().expect("tick-engine hook poisoned");
             let host_frame = state.next_host_frame;
@@ -148,12 +148,12 @@ impl TickEngineTestHook {
         &self,
         envelope: &ServerOrderedEnvelope,
         transport: Option<TransportMutation>,
-        request_id: u32,
+        request_id: u64,
         authority: &HostAuthority,
         cancel_after: Option<usize>,
     ) -> (
         Option<Arc<dyn OrderedTransportController>>,
-        u32,
+        u64,
         Option<TransportMutation>,
     ) {
         let is_knife_arm = matches!(
