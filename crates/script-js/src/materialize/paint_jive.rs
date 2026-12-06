@@ -8,6 +8,7 @@ use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use super::js_values::{js_string, js_string_arg, js_string_array};
 
 const JIVE_ACCENT: &str = "#e05be0";
 const JIVE_BYLINE: &str = "Jive scripts";
@@ -764,16 +765,6 @@ fn paint_skill_short(skill: &str) -> &str {
     }
 }
 
-fn js_string_arg(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
-    if value.is_null_or_undefined() {
-        return String::new();
-    }
-    value
-        .to_string(scope)
-        .map(|s| s.to_rust_string_lossy(scope))
-        .unwrap_or_default()
-}
-
 fn js_opt_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>, default: i32) -> i32 {
     if value.is_null_or_undefined() {
         return default;
@@ -796,28 +787,6 @@ fn js_f64(scope: &mut v8::PinScope, value: v8::Local<v8::Value>, default: f64) -
         return f64::NAN;
     }
     value.number_value(scope).unwrap_or(default)
-}
-
-fn js_string_array(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<String>, String> {
-    if value.is_null_or_undefined() {
-        return Ok(Vec::new());
-    }
-    let arr = value
-        .to_object(scope)
-        .and_then(|o| v8::Local::<v8::Array>::try_from(o).ok())
-        .ok_or_else(|| "expected string array".to_string())?;
-    let len = arr.length();
-    let mut out = Vec::with_capacity(len as usize);
-    for i in 0..len {
-        let item = arr
-            .get_index(scope, i)
-            .ok_or_else(|| "array get failed".to_string())?;
-        out.push(js_string_arg(scope, item));
-    }
-    Ok(out)
 }
 
 fn js_i32_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Vec<i32>, String> {
@@ -911,15 +880,6 @@ fn js_obj_i32(
         return default;
     };
     js_opt_i32(scope, got, default)
-}
-
-fn js_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    s: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    v8::String::new(scope, s)
-        .map(|v| v.into())
-        .ok_or_else(|| "v8 string alloc failed".to_string())
 }
 
 fn js_string_array_value<'s, S: AsRef<str>>(
