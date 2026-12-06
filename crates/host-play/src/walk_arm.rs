@@ -5,20 +5,27 @@ use crate::SharedMutex as Mutex;
 
 use api::interact::Driver;
 use api::snapshot::{GameSnapshot, WorldTile};
-use nav_executor::{TravelOptions, TravelOutcome, Traveller};
+use nav_executor::Traveller;
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
-use crate::admission::Admission;
+use crate::admission::{Admission, RouteAdmission};
 use crate::script_runtime::{
     session_freezes_follow, step_bank_fetch_on_bot, NavBot, RoutePrereqContent,
 };
-use crate::walk_plan::{route_or_bank_fetch, PendingBankFetch, RouteOutcome};
+use crate::walk_plan::{
+    route_or_bank_fetch, PendingBankFetch, RouteLeg, RouteOutcome, RouteSearchResultKind,
+};
+use nav_planner::zones::ZoneKey;
 use script::combat::risk::RouteAssessment;
-use script::native::{HandoverEntry, OuterIdentity, OuterWalk, WalkHandover, WalkRefusal};
+use script::native::{OuterWalk, WalkRefusal};
+
+mod follow;
+
+pub use follow::step_walk_arm_follow;
 /// Per-username WalkTo arm: the whole-world [`Traveller`] plus the
 /// [`Route`] it is following. [`arm_walk_on`] stores the route (found
 /// over the shared [`NavWorld`]); the slot hook polls
@@ -112,12 +119,11 @@ impl WalkArm {
 
     /// Current assessment or retained refusal; cloning the Arc needs no new text.
     pub fn risk_reason(&self) -> Option<&Arc<str>> {
-        self.refusal_detail.as_ref().or_else(|| {
-            self.assessment
-                .as_ref()
-                .or(self.last_assessment.as_ref())
-                .map(|assessment| &assessment.reason)
-        })
+        if let Some(detail) = self.refusal_detail.as_ref() {
+            return Some(detail);
+        }
+        let assessment = self.assessment.as_ref().or(self.last_assessment.as_ref())?;
+        Some(&assessment.reason)
     }
 
     /// Whether a WalkArm / scenario follow may poll this frame. Guardian
@@ -214,200 +220,328 @@ pub(crate) fn arm_walk_on_with_prereq(
     route: ArmRoute<'_>,
     manual_prereq: impl FnOnce(&Route) -> Option<Box<ManualWalkPrereqContext>>,
 ) -> Result<WalkRoute, NoPath> {
-    let ArmRoute {
-        world,
-        from,
-        dest,
-        options,
-        state,
-        bank,
-        mut admission,
-        travellers,
-        focused,
-    } = route;
-    let from_w = WorldTile {
-        x: from.x,
-        z: from.z,
-        level: from.level,
-    };
-    let dest_w = WorldTile {
-        x: dest.x,
-        z: dest.z,
-        level: dest.level,
-    };
+    let AdmittedArm {
+        target,
+        admission,
+        outcome,
+        verdict,
+    } = admit_arm(route);
+    let generation = admission.generation;
+    match outcome {
+        outcome @ (RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. }) => {
+            Ok(latch_found_route(
+                &target,
+                outcome,
+                verdict.assessment,
+                admission,
+                manual_prereq,
+                generation,
+            ))
+        }
+        RouteOutcome::IncompleteSearch { .. } | RouteOutcome::NoPath => {
+            Err(latch_refused_route(&target, admission, verdict, generation))
+        }
+    }
+}
+
+/// A route search that has been admitted: the latch target, the admission it
+/// ran under, and the outcome and evidence the arm decides from.
+struct AdmittedArm<'a> {
+    target: ArmTarget<'a>,
+    admission: Admission,
+    outcome: RouteOutcome,
+    verdict: ArmVerdict,
+}
+
+/// Runs the admitted search for one arm request, with the focused slot's
+/// essence latch applied to the options.
+fn admit_arm(route: ArmRoute<'_>) -> AdmittedArm<'_> {
+    let mut admission = route.admission;
+    if admission.generation == 0 {
+        admission.generation = crate::walk_map::next_map_route_generation();
+    }
+    let from_w = world_tile(route.from);
+    let dest_w = world_tile(route.dest);
     // The focused slot's latched essence-mine session: a player standing
     // inside the mine can WalkTo out through the exit portal (the router
     // synthesizes the return hop from the latch). A slot with no latch
     // stays fail-closed — the mine is sealed, exactly like the packed
     // graph.
-    let mut options = options;
-    options.essence = focused.and_then(|name| {
-        travellers
-            .lock()
-            .expect("a panic while holding the walk-arm registry invalidates its route ownership")
-            .get(name)
-            .and_then(|arm| {
-                arm.lock()
-                    .expect("a panic while holding a walk arm invalidates its traveller state")
-                    .traveller
-                    .essence()
-            })
-    });
-    if admission.generation == 0 {
-        admission.generation = crate::walk_map::next_map_route_generation();
-    }
-    let generation = admission.generation;
+    let mut options = route.options;
+    options.essence = focused_essence(route.travellers, route.focused);
     let admitted = crate::admission::route(
-        world,
+        route.world,
         &admission,
         options,
-        |options| route_or_bank_fetch(world, from_w, dest_w, options, state, bank, &[]),
+        |options| {
+            route_or_bank_fetch(
+                route.world,
+                RouteLeg {
+                    from: from_w,
+                    to: dest_w,
+                    opts: options,
+                },
+                route.state,
+                route.bank,
+                &[],
+            )
+        },
         || {
             nav_planner::router::find_blocking_zones(
-                &world.collision,
-                &world.graph,
+                &route.world.collision,
+                &route.world.graph,
                 from_w,
                 dest_w,
                 options,
-                state,
+                route.state,
                 &[],
             )
         },
     );
-    let search_result = match &admitted.outcome {
-        RouteOutcome::IncompleteSearch { search_result } => Some(*search_result),
-        RouteOutcome::NoPath if !admitted.blocked.is_empty() => {
-            Some(crate::walk_plan::RouteSearchResultKind::Danger)
-        }
-        RouteOutcome::NoPath if admitted.refusal.is_some() => {
-            Some(crate::walk_plan::RouteSearchResultKind::Refusal)
-        }
-        RouteOutcome::NoPath => Some(crate::walk_plan::RouteSearchResultKind::NoPath),
-        RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. } => None,
-    };
+    let search_result = search_result_kind(&admitted);
     let incomplete_search = matches!(
         search_result,
-        Some(crate::walk_plan::RouteSearchResultKind::BudgetExhausted { .. })
+        Some(RouteSearchResultKind::BudgetExhausted { .. })
     );
-    let assessment = admitted.assessment;
-    let outcome = if admitted.refusal.is_some() || incomplete_search {
+    let RouteAdmission {
+        outcome,
+        assessment,
+        refusal,
+        blocked,
+    } = admitted;
+    let verdict = ArmVerdict {
+        assessment,
+        refusal,
+        blocked,
+        search_result,
+        incomplete_search,
+    };
+    let outcome = if verdict.refusal.is_some() || incomplete_search {
         RouteOutcome::NoPath
     } else {
-        admitted.outcome
+        outcome
     };
-    match outcome {
-        outcome @ (RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. }) => {
-            let assessment = assessment.expect("a found route is always assessed");
-            crate::admission::log(focused, &assessment, false);
-            let (route, bank_fetch) = match outcome {
-                RouteOutcome::Routed(route) => (Arc::new(route), None),
-                RouteOutcome::BankSession { pending, .. } => (
-                    Arc::clone(
-                        pending
-                            .final_route
-                            .legacy_route()
-                            .expect("panel route session retains its legacy route"),
-                    ),
-                    Some(pending),
-                ),
-                RouteOutcome::IncompleteSearch { .. } | RouteOutcome::NoPath => unreachable!(),
-            };
-            let manual_prereq = manual_prereq(&route);
-            replace_walk_arm(
-                travellers,
-                focused,
-                from_w,
-                ReplacementArm {
-                    route: Arc::clone(&route),
-                    bank_fetch,
-                    admission,
-                    assessment: Arc::clone(&assessment),
-                    quest_evidence: state.quest_evidence.as_ref(),
-                    manual_prereq,
-                },
-            );
-            Ok(WalkRoute {
-                route: route.as_ref().clone(),
-                assessment,
-                generation,
-            })
-        }
-        RouteOutcome::IncompleteSearch { .. } | RouteOutcome::NoPath => {
-            let refusal_detail = admitted.refusal.as_ref().map(|refusal| {
-                assessment
-                    .as_ref()
-                    .map(|assessment| Arc::clone(&assessment.reason))
-                    .unwrap_or_else(|| {
-                        let blocked = world
-                            .graph
-                            .zones
-                            .as_ref()
-                            .filter(|_| !admitted.blocked.is_empty());
-                        Arc::from(match blocked {
-                            Some(table) => format!(
-                                "{refusal:?}; {}",
-                                crate::blocked_zone_detail(table, &admitted.blocked)
-                            ),
-                            None => format!("{refusal:?}"),
-                        })
-                    })
-            });
-            let detail = match search_result {
-                Some(search_result) => {
-                    let search_detail = format!("search_result={search_result}");
-                    Some(Arc::from(match refusal_detail {
-                        Some(refusal_detail) => {
-                            format!("{search_detail}; {refusal_detail}")
-                        }
-                        None => search_detail,
-                    }))
-                }
-                None => refusal_detail,
-            };
-            // An incomplete search cannot decide whether the held walk is
-            // invalid. Keep the existing arm unchanged.
-            if !incomplete_search {
-                // A non-enforcing NoPath leaves the previous arm unchanged.
-                let retain = admission.decision.enforce;
-                if let Some(name) = focused
-                    .filter(|_| retain && (assessment.is_some() || admitted.refusal.is_some()))
-                {
-                    if let Some(assessment) = assessment.as_ref() {
-                        crate::admission::log(Some(name), assessment, false);
-                    }
-                    let arm = travellers
-                        .lock()
-                        .expect("a panic while holding the walk-arm registry invalidates its route ownership")
-                        .entry(name.to_string())
-                        .or_insert_with(|| Arc::new(Mutex::new(WalkArm::default())))
-                        .clone();
-                    let mut arm = arm
-                        .lock()
-                        .expect("a panic while holding a walk arm invalidates its admission state");
-                    if let Some(assessment) = assessment.as_ref() {
-                        arm.last_assessment = Some(Arc::clone(assessment));
-                    }
-                    arm.traveller.clear();
-                    arm.route = None;
-                    arm.bank_fetch = None;
-                    arm.assessment = None;
-                    arm.quest_evidence = None;
-                    arm.admission = Some(Box::new(admission));
-                    arm.route_generation = admission.generation;
-                    arm.admission_pending = false;
-                    arm.refusal.clone_from(&admitted.refusal);
-                    arm.refusal_detail.clone_from(&detail);
-                }
-            }
-            Err(NoPath {
-                assessment,
-                refusal: admitted.refusal,
-                detail,
-                incomplete_search,
-                generation,
-            })
-        }
+    AdmittedArm {
+        target: ArmTarget {
+            world: route.world,
+            travellers: route.travellers,
+            focused: route.focused,
+            from: from_w,
+            state: route.state,
+        },
+        admission,
+        outcome,
+        verdict,
     }
+}
+
+fn world_tile(tile: Tile) -> WorldTile {
+    WorldTile {
+        x: tile.x,
+        z: tile.z,
+        level: tile.level,
+    }
+}
+
+/// The focused slot's latched essence-mine session, or `None` for a slot with
+/// no latch (fail-closed: the mine stays sealed).
+fn focused_essence(
+    travellers: &WalkArms,
+    focused: Option<&str>,
+) -> Option<nav_planner::essence::EssenceSession> {
+    let name = focused?;
+    let registry = travellers
+        .lock()
+        .expect("a panic while holding the walk-arm registry invalidates its route ownership");
+    registry.get(name).and_then(|arm| {
+        arm.lock()
+            .expect("a panic while holding a walk arm invalidates its traveller state")
+            .traveller
+            .essence()
+    })
+}
+
+/// The arm-facing kind of a search that did not find a route, if it did not.
+fn search_result_kind(admitted: &RouteAdmission) -> Option<RouteSearchResultKind> {
+    match &admitted.outcome {
+        RouteOutcome::IncompleteSearch { search_result } => Some(*search_result),
+        RouteOutcome::NoPath if !admitted.blocked.is_empty() => Some(RouteSearchResultKind::Danger),
+        RouteOutcome::NoPath if admitted.refusal.is_some() => Some(RouteSearchResultKind::Refusal),
+        RouteOutcome::NoPath => Some(RouteSearchResultKind::NoPath),
+        RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. } => None,
+    }
+}
+
+/// The slot a route is latched on, and the world and facts it was routed over.
+struct ArmTarget<'a> {
+    world: &'a NavWorld,
+    travellers: &'a WalkArms,
+    focused: Option<&'a str>,
+    from: WorldTile,
+    state: &'a WorldState,
+}
+
+/// What the admitted search left for the arm: its assessment, refusal, blocked
+/// zones and search result.
+struct ArmVerdict {
+    assessment: Option<Arc<RouteAssessment>>,
+    refusal: Option<WalkRefusal>,
+    blocked: Box<[ZoneKey]>,
+    search_result: Option<RouteSearchResultKind>,
+    incomplete_search: bool,
+}
+
+/// Latches a found route (or a BankBudget session's post route) on the focused arm.
+fn latch_found_route(
+    target: &ArmTarget<'_>,
+    outcome: RouteOutcome,
+    assessment: Option<Arc<RouteAssessment>>,
+    admission: Admission,
+    manual_prereq: impl FnOnce(&Route) -> Option<Box<ManualWalkPrereqContext>>,
+    generation: u64,
+) -> WalkRoute {
+    let assessment = assessment.expect("a found route is always assessed");
+    crate::admission::log(target.focused, &assessment, false);
+    let (route, bank_fetch) = match outcome {
+        RouteOutcome::Routed(route) => (Arc::new(route), None),
+        RouteOutcome::BankSession { pending, .. } => (
+            Arc::clone(
+                pending
+                    .final_route
+                    .legacy_route()
+                    .expect("panel route session retains its legacy route"),
+            ),
+            Some(pending),
+        ),
+        RouteOutcome::IncompleteSearch { .. } | RouteOutcome::NoPath => unreachable!(),
+    };
+    let manual_prereq = manual_prereq(&route);
+    replace_walk_arm(
+        target.travellers,
+        target.focused,
+        target.from,
+        ReplacementArm {
+            route: Arc::clone(&route),
+            bank_fetch,
+            admission,
+            assessment: Arc::clone(&assessment),
+            quest_evidence: target.state.quest_evidence.as_ref(),
+            manual_prereq,
+        },
+    );
+    WalkRoute {
+        route: route.as_ref().clone(),
+        assessment,
+        generation,
+    }
+}
+
+/// Reports a refused or incomplete search and, when the focused arm keeps its
+/// prior walk, latches the refusal on it.
+fn latch_refused_route(
+    target: &ArmTarget<'_>,
+    admission: Admission,
+    verdict: ArmVerdict,
+    generation: u64,
+) -> NoPath {
+    let detail = arm_detail(
+        refusal_detail(target.world, &verdict),
+        verdict.search_result,
+    );
+    if !verdict.incomplete_search {
+        latch_refused_arm(target, admission, &verdict, &detail);
+    }
+    NoPath {
+        assessment: verdict.assessment,
+        refusal: verdict.refusal,
+        detail,
+        incomplete_search: verdict.incomplete_search,
+        generation,
+    }
+}
+
+/// The assessment's reason, or else the refusal text naming any blocked zones.
+fn refusal_detail(world: &NavWorld, verdict: &ArmVerdict) -> Option<Arc<str>> {
+    let refusal = verdict.refusal.as_ref()?;
+    Some(match verdict.assessment.as_ref() {
+        Some(assessment) => Arc::clone(&assessment.reason),
+        None => refusal_text(world, verdict, refusal),
+    })
+}
+
+fn refusal_text(world: &NavWorld, verdict: &ArmVerdict, refusal: &WalkRefusal) -> Arc<str> {
+    let blocked = world
+        .graph
+        .zones
+        .as_ref()
+        .filter(|_| !verdict.blocked.is_empty());
+    Arc::from(match blocked {
+        Some(table) => format!(
+            "{refusal:?}; {}",
+            crate::blocked_zone_detail(table, &verdict.blocked)
+        ),
+        None => format!("{refusal:?}"),
+    })
+}
+
+/// The refusal detail, prefixed with the search result when there is one.
+fn arm_detail(
+    refusal_detail: Option<Arc<str>>,
+    search_result: Option<RouteSearchResultKind>,
+) -> Option<Arc<str>> {
+    match search_result {
+        Some(search_result) => {
+            let search_detail = format!("search_result={search_result}");
+            Some(Arc::from(match refusal_detail {
+                Some(refusal_detail) => format!("{search_detail}; {refusal_detail}"),
+                None => search_detail,
+            }))
+        }
+        None => refusal_detail,
+    }
+}
+
+/// Latches a refusal on the focused arm when its enforcing policy keeps the
+/// prior walk; a non-enforcing NoPath leaves the previous arm unchanged.
+fn latch_refused_arm(
+    target: &ArmTarget<'_>,
+    admission: Admission,
+    verdict: &ArmVerdict,
+    detail: &Option<Arc<str>>,
+) {
+    let retain = admission.decision.enforce;
+    let Some(name) = target
+        .focused
+        .filter(|_| retain && (verdict.assessment.is_some() || verdict.refusal.is_some()))
+    else {
+        return;
+    };
+    if let Some(assessment) = verdict.assessment.as_ref() {
+        crate::admission::log(Some(name), assessment, false);
+    }
+    let arm = target
+        .travellers
+        .lock()
+        .expect("a panic while holding the walk-arm registry invalidates its route ownership")
+        .entry(name.to_string())
+        .or_insert_with(|| Arc::new(Mutex::new(WalkArm::default())))
+        .clone();
+    let mut arm = arm
+        .lock()
+        .expect("a panic while holding a walk arm invalidates its admission state");
+    if let Some(assessment) = verdict.assessment.as_ref() {
+        arm.last_assessment = Some(Arc::clone(assessment));
+    }
+    arm.traveller.clear();
+    arm.route = None;
+    arm.bank_fetch = None;
+    arm.assessment = None;
+    arm.quest_evidence = None;
+    arm.admission = Some(Box::new(admission));
+    arm.route_generation = admission.generation;
+    arm.admission_pending = false;
+    arm.refusal.clone_from(&verdict.refusal);
+    arm.refusal_detail.clone_from(detail);
 }
 
 // Adapt route state only. WalkGuard and prayer debt live on the slot NavBot
@@ -472,10 +606,10 @@ pub fn walk_arm_bank_fetch_freezes_follow(arm: &WalkArm) -> bool {
 }
 
 fn walk_destination(arm: &WalkArm) -> Option<WorldTile> {
-    arm.bank_fetch
-        .as_ref()
-        .map(|pending| pending.dest)
-        .or_else(|| arm.route.as_ref().map(|route| route.dest))
+    match arm.bank_fetch.as_ref() {
+        Some(pending) => Some(pending.dest),
+        None => arm.route.as_ref().map(|route| route.dest),
+    }
 }
 
 fn bank_stand_route_active(arm: &WalkArm) -> bool {
@@ -611,200 +745,6 @@ pub(crate) fn crossing_dialogues(
     api::game_data::for_revision(revision)
         .ok()?
         .crossing_dialogues()
-}
-
-/// Panel/TUI WalkTo pump: advance BankBudget work first, then the manual
-/// route. The exact traveller outcome is logged before the route is cleared.
-/// A successful bank-stand sub-route is internal and therefore never emits a
-/// terminal WalkTo receipt; its final route remains the operator's request.
-pub fn step_walk_arm_follow<D: Driver>(
-    driver: &mut D,
-    snapshot: &GameSnapshot,
-    arm: &mut WalkArm,
-    world: Option<&NavWorld>,
-    here: (i32, i32, i32),
-    map_members: bool,
-    slot: Option<&str>,
-) -> bool {
-    if world
-        .is_some_and(|world| observe_walk_arm_admission(snapshot, arm, world, map_members, slot))
-    {
-        return true;
-    }
-
-    if arm.bank_fetch.is_some() {
-        let walking_stand_before = bank_stand_route_active(arm);
-        let bank_destination = walk_destination(arm);
-        step_walk_arm_bank_fetch(driver, snapshot, arm, world, Some(here), map_members);
-        if walking_stand_before && !bank_stand_route_active(arm) {
-            // BankBudget completed its private stand route before the
-            // traveller polled that arrival. Discard that private follow
-            // state before the operator's final route is resumed.
-            arm.traveller.clear();
-        }
-        if finish_walk_arm_refusal(
-            bank_destination,
-            snapshot,
-            arm,
-            slot,
-            world.is_none_or(|world| world.graph.zones.is_none()),
-        ) {
-            return true;
-        }
-        if arm.bank_fetch.is_none() && arm.route.is_none() {
-            arm.traveller.clear();
-            if let Some(destination) = bank_destination {
-                crate::walk_map::emit_walk_aborted(
-                    slot,
-                    destination,
-                    Some(WorldTile {
-                        x: here.0,
-                        z: here.1,
-                        level: here.2,
-                    }),
-                    arm.refusal
-                        .as_ref()
-                        .and(arm.last_assessment.as_ref())
-                        .map_or("BankFetch", |assessment| assessment.reason.as_ref()),
-                    world.is_some_and(|world| world.graph.zones.is_none()),
-                );
-            }
-            clear_admission(arm);
-            return true;
-        }
-        if walk_arm_bank_fetch_freezes_follow(arm) {
-            return false;
-        }
-    }
-    let Some(route) = arm.route.as_ref() else {
-        return false;
-    };
-    let destination = walk_destination(arm).unwrap_or(route.dest);
-    let walking_stand = bank_stand_route_active(arm);
-    // The selected revision's staff table, so a spell teleport hop's rune check
-    // counts a wielded staff as the content does.
-    let spell_data = api::game_data::for_revision(driver.revision()).ok();
-    let mut options = TravelOptions {
-        staves: spell_data
-            .as_deref()
-            .map(|data| data as &dyn api::spell_requirements::StaffSupply),
-        close_enough: 0,
-        teleports: world.map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
-        edges: world.map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
-        quest_evidence: arm.quest_evidence.as_ref(),
-        crossing_dialogues: crossing_dialogues(driver.revision()),
-        ..TravelOptions::default()
-    };
-    if let Some(context) = arm.manual_prereq.as_deref() {
-        options.refusal_texts = Arc::clone(&context.content.refusal_texts);
-        options.crossing_passes = Arc::clone(&context.content.crossing_passes);
-    }
-    let outcome = arm
-        .traveller
-        .follow_shared(driver, snapshot, Arc::clone(route), &mut options);
-    // Release the borrowed route evidence before clearing the arm.
-    drop(options);
-    if walking_stand && matches!(&outcome, Some(TravelOutcome::Arrived { .. })) {
-        arm.route = None;
-        return false;
-    }
-    let Some(outcome) = outcome else {
-        return false;
-    };
-    let leg = if walking_stand || matches!(&outcome, TravelOutcome::Arrived { .. }) {
-        None
-    } else {
-        arm.traveller.terminal_leg_index()
-    };
-    let handed_over = matches!(&outcome, TravelOutcome::GateRefused { .. })
-        && handover_manual_refusal(&mut arm.manual_prereq, &outcome);
-    if !handed_over {
-        crate::walk_map::emit_walk_terminal(
-            slot,
-            destination,
-            &outcome,
-            leg,
-            route,
-            world.is_some_and(|world| world.graph.zones.is_none()),
-        );
-    }
-    if walking_stand {
-        arm.bank_fetch = None;
-    }
-    arm.route = None;
-    clear_admission(arm);
-    true
-}
-
-fn handover_manual_refusal(
-    pending: &mut Option<Box<ManualWalkPrereqContext>>,
-    outcome: &TravelOutcome,
-) -> bool {
-    let Some(context) = pending.take().map(|context| *context) else {
-        return false;
-    };
-    let TravelOutcome::GateRefused {
-        at,
-        leg,
-        crossing,
-        gates,
-        matched,
-        ..
-    } = outcome
-    else {
-        return false;
-    };
-    let Some(observation) = context
-        .content
-        .refusal_observation(*leg, *crossing, gates, *matched)
-    else {
-        return false;
-    };
-    if !context
-        .start
-        .record_gate_refusal(context.slot.as_ref(), context.route_run, &observation)
-    {
-        return false;
-    }
-    api::host_log!(
-        api::hostlog::Category::NavEvent,
-        api::hostlog::Level::Info,
-        slot = context.slot.as_ref(),
-        "prereq refusal-record owner=manual run={:?} leg={} crossing={:?} tick={} sequence={}",
-        context.route_run,
-        observation.leg,
-        observation.crossing,
-        observation.fact.observed.tick,
-        observation.fact.observed.sequence,
-    );
-    if !context.handover_enabled
-        || (!context.outer.prereq_allow.dialogue && !context.outer.prereq_allow.quest_start)
-    {
-        return false;
-    }
-    let intent_seq = match context.outer.identity {
-        OuterIdentity::Manual { intent_seq } => intent_seq,
-        OuterIdentity::Compat { .. } => return false,
-    };
-    api::host_log!(
-        api::hostlog::Category::NavEvent,
-        api::hostlog::Level::Info,
-        slot = context.slot.as_ref(),
-        "prereq handover owner=manual entry=GateRefused run={:?} intent_seq={} leg={} crossing={:?}",
-        context.route_run,
-        intent_seq,
-        leg,
-        crossing,
-    );
-    let handover = WalkHandover {
-        outer: context.outer,
-        entry: HandoverEntry::GateRefused(observation),
-        here: *at,
-    };
-    context
-        .start
-        .start_manual_walk_to(context.slot.as_ref(), handover, context.route_run)
-        .is_ok()
 }
 
 fn clear_admission(arm: &mut WalkArm) {

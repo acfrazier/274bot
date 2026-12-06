@@ -51,7 +51,7 @@ pub fn observed_services(
         let definition = Definition {
             entity: EntityKind::Npc,
             name: npc.name.as_deref().unwrap_or("Unnamed NPC"),
-            operations: std::array::from_fn(|i| npc.actions.get(i).and_then(|op| op.as_deref())),
+            operations: std::array::from_fn(|i| npc.actions.get(i).and_then(Option::as_deref)),
             active: true,
             mapfunction: None,
         };

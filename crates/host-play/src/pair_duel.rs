@@ -78,6 +78,12 @@ pub fn duel_prepared_current(
     expected_player: &str,
     observation: &DuelObservation,
 ) -> Result<(), String> {
+    duel_scene_ready(observation)?;
+    duel_actor_ready(expected_player, observation)
+}
+
+/// The baseline is attached to scene 2 and its inventory tab is bound.
+fn duel_scene_ready(observation: &DuelObservation) -> Result<(), String> {
     if !observation.ingame || observation.scene_state != 2 {
         return Err(format!(
             "Start baseline is not attached ingame scene2: {observation:?}"
@@ -86,6 +92,12 @@ pub fn duel_prepared_current(
     if !observation.inventory_tab_available {
         return Err("Start baseline inventory tab is not bound after relog".into());
     }
+    Ok(())
+}
+
+/// The baseline's player is the fresh account, in the challenge area, outside
+/// a duel, and armed with a melee weapon.
+fn duel_actor_ready(expected_player: &str, observation: &DuelObservation) -> Result<(), String> {
     let player = observation
         .player
         .as_deref()
@@ -139,14 +151,50 @@ pub fn fight_pen(tile: Option<(i32, i32, i32)>) -> Option<(i32, i32, i32, i32)> 
 }
 
 fn widget_text(widgets: &[WidgetView], component_id: i32) -> Option<String> {
-    widgets.iter().find_map(|widget| {
-        (widget.component_id == component_id)
-            .then(|| widget.text.clone())
-            .flatten()
-            .filter(|text| !text.is_empty())
-    })
+    widgets
+        .iter()
+        .filter(|widget| widget.component_id == component_id)
+        .filter_map(|widget| widget.text.as_deref())
+        .find(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
+/// The status line of the duel modal that `main` names, if it is open.
+fn duel_status_text(snapshot: &GameSnapshot, main: i32) -> Option<String> {
+    if main == DUEL_SELECT_MODAL {
+        widget_text(snapshot.widgets(), DUEL_SELECT_STATUS)
+    } else if main == DUEL_CONFIRM_MODAL {
+        widget_text(snapshot.widgets(), DUEL_CONFIRM_STATUS)
+    } else {
+        None
+    }
+}
+
+fn stat_xp(snapshot: &GameSnapshot, name: &str) -> i32 {
+    stat(snapshot, name).map(|row| row.xp).unwrap_or(0)
+}
+
+/// Whether a visible player is the peer account.
+fn peer_in_players(snapshot: &GameSnapshot, peer: &str) -> bool {
+    snapshot
+        .players()
+        .iter()
+        .filter_map(|player| player.actor.name.as_deref())
+        .any(|name| account_identity_eq(name, peer))
+}
+
+/// Whether the inventory side tab is bound and available.
+fn inventory_tab_bound(snapshot: &GameSnapshot) -> bool {
+    snapshot
+        .side_tabs()
+        .iter()
+        .any(|tab| tab.index == 3 && tab.available)
+}
+
+/// Whether the account is in game and its client session is attached.
+fn attached_in_game(snapshot: &GameSnapshot) -> bool {
+    snapshot.ingame() && snapshot.attached()
+}
 fn parse_duel_partner_header(header: Option<&str>) -> Option<String> {
     let header = header?.trim();
     let stripped = header
@@ -194,44 +242,26 @@ impl DuelObservation {
         let partner = parse_duel_partner_header(
             widget_text(snapshot.widgets(), DUEL_SELECT_PARTNER).as_deref(),
         );
-        let status = if main == DUEL_SELECT_MODAL {
-            widget_text(snapshot.widgets(), DUEL_SELECT_STATUS)
-        } else if main == DUEL_CONFIRM_MODAL {
-            widget_text(snapshot.widgets(), DUEL_CONFIRM_STATUS)
-        } else {
-            None
-        };
-        let waiting = status.as_deref().is_some_and(|text| {
-            text.trim()
-                .to_ascii_lowercase()
-                .starts_with("waiting for other")
-        });
-        let peer_visible = snapshot.players().iter().any(|player| {
-            player
-                .actor
-                .name
-                .as_deref()
-                .is_some_and(|name| account_identity_eq(name, peer))
-        });
+        let waiting = duel_status_text(snapshot, main)
+            .as_deref()
+            .is_some_and(|text| {
+                text.trim()
+                    .to_ascii_lowercase()
+                    .starts_with("waiting for other")
+            });
+        let local = snapshot.local_player();
         Self {
-            ingame: snapshot.ingame() && snapshot.attached(),
+            ingame: attached_in_game(snapshot),
             scene_state: snapshot.scene_state(),
-            inventory_tab_available: snapshot
-                .side_tabs()
-                .iter()
-                .any(|tab| tab.index == 3 && tab.available),
-            player: snapshot
-                .local_player()
-                .and_then(|local| local.player.actor.name.clone()),
+            inventory_tab_available: inventory_tab_bound(snapshot),
+            player: local.and_then(|local| local.player.actor.name.clone()),
             tile,
             tick: snapshot.tick(),
-            attack_xp: stat(snapshot, "attack").map(|row| row.xp).unwrap_or(0),
-            strength_xp: stat(snapshot, "strength").map(|row| row.xp).unwrap_or(0),
-            defence_xp: stat(snapshot, "defence").map(|row| row.xp).unwrap_or(0),
-            hitpoints_xp: stat(snapshot, "hitpoints").map(|row| row.xp).unwrap_or(0),
-            in_combat: snapshot
-                .local_player()
-                .is_some_and(|local| local.player.actor.in_combat),
+            attack_xp: stat_xp(snapshot, "attack"),
+            strength_xp: stat_xp(snapshot, "strength"),
+            defence_xp: stat_xp(snapshot, "defence"),
+            hitpoints_xp: stat_xp(snapshot, "hitpoints"),
+            in_combat: local.is_some_and(|local| local.player.actor.in_combat),
             in_challenge_area: in_duel_challenge_area(tile),
             in_fight_pen: fight_pen(tile).is_some(),
             main_modal: main,
@@ -241,7 +271,7 @@ impl DuelObservation {
             duel_partner: partner,
             waiting_for_other: waiting,
             weapon_equipped: weapon_id > 0 && count_id(snapshot.equipment(), weapon_id) > 0,
-            peer_visible,
+            peer_visible: peer_in_players(snapshot, peer),
         }
     }
 
@@ -355,6 +385,14 @@ pub struct DuelPairWitness {
 impl DuelPairWitness {
     pub fn qualify_supported(&self) -> Result<DuelClaim, String> {
         self.qualify_common()?;
+        self.qualify_modals()?;
+        self.qualify_combat()?;
+        Ok(DuelClaim::FirstCombat)
+    }
+
+    /// Both scripts saw the duel offer and confirm modals, and neither started
+    /// with a duel interface already open.
+    fn qualify_modals(&self) -> Result<(), String> {
         if self.a.baseline.duel_active() || self.b.baseline.duel_active() {
             return Err("seeded modal is not a duel: baseline already had a duel interface".into());
         }
@@ -369,6 +407,11 @@ impl DuelPairWitness {
                 "one-sided confirmation: both scripts never observed the confirm duel modal".into(),
             );
         }
+        Ok(())
+    }
+
+    /// Real combat happened inside a fight pen and caused melee XP.
+    fn qualify_combat(&self) -> Result<(), String> {
         if !self.a.saw_pen || !self.b.saw_pen {
             return Err("no real duel combat: neither actor entered a fight pen".into());
         }
@@ -380,7 +423,7 @@ impl DuelPairWitness {
                 "seed-only inventory/XP: no Attack/Strength/Defence XP caused by hits".into(),
             );
         }
-        Ok(DuelClaim::FirstCombat)
+        Ok(())
     }
 
     pub fn qualify_full_cycle(&self) -> Result<DuelClaim, String> {
