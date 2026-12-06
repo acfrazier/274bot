@@ -389,6 +389,15 @@ fn append_arc_cubic(
     a1: f32,
     max_len: usize,
 ) -> bool {
+    if path.len() >= max_len {
+        return false;
+    }
+    path.push(arc_cubic_segment(circle, a0, a1));
+    true
+}
+
+/// The cubic Bezier segment that approximates the arc from `a0` to `a1`.
+fn arc_cubic_segment(circle: ArcCircle, a0: f32, a1: f32) -> PathSeg {
     let ArcCircle { cx, cy, r } = circle;
     let da = a1 - a0;
     // 4/3 * tan(da/4)
@@ -399,24 +408,14 @@ fn append_arc_cubic(
     let y0 = cy + r * s0;
     let x1 = cx + r * c1;
     let y1 = cy + r * s1;
-    let c1x = x0 - k * r * s0;
-    let c1y = y0 + k * r * c0;
-    let c2x = x1 + k * r * s1;
-    let c2y = y1 - k * r * c1;
-    let _ = x0;
-    let _ = y0;
-    if path.len() >= max_len {
-        return false;
-    }
-    path.push(PathSeg::CubicTo {
-        c1x,
-        c1y,
-        c2x,
-        c2y,
+    PathSeg::CubicTo {
+        c1x: x0 - k * r * s0,
+        c1y: y0 + k * r * c0,
+        c2x: x1 + k * r * s1,
+        c2y: y1 - k * r * c1,
         x: x1,
         y: y1,
-    });
-    true
+    }
 }
 
 #[cfg(feature = "canvas-raster")]
@@ -438,6 +437,27 @@ pub struct RadialCircles {
 /// Circle(t) has centre `C0 + t (C1-C0)` and radius `r0 + t (r1-r0)`.
 /// tiny-skia's `RadialGradient` drops the start radius; this keeps it.
 pub fn conical_t(px: f32, py: f32, circles: RadialCircles) -> f32 {
+    let (a, b, c) = conical_quadratic(px, py, circles);
+    const EPS: f32 = 1e-6;
+    if a.abs() < EPS {
+        if b.abs() < EPS {
+            return 0.0;
+        }
+        return -c / b;
+    }
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 {
+        return 0.0;
+    }
+    let s = disc.sqrt();
+    let t0 = (-b - s) / (2.0 * a);
+    let t1 = (-b + s) / (2.0 * a);
+    pick_conical_root(circles.r0, circles.r1 - circles.r0, t0, t1)
+}
+
+/// The `(a, b, c)` coefficients of the quadratic in the conical parameter `t`.
+#[cfg(feature = "canvas-raster")]
+fn conical_quadratic(px: f32, py: f32, circles: RadialCircles) -> (f32, f32, f32) {
     let RadialCircles {
         x0,
         y0,
@@ -454,21 +474,7 @@ pub fn conical_t(px: f32, py: f32, circles: RadialCircles) -> f32 {
     let a = dx * dx + dy * dy - dr * dr;
     let b = -2.0 * (fx * dx + fy * dy + r0 * dr);
     let c = fx * fx + fy * fy - r0 * r0;
-    const EPS: f32 = 1e-6;
-    if a.abs() < EPS {
-        if b.abs() < EPS {
-            return 0.0;
-        }
-        return -c / b;
-    }
-    let disc = b * b - 4.0 * a * c;
-    if disc < 0.0 {
-        return 0.0;
-    }
-    let s = disc.sqrt();
-    let t0 = (-b - s) / (2.0 * a);
-    let t1 = (-b + s) / (2.0 * a);
-    pick_conical_root(r0, dr, t0, t1)
+    (a, b, c)
 }
 
 /// The admitted root of the two conical candidates `t0` and `t1`: the one with

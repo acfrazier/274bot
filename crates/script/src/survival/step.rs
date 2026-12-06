@@ -230,8 +230,9 @@ impl SurvivalStep {
         facts: &FrameFacts<'_, '_>,
         schedule: &Schedule,
     ) -> Assessed {
-        let (frame, tables, tick) = (facts.frame, facts.tables, facts.tick);
-        let base = self.threats.danger(frame, tables, tick, false, false);
+        let base = self
+            .threats
+            .danger(facts.frame, facts.tables, facts.tick, false, false);
         let hazard = upkeep
             .hazard
             .zip(facts.hp)
@@ -239,13 +240,14 @@ impl SurvivalStep {
         let danger = base.map(|danger| danger.saturating_add(hazard.unwrap_or(0)));
         let burst = self
             .threats
-            .burst(frame, tables, tick, false, false)
+            .burst(facts.frame, facts.tables, facts.tick, false, false)
             .map(|burst| burst.saturating_add(hazard.unwrap_or(0)));
-        let exposure = math::exposure(&self.threats, tables, tick);
+        let exposure = math::exposure(&self.threats, facts.tables, facts.tick);
         let condition = cx.condition();
         let q_unknown = cx.poison_unknown_pulse();
-        let outlook = condition
-            .map(|condition| poison_math::remaining(condition.poison, exposure, tick, q_unknown));
+        let outlook = condition.map(|condition| {
+            poison_math::remaining(condition.poison, exposure, facts.tick, q_unknown)
+        });
         let poison_fire = outlook.map_or(0, |outlook| i32::from(outlook.per_fire_now));
         let hazard_floor = hazard.map_or(0, |damage| {
             select::lines(Some(damage), facts.hp_max)
@@ -253,23 +255,7 @@ impl SurvivalStep {
                 .eat
         });
         let eat_floor = upkeep.eat_floor.max(hazard_floor);
-        let cure = cure_choice(
-            &CureInputs {
-                cond: condition,
-                danger,
-                exposure,
-                policy: cx.cure_poison(),
-                route_refused_for_poison: false,
-                inventory: frame.inventory,
-                tables,
-                schedule,
-                clue_reserve: false,
-                tick,
-                q_unknown,
-                eat_floor,
-            },
-            cx.protected_items(),
-        );
+        let (cure, why) = Self::cure_for(cx, facts, schedule, danger, exposure, eat_floor);
         let eat_line = select::lines(danger, facts.hp_max)
             .with_poison(poison_fire)
             .eat
@@ -279,18 +265,12 @@ impl SurvivalStep {
             danger,
             PoisonView {
                 exposure,
-                tick,
+                tick: facts.tick,
                 q_unknown,
             },
             None,
             eat_line,
         );
-        let why = match cure {
-            CureDecision::Drink { why, .. }
-            | CureDecision::EatFruit { why, .. }
-            | CureDecision::Needed { why, .. } => Some(why),
-            CureDecision::None => None,
-        };
         Assessed {
             danger,
             burst,
@@ -302,6 +282,42 @@ impl SurvivalStep {
             need,
             why,
         }
+    }
+
+    /// The cure choice for this frame and the reason it reports, from the
+    /// frame's danger, exposure and eating floor.
+    fn cure_for(
+        cx: &ActionContext<'_>,
+        facts: &FrameFacts<'_, '_>,
+        schedule: &Schedule,
+        danger: Option<i32>,
+        exposure: Exposure,
+        eat_floor: i32,
+    ) -> (CureDecision, Option<CureWhy>) {
+        let cure = cure_choice(
+            &CureInputs {
+                cond: cx.condition(),
+                danger,
+                exposure,
+                policy: cx.cure_poison(),
+                route_refused_for_poison: false,
+                inventory: facts.frame.inventory,
+                tables: facts.tables,
+                schedule,
+                clue_reserve: false,
+                tick: facts.tick,
+                q_unknown: cx.poison_unknown_pulse(),
+                eat_floor,
+            },
+            cx.protected_items(),
+        );
+        let why = match cure {
+            CureDecision::Drink { why, .. }
+            | CureDecision::EatFruit { why, .. }
+            | CureDecision::Needed { why, .. } => Some(why),
+            CureDecision::None => None,
+        };
+        (cure, why)
     }
 
     /// The bite choice for this frame, or `None` when no bite applies and the

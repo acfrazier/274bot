@@ -1,6 +1,7 @@
 //! Snapshot posting, interaction waits and manual walk takeover.
 
 use super::*;
+use crate::surface::{InputDelivery, LentOutcome, PostedSnapshotFacts, SurfaceWake};
 
 impl SlotScript {
     /// The host uses the same surface selector at every dispatch site.
@@ -28,11 +29,7 @@ impl SlotScript {
         // Reborrow the copied facts at this call's scope, which also owns
         // the seat detail and result arrays appended below.
         let mut native = crate::native::snapshot_source::NativeFactsInput { ..*native };
-        native.api_gather = api.and_then(|seat| seat.page.as_deref());
-        native.api_gather_outcome = api.and_then(|seat| seat.terminal.as_ref());
-        native.api_combat = api.and_then(|seat| seat.combat_page.as_deref());
-        native.api_combat_outcome = api.and_then(|seat| seat.combat_terminal.as_ref());
-        native.api_progress = api.and_then(|seat| seat.progress_page.as_ref());
+        Self::lend_api_pages(&mut native, api);
         let details = seat.map(|seat| seat_live_details(seat, api, compiled, seat_compiled_owner));
         let mut result_values = [crate::native::seat_rows::SeatResultValue {
             id: RequestId::isolate(1).expect("isolate namespace"),
@@ -61,6 +58,18 @@ impl SlotScript {
             );
         }
         deliver(native)
+    }
+
+    /// Lend the API seat's live pages to the native facts of one delivery.
+    fn lend_api_pages<'a>(
+        native: &mut crate::native::snapshot_source::NativeFactsInput<'a>,
+        api: Option<&'a api_seat::ApiSeat>,
+    ) {
+        native.api_gather = api.and_then(|seat| seat.page.as_deref());
+        native.api_gather_outcome = api.and_then(|seat| seat.terminal.as_ref());
+        native.api_combat = api.and_then(|seat| seat.combat_page.as_deref());
+        native.api_combat_outcome = api.and_then(|seat| seat.combat_terminal.as_ref());
+        native.api_progress = api.and_then(|seat| seat.progress_page.as_ref());
     }
 
     /// Execute a borrowed wake with the prepared slot pages. The caller owns
@@ -240,8 +249,8 @@ impl SlotScript {
 
     /// Live walk ownership, not a retained destination or reconnect carry.
     pub fn live_walking_operation(&self) -> bool {
-        if self.native_runtime.ledger.as_ref().is_some_and(|ledger| {
-            ledger
+        if let Some(ledger) = self.native_runtime.ledger.as_ref() {
+            if ledger
                 .owner
                 .as_ref()
                 .is_some_and(|owner| owner.active_walk().is_some())
@@ -249,8 +258,9 @@ impl SlotScript {
                     .walk
                     .as_ref()
                     .is_some_and(|receipt| receipt.end == crate::native::WalkEnd::UserInput)
-        }) {
-            return true;
+            {
+                return true;
+            }
         }
 
         if let Some(isolate) = &self.surface {
@@ -263,7 +273,8 @@ impl SlotScript {
         self.native_runtime
             .ledger
             .as_ref()
-            .is_some_and(|ledger| ledger.owner.as_ref().is_some_and(|owner| owner.live()))
+            .and_then(|ledger| ledger.owner.as_ref())
+            .is_some_and(|owner| owner.live())
     }
 
     /// Live work a manual movement takes over: a walking operation, a live

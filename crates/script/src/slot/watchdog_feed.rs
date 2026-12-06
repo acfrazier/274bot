@@ -126,6 +126,12 @@ impl SlotScript {
                 return action;
             }
         }
+        self.log_watchdog_warning(action);
+        action
+    }
+
+    /// Queue the log line that a warning decision carries, if it has one.
+    fn log_watchdog_warning(&mut self, action: WatchdogAction) {
         match action {
             WatchdogAction::WarnHungLoop => self
                 .pending_logs
@@ -135,7 +141,6 @@ impl SlotScript {
                 .push("watchdog: no game packets for 10 s".into()),
             _ => {}
         }
-        action
     }
 
     /// Whether the compiled run has reported a blocked status with a failure.

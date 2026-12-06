@@ -1,6 +1,7 @@
 //! Snapshot-change and game-tick entry points, compiled frame polling and seat answers.
 
 use super::*;
+use crate::surface::{InputDelivery, LentOutcome, SurfaceWake};
 
 impl SlotScript {
     /// Poll evidence-ready machines at the latest observed tick. This does
@@ -273,10 +274,10 @@ impl SlotScript {
     fn poll_compiled_frame(&mut self, ctx: &mut ScriptCtx<'_>) {
         self.evidence_wait_run = None;
         let dispatch_open = self.dispatch_open();
-        let Some(run) = self.compiled.as_mut() else {
+        if self.compiled.is_none() {
             self.native_runtime.clear_note_progress();
             return;
-        };
+        }
         if !dispatch_open
             || self.watchdog.frozen()
             || ctx.compiled.hold
@@ -293,9 +294,32 @@ impl SlotScript {
         {
             ctx.compiled.interacts = Some(std::mem::take(&mut self.compiled_interacts));
         }
-        let result = match trapped_failure(ctx) {
+        let result = self.run_compiled_tick(ctx);
+        self.update_manual_route_run_from_fact_writer();
+        if result.is_ok() {
+            self.watchdog.stamp_scheduler(Instant::now());
+        }
+        self.settle_compiled_interacts(ctx);
+        self.capture_native_seat_rows();
+
+        self.capture_compiled_seat_interacts();
+        let ready = Self::ready_observation(ctx);
+        if !ready {
+            self.native_runtime.clear_note_progress();
+        }
+        if self.compiled_wait_is_safe(ctx, &result, ready) && !self.arm_evidence_wait() {
+            return;
+        }
+        self.apply_compiled_flow(ctx, result);
+    }
+
+    /// One tick of the compiled card, or the trapped-square failure that
+    /// replaces it. The card's interact queue is parked in the ctx first.
+    fn run_compiled_tick(&mut self, ctx: &mut ScriptCtx<'_>) -> Result<ScriptFlow, ScriptFailure> {
+        match trapped_failure(ctx) {
             Some(failure) => Ok(ScriptFlow::Blocked(failure)),
             None => {
+                let run = self.compiled.as_mut().expect("compiled run retained");
                 let mut retained = self
                     .retained
                     .as_ref()
@@ -307,11 +331,12 @@ impl SlotScript {
                     tick: ctx.tick,
                     sequence: ctx.tick,
                 });
-                let service_authority = ctx.compiled.service_gate.and_then(|gate| {
-                    self.seat_fence.current().map(|execution| {
+                let service_authority = match ctx.compiled.service_gate {
+                    Some(gate) => self.seat_fence.current().map(|execution| {
                         crate::native::ServiceAuthority::new(execution, &self.seat_fence, gate)
-                    })
-                });
+                    }),
+                    None => None,
+                };
                 let (result, interacts) = run.tick(
                     ctx,
                     &mut retained,
@@ -333,27 +358,28 @@ impl SlotScript {
                 run.finish_tick();
                 result
             }
-        };
-        self.update_manual_route_run_from_fact_writer();
-        if result.is_ok() {
-            self.watchdog.stamp_scheduler(Instant::now());
         }
+    }
 
-        {
-            self.compiled_interacts = ctx.compiled.interacts.take().unwrap_or_default();
-            self.compiled_interact_outcome_seqs.resize(
-                self.compiled_interacts.len(),
-                self.native_runtime.observed_walk_outcome.seq(),
-            );
-        }
-        self.capture_native_seat_rows();
+    /// Hand the card's interact queue back to the slot and resize its outcome
+    /// sequences to match.
+    fn settle_compiled_interacts(&mut self, ctx: &mut ScriptCtx<'_>) {
+        self.compiled_interacts = ctx.compiled.interacts.take().unwrap_or_default();
+        self.compiled_interact_outcome_seqs.resize(
+            self.compiled_interacts.len(),
+            self.native_runtime.observed_walk_outcome.seq(),
+        );
+    }
 
-        self.capture_compiled_seat_interacts();
-        let ready = Self::ready_observation(ctx);
-        if !ready {
-            self.native_runtime.clear_note_progress();
-        }
-        let wait_is_safe = matches!(&result, Ok(ScriptFlow::Continue))
+    /// Whether this compiled frame may arm an evidence wait: a clean continue on a
+    /// ready scene, with nothing holding the seat.
+    fn compiled_wait_is_safe(
+        &self,
+        ctx: &ScriptCtx<'_>,
+        result: &Result<ScriptFlow, ScriptFailure>,
+        ready: bool,
+    ) -> bool {
+        matches!(result, Ok(ScriptFlow::Continue))
             && ready
             && !ctx.compiled.hold
             && !self.watchdog.frozen()
@@ -362,11 +388,7 @@ impl SlotScript {
             && !self.seat_host_held
             && !self.seat_session_held
             && !self.foreground_action_active()
-            && !self.has_native_actions();
-        if wait_is_safe && !self.arm_evidence_wait() {
-            return;
-        }
-        self.apply_compiled_flow(ctx, result);
+            && !self.has_native_actions()
     }
 
     /// Arm the evidence wait the compiled run asks for. `false` when asking

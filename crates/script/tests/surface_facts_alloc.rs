@@ -9,7 +9,7 @@ use script::{
         BankSelectionInput, NativeFactsInput, ReachViewInput, SnapshotInput,
     },
     surface::{
-        test_support::{StubSurfaceFactory, StubSurfaceOperation},
+        test_support::{SnapshotAcceptance, StubSurfaceFactory, StubSurfaceOperation},
         LentOutcome, PostedSnapshotFacts, RouteInspectIdentities, SurfaceCard, SurfaceFamily,
         SurfaceKind, SurfaceReady, SurfaceStart, SurfaceWake,
     },
@@ -227,7 +227,10 @@ fn refused_typed_snapshot_keeps_the_active_run_and_clears_facts() {
     start_slot(&mut slot, &factory);
     let run = factory.last_run().expect("active run");
     run.set_posted_facts(Some(populated_facts()));
-    run.set_snapshot_acceptance(false, true);
+    run.set_snapshot_acceptance(SnapshotAcceptance {
+        delta: false,
+        wake: true,
+    });
     assert!(slot.posted_snapshot_facts().is_some());
 
     let accepted = slot.post_snapshot_delta(&empty_snapshot(1), NativeFactsInput::default(), false);

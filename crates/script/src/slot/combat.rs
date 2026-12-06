@@ -79,6 +79,14 @@ fn running_page(token: u64, status: Option<Arc<ScriptStatus>>) -> Arc<CombatPage
     })
 }
 
+fn preparing_page(token: u64) -> Arc<CombatPage> {
+    Arc::new(CombatPage {
+        token,
+        phase: GatherPhase::Preparing,
+        status: None,
+    })
+}
+
 fn terminal(token: u64, settle: Settle) -> CombatEnd {
     match settle {
         Settle::Fought(report) => CombatEnd::Fought { token, report },
@@ -98,19 +106,107 @@ fn prepare_combat(
     compiled::prepare_native_run(run, selected, String::new(), move |data| {
         // Built per session on the preparation worker and dropped with
         // the card: nothing is retained while no session is live.
-        let tables = CombatTables::build(Arc::clone(data))
-            .map_err(|_| StartError::Unavailable("combat tables unavailable".into()))?;
-        let native = request.resolve(&tables).map_err(StartError::Config)?;
-        let config = PreparedConfig::new(
-            crate::combat_session::CARD_ID,
-            1,
-            1,
-            Arc::new(SettingsBag::new()),
-            (),
-        );
-        let card: Box<dyn Script> =
-            Box::new(CombatSessionCard::new(Arc::new(native), tables, card_cell));
-        Ok((card, config))
+        build_combat_card(data, &request, card_cell)
+    })
+}
+
+/// One session's card, built from the selected revision's combat tables.
+fn build_combat_card(
+    data: &Arc<api::game_data::SelectedGameData>,
+    request: &CombatSessionRequest,
+    card_cell: SettleCell,
+) -> Result<(Box<dyn Script>, Arc<PreparedConfig>), StartError> {
+    let tables = CombatTables::build(Arc::clone(data))
+        .map_err(|_| StartError::Unavailable("combat tables unavailable".into()))?;
+    let native = request.resolve(&tables).map_err(StartError::Config)?;
+    let config = PreparedConfig::new(
+        crate::combat_session::CARD_ID,
+        1,
+        1,
+        Arc::new(SettingsBag::new()),
+        (),
+    );
+    let card: Box<dyn Script> =
+        Box::new(CombatSessionCard::new(Arc::new(native), tables, card_cell));
+    Ok((card, config))
+}
+
+/// Admit a session that waits for a preparation slot: it prepares now, or
+/// settles its cancellation or refusal. `false` ends the tick, because the
+/// session settled or is still waiting.
+fn admit_awaiting_combat(seat: &mut ApiSeat) -> bool {
+    let CombatSeat::AwaitingAdmission {
+        token,
+        run,
+        selected,
+        request,
+        cell,
+        cancelled,
+    } = &seat.combat
+    else {
+        return true;
+    };
+    if let Some(cause) = *cancelled {
+        let token = *token;
+        seat.combat = CombatSeat::Idle;
+        seat.combat_page = None;
+        seat.combat_terminal = Some(CombatEnd::Interrupted { token, cause });
+        return false;
+    }
+    match prepare_combat(*run, Arc::clone(selected), Arc::clone(request), cell) {
+        Ok(job) => {
+            seat.combat = CombatSeat::Preparing {
+                token: *token,
+                job,
+                cell: Arc::clone(cell),
+                cancelled: None,
+            };
+            true
+        }
+        Err(compiled::PrepareRunError::Full) => false,
+        Err(compiled::PrepareRunError::Other(error)) => {
+            let token = *token;
+            seat.combat = CombatSeat::Idle;
+            seat.combat_page = None;
+            seat.combat_terminal = Some(CombatEnd::Refused {
+                token,
+                reason: refusal(error).into(),
+            });
+            false
+        }
+    }
+}
+
+/// The terminal that a finished combat frame settles with, or `None` while the
+/// session continues.
+fn combat_flow_end(
+    token: u64,
+    result: Result<ScriptFlow, ScriptFailure>,
+    cell: &SettleCell,
+) -> Option<CombatEnd> {
+    Some(match result {
+        Ok(ScriptFlow::Continue) => return None,
+        Ok(ScriptFlow::Complete) => {
+            let settle = cell
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            settle.map_or_else(
+                || CombatEnd::Failed {
+                    token,
+                    reason: "no settlement".into(),
+                },
+                |settle| terminal(token, settle),
+            )
+        }
+        Ok(ScriptFlow::Blocked(failure)) => CombatEnd::Failed {
+            token,
+            reason: failure.code,
+        },
+        Err(failure) => CombatEnd::Failed {
+            token,
+            reason: failure.message,
+        },
     })
 }
 
@@ -123,6 +219,7 @@ impl SlotScript {
         if !self.surface_active() {
             return;
         }
+        let identity = self.combat_run_identity();
         let seat = self.api.get_or_insert_with(|| Box::new(ApiSeat::default()));
         seat.reap();
         if seat.combat.token() == Some(token)
@@ -143,40 +240,19 @@ impl SlotScript {
             refuse(seat, "busy");
             return;
         }
-        let Some(selected) = self
-            .surface_start
-            .as_ref()
-            .and_then(|identity| identity.game_data.clone())
-        else {
-            refuse(seat, "unavailable:selected game data unavailable");
-            return;
-        };
-        let Some(generation) = self
-            .control_generation
-            .max(self.runtime_generation)
-            .checked_add(1)
-        else {
-            refuse(seat, "unavailable:run generation exhausted");
-            return;
-        };
-        let run = RunKey {
-            slot: self.incarnation,
-            run: generation,
-            session: self
-                .seat
-                .as_ref()
-                .map_or(self.work_epoch, |seat| seat.run().session),
+        let (run, generation, selected) = match identity {
+            Ok(identity) => identity,
+            Err(reason) => {
+                refuse(seat, reason);
+                return;
+            }
         };
         let cell = SettleCell::default();
         let prepared = prepare_combat(run, Arc::clone(&selected), Arc::clone(request), &cell);
         match prepared {
             Ok(job) => {
                 self.control_generation = generation;
-                seat.combat_page = Some(Arc::new(CombatPage {
-                    token,
-                    phase: GatherPhase::Preparing,
-                    status: None,
-                }));
+                seat.combat_page = Some(preparing_page(token));
                 seat.combat = CombatSeat::Preparing {
                     token,
                     job,
@@ -186,11 +262,7 @@ impl SlotScript {
             }
             Err(compiled::PrepareRunError::Full) => {
                 self.control_generation = generation;
-                seat.combat_page = Some(Arc::new(CombatPage {
-                    token,
-                    phase: GatherPhase::Preparing,
-                    status: None,
-                }));
+                seat.combat_page = Some(preparing_page(token));
                 seat.combat = CombatSeat::AwaitingAdmission {
                     token,
                     run,
@@ -202,6 +274,32 @@ impl SlotScript {
             }
             Err(compiled::PrepareRunError::Other(error)) => refuse(seat, &refusal(error)),
         }
+    }
+
+    /// The selected facts, run generation and run key that a new combat session
+    /// runs under.
+    fn combat_run_identity(
+        &self,
+    ) -> Result<(RunKey, u64, Arc<api::game_data::SelectedGameData>), &'static str> {
+        let selected = self
+            .surface_start
+            .as_ref()
+            .and_then(|identity| identity.game_data.clone())
+            .ok_or("unavailable:selected game data unavailable")?;
+        let generation = self
+            .control_generation
+            .max(self.runtime_generation)
+            .checked_add(1)
+            .ok_or("unavailable:run generation exhausted")?;
+        let run = RunKey {
+            slot: self.incarnation,
+            run: generation,
+            session: self
+                .seat
+                .as_ref()
+                .map_or(self.work_epoch, |seat| seat.run().session),
+        };
+        Ok((run, generation, selected))
     }
 
     /// Hand a dropped card's owed raises to the host, then destroy it.
@@ -238,43 +336,8 @@ impl SlotScript {
     }
 
     pub(super) fn tick_api_combat(&mut self, seat: &mut ApiSeat, ctx: &mut ScriptCtx<'_>) {
-        if let CombatSeat::AwaitingAdmission {
-            token,
-            run,
-            selected,
-            request,
-            cell,
-            cancelled,
-        } = &seat.combat
-        {
-            if let Some(cause) = *cancelled {
-                let token = *token;
-                seat.combat = CombatSeat::Idle;
-                seat.combat_page = None;
-                seat.combat_terminal = Some(CombatEnd::Interrupted { token, cause });
-                return;
-            }
-            match prepare_combat(*run, Arc::clone(selected), Arc::clone(request), cell) {
-                Ok(job) => {
-                    seat.combat = CombatSeat::Preparing {
-                        token: *token,
-                        job,
-                        cell: Arc::clone(cell),
-                        cancelled: None,
-                    };
-                }
-                Err(compiled::PrepareRunError::Full) => return,
-                Err(compiled::PrepareRunError::Other(error)) => {
-                    let token = *token;
-                    seat.combat = CombatSeat::Idle;
-                    seat.combat_page = None;
-                    seat.combat_terminal = Some(CombatEnd::Refused {
-                        token,
-                        reason: refusal(error).into(),
-                    });
-                    return;
-                }
-            }
+        if !admit_awaiting_combat(seat) {
+            return;
         }
         if let CombatSeat::Preparing {
             cancelled: Some(cause),
@@ -292,34 +355,44 @@ impl SlotScript {
             return;
         }
         if matches!(&seat.combat, CombatSeat::Preparing { job, .. } if job.is_finished()) {
-            let CombatSeat::Preparing {
-                token, job, cell, ..
-            } = std::mem::take(&mut seat.combat)
-            else {
-                unreachable!()
-            };
-            match job.join() {
-                Ok(mut run) => {
-                    run.rekey_session(self.api_session_epoch());
-                    seat.combat_page = Some(running_page(token, None));
-                    seat.combat = CombatSeat::Running {
-                        token,
-                        run: Box::new(run),
-                        cell,
-                    };
-                    // Publish the install page before the first native tick.
-                    return;
-                }
-                Err(error) => {
-                    seat.combat_page = None;
-                    seat.combat_terminal = Some(CombatEnd::Refused {
-                        token,
-                        reason: refusal(error).into(),
-                    });
-                    return;
-                }
+            self.install_finished_combat(seat);
+            return;
+        }
+        self.tick_running_combat(seat, ctx);
+    }
+
+    /// Install a finished preparation as the running card, or settle its refusal.
+    fn install_finished_combat(&mut self, seat: &mut ApiSeat) {
+        let CombatSeat::Preparing {
+            token, job, cell, ..
+        } = std::mem::take(&mut seat.combat)
+        else {
+            unreachable!()
+        };
+        match job.join() {
+            Ok(mut run) => {
+                run.rekey_session(self.api_session_epoch());
+                seat.combat_page = Some(running_page(token, None));
+                seat.combat = CombatSeat::Running {
+                    token,
+                    run: Box::new(run),
+                    cell,
+                };
+                // Publish the install page before the first native tick.
+            }
+            Err(error) => {
+                seat.combat_page = None;
+                seat.combat_terminal = Some(CombatEnd::Refused {
+                    token,
+                    reason: refusal(error).into(),
+                });
             }
         }
+    }
+
+    /// Run one frame of the installed card, and settle its terminal when that
+    /// frame ends the session.
+    fn tick_running_combat(&mut self, seat: &mut ApiSeat, ctx: &mut ScriptCtx<'_>) {
         let CombatSeat::Running { token, run, cell } = &mut seat.combat else {
             return;
         };
@@ -364,29 +437,8 @@ impl SlotScript {
         if changed {
             seat.combat_page = Some(running_page(token, run.output.status.clone()));
         }
-        let end = match result {
-            Ok(ScriptFlow::Continue) => return,
-            Ok(ScriptFlow::Complete) => {
-                let settle = cell
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .take();
-                settle.map_or_else(
-                    || CombatEnd::Failed {
-                        token,
-                        reason: "no settlement".into(),
-                    },
-                    |settle| terminal(token, settle),
-                )
-            }
-            Ok(ScriptFlow::Blocked(failure)) => CombatEnd::Failed {
-                token,
-                reason: failure.code,
-            },
-            Err(failure) => CombatEnd::Failed {
-                token,
-                reason: failure.message,
-            },
+        let Some(end) = combat_flow_end(token, result, cell) else {
+            return;
         };
         let CombatSeat::Running { run, .. } = std::mem::take(&mut seat.combat) else {
             unreachable!()

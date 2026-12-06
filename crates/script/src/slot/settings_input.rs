@@ -1,6 +1,7 @@
 //! Channel events, settings bags, native input gate and loadout readback.
 
 use super::*;
+use api::native_input::NativeInputAuthority;
 
 impl SlotScript {
     /// Deliver one broker event batch to the current surface.
@@ -49,10 +50,9 @@ impl SlotScript {
         identity: &str,
         generation: u64,
     ) -> bool {
-        if self.source_identity.as_deref() != Some(identity) {
-            return false;
-        }
-        if self.runtime_generation != generation {
+        if self.source_identity.as_deref() != Some(identity)
+            || self.runtime_generation != generation
+        {
             return false;
         }
         let fp = settings_fp(bag);
@@ -60,24 +60,34 @@ impl SlotScript {
             return false;
         }
         if self.state == RunState::Stopping {
-            if !matches!(self.after_stop, AfterStop::Start | AfterStop::Restart) {
-                return false;
-            }
-            let Some(load_identity) = &mut self.surface_start else {
-                return false;
-            };
-            load_identity.settings_bag = Some(Arc::new(bag.clone()));
-            self.last_settings_fp = Some(fp);
-            return true;
+            return self.adopt_settings_while_stopping(bag, fp);
         }
-        match self.state {
-            RunState::Running | RunState::Paused | RunState::Starting => {}
-            _ => return false,
-        }
-        if self.surface.is_none() {
+        if !matches!(
+            self.state,
+            RunState::Running | RunState::Paused | RunState::Starting
+        ) || self.surface.is_none()
+        {
             return false;
         }
         self.post_settings_bag(bag);
+        true
+    }
+
+    /// Adopt a settings bag while the surface retires, when the Start or restart
+    /// that follows the retirement reads it.
+    fn adopt_settings_while_stopping(
+        &mut self,
+        bag: &serde_json::Map<String, serde_json::Value>,
+        fp: String,
+    ) -> bool {
+        if !matches!(self.after_stop, AfterStop::Start | AfterStop::Restart) {
+            return false;
+        }
+        let Some(load_identity) = &mut self.surface_start else {
+            return false;
+        };
+        load_identity.settings_bag = Some(Arc::new(bag.clone()));
+        self.last_settings_fp = Some(fp);
         true
     }
 
@@ -102,14 +112,17 @@ impl SlotScript {
     /// Selected-revision facts pinned by a compiled run or a live Load seat.
     pub fn compiled_game_data(&self) -> Option<Arc<api::game_data::SelectedGameData>> {
         let selected = self.compiled.as_ref().map(|run| Arc::clone(&run.selected));
-
-        let selected = selected.or_else(|| self.api_game_data()).or_else(|| {
-            self.surface_start
-                .as_ref()
-                .and_then(|identity| identity.game_data.as_ref())
-                .map(Arc::clone)
-        });
         selected
+            .or_else(|| self.api_game_data())
+            .or_else(|| self.surface_game_data())
+    }
+
+    /// The selected-revision facts a live Load seat was started with.
+    fn surface_game_data(&self) -> Option<Arc<api::game_data::SelectedGameData>> {
+        self.surface_start
+            .as_ref()
+            .and_then(|identity| identity.game_data.as_ref())
+            .map(Arc::clone)
     }
 
     /// Permit the ordinary-fishing-type exception only for this active built-in run.
@@ -219,11 +232,13 @@ impl SlotScript {
         if !self.compiled_interacts.is_empty() || !self.seat_interact_delivery.is_empty() {
             return true;
         }
-        !self.seat_delivery.is_empty()
-            || !self.seat_native_delivery.is_empty()
-            || self.native_runtime.ledger.as_ref().is_some_and(|ledger| {
-                !ledger.outbox.is_empty() || ledger.owner.as_ref().is_some_and(|owner| owner.live())
-            })
+        if !self.seat_delivery.is_empty() || !self.seat_native_delivery.is_empty() {
+            return true;
+        }
+        let Some(ledger) = self.native_runtime.ledger.as_ref() else {
+            return false;
+        };
+        !ledger.outbox.is_empty() || ledger.owner.as_ref().is_some_and(|owner| owner.live())
     }
 
     pub fn sync_native_input_gate(&self) {
@@ -313,66 +328,16 @@ impl SlotScript {
             self.pending_start.as_mut().expect("pending Start").loadouts = Some(pending);
             return;
         };
-        if let Some(native) = self
+        if self
             .pending_start
             .as_ref()
-            .and_then(|start| start.compiled.as_ref())
+            .is_some_and(|start| start.compiled.is_some())
         {
-            let validated = match result {
-                Ok(rows) => {
-                    let wanted = native
-                        .bag
-                        .get("loadout")
-                        .map(|value| value.as_str().unwrap_or(""));
-                    let validated =
-                        crate::loadouts_store::resolve_script_loadout_setting(rows.rows(), wanted)
-                            .map(|_| ())
-                            .map_err(|error| error.to_string());
-                    if validated.is_ok() {
-                        if let Some(state) = &self.local_state {
-                            state.pin_operator_loadouts(rows);
-                        }
-                    }
-                    validated
-                }
-                Err(error) if native.bag.contains_key("loadout") => Err(error),
-                Err(error) => {
-                    self.pending_logs.push(format!(
-                        "{error}; the compiled Start continues without fresh loadouts"
-                    ));
-                    Ok(())
-                }
-            };
-            if let Err(error) = validated {
-                self.pending_start = None;
-                self.last_error = Some(error.clone());
-                self.want_run = false;
-                self.state = RunState::Idle;
-                self.surface_subject_generation = None;
-                self.settle_start(StartOutcome::Rejected(
-                    crate::native::StartError::Unavailable(error.into()),
-                ));
-            }
+            self.settle_compiled_loadouts(result);
             return;
         }
         self.pending_start = None;
-        let result = result.and_then(|rows| {
-            let start = self
-                .surface_start
-                .as_mut()
-                .ok_or("Start has no retained surface")?;
-            let wanted = start
-                .settings_bag
-                .as_ref()
-                .and_then(|bag| bag.get("loadout").map(|value| value.as_str().unwrap_or("")));
-            crate::loadouts_store::resolve_compat_script_loadout_setting(rows.rows(), wanted)
-                .map_err(|error| error.to_string())?;
-            start.loadouts = rows.shared();
-            if let Some(state) = &self.local_state {
-                state.pin_operator_loadouts(rows);
-            }
-            Ok(())
-        });
+        let result = result.and_then(|rows| self.adopt_compat_loadouts(rows));
         if let Err(error) = result {
             self.fail_setup(error);
         } else if let Some(start) = self.surface_start.take() {
@@ -380,6 +345,93 @@ impl SlotScript {
                 self.fail_setup(error.to_string());
             }
         }
+    }
+
+    /// Check a compiled Start's saved loadout selection against the freshly read
+    /// rows, and refuse the Start when the selection no longer resolves.
+    fn settle_compiled_loadouts(
+        &mut self,
+        result: Result<crate::local_state::OperatorLoadouts, String>,
+    ) {
+        let native = self
+            .pending_start
+            .as_ref()
+            .and_then(|start| start.compiled.as_ref())
+            .expect("compiled Start pending");
+        let validated = Self::compiled_loadout_verdict(
+            native,
+            result,
+            self.local_state.as_deref(),
+            &mut self.pending_logs,
+        );
+        if let Err(error) = validated {
+            self.pending_start = None;
+            self.last_error = Some(error.clone());
+            self.want_run = false;
+            self.state = RunState::Idle;
+            self.surface_subject_generation = None;
+            self.settle_start(StartOutcome::Rejected(
+                crate::native::StartError::Unavailable(error.into()),
+            ));
+        }
+    }
+
+    /// The verdict on a compiled Start's freshly read loadouts: `Err` refuses the
+    /// Start, and valid rows are pinned for the run.
+    fn compiled_loadout_verdict(
+        native: &compiled::PendingCompiledStart,
+        result: Result<crate::local_state::OperatorLoadouts, String>,
+        local_state: Option<&crate::local_state::SlotState>,
+        logs: &mut Vec<String>,
+    ) -> Result<(), String> {
+        match result {
+            Ok(rows) => {
+                let wanted = native
+                    .bag
+                    .get("loadout")
+                    .map(|value| value.as_str().unwrap_or(""));
+                let validated =
+                    crate::loadouts_store::resolve_script_loadout_setting(rows.rows(), wanted)
+                        .map(|_| ())
+                        .map_err(|error| error.to_string());
+                if validated.is_ok() {
+                    if let Some(state) = local_state {
+                        state.pin_operator_loadouts(rows);
+                    }
+                }
+                validated
+            }
+            Err(error) if native.bag.contains_key("loadout") => Err(error),
+            Err(error) => {
+                logs.push(format!(
+                    "{error}; the compiled Start continues without fresh loadouts"
+                ));
+                Ok(())
+            }
+        }
+    }
+
+    /// Adopt a compat Start's durable loadouts once its saved selection resolves.
+    fn adopt_compat_loadouts(
+        &mut self,
+        rows: crate::local_state::OperatorLoadouts,
+    ) -> Result<(), String> {
+        let start = self
+            .surface_start
+            .as_mut()
+            .ok_or("Start has no retained surface")?;
+        let wanted = start
+            .settings_bag
+            .as_ref()
+            .and_then(|bag| bag.get("loadout"))
+            .map(|value| value.as_str().unwrap_or(""));
+        crate::loadouts_store::resolve_compat_script_loadout_setting(rows.rows(), wanted)
+            .map_err(|error| error.to_string())?;
+        start.loadouts = rows.shared();
+        if let Some(state) = &self.local_state {
+            state.pin_operator_loadouts(rows);
+        }
+        Ok(())
     }
 
     fn start_surface_with_loadout_policy(
