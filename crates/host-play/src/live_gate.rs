@@ -113,16 +113,10 @@ impl LiveCore {
             return Err("catalog core and pair core watches are mutually exclusive".into());
         }
         if catalog_core {
-            if slots != 1 {
-                return Err("catalog core watch supports exactly one driven slot".into());
-            }
-            return CoreCase::parse(scenario).map(Self::Catalog);
+            return Self::resolve_catalog(scenario, slots);
         }
         if pair_core {
-            if slots != 2 {
-                return Err("pair core watch supports exactly two driven slots".into());
-            }
-            return PairCase::parse(scenario).map(Self::Pair);
+            return Self::resolve_pair(scenario, slots);
         }
         if PairCase::parse(scenario).is_ok() {
             return Err(format!(
@@ -131,6 +125,20 @@ impl LiveCore {
             ));
         }
         Ok(Self::Off)
+    }
+
+    fn resolve_catalog(scenario: &str, slots: usize) -> Result<Self, String> {
+        if slots != 1 {
+            return Err("catalog core watch supports exactly one driven slot".into());
+        }
+        CoreCase::parse(scenario).map(Self::Catalog)
+    }
+
+    fn resolve_pair(scenario: &str, slots: usize) -> Result<Self, String> {
+        if slots != 2 {
+            return Err("pair core watch supports exactly two driven slots".into());
+        }
+        PairCase::parse(scenario).map(Self::Pair)
     }
 
     /// Arm the Play-owned watch for the run's driven accounts, before either
@@ -152,11 +160,14 @@ impl LiveCore {
                 let watch = play.paired_core_watch();
                 watch.configure(case, a.clone(), b.clone());
                 if case == PairCase::Duel {
-                    let weapon = play
-                        .game_data()
-                        .and_then(|data| data.item_by_alias(DUEL_WEAPON_ALIAS).map(|item| item.id))
-                        .ok_or_else(|| format!("selected cache has no {DUEL_WEAPON_ALIAS}"))?;
-                    watch.install_duel_weapon(weapon)?;
+                    let data = play.game_data();
+                    let Some(item) = data
+                        .as_deref()
+                        .and_then(|data| data.item_by_alias(DUEL_WEAPON_ALIAS))
+                    else {
+                        return Err(format!("selected cache has no {DUEL_WEAPON_ALIAS}"));
+                    };
+                    watch.install_duel_weapon(item.id)?;
                 }
                 Ok(())
             }
