@@ -137,6 +137,36 @@ pub(crate) fn ship_map_bundle(
     let descriptor =
         MapProfileDescriptor::new(input.revision(), image, catalogue)?.with_input(input)?;
     let shipped = ShippedMap::at(out.join(SHIPPED_MAP_DIR));
+    refuse_existing_shipped_maps(&shipped, &descriptor)?;
+    // A scratch cache on the output's volume: the same manager, producer,
+    // writer and publication as a local bake. The Images demand derives the
+    // catalogue first, so one bake publishes both artifacts to ship.
+    let scratch = out.join(format!(".map-bake-{}", std::process::id()));
+    let root = MapCacheRoot::from_root(&scratch);
+    let result = (|| {
+        let manager = MapDemandManager::new(root.clone(), Arc::new(NativeMapProducer::new()));
+        let handle = manager.request(descriptor.clone(), MapDemand::Images)?;
+        await_scratch_bake(&handle, &mut progress)?;
+        drop(handle);
+        manager.reap();
+        Ok(ShippedMapBundle {
+            images: shipped.ship_images_from(&root, descriptor.revision())?,
+            catalogue: shipped.ship_catalogue_from(&root, descriptor.revision())?,
+        })
+    })();
+    match (result, fs::remove_dir_all(&scratch)) {
+        (Ok(_), Err(error)) if error.kind() != std::io::ErrorKind::NotFound => Err(
+            MapCacheError::Message(format!("scratch map cache {}: {error}", scratch.display())),
+        ),
+        (result, _) => result,
+    }
+}
+
+/// Refuses to overwrite a shipped terrain or catalogue description.
+fn refuse_existing_shipped_maps(
+    shipped: &ShippedMap,
+    descriptor: &MapProfileDescriptor,
+) -> Result<(), MapCacheError> {
     for (what, description) in [
         (
             "terrain",
@@ -154,62 +184,55 @@ pub(crate) fn ship_map_bundle(
             )));
         }
     }
-    // A scratch cache on the output's volume: the same manager, producer,
-    // writer and publication as a local bake. The Images demand derives the
-    // catalogue first, so one bake publishes both artifacts to ship.
-    let scratch = out.join(format!(".map-bake-{}", std::process::id()));
-    let root = MapCacheRoot::from_root(&scratch);
-    let result = (|| {
-        let manager = MapDemandManager::new(root.clone(), Arc::new(NativeMapProducer::new()));
-        let handle = manager.request(descriptor.clone(), MapDemand::Images)?;
-        loop {
-            let status = handle.status();
-            progress(&status);
-            match status {
-                MapJobStatus::Ready => break,
-                MapJobStatus::Failed(message) => return Err(MapCacheError::Message(message)),
-                MapJobStatus::Paused | MapJobStatus::Cancelled => {
-                    return Err(MapCacheError::Cancelled)
-                }
-                MapJobStatus::Queued | MapJobStatus::Running(_) => {}
-            }
-            if handle.wait_for_change(Duration::from_millis(100))
-                == script::work_admission::PublicationWaitOutcome::Unavailable
-            {
-                // Shutdown can return before a request thread exits. Keep the
-                // scratch cache until its terminal status arrives.
-                handle.cancel();
-                loop {
-                    let status = handle.status();
-                    progress(&status);
-                    if matches!(
-                        &status,
-                        MapJobStatus::Ready
-                            | MapJobStatus::Paused
-                            | MapJobStatus::Cancelled
-                            | MapJobStatus::Failed(_)
-                    ) {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                return Err(MapCacheError::Message(
-                    "WorkAdmission is unavailable".into(),
-                ));
-            }
+    Ok(())
+}
+
+/// Drives the scratch bake to a terminal status, reporting each observed status.
+fn await_scratch_bake(
+    handle: &MapDemandHandle,
+    progress: &mut impl FnMut(&MapJobStatus),
+) -> Result<(), MapCacheError> {
+    loop {
+        let status = handle.status();
+        progress(&status);
+        match status {
+            MapJobStatus::Ready => return Ok(()),
+            MapJobStatus::Failed(message) => return Err(MapCacheError::Message(message)),
+            MapJobStatus::Paused | MapJobStatus::Cancelled => return Err(MapCacheError::Cancelled),
+            MapJobStatus::Queued | MapJobStatus::Running(_) => {}
         }
-        drop(handle);
-        manager.reap();
-        Ok(ShippedMapBundle {
-            images: shipped.ship_images_from(&root, descriptor.revision())?,
-            catalogue: shipped.ship_catalogue_from(&root, descriptor.revision())?,
-        })
-    })();
-    match (result, fs::remove_dir_all(&scratch)) {
-        (Ok(_), Err(error)) if error.kind() != std::io::ErrorKind::NotFound => Err(
-            MapCacheError::Message(format!("scratch map cache {}: {error}", scratch.display())),
-        ),
-        (result, _) => result,
+        if handle.wait_for_change(Duration::from_millis(100))
+            == script::work_admission::PublicationWaitOutcome::Unavailable
+        {
+            drain_cancelled_scratch_bake(handle, progress);
+            return Err(MapCacheError::Message(
+                "WorkAdmission is unavailable".into(),
+            ));
+        }
+    }
+}
+
+/// Cancels the scratch bake and reports statuses until its terminal status arrives.
+fn drain_cancelled_scratch_bake(
+    handle: &MapDemandHandle,
+    progress: &mut impl FnMut(&MapJobStatus),
+) {
+    // Shutdown can return before a request thread exits. Keep the
+    // scratch cache until its terminal status arrives.
+    handle.cancel();
+    loop {
+        let status = handle.status();
+        progress(&status);
+        if matches!(
+            &status,
+            MapJobStatus::Ready
+                | MapJobStatus::Paused
+                | MapJobStatus::Cancelled
+                | MapJobStatus::Failed(_)
+        ) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -364,8 +387,9 @@ impl CooperativeJob for WalkMapDecodeJob {
     }
 }
 
-fn decode_walk_map_png(bytes: &[u8]) -> Result<Vec<u8>, WalkMapDecodeFailure> {
-    use nav_planner::map::spatial::{TILE_PIXELS, TILE_RGBA_BYTES};
+/// Checks the PNG signature, IHDR chunk, tile dimensions, RGBA format and input byte limit.
+fn check_walk_map_png_header(bytes: &[u8]) -> Result<(), WalkMapDecodeFailure> {
+    use nav_planner::map::spatial::TILE_PIXELS;
 
     if bytes.len() < 33 {
         return Err(WalkMapDecodeFailure::Truncated);
@@ -384,6 +408,13 @@ fn decode_walk_map_png(bytes: &[u8]) -> Result<Vec<u8>, WalkMapDecodeFailure> {
     if bytes.len() > WALK_MAP_DECODE_PNG_LIMIT {
         return Err(WalkMapDecodeFailure::PngBytesLimit);
     }
+    Ok(())
+}
+
+fn decode_walk_map_png(bytes: &[u8]) -> Result<Vec<u8>, WalkMapDecodeFailure> {
+    use nav_planner::map::spatial::{TILE_PIXELS, TILE_RGBA_BYTES};
+
+    check_walk_map_png_header(bytes)?;
     // The former decoder applied no ICC/gamma transformation, so unused text
     // and ICC metadata cannot affect RGBA. Skip text/ICC parsing and inflation;
     // png retains one bounded eXIf copy, included in the WorkAdmission charge.

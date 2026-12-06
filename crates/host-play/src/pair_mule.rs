@@ -326,14 +326,6 @@ impl MuleSlotRecord {
         self.exchange_stage = MuleExchangeStage::Confirm;
     }
 
-    fn partnerless_confirm(observation: &AirObservation) -> bool {
-        observation.trade_confirm_open
-            && observation
-                .trade_partner
-                .as_deref()
-                .is_none_or(|partner| partner.is_empty())
-    }
-
     pub fn observe(&mut self, observation: AirObservation) {
         self.post_start = self.post_start.saturating_add(1);
         if observation
@@ -395,7 +387,7 @@ impl MuleSlotRecord {
             match self.exchange_stage {
                 MuleExchangeStage::Offer => {}
                 MuleExchangeStage::Confirm => {
-                    if Self::partnerless_confirm(&observation) {
+                    if observation.partnerless_confirm() {
                         self.drop_episode();
                     } else if observation.trade_confirm_open && named_partner {
                         // The offer-to-confirm interface swap can post
@@ -483,9 +475,11 @@ impl MuleSlotRecord {
         if self.role == MuleRole::Crafter {
             observe_runecraft_work(
                 &observation,
-                prev_ess,
-                prev_air,
-                prev_xp,
+                RunecraftPrior {
+                    essence: prev_ess,
+                    air: prev_air,
+                    xp: prev_xp,
+                },
                 expire_craft,
                 CraftCounters {
                     input_from_exchange: &mut self.craft_input_from_exchange,

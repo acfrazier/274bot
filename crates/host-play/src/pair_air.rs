@@ -102,6 +102,13 @@ pub fn air_prepared_current(
     expected_player: &str,
     observation: &AirObservation,
 ) -> Result<(), String> {
+    air_baseline_place(expected_player, observation)?;
+    air_baseline_stock(observation)?;
+    air_baseline_role(role, observation)
+}
+
+/// The start baseline is attached, ingame on Air ruins, and bound to the fresh account.
+fn air_baseline_place(expected_player: &str, observation: &AirObservation) -> Result<(), String> {
     if !observation.ingame || observation.scene_state != 2 {
         return Err(format!(
             "Start baseline is not attached ingame scene2: {observation:?}"
@@ -125,6 +132,11 @@ pub fn air_prepared_current(
             observation.tile
         ));
     }
+    Ok(())
+}
+
+/// The start baseline holds no Air runes, noted essence, trade window or open bank.
+fn air_baseline_stock(observation: &AirObservation) -> Result<(), String> {
     if observation.air_runes > 0 {
         return Err("Start baseline already has Air 556".into());
     }
@@ -137,6 +149,12 @@ pub fn air_prepared_current(
     if observation.bank_open {
         return Err("Start baseline still has an open bank".into());
     }
+    Ok(())
+}
+
+/// The role's own start stock: the master's talisman and clean essence, or the
+/// runner's seeded essence.
+fn air_baseline_role(role: AirRole, observation: &AirObservation) -> Result<(), String> {
     match role {
         AirRole::Master => {
             if observation.air_talisman <= 0 {
@@ -284,14 +302,6 @@ impl AirSlotRecord {
         self.exchange_stage = AirExchangeStage::Confirm;
     }
 
-    fn partnerless_confirm(observation: &AirObservation) -> bool {
-        observation.trade_confirm_open
-            && observation
-                .trade_partner
-                .as_deref()
-                .is_none_or(|partner| partner.is_empty())
-    }
-
     pub fn observe(&mut self, observation: AirObservation) {
         self.post_start = self.post_start.saturating_add(1);
         if observation
@@ -327,96 +337,8 @@ impl AirSlotRecord {
                 }
             }
         }
-        let offer_rising = observation.trade_offer_open
-            && self
-                .latest
-                .as_ref()
-                .is_none_or(|prev| !prev.trade_offer_open);
         let stage_before = self.exchange_stage;
-        if self.saw_wrong_partner {
-            self.drop_episode();
-        } else if offer_rising {
-            // A new offer ends the old episode even before its partner is known.
-            self.drop_episode();
-            expire_runecraft_work(self);
-            if named_partner {
-                self.bind_episode(&observation);
-            }
-        } else {
-            match self.exchange_stage {
-                AirExchangeStage::Offer => {}
-                AirExchangeStage::Confirm => {
-                    if Self::partnerless_confirm(&observation) {
-                        self.drop_episode();
-                    } else if observation.trade_confirm_open && named_partner {
-                        // The offer-to-confirm interface swap can post
-                        // inactive snapshots for a tick before the confirm
-                        // screen (the flax witness's gap rule,
-                        // `pair_flax.rs` `confirm_belongs_to_episode`):
-                        // a confirm on the gap tick or the one after it
-                        // still belongs to this episode.
-                        let after_gap = self.confirm_gap_tick.is_none_or(|gap_tick| {
-                            observation.tick >= gap_tick
-                                && observation.tick.saturating_sub(gap_tick) <= 1
-                        });
-                        if after_gap {
-                            self.saw_confirm_with_partner = true;
-                            self.exchange_stage = AirExchangeStage::Transfer;
-                        } else {
-                            self.drop_episode();
-                        }
-                    } else if !observation.trade_active() {
-                        match self.confirm_gap_tick {
-                            None => self.confirm_gap_tick = Some(observation.tick),
-                            Some(gap_tick)
-                                if observation.tick >= gap_tick
-                                    && observation.tick.saturating_sub(gap_tick) <= 1 => {}
-                            Some(_) => self.drop_episode(),
-                        }
-                    }
-                }
-                AirExchangeStage::Transfer => {
-                    if !observation.trade_active() {
-                        if self.transfer_close_tick.is_none() {
-                            self.transfer_close_tick = Some(observation.tick);
-                        }
-                        if self.transfer_close_tick != Some(observation.tick) {
-                            self.drop_episode();
-                        } else {
-                            let at_ruins = near(observation.tile, AIR_RUINS, 8);
-                            let essence_out =
-                                (self.episode_qty - observation.essence_unnoted).max(0);
-                            let essence_in =
-                                (observation.essence_unnoted - self.episode_qty).max(0);
-                            let completed = at_ruins
-                                && match self.role {
-                                    AirRole::Runner => essence_out > 0,
-                                    AirRole::Master => essence_in > 0,
-                                };
-                            if completed {
-                                if self.role == AirRole::Runner && self.partner_transfer_events == 1
-                                {
-                                    if self.returned_to_ruins {
-                                        self.second_transfer_after_bank_return = true;
-                                    } else {
-                                        self.second_transfer_before_bank_return = true;
-                                    }
-                                }
-                                self.transferred_out += essence_out;
-                                self.transferred_in += essence_in;
-                                self.partner_transfer_events =
-                                    self.partner_transfer_events.saturating_add(1);
-                                if self.role == AirRole::Master {
-                                    self.craft_input_from_exchange =
-                                        self.craft_input_from_exchange.saturating_add(essence_in);
-                                }
-                                self.drop_episode();
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        self.step_exchange(&observation, named_partner);
         debug_trade_edge_air(
             &self.account,
             &self.latest,
@@ -424,16 +346,124 @@ impl AirSlotRecord {
             stage_before,
             self.exchange_stage,
         );
+        self.step_craft(
+            &observation,
+            RunecraftPrior {
+                essence: prev_ess,
+                air: prev_air,
+                xp: prev_xp,
+            },
+        );
+        self.step_restock(&observation);
+        self.latest = Some(observation);
+    }
+
+    /// Advances the trade exchange by one observation: a rising offer restarts
+    /// the episode; otherwise the current stage decides.
+    fn step_exchange(&mut self, observation: &AirObservation, named_partner: bool) {
+        let offer_rising = observation.trade_offer_open
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|prev| !prev.trade_offer_open);
+        if self.saw_wrong_partner {
+            self.drop_episode();
+        } else if offer_rising {
+            // A new offer ends the old episode even before its partner is known.
+            self.drop_episode();
+            expire_runecraft_work(self);
+            if named_partner {
+                self.bind_episode(observation);
+            }
+        } else {
+            match self.exchange_stage {
+                AirExchangeStage::Offer => {}
+                AirExchangeStage::Confirm => self.step_confirm(observation, named_partner),
+                AirExchangeStage::Transfer => self.step_transfer(observation),
+            }
+        }
+    }
+
+    fn step_confirm(&mut self, observation: &AirObservation, named_partner: bool) {
+        if observation.partnerless_confirm() {
+            self.drop_episode();
+        } else if observation.trade_confirm_open && named_partner {
+            // The offer-to-confirm interface swap can post
+            // inactive snapshots for a tick before the confirm
+            // screen (the flax witness's gap rule,
+            // `pair_flax.rs` `confirm_belongs_to_episode`):
+            // a confirm on the gap tick or the one after it
+            // still belongs to this episode.
+            let after_gap = self.confirm_gap_tick.is_none_or(|gap_tick| {
+                observation.tick >= gap_tick && observation.tick.saturating_sub(gap_tick) <= 1
+            });
+            if after_gap {
+                self.saw_confirm_with_partner = true;
+                self.exchange_stage = AirExchangeStage::Transfer;
+            } else {
+                self.drop_episode();
+            }
+        } else if !observation.trade_active() {
+            match self.confirm_gap_tick {
+                None => self.confirm_gap_tick = Some(observation.tick),
+                Some(gap_tick)
+                    if observation.tick >= gap_tick
+                        && observation.tick.saturating_sub(gap_tick) <= 1 => {}
+                Some(_) => self.drop_episode(),
+            }
+        }
+    }
+
+    fn step_transfer(&mut self, observation: &AirObservation) {
+        if observation.trade_active() {
+            return;
+        }
+        if self.transfer_close_tick.is_none() {
+            self.transfer_close_tick = Some(observation.tick);
+        }
+        if self.transfer_close_tick != Some(observation.tick) {
+            self.drop_episode();
+            return;
+        }
+        let at_ruins = near(observation.tile, AIR_RUINS, 8);
+        let essence_out = (self.episode_qty - observation.essence_unnoted).max(0);
+        let essence_in = (observation.essence_unnoted - self.episode_qty).max(0);
+        let completed = at_ruins
+            && match self.role {
+                AirRole::Runner => essence_out > 0,
+                AirRole::Master => essence_in > 0,
+            };
+        if !completed {
+            return;
+        }
+        if self.role == AirRole::Runner && self.partner_transfer_events == 1 {
+            if self.returned_to_ruins {
+                self.second_transfer_after_bank_return = true;
+            } else {
+                self.second_transfer_before_bank_return = true;
+            }
+        }
+        self.transferred_out += essence_out;
+        self.transferred_in += essence_in;
+        self.partner_transfer_events = self.partner_transfer_events.saturating_add(1);
+        if self.role == AirRole::Master {
+            self.craft_input_from_exchange =
+                self.craft_input_from_exchange.saturating_add(essence_in);
+        }
+        self.drop_episode();
+    }
+
+    /// Feeds the runecraft craft counters from this observation, or expires the
+    /// partly observed craft when the observation breaks its identity.
+    fn step_craft(&mut self, observation: &AirObservation, prior: RunecraftPrior) {
         let expire_craft = !observation.ingame
             || self.mixed_identity
             || self.saw_wrong_partner
             || observation.bank_open;
         if self.role == AirRole::Master {
             observe_runecraft_work(
-                &observation,
-                prev_ess,
-                prev_air,
-                prev_xp,
+                observation,
+                prior,
                 expire_craft,
                 CraftCounters {
                     input_from_exchange: &mut self.craft_input_from_exchange,
@@ -449,6 +479,11 @@ impl AirSlotRecord {
         } else if expire_craft {
             expire_runecraft_work(self);
         }
+    }
+
+    /// Tracks the peak and minimum essence, the bank restock and return to the
+    /// ruins, and the script's air and XP gains.
+    fn step_restock(&mut self, observation: &AirObservation) {
         self.peak_essence = self.peak_essence.max(observation.essence_unnoted);
         self.min_essence_after_start = self
             .min_essence_after_start
@@ -473,7 +508,6 @@ impl AirSlotRecord {
         }
         self.air_from_script = (observation.air_runes - self.baseline.air_runes).max(0);
         self.xp_from_script = (observation.runecraft_xp - self.baseline.runecraft_xp).max(0);
-        self.latest = Some(observation);
     }
 }
 

@@ -311,6 +311,78 @@ struct ShippedInstallCursor {
     completed: Vec<CompletedUnit>,
 }
 
+impl ShippedInstallCursor {
+    /// Checks the shipped manifest and plans the terrain bake; the first step's only work.
+    fn read_manifest(
+        &mut self,
+        context: &mut StepContext<'_, MapBakePhase>,
+    ) -> Result<MapBakeCursorStep, MapCacheError> {
+        if let Some(step) = stop_at(context.checkpoint()) {
+            return Ok(step);
+        }
+        let bytes = match read_bounded(&self.source.join("manifest.json"), MAX_JSON_BYTES) {
+            Ok(bytes) => bytes,
+            Err(error) => return Ok(MapBakeCursorStep::Rejected(error)),
+        };
+        let manifest = match self.bundle.read_manifest(&bytes) {
+            Ok(manifest) => manifest,
+            Err(error) => return Ok(MapBakeCursorStep::Rejected(error.into())),
+        };
+        let plan = BakePlan {
+            planned_units: self.bundle.tiles,
+            stage: nav_planner::map::cache::BakeStage::BaseTerrain,
+        }
+        .checked()?;
+        self.plan = Some(plan);
+        self.manifest = Some(manifest);
+        Ok(match context.consume_unit() {
+            Checkpoint::Cancel(_) => MapBakeCursorStep::Cancelled,
+            Checkpoint::Continue | Checkpoint::Yield => MapBakeCursorStep::Yielded,
+        })
+    }
+
+    /// Installs shipped tiles one unit at a time, resuming at the saved index.
+    fn install_tiles(
+        &mut self,
+        context: &mut StepContext<'_, MapBakePhase>,
+        writer: &mut BakeWriter,
+    ) -> Result<MapBakeCursorStep, MapCacheError> {
+        let manifest = self
+            .manifest
+            .as_ref()
+            .ok_or(MapCacheError::Map(MapError::Invalid(
+                "shipped manifest absent",
+            )))?;
+        let tiles = manifest.tiles.as_slice();
+        loop {
+            if let Some(step) = stop_at(context.checkpoint()) {
+                return Ok(step);
+            }
+            let Some(tile) = tiles.get(self.index) else {
+                return Ok(MapBakeCursorStep::Completed(MapBakeCursorOutput::Images(
+                    manifest.clone(),
+                )));
+            };
+            if writer.directory() != self.partial_dir.as_path() {
+                return Err(MapCacheError::Map(MapError::Path));
+            }
+            if let Some(step) = install_tile(
+                &self.source,
+                &mut self.buffer,
+                &mut self.completed,
+                writer,
+                tile,
+            )? {
+                return Ok(step);
+            }
+            self.index += 1;
+            if let Some(step) = stop_at(context.consume_unit()) {
+                return Ok(step);
+            }
+        }
+    }
+}
+
 impl MapBakeCursor for ShippedInstallCursor {
     fn plan(&self) -> Option<BakePlan> {
         self.plan
@@ -322,86 +394,11 @@ impl MapBakeCursor for ShippedInstallCursor {
         writer: Option<&mut BakeWriter>,
     ) -> Result<MapBakeCursorStep, MapCacheError> {
         if self.manifest.is_none() {
-            match context.checkpoint() {
-                Checkpoint::Continue => {}
-                Checkpoint::Yield => return Ok(MapBakeCursorStep::Yielded),
-                Checkpoint::Cancel(_) => return Ok(MapBakeCursorStep::Cancelled),
-            }
-            let bytes = match read_bounded(&self.source.join("manifest.json"), MAX_JSON_BYTES) {
-                Ok(bytes) => bytes,
-                Err(error) => return Ok(MapBakeCursorStep::Rejected(error)),
-            };
-            let manifest = match self.bundle.read_manifest(&bytes) {
-                Ok(manifest) => manifest,
-                Err(error) => return Ok(MapBakeCursorStep::Rejected(error.into())),
-            };
-            let plan = BakePlan {
-                planned_units: self.bundle.tiles,
-                stage: nav_planner::map::cache::BakeStage::BaseTerrain,
-            }
-            .checked()?;
-            self.plan = Some(plan);
-            self.manifest = Some(manifest);
-            return Ok(match context.consume_unit() {
-                Checkpoint::Cancel(_) => MapBakeCursorStep::Cancelled,
-                Checkpoint::Continue | Checkpoint::Yield => MapBakeCursorStep::Yielded,
-            });
+            return self.read_manifest(context);
         }
-
-        let manifest = self
-            .manifest
-            .as_ref()
-            .ok_or(MapCacheError::Map(MapError::Invalid(
-                "shipped manifest absent",
-            )))?;
-        let tiles = manifest.tiles.as_slice();
-        let Some(writer) = writer else {
-            return Ok(MapBakeCursorStep::Yielded);
-        };
-        loop {
-            match context.checkpoint() {
-                Checkpoint::Continue => {}
-                Checkpoint::Yield => return Ok(MapBakeCursorStep::Yielded),
-                Checkpoint::Cancel(_) => return Ok(MapBakeCursorStep::Cancelled),
-            }
-            let Some(tile) = tiles.get(self.index) else {
-                return Ok(MapBakeCursorStep::Completed(MapBakeCursorOutput::Images(
-                    manifest.clone(),
-                )));
-            };
-            if writer.directory() != self.partial_dir.as_path() {
-                return Err(MapCacheError::Map(MapError::Path));
-            }
-            let unit = UnitKey::Terrain { tile: tile.key };
-            if let Some(receipt) = writer.completed_receipt(unit) {
-                if receipt != tile.payload {
-                    return Ok(MapBakeCursorStep::Rejected(
-                        MapError::Invalid("checkpointed tile differs from shipped tile").into(),
-                    ));
-                }
-            } else {
-                let relative = tile.key.relative_path().map_err(MapCacheError::from)?;
-                if let Err(error) = read_tile(&self.source.join(&relative), tile, &mut self.buffer)
-                {
-                    return Ok(MapBakeCursorStep::Rejected(error));
-                }
-                let receipt = writer.write_image_tile(unit, &self.buffer)?;
-                if receipt != tile.payload {
-                    return Ok(MapBakeCursorStep::Rejected(
-                        MapError::Invalid("installed tile differs from shipped tile").into(),
-                    ));
-                }
-                self.completed.push(CompletedUnit {
-                    key: unit,
-                    payload: receipt,
-                });
-            }
-            self.index += 1;
-            match context.consume_unit() {
-                Checkpoint::Continue => {}
-                Checkpoint::Yield => return Ok(MapBakeCursorStep::Yielded),
-                Checkpoint::Cancel(_) => return Ok(MapBakeCursorStep::Cancelled),
-            }
+        match writer {
+            Some(writer) => self.install_tiles(context, writer),
+            None => Ok(MapBakeCursorStep::Yielded),
         }
     }
 
@@ -505,4 +502,48 @@ fn read_tile(path: &Path, tile: &TileReceipt, buffer: &mut Vec<u8>) -> Result<()
         .read_to_end(buffer)?;
     tile.verify_png(buffer)?;
     Ok(())
+}
+
+/// Installs one shipped tile into the partial directory. `Ok(Some(step))`
+/// rejects the install and ends the step.
+fn install_tile(
+    source: &Path,
+    buffer: &mut Vec<u8>,
+    completed: &mut Vec<CompletedUnit>,
+    writer: &mut BakeWriter,
+    tile: &TileReceipt,
+) -> Result<Option<MapBakeCursorStep>, MapCacheError> {
+    let unit = UnitKey::Terrain { tile: tile.key };
+    if let Some(receipt) = writer.completed_receipt(unit) {
+        if receipt != tile.payload {
+            return Ok(Some(MapBakeCursorStep::Rejected(
+                MapError::Invalid("checkpointed tile differs from shipped tile").into(),
+            )));
+        }
+        return Ok(None);
+    }
+    let relative = tile.key.relative_path().map_err(MapCacheError::from)?;
+    if let Err(error) = read_tile(&source.join(&relative), tile, buffer) {
+        return Ok(Some(MapBakeCursorStep::Rejected(error)));
+    }
+    let receipt = writer.write_image_tile(unit, buffer.as_slice())?;
+    if receipt != tile.payload {
+        return Ok(Some(MapBakeCursorStep::Rejected(
+            MapError::Invalid("installed tile differs from shipped tile").into(),
+        )));
+    }
+    completed.push(CompletedUnit {
+        key: unit,
+        payload: receipt,
+    });
+    Ok(None)
+}
+
+/// The step a checkpoint asks for, or `None` to keep going.
+fn stop_at(checkpoint: Checkpoint) -> Option<MapBakeCursorStep> {
+    match checkpoint {
+        Checkpoint::Continue => None,
+        Checkpoint::Yield => Some(MapBakeCursorStep::Yielded),
+        Checkpoint::Cancel(_) => Some(MapBakeCursorStep::Cancelled),
+    }
 }
