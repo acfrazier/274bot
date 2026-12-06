@@ -13,6 +13,12 @@ use script::native::ScriptStatus;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[derive(Clone, Copy)]
+pub(crate) struct BeforeFrameFlags {
+    pub(crate) tick_edge: bool,
+    pub(crate) suppressed_openchat: bool,
+}
+
 impl TickEngineTestHook {
     /// Install the byte-preserving live proxy controller for this case.
     pub fn set_transport_controller(&self, controller: Arc<dyn OrderedTransportController>) {
@@ -147,8 +153,7 @@ impl TickEngineTestHook {
         account: &str,
         snapshot: &GameSnapshot,
         game_tick: u32,
-        tick_edge: bool,
-        suppressed_openchat: bool,
+        flags: BeforeFrameFlags,
     ) {
         if account != self.account {
             return;
@@ -158,7 +163,7 @@ impl TickEngineTestHook {
         let client_tick = snapshot.tick();
         state.last_game_tick = game_tick;
         if state.measurement_armed {
-            let poll = if tick_edge {
+            let poll = if flags.tick_edge {
                 PollKind::Edge
             } else {
                 PollKind::Wake
@@ -186,7 +191,7 @@ impl TickEngineTestHook {
             let log_count = snapshot.inv_count(state.log_id);
             let modal_packets = client.main_modal_packet_state();
             let chat_modal_root = snapshot.modals().chat;
-            let actual_chat_modal_root = if suppressed_openchat {
+            let actual_chat_modal_root = if flags.suppressed_openchat {
                 8880
             } else {
                 chat_modal_root
@@ -195,7 +200,7 @@ impl TickEngineTestHook {
                 host_frame,
                 game_tick,
                 client_tick,
-                tick_edge,
+                tick_edge: flags.tick_edge,
                 animation: client.local_animation_update(),
                 chat,
                 inventory_counts,
@@ -208,7 +213,7 @@ impl TickEngineTestHook {
                 iface_generation: client.gens.iface,
                 main_modal_opened_observation: modal_packets.opened_observation,
                 main_modal_closed_observation: modal_packets.closed_observation,
-                suppressed_openchat,
+                suppressed_openchat: flags.suppressed_openchat,
             });
         } else if let Some(latest) = snapshot.chat_lines().iter().map(|line| line.sequence).max() {
             state.last_chat_sequence = state.last_chat_sequence.max(latest);

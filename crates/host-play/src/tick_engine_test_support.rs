@@ -16,6 +16,7 @@ use std::time::Duration;
 
 mod dispatch;
 mod observation;
+pub(crate) use observation::BeforeFrameFlags;
 
 thread_local! {
     static CURRENT_HOOK: RefCell<Option<Arc<TickEngineTestHook>>> = const { RefCell::new(None) };

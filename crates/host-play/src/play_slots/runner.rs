@@ -19,7 +19,7 @@ use crate::script_runtime::{
 #[cfg(feature = "js")]
 use crate::script_runtime::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
 #[cfg(feature = "test-support")]
-use crate::tick_engine_test_support::TickEngineTestHook;
+use crate::tick_engine_test_support::{BeforeFrameFlags, TickEngineTestHook};
 use crate::{login_readiness, RandomStatus};
 
 use super::catalog::active_guardian_event_name;
@@ -528,8 +528,10 @@ impl<'a> SlotFrameRunner<'a> {
                 name,
                 &self.nav_snapshot,
                 *self.ctx.script_tick as u32,
-                tick_edge,
-                tick_engine_suppressed_openchat,
+                BeforeFrameFlags {
+                    tick_edge,
+                    suppressed_openchat: tick_engine_suppressed_openchat,
+                },
             );
         }
     }
