@@ -337,13 +337,15 @@ fn fresh_quest_completion_check(
         .chat_sequence
         .unwrap_or(i32::MIN);
     Ok(crate::proof::fresh_quest_completion_contains(
-        read.snapshot.chat_lines(),
-        read.snapshot.widgets(),
-        baseline,
-        chat_needle,
-        main_root_component_id,
-        component_id,
-        text,
+        &crate::proof::FreshQuestCompletionInputs {
+            chat_lines: read.snapshot.chat_lines(),
+            widgets: read.snapshot.widgets(),
+            baseline,
+            chat_needle,
+            main_root_component_id,
+            component_id,
+            text,
+        },
     ))
 }
 

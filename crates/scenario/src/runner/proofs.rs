@@ -78,13 +78,15 @@ impl ScenarioRunner {
                 text,
             } => self.fresh_chat_baseline.is_some_and(|baseline| {
                 crate::proof::fresh_quest_completion_contains(
-                    self.snapshot.chat_lines(),
-                    self.snapshot.widgets(),
-                    baseline,
-                    chat_needle,
-                    main_root_component_id,
-                    component_id,
-                    text,
+                    &crate::proof::FreshQuestCompletionInputs {
+                        chat_lines: self.snapshot.chat_lines(),
+                        widgets: self.snapshot.widgets(),
+                        baseline,
+                        chat_needle,
+                        main_root_component_id,
+                        component_id,
+                        text,
+                    },
                 )
             }),
             other => other.check_with_delta_context(
