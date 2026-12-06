@@ -311,9 +311,13 @@ impl SyncState {
         };
         let mut cleared = Vec::new();
         for (profile, badge) in &mut self.restart_badges {
-            if badge_stale(core, play, profile, badge) {
-                cleared.push(profile.clone());
-                continue;
+            match badge_state(core, play, profile, badge) {
+                BadgeCheck::Stale => {
+                    cleared.push(profile.clone());
+                    continue;
+                }
+                BadgeCheck::Skip => continue,
+                BadgeCheck::Active => {}
             }
             let Some(status) = play.script_native_status(profile) else {
                 continue;
@@ -368,31 +372,42 @@ fn baseline_current(badge: &RestartBadge, active_revision: Option<u64>) -> bool 
     }
 }
 
-fn badge_stale<Io>(
+enum BadgeCheck {
+    Stale,
+    Skip,
+    Active,
+}
+
+fn badge_state<Io>(
     core: &OperatorSession<Io>,
     play: &Play,
     profile: &str,
     badge: &RestartBadge,
-) -> bool {
+) -> BadgeCheck {
     let selection = super::Scripts::assignment(core, profile)
         .and_then(|assignment| super::sel_from_assignment(&assignment));
     if selection.as_ref() != Some(&badge.selection) {
-        return true;
+        return BadgeCheck::Stale;
     }
     let (has_arm, logged_out) = super::arm_flags(core, profile);
     if !has_arm || logged_out {
-        return true;
+        return BadgeCheck::Stale;
     }
     match play.script_state(profile) {
-        script::RunState::Starting | script::RunState::Stopping => false,
+        script::RunState::Starting | script::RunState::Stopping => BadgeCheck::Skip,
         script::RunState::Running | script::RunState::Paused => {
             let Some(status) = play.script_native_status(profile) else {
-                return false;
+                return BadgeCheck::Skip;
             };
-            play.script_native_run(profile) != Some(status.run)
-                || !matches!(badge.selection, script::ScriptSel::Compiled(id) if id == status.card)
+            let mismatch = play.script_native_run(profile) != Some(status.run)
+                || !matches!(badge.selection, script::ScriptSel::Compiled(id) if id == status.card);
+            if mismatch {
+                BadgeCheck::Stale
+            } else {
+                BadgeCheck::Active
+            }
         }
-        script::RunState::Idle | script::RunState::Error => true,
+        script::RunState::Idle | script::RunState::Error => BadgeCheck::Stale,
     }
 }
 

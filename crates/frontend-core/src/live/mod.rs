@@ -70,11 +70,11 @@ pub use witnesses::CoreWitnesses;
 
 use witnesses::project_runner_status;
 /// An owned scenario. The scenario adapter value stays private to this crate.
-pub struct Scenario(Box<scenario::Scenario>);
+pub struct Scenario(Box<::scenario::Scenario>);
 
 /// Fixture-only combat logout escape shared with the headless Quester cells.
 /// The scenario adapter stays private, as with the runner and fixture identity.
-pub struct CombatLogout(scenario::teardown::CombatLogout);
+pub struct CombatLogout(::scenario::teardown::CombatLogout);
 
 /// A borrowed, scalar view of the scenario settings used by the front ends.
 #[derive(Debug, Clone, Copy)]
@@ -132,7 +132,7 @@ pub enum FixtureMode {
 }
 
 /// An owned fixture identity. Its adapter representation remains private.
-pub struct FixtureIdentity(Box<scenario::FixtureIdentity>);
+pub struct FixtureIdentity(Box<::scenario::FixtureIdentity>);
 
 /// The isolated account names, credentials, and vault secret for one live boot.
 pub struct LiveProfiles {
@@ -142,7 +142,7 @@ pub struct LiveProfiles {
 }
 
 /// A scenario runner owned by frontend-core.
-pub struct Runner(Box<scenario::ScenarioRunner>);
+pub struct Runner(Box<::scenario::ScenarioRunner>);
 
 /// Shared runner and Start state used by both UI front ends and slot frames.
 pub struct RunnerHandle(std::sync::Arc<std::sync::Mutex<RunnerState>>);
@@ -159,7 +159,7 @@ type StartedRuns = std::sync::Arc<std::sync::Mutex<Vec<(String, u64)>>>;
 
 #[derive(Default)]
 struct RunnerState {
-    runner: Option<scenario::ScenarioRunner>,
+    runner: Option<::scenario::ScenarioRunner>,
     pending: Vec<host_play::live_start::PendingCatalogStart>,
     /// Per started script, the generation its accepted Start runs under (slot
     /// name, generation). Lifecycle receipts of older generations belong to
@@ -210,6 +210,16 @@ pub enum RunnerStatus {
 pub struct LiveTimingView {
     setup_elapsed: Duration,
     script_elapsed: Option<Duration>,
+}
+
+impl LiveTimingView {
+    pub fn setup_elapsed(&self) -> Duration {
+        self.setup_elapsed
+    }
+
+    pub fn script_elapsed(&self) -> Option<Duration> {
+        self.script_elapsed
+    }
 }
 
 /// Enabled native witness family for a live scenario.

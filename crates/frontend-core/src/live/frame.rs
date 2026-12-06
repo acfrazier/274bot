@@ -397,12 +397,12 @@ fn started_script_failure(
 /// The failure receipt of one started run, if it published one.
 fn run_failure_receipt(
     handle: &host_play::ScriptStartHandle,
-    slot: &String,
+    slot: &str,
     generation: &u64,
 ) -> Option<(String, String)> {
     handle
         .failure_since(slot, *generation)
-        .map(|reason| (slot.clone(), reason))
+        .map(|reason| (slot.to_owned(), reason))
 }
 
 fn pair_setup_expired(timing: &Option<host_play::live_gate::LiveTiming>) -> bool {

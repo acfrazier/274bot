@@ -252,7 +252,7 @@ impl Scripts {
         };
         let result = match copy.selection {
             script::ScriptSel::Compiled(id) => {
-                self.write_compiled(core, copy, &target, *id, assign)
+                self.write_compiled(core, copy, (&target, &prepared_name), *id, assign)
             }
             #[cfg(any(feature = "js", feature = "luau"))]
             script::ScriptSel::Loaded(source, lookup) => {
@@ -271,14 +271,15 @@ impl Scripts {
         &mut self,
         core: &mut OperatorSession<Io>,
         copy: &CopyTarget<'_>,
-        target: &str,
+        names: (&str, &str),
         id: script::CompiledId,
         assign: Option<vault::ScriptAssignment>,
     ) -> Result<OperationId, String> {
+        let (target, prepared_name) = names;
         let fields = copy
             .excluded
             .iter()
-            .find(|(member, _)| member == &target.to_string())
+            .find(|(member, _)| member == prepared_name)
             .map_or(&[][..], |(_, fields)| fields.as_slice());
         match self.compiled_overrides(core, target, CompiledCardId::from_script(id)) {
             Ok(current) => {

@@ -233,26 +233,31 @@ impl Scripts {
             return;
         };
         let mut work = self.luau_start_work.swap_remove(index);
-        if !self.settle_prepared_work(core, &mut work)
-            && (!work.demands.is_empty() || !self.admit.is_empty())
-        {
-            self.luau_start_work.push(work);
+        match self.settle_prepared_work(core, &mut work) {
+            SettleWork::Keep => self.luau_start_work.push(work),
+            SettleWork::RequeueIfActive if !work.demands.is_empty() || !self.admit.is_empty() => {
+                self.luau_start_work.push(work);
+            }
+            SettleWork::RequeueIfActive | SettleWork::Drop => {}
         }
     }
 
-    /// Settle one preparation's front demand. `false` leaves the work for
-    /// the next poll: its file has not prepared yet, or its card is still
-    /// restoring.
+    /// Settle one preparation's front demand, or report whether the work stays
+    /// pending or should be dropped after a file error.
     fn settle_prepared_work<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,
         work: &mut StartPreparation,
-    ) -> bool {
-        if work.ready.is_none() && !self.prepare_work_file(work) {
-            return false;
+    ) -> SettleWork {
+        if work.ready.is_none() {
+            match self.prepare_work_file(work) {
+                PrepareFileState::Pending => return SettleWork::Keep,
+                PrepareFileState::Failed => return SettleWork::Drop,
+                PrepareFileState::Ready => {}
+            }
         }
         if self.luau.card(&work.lookup).is_none() && self.luau.restore_pending() {
-            return false;
+            return SettleWork::Keep;
         }
         let demand = work.demands.pop_front().expect("pending Luau Start");
         let skip = self.start_skip_reason(core, &demand);
@@ -278,16 +283,16 @@ impl Scripts {
                 ),
             }
         }
-        true
+        SettleWork::RequeueIfActive
     }
 
-    /// Prepare the work's file once: `false` while its task has not settled.
-    fn prepare_work_file(&mut self, work: &mut StartPreparation) -> bool {
+    /// Prepare the work's file once.
+    fn prepare_work_file(&mut self, work: &mut StartPreparation) -> PrepareFileState {
         match work.file.poll() {
-            None => false,
+            None => PrepareFileState::Pending,
             Some(Ok(prepared)) => {
                 work.ready = Some(prepared);
-                true
+                PrepareFileState::Ready
             }
             Some(Err(error)) => {
                 self.luau.last_refusal = Some(error.clone());
@@ -299,8 +304,7 @@ impl Scripts {
                         error.named_line(),
                     );
                 }
-                work.demands.clear();
-                false
+                PrepareFileState::Failed
             }
         }
     }
@@ -463,4 +467,16 @@ fn work_carries_profile(work: &StartPreparation, profile: &str) -> bool {
 /// Whether any of `work`'s demands is a tallied one.
 fn work_carries_tallied_demand(work: &StartPreparation) -> bool {
     work.demands.iter().any(|demand| demand.tallied)
+}
+
+enum PrepareFileState {
+    Pending,
+    Ready,
+    Failed,
+}
+
+enum SettleWork {
+    Keep,
+    RequeueIfActive,
+    Drop,
 }

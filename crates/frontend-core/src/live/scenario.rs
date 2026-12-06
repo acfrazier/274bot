@@ -184,9 +184,7 @@ impl Scenario {
         let Some(fleet) = self.0.settings.fleet_start else {
             return Ok(Vec::new());
         };
-        let Some(members) = fleet.members(names) else {
-            return Ok(Vec::new());
-        };
+        let members = fleet.members(names)?;
         Ok(members.into_iter().map(|member| member.card).collect())
     }
 

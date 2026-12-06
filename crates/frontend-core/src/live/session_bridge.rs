@@ -9,7 +9,7 @@ use std::time::Instant;
 
 #[cfg(feature = "js")]
 use super::shots::{materialize_external_loader_source, resolve_external_loader_source};
-use super::{LiveCoreMode, Runner, Scenario};
+use super::{CoreWitnesses, LiveCoreMode, Runner, Scenario};
 use crate::OperatorSession;
 
 impl<Io> OperatorSession<Io> {
@@ -21,8 +21,14 @@ impl<Io> OperatorSession<Io> {
         catalog_enabled: bool,
         pair_enabled: bool,
     ) -> Result<LiveCoreMode, String> {
-        self.live_runner()
-            .resolve_core(scenario_name, profile_count, catalog_enabled, pair_enabled)
+        self.live_runner().resolve_core(
+            scenario_name,
+            profile_count,
+            CoreWitnesses {
+                catalog_enabled,
+                pair_enabled,
+            },
+        )
     }
 
     /// Configure the retained witness mode against the current Play.

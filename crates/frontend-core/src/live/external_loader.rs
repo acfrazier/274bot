@@ -357,7 +357,7 @@ fn pump_start<Io>(
     if core.script_start_wait_reason().is_some() || watch.begin_start(now).is_err() {
         return;
     }
-    if let Err(error) = scripts.start_selected(core, account, selection, None) {
+    if let Err(error) = scripts.start_selected(core, account, selection.as_ref(), None) {
         watch.fail_start(error.to_string());
     }
 }
@@ -399,7 +399,7 @@ fn pump_reload_unchanged<Io>(
     match pending.as_ref() {
         None => {
             *pending = Some(ExternalReloadPending::Unchanged);
-            let target = scripts.reload_target(core, Some(account), selection);
+            let target = scripts.reload_target(core, Some(account), selection.as_ref());
             scripts.begin_reload(core, target);
         }
         Some(ExternalReloadPending::Unchanged) => {}
@@ -510,8 +510,8 @@ fn changed_reload_state(outcome: &crate::scripts::ReloadOutcome) -> ChangedReloa
 
 /// One changed-reload File card as the proof records it: the card itself,
 /// the reload's applied outcome, and the source hashes the reload observed.
-struct ChangedReloadNote<'a> {
-    card: &'a crate::scripts::LoadedCard<'_>,
+struct ChangedReloadNote<'a, 'b> {
+    card: &'a crate::scripts::LoadedCard<'b>,
     applied: bool,
     nothing_changed: bool,
     source_before: &'a str,
@@ -561,7 +561,7 @@ fn begin_changed_reload<Io>(
         source_after: host_play::external_loader::source_sha256(&after_bytes),
         compiled_before,
     });
-    let target = scripts.reload_target(core, Some(account), selection);
+    let target = scripts.reload_target(core, Some(account), selection.as_ref());
     scripts.begin_reload(core, target);
 }
 
@@ -572,7 +572,7 @@ fn note_reload_changed_card<Io>(
     watch: &host_play::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
-    note: &ChangedReloadNote<'_>,
+    note: &ChangedReloadNote<'_, '_>,
 ) {
     use crate::scripts::CardSource;
     use host_play::external_loader::SCRIPT_NAME;
