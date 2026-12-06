@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Frontend parity census: which `OperatorCommand` variants each surface submits.
 
-Reads the variant list of `OperatorCommand` in `crates/frontend-core/src/command.rs`
+Reads the variant list of `OperatorCommand` in `crates/frontend-core/src/command/kinds.rs`
 and finds `OperatorCommand::<Variant>` in the product sources (test files and
 `#[cfg(test)]` modules excluded) of `crates/panel` and `crates/tui`. A variant
 that only one surface names, or that neither names, must be listed in
@@ -34,7 +34,7 @@ import tomllib
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parents[1]
-COMMAND_REL = "crates/frontend-core/src/command.rs"
+COMMAND_REL = "crates/frontend-core/src/command/kinds.rs"
 SURFACES = ("panel", "tui")
 TEST_PATH_RE = re.compile(r"(^|/)tests?/|_tests?\.rs$|(^|/)tests?\.rs$|test_support|test_alloc")
 USE_RE = re.compile(r"\bOperatorCommand::([A-Z][A-Za-z0-9]*)")
