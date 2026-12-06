@@ -67,7 +67,7 @@ impl ActionContext<'_> {
         ledger.assess_receipt.as_ref().filter(|receipt| {
             ledger
                 .assess_request
-                .is_some_and(|id| id.get() == request_id)
+                .map(NonZeroU64::get) == Some(request_id)
                 && receipt.request_id == request_id
                 && receipt.evidence.run == self.run()
         })

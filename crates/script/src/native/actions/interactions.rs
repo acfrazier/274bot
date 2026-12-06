@@ -24,6 +24,15 @@ impl ActionContext<'_> {
     /// superseded one (a later emit, pick or assessment replaced it) is
     /// `Unsent`: its queued action, if one remains, has lost its authority
     /// (`HostAction::live`), so the host drops it and no receipt will come.
+    fn interaction_queued(&self, ledger: &crate::native::ledger::Ledger, request: NonZeroU64) -> bool {
+        ledger.interaction_request == Some(request)
+            && ledger.owner.as_ref().is_some_and(|owner| {
+                owner.run == self.run()
+                    && owner.id.get() == self.action_id
+                    && owner.interaction_queued(request)
+            })
+    }
+
     pub fn interaction_dispatch(&self, request_id: u64) -> InteractionDispatch<'_> {
         if let Some(receipt) = self.interaction_receipt(request_id) {
             return InteractionDispatch::Settled(receipt);
@@ -32,14 +41,7 @@ impl ActionContext<'_> {
             .ledger
             .as_ref()
             .zip(NonZeroU64::new(request_id))
-            .is_some_and(|(ledger, request)| {
-                ledger.interaction_request == Some(request)
-                    && ledger.owner.as_ref().is_some_and(|owner| {
-                        owner.run == self.run()
-                            && owner.id.get() == self.action_id
-                            && owner.interaction_queued(request)
-                    })
-            });
+            .is_some_and(|(ledger, request)| self.interaction_queued(ledger, request));
         if queued {
             InteractionDispatch::Queued
         } else {

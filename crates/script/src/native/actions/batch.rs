@@ -38,19 +38,26 @@ pub(super) fn selected_protect_component(revision: api::selected::ClientRevision
         "Protect from Missiles",
         "Protect from Melee",
     ];
-    api::game_data::for_revision(revision)
-        .ok()
-        .is_some_and(|data| {
-            data.prayers().iter().any(|prayer| {
-                PROTECT_NAMES.contains(&prayer.name.as_str()) && prayer.button_com == component_id
-            })
-        })
+    match api::game_data::for_revision(revision) {
+        Ok(data) => data.prayers().iter().any(|prayer| {
+            PROTECT_NAMES.contains(&prayer.name.as_str()) && prayer.button_com == component_id
+        }),
+        Err(_) => false,
+    }
 }
 
 pub(super) fn validate_batch(
     rows: &[Option<InteractReq>; BATCH_ROWS],
     revision: api::selected::ClientRevision,
 ) -> Result<usize, ActionError> {
+    let len = compact_len(rows)?;
+    let wire_cost = validate_wire(rows, len)?;
+    validate_protect_repeat(rows, len, revision, wire_cost)?;
+    Ok(len)
+}
+
+/// The rows must be a non-empty compact prefix: every `Some` precedes every `None`.
+fn compact_len(rows: &[Option<InteractReq>; BATCH_ROWS]) -> Result<usize, ActionError> {
     let mut len = 0;
     let mut ended = false;
     for row in rows {
@@ -63,7 +70,12 @@ pub(super) fn validate_batch(
     if len == 0 {
         return Err(batch_shape_error());
     }
+    Ok(len)
+}
 
+/// Each prefix row must be a native interaction whose wire cost and terminal position fit.
+/// Returns the batch's total wire cost.
+fn validate_wire(rows: &[Option<InteractReq>; BATCH_ROWS], len: usize) -> Result<i32, ActionError> {
     let mut wire_cost = 0;
     let mut eats = 0;
     let mut terminal_seen = false;
@@ -72,25 +84,7 @@ pub(super) fn validate_batch(
         if !native_interaction(request) {
             return Err(batch_shape_error());
         }
-        let (cost, terminal) = match request {
-            InteractReq::SideTab { tab: 0 } if len == 1 => (0, true),
-            InteractReq::IfButton { .. }
-            | InteractReq::Wear { .. }
-            | InteractReq::SetRetaliate { .. } => (1, false),
-            InteractReq::Held { action, .. } if action == "Eat" => {
-                eats += 1;
-                if eats > 2 {
-                    return Err(batch_shape_error());
-                }
-                (1, eats == 2)
-            }
-            InteractReq::Held { action, .. } if action == "Drink" => (1, true),
-            InteractReq::Npc { .. }
-            | InteractReq::Player { .. }
-            | InteractReq::UseWidgetOn { .. }
-            | InteractReq::Obj { .. } => (2, true),
-            _ => return Err(batch_shape_error()),
-        };
+        let (cost, terminal) = row_cost(request, len, &mut eats)?;
         wire_cost += cost;
         if terminal {
             if terminal_seen || index + 1 != len {
@@ -102,7 +96,44 @@ pub(super) fn validate_batch(
     if wire_cost > 5 {
         return Err(batch_shape_error());
     }
+    Ok(wire_cost)
+}
 
+/// One row's wire cost and whether it ends the batch.
+fn row_cost(
+    request: &InteractReq,
+    len: usize,
+    eats: &mut i32,
+) -> Result<(i32, bool), ActionError> {
+    match request {
+        InteractReq::SideTab { tab: 0 } if len == 1 => Ok((0, true)),
+        InteractReq::IfButton { .. }
+        | InteractReq::Wear { .. }
+        | InteractReq::SetRetaliate { .. } => Ok((1, false)),
+        InteractReq::Held { action, .. } if action == "Eat" => {
+            *eats += 1;
+            if *eats > 2 {
+                return Err(batch_shape_error());
+            }
+            Ok((1, *eats == 2))
+        }
+        InteractReq::Held { action, .. } if action == "Drink" => Ok((1, true)),
+        InteractReq::Npc { .. }
+        | InteractReq::Player { .. }
+        | InteractReq::UseWidgetOn { .. }
+        | InteractReq::Obj { .. } => Ok((2, true)),
+        _ => Err(batch_shape_error()),
+    }
+}
+
+/// At most one protect-prayer component may repeat, directly after its first use, and only
+/// within the wire budget.
+fn validate_protect_repeat(
+    rows: &[Option<InteractReq>; BATCH_ROWS],
+    len: usize,
+    revision: api::selected::ClientRevision,
+    wire_cost: i32,
+) -> Result<(), ActionError> {
     let mut repeated_component = None;
     for index in 0..len {
         let Some(InteractReq::IfButton { component_id }) = rows[index].as_ref() else {
@@ -129,7 +160,7 @@ pub(super) fn validate_batch(
     if repeated_component.is_some() && wire_cost > 4 {
         return Err(batch_shape_error());
     }
-    Ok(len)
+    Ok(())
 }
 
 pub(super) fn release_batch(owner: &Owner, first_id: NonZeroU64, len: usize) {
