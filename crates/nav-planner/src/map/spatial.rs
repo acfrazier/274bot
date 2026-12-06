@@ -7,7 +7,8 @@ pub const TILE_GUTTER: u32 = 1;
 pub const TILE_PIXELS: u32 = TILE_INTERIOR + 2 * TILE_GUTTER;
 pub const TILE_RGBA_BYTES: usize = (TILE_PIXELS * TILE_PIXELS * 4) as usize;
 pub const BASE_WORLD_SPAN: i64 = 64;
-pub const MAX_LOD: u8 = 26; // span 2^32: covers the signed world in at most four tiles.
+/// Span 2^32: covers the signed world in at most four tiles.
+pub const MAX_LOD: u8 = 26;
 pub const TEXTURE_CAP: usize = 24;
 pub const SNAP_RADIUS: i32 = 16;
 pub const INTERIOR_UV: [[f32; 2]; 2] = [[1.0 / 258.0; 2], [257.0 / 258.0; 2]];
@@ -198,15 +199,13 @@ impl VisibleTiles {
         self.min_x > self.max_x || self.min_z > self.max_z
     }
     pub fn keys(self) -> impl Iterator<Item = TileKey> {
-        (self.min_x..=self.max_x).flat_map(move |x| {
-            (self.min_z..=self.max_z).map(move |z| TileKey {
-                plane: self.plane,
-                lod: self.lod,
-                x,
-                z,
-            })
-        })
+        (self.min_x..=self.max_x)
+            .flat_map(move |x| tile_row(self.plane, self.lod, x, self.min_z, self.max_z))
     }
+}
+
+fn tile_row(plane: u8, lod: u8, x: i32, z_min: i32, z_max: i32) -> impl Iterator<Item = TileKey> {
+    (z_min..=z_max).map(move |z| TileKey { plane, lod, x, z })
 }
 
 /// Prefer native density (4 / 2^lod >= screen density), then coarsen to fit the

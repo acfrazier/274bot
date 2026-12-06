@@ -87,6 +87,15 @@ fn decode_indexed_377<T>(
             return Err(MapError::Invalid(error));
         }
     }
+    decode_indexed_records(&mut records, &mut index, count, &mut decode)
+}
+
+fn decode_indexed_records<T>(
+    records: &mut Reader377<'_>,
+    index: &mut Reader377<'_>,
+    count: usize,
+    decode: &mut impl FnMut(&[u8], usize) -> Result<T, MapError>,
+) -> Result<Vec<T>, MapError> {
     let mut decoded = Vec::with_capacity(count);
     for id in 0..count {
         records.record = id;
@@ -119,16 +128,12 @@ pub(super) fn load_raster_locs(
             |bytes, id| {
                 let loc = LocType377::decode(&mut Reader377::new(bytes, "loc.dat", id))
                     .map_err(decode_error)?;
-                let width =
-                    u8::try_from(loc.width).map_err(|_| MapError::Invalid("location width"))?;
-                let length =
-                    u8::try_from(loc.length).map_err(|_| MapError::Invalid("location length"))?;
+                let width = u8::try_from(loc.width).map_err(invalid_static("location width"))?;
+                let length = u8::try_from(loc.length).map_err(invalid_static("location length"))?;
                 Footprint { width, length }.validate()?;
                 let mapscene = match loc.mapscene {
                     -1 => None,
-                    value => {
-                        Some(u16::try_from(value).map_err(|_| MapError::Invalid("mapscene id"))?)
-                    }
+                    value => Some(u16::try_from(value).map_err(invalid_static("mapscene id"))?),
                 };
                 Ok(RasterLocDefinition {
                     width,
@@ -147,31 +152,7 @@ pub(super) fn load_catalogue_locs(
     jag: &JagFile,
 ) -> Result<Vec<CatalogueLocDefinition>, MapError> {
     match revision {
-        274 | 289 => {
-            let decoded = catch_unwind(AssertUnwindSafe(|| LocType::unpack(jag)))
-                .map_err(|_| MapError::Invalid("location definitions"))?;
-            if decoded.is_empty() {
-                return Err(MapError::Invalid("missing location definitions"));
-            }
-            let mut locs = Vec::with_capacity(decoded.len());
-            for loc in decoded {
-                let width =
-                    u8::try_from(loc.width).map_err(|_| MapError::Invalid("location width"))?;
-                let length =
-                    u8::try_from(loc.length).map_err(|_| MapError::Invalid("location length"))?;
-                Footprint { width, length }.validate()?;
-                let mut operations = loc.op.into_iter();
-                locs.push(CatalogueLocDefinition {
-                    name: loc.name,
-                    operations: std::array::from_fn(|_| operations.next().flatten()),
-                    width,
-                    length,
-                    active: loc.active,
-                    mapfunction: client_cache::optional_u16(loc.mapfunction, "mapfunction id")?,
-                });
-            }
-            Ok(locs)
-        }
+        274 | 289 => legacy_catalogue_locs(jag),
         377 => decode_indexed_377(
             jag,
             Indexed377Config {
@@ -182,27 +163,7 @@ pub(super) fn load_catalogue_locs(
                 count_error: "location count",
                 empty_error: Some("missing location definitions"),
             },
-            |bytes, id| {
-                let loc = LocType377::decode(&mut Reader377::new(bytes, "loc.dat", id))
-                    .map_err(decode_error)?;
-                let width =
-                    u8::try_from(loc.width).map_err(|_| MapError::Invalid("location width"))?;
-                let length =
-                    u8::try_from(loc.length).map_err(|_| MapError::Invalid("location length"))?;
-                Footprint { width, length }.validate()?;
-                Ok(CatalogueLocDefinition {
-                    name: if loc.name == "null" {
-                        String::new()
-                    } else {
-                        loc.name
-                    },
-                    operations: loc.op.unwrap_or_default(),
-                    width,
-                    length,
-                    active: loc.active,
-                    mapfunction: client_cache::optional_u16(loc.mapfunction, "mapfunction id")?,
-                })
-            },
+            catalogue_loc_377,
         ),
         _ => Err(MapError::Invalid("revision")),
     }
@@ -213,20 +174,7 @@ pub(super) fn load_catalogue_npcs(
     jag: &JagFile,
 ) -> Result<Vec<CatalogueNpcDefinition>, MapError> {
     match revision {
-        274 | 289 => {
-            let decoded = catch_unwind(AssertUnwindSafe(|| NpcType::unpack(jag)))
-                .map_err(|_| MapError::Invalid("NPC definitions"))?;
-            Ok(decoded
-                .into_iter()
-                .map(|npc| {
-                    let mut operations = npc.op.into_iter();
-                    CatalogueNpcDefinition {
-                        name: npc.name,
-                        operations: std::array::from_fn(|_| operations.next().flatten()),
-                    }
-                })
-                .collect())
-        }
+        274 | 289 => legacy_catalogue_npcs(jag),
         377 => decode_indexed_377(
             jag,
             Indexed377Config {
@@ -237,18 +185,7 @@ pub(super) fn load_catalogue_npcs(
                 count_error: "NPC count",
                 empty_error: None,
             },
-            |bytes, id| {
-                let npc = NpcType377::decode(&mut Reader377::new(bytes, "npc.dat", id))
-                    .map_err(decode_error)?;
-                Ok(CatalogueNpcDefinition {
-                    name: if npc.name == "null" {
-                        String::new()
-                    } else {
-                        npc.name
-                    },
-                    operations: npc.op.unwrap_or_default(),
-                })
-            },
+            catalogue_npc_377,
         ),
         _ => Err(MapError::Invalid("revision")),
     }
@@ -270,7 +207,6 @@ pub(super) fn load_floor_definitions(
                 return Err(MapError::Invalid("missing floor definitions"));
             }
             let mut floors = Vec::with_capacity(count);
-            // The raster consumes unjittered HSL, never the randomized overlay_hsl.
             let mut random = || 0.5;
             for id in 0..count {
                 records.record = id;
@@ -293,4 +229,79 @@ pub(super) fn load_floor_definitions(
 
 fn decode_error(error: DecodeError377) -> MapError {
     MapError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+}
+
+fn invalid_static<E>(what: &'static str) -> impl FnOnce(E) -> MapError {
+    move |_| MapError::Invalid(what)
+}
+
+fn legacy_catalogue_locs(jag: &JagFile) -> Result<Vec<CatalogueLocDefinition>, MapError> {
+    let decoded = catch_unwind(AssertUnwindSafe(|| LocType::unpack(jag)))
+        .map_err(|_| MapError::Invalid("location definitions"))?;
+    if decoded.is_empty() {
+        return Err(MapError::Invalid("missing location definitions"));
+    }
+    let mut locs = Vec::with_capacity(decoded.len());
+    for loc in decoded {
+        let width = u8::try_from(loc.width).map_err(|_| MapError::Invalid("location width"))?;
+        let length = u8::try_from(loc.length).map_err(|_| MapError::Invalid("location length"))?;
+        Footprint { width, length }.validate()?;
+        let mut operations = loc.op.into_iter();
+        locs.push(CatalogueLocDefinition {
+            name: loc.name,
+            operations: std::array::from_fn(|_| operations.next().flatten()),
+            width,
+            length,
+            active: loc.active,
+            mapfunction: client_cache::optional_u16(loc.mapfunction, "mapfunction id")?,
+        });
+    }
+    Ok(locs)
+}
+
+fn catalogue_loc_377(bytes: &[u8], id: usize) -> Result<CatalogueLocDefinition, MapError> {
+    let loc =
+        LocType377::decode(&mut Reader377::new(bytes, "loc.dat", id)).map_err(decode_error)?;
+    let width = u8::try_from(loc.width).map_err(invalid_static("location width"))?;
+    let length = u8::try_from(loc.length).map_err(invalid_static("location length"))?;
+    Footprint { width, length }.validate()?;
+    Ok(CatalogueLocDefinition {
+        name: if loc.name == "null" {
+            String::new()
+        } else {
+            loc.name
+        },
+        operations: loc.op.unwrap_or_default(),
+        width,
+        length,
+        active: loc.active,
+        mapfunction: client_cache::optional_u16(loc.mapfunction, "mapfunction id")?,
+    })
+}
+
+fn legacy_catalogue_npcs(jag: &JagFile) -> Result<Vec<CatalogueNpcDefinition>, MapError> {
+    let decoded = catch_unwind(AssertUnwindSafe(|| NpcType::unpack(jag)))
+        .map_err(|_| MapError::Invalid("NPC definitions"))?;
+    Ok(decoded.into_iter().map(catalogue_npc_274).collect())
+}
+
+fn catalogue_npc_274(npc: NpcType) -> CatalogueNpcDefinition {
+    let mut operations = npc.op.into_iter();
+    CatalogueNpcDefinition {
+        name: npc.name,
+        operations: std::array::from_fn(|_| operations.next().flatten()),
+    }
+}
+
+fn catalogue_npc_377(bytes: &[u8], id: usize) -> Result<CatalogueNpcDefinition, MapError> {
+    let npc =
+        NpcType377::decode(&mut Reader377::new(bytes, "npc.dat", id)).map_err(decode_error)?;
+    Ok(CatalogueNpcDefinition {
+        name: if npc.name == "null" {
+            String::new()
+        } else {
+            npc.name
+        },
+        operations: npc.op.unwrap_or_default(),
+    })
 }
