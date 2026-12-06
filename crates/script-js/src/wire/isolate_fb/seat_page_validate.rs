@@ -50,7 +50,9 @@ pub(super) fn validate_seat_page_caps(
         ));
     }
     if live.len() + results.len() > MAX_RESULTS {
-        return Err("seat live and result credits exceed cap {MAX_RESULTS}".into());
+        return Err(format!(
+            "seat live and result credits exceed cap {MAX_RESULTS}"
+        ));
     }
     Ok(())
 }

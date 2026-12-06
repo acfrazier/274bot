@@ -154,6 +154,7 @@ impl IsolateBuf {
         mask.npc_boxes = false;
         fp.npc_boxes = last.npc_boxes.take();
         if retain.preserve_inv {
+            mask.inv = false;
             mask.inv_size = false;
             fp.inv = std::mem::take(&mut last.inv);
             fp.inv_size = last.inv_size;

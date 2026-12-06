@@ -48,8 +48,8 @@ fn resolve_string_array_ident_visited(
         include_str!("../../../shim/food.js"),
         include_str!("../../../shim/steal_rules.js"),
     ] {
-        if let Some(arr) = resolve_string_array_in_shim(shim, ident, stack)? {
-            return Ok(Some(arr));
+        if let Some(resolved) = resolve_string_array_in_shim(shim, ident, stack)? {
+            return Ok(resolved);
         }
     }
     if let Some(rhs) = const_eq_rhs(file_src, ident) {
@@ -77,16 +77,18 @@ fn resolve_string_array_in_shim(
     shim: &str,
     ident: &str,
     stack: &mut Vec<String>,
-) -> Result<Option<Vec<String>>, String> {
+) -> Result<Option<Option<Vec<String>>>, String> {
     if let Some(arr) = string_array_literal_in(shim, ident)? {
-        return Ok(Some(arr));
+        return Ok(Some(Some(arr)));
     }
     if let Some(alias) = string_array_alias_in(shim, ident) {
-        return resolve_string_array_ident_visited(shim, &alias, stack);
+        return Ok(Some(resolve_string_array_ident_visited(
+            shim, &alias, stack,
+        )?));
     }
     if let Some(rhs) = const_eq_rhs(shim, ident) {
         if let Some(arr) = parse_mapped_or_keys_rhs(rhs.trim_start(), shim)? {
-            return Ok(Some(arr));
+            return Ok(Some(Some(arr)));
         }
     }
     Ok(None)

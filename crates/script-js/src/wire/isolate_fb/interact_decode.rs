@@ -125,14 +125,17 @@ fn decoded_interact_op(
     row: &Interact<'_>,
     op: &str,
 ) -> Result<script::interact::InteractReq, String> {
-    decoded_interact_stand_walk(row, op).or_else(|_| decoded_interact_entity_dialog(row, op))
+    if let Some(decoded) = decoded_interact_stand_walk(row, op) {
+        return decoded;
+    }
+    decoded_interact_entity_dialog(row, op)
 }
 
 fn decoded_interact_stand_walk(
     row: &Interact<'_>,
     op: &str,
-) -> Result<script::interact::InteractReq, String> {
-    match op {
+) -> Option<Result<script::interact::InteractReq, String>> {
+    Some(match op {
         "open-booth" | "open-stand" | "close" | "close-modal" | "side-tab" => {
             decode_open_op(row, op)
         }
@@ -147,8 +150,8 @@ fn decoded_interact_stand_walk(
         "inv-button" | "puzzle-move" | "make-panel" | "shop-button" | "wear" | "unequip" => {
             decode_inventory_op(row, op)
         }
-        other => Err(format!("unknown interact op: {other}")),
-    }
+        _ => return None,
+    })
 }
 
 fn decoded_interact_entity_dialog(

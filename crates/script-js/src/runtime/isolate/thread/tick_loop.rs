@@ -120,7 +120,6 @@ pub(super) enum Flow {
 
 /// The state one isolate thread carries from command to command.
 pub(super) struct LoopState {
-    pub(super) runtime: Runtime,
     pub(super) out: Sender<ThreadMsg>,
     pub(super) teardown: std::sync::Arc<Mutex<Teardown>>,
     pub(super) proof: std::sync::Arc<TeardownProofInner>,
@@ -154,6 +153,8 @@ pub(super) struct LoopState {
     pub(super) counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
     #[cfg(feature = "memory-profile")]
     pub(super) last_heap_sample: Option<Instant>,
+    // Last field so `runner` (which holds `HeldPromise`) drops before `v8::Isolate`.
+    pub(super) runtime: Runtime,
 }
 
 impl LoopState {

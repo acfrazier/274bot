@@ -90,11 +90,11 @@ pub(super) fn eval_recovery_anchor(runtime: &mut Runtime) -> Option<(i32, i32, i
         runtime,
         r#"(() => {
                 try {
-                    pub(super) const inst = globalThis.__rs_bot;
+                    const inst = globalThis.__rs_bot;
                     if (!inst || typeof inst.recoveryAnchor !== 'function') return null;
-                    pub(super) const a = inst.recoveryAnchor();
+                    const a = inst.recoveryAnchor();
                     if (!a || typeof a !== 'object' || Array.isArray(a)) return null;
-                    pub(super) const x = a.x, z = a.z, level = a.level;
+                    const x = a.x, z = a.z, level = a.level;
                     if (!Number.isInteger(x) || !Number.isInteger(z) || !Number.isInteger(level)) return null;
                     return [x, z, level];
                 } catch (_) { return null; }
