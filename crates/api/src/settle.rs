@@ -8,7 +8,7 @@
 use crate::interact::SendReason;
 use crate::query::{ChatQueryExt, EntityQueryExt, ItemQueryExt, Query, StatQueryExt};
 use crate::snapshot::{
-    ActorKind, ActorTargetView, ItemContainer, ItemView, LocView, ReadContext, WorldTile,
+    ActorKind, ActorTargetView, ItemContainer, ItemView, LocLayer, LocView, ReadContext, WorldTile,
 };
 
 /// Evidence an arm fired: `(now, before)` snapshot reads, `true` when the
@@ -101,9 +101,7 @@ impl<'a> Settle<'a> {
         }
         let over_ticks =
             (now.tick() as u64).saturating_sub(self.start_tick) >= self.options.budget_ticks as u64;
-        let over_ms = self
-            .deadline_ms
-            .is_some_and(|deadline| now_ms().is_some_and(|now| now >= deadline));
+        let over_ms = self.deadline_ms.is_some_and(past_deadline);
         if over_ticks || over_ms {
             return Some(Outcome::Expired {
                 now,
@@ -121,6 +119,11 @@ fn now_ms() -> Option<u64> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|d| d.as_millis() as u64)
+}
+
+/// Whether the wall clock has reached `deadline`.
+fn past_deadline(deadline: u64) -> bool {
+    now_ms().is_some_and(|now| now >= deadline)
 }
 
 // --- evidence predicates ---------------------------------------------------
@@ -176,17 +179,19 @@ fn container_items<'a>(ctx: &'a ReadContext<'a>, container: ItemContainer) -> &'
     }
 }
 
+/// The XP one context reads for `skill_index`, 0 when the skill is absent.
+fn xp_of(ctx: &ReadContext<'_>, skill_index: i32) -> i32 {
+    Query::new(ctx.stats())
+        .with_index(&[skill_index])
+        .first()
+        .map(|s| s.xp)
+        .unwrap_or(0)
+}
+
 /// `skill_index` XP gained at least `at_least`.
 pub fn xp_gained(skill_index: i32, at_least: i32) -> Evidence<'static> {
     Box::new(move |now: &ReadContext<'_>, before: &ReadContext<'_>| {
-        let xp = |ctx: &ReadContext<'_>| {
-            Query::new(ctx.stats())
-                .with_index(&[skill_index])
-                .first()
-                .map(|s| s.xp)
-                .unwrap_or(0)
-        };
-        xp(now) - xp(before) >= at_least
+        xp_of(now, skill_index) - xp_of(before, skill_index) >= at_least
     })
 }
 
@@ -259,22 +264,47 @@ pub fn option_gone(target: &LocView, action: &str) -> Evidence<'static> {
     let tile = target.tile;
     let wanted = action.trim().to_ascii_lowercase();
     Box::new(move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-        let live = now.locs().iter().find(|loc| {
-            loc.id == id
-                && loc.layer == layer
-                && loc.tile.x == tile.x
-                && loc.tile.z == tile.z
-                && loc.tile.level == tile.level
-        });
+        let live = watched_loc(now, id, layer, tile);
         match live {
             None => true,
-            Some(loc) => !loc.actions.iter().any(|candidate| {
-                candidate
-                    .as_deref()
-                    .is_some_and(|c| c.trim().to_ascii_lowercase() == wanted)
-            }),
+            Some(loc) => !has_wanted_action(&loc.actions, &wanted),
         }
     })
+}
+
+/// Whether `loc` is the watched loc standing at its tile.
+fn watched_loc_matches(loc: &LocView, id: i32, layer: LocLayer, tile: WorldTile) -> bool {
+    loc.id == id
+        && loc.layer == layer
+        && loc.tile.x == tile.x
+        && loc.tile.z == tile.z
+        && loc.tile.level == tile.level
+}
+
+/// The watched loc the snapshot still shows at its tile, if any.
+fn watched_loc<'a>(
+    now: &'a ReadContext<'_>,
+    id: i32,
+    layer: LocLayer,
+    tile: WorldTile,
+) -> Option<&'a LocView> {
+    now.locs()
+        .iter()
+        .find(|loc| watched_loc_matches(loc, id, layer, tile))
+}
+
+/// Whether one posted action text is `wanted` (trimmed, case-insensitive).
+fn action_is_wanted(candidate: &Option<String>, wanted: &str) -> bool {
+    candidate
+        .as_deref()
+        .is_some_and(|c| c.trim().to_ascii_lowercase() == wanted)
+}
+
+/// Whether any of the loc's actions is `wanted`.
+fn has_wanted_action(actions: &[Option<String>], wanted: &str) -> bool {
+    actions
+        .iter()
+        .any(|candidate| action_is_wanted(candidate, wanted))
 }
 
 /// A chat line newer than the `before` read contains one of `phrases`
@@ -282,13 +312,18 @@ pub fn option_gone(target: &LocView, action: &str) -> Evidence<'static> {
 pub fn said(phrases: &[&str]) -> Evidence<'static> {
     let phrases: Vec<String> = phrases.iter().map(|p| (*p).to_string()).collect();
     Box::new(move |now: &ReadContext<'_>, before: &ReadContext<'_>| {
-        let phrases: Vec<&str> = phrases.iter().map(|s| s.as_str()).collect();
+        let phrases = str_phrases(&phrases);
         let after = Query::new(before.chat()).latest_sequence();
         Query::new(now.chat())
             .since(after)
             .text_contains(&phrases)
             .exists()
     })
+}
+
+/// The owned phrases as borrowed strings, one call per poll step.
+fn str_phrases(phrases: &[String]) -> Vec<&str> {
+    phrases.iter().map(String::as_str).collect()
 }
 
 /// A walk was refused: a map flag was set at `before` and dropped at

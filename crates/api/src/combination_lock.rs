@@ -141,6 +141,26 @@ impl CombinationLock {
         if self.interface.is_empty() {
             return Err("empty interface alias".to_string());
         }
+        self.validate_component_ids()?;
+        self.validate_alphabet()?;
+        if self.continue_label.trim().is_empty() {
+            return Err("empty continue label".to_string());
+        }
+        if self.solved_message.is_empty() || self.failed_message.is_empty() {
+            return Err("a confirm message is empty".to_string());
+        }
+        if self.answers.is_empty() {
+            return Err("no accepted combination".to_string());
+        }
+        self.validate_dial_values()?;
+        match &self.read_option {
+            None => self.validate_fixed_combination(),
+            Some(option) => self.validate_riddle_lock(option),
+        }
+    }
+
+    /// Every component id is positive, and no two components share a packed id.
+    fn validate_component_ids(&self) -> Result<(), String> {
         let mut ids = vec![self.interface_id, self.confirm];
         ids.extend(self.dial_text);
         ids.extend(self.dial_down);
@@ -152,6 +172,11 @@ impl CombinationLock {
         if ids.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err("two components share a packed id".to_string());
         }
+        Ok(())
+    }
+
+    /// At least two letters, none empty, none repeated.
+    fn validate_alphabet(&self) -> Result<(), String> {
         if self.alphabet.len() < 2 || self.alphabet.iter().any(String::is_empty) {
             return Err("the alphabet needs at least two non-empty letters".to_string());
         }
@@ -160,64 +185,61 @@ impl CombinationLock {
                 return Err(format!("the alphabet repeats {letter}"));
             }
         }
-        if self.continue_label.trim().is_empty() {
-            return Err("empty continue label".to_string());
-        }
-        if self.solved_message.is_empty() || self.failed_message.is_empty() {
-            return Err("a confirm message is empty".to_string());
-        }
-        if self.answers.is_empty() {
-            return Err("no accepted combination".to_string());
-        }
+        Ok(())
+    }
+
+    /// Every dial value sits inside the alphabet wheel.
+    fn validate_dial_values(&self) -> Result<(), String> {
         let wheel = self.alphabet.len() as i32;
         if self
             .answers
             .iter()
-            .any(|answer| answer.dials.iter().any(|value| !(0..wheel).contains(value)))
+            .any(|answer| answer_outside_wheel(answer, wheel))
         {
             return Err("a combination value is outside the alphabet".to_string());
         }
-        match &self.read_option {
-            None => {
-                if self.intro_page.is_some() {
-                    return Err("a lock with no riddle option has an intro page".to_string());
-                }
-                if self.answers.len() != 1
-                    || self.answers[0].riddle.is_some()
-                    || !self.answers[0].pages.is_empty()
-                {
-                    return Err(
-                        "a lock with no riddle option has one fixed combination".to_string()
-                    );
-                }
+        Ok(())
+    }
+
+    /// No riddle option means one fixed combination and no intro page.
+    fn validate_fixed_combination(&self) -> Result<(), String> {
+        if self.intro_page.is_some() {
+            return Err("a lock with no riddle option has an intro page".to_string());
+        }
+        if self.answers.len() != 1
+            || self.answers[0].riddle.is_some()
+            || !self.answers[0].pages.is_empty()
+        {
+            return Err("a lock with no riddle option has one fixed combination".to_string());
+        }
+        Ok(())
+    }
+
+    /// A riddle lock names its option and intro page, and every answer
+    /// carries one distinct riddle with readable pages.
+    fn validate_riddle_lock(&self, option: &str) -> Result<(), String> {
+        if option.is_empty() {
+            return Err("empty riddle option".to_string());
+        }
+        if self
+            .intro_page
+            .as_deref()
+            .is_none_or(|page| normalise(page).is_empty())
+        {
+            return Err("a riddle lock has no intro page".to_string());
+        }
+        for (position, answer) in self.answers.iter().enumerate() {
+            let Some(riddle) = answer.riddle else {
+                return Err("a riddle lock has a combination with no riddle".to_string());
+            };
+            if !riddle_answer_readable(answer) {
+                return Err(format!("riddle {riddle} has no readable page"));
             }
-            Some(option) => {
-                if option.is_empty() {
-                    return Err("empty riddle option".to_string());
-                }
-                if self
-                    .intro_page
-                    .as_deref()
-                    .is_none_or(|page| normalise(page).is_empty())
-                {
-                    return Err("a riddle lock has no intro page".to_string());
-                }
-                for (position, answer) in self.answers.iter().enumerate() {
-                    let Some(riddle) = answer.riddle else {
-                        return Err("a riddle lock has a combination with no riddle".to_string());
-                    };
-                    if answer.pages.is_empty()
-                        || answer.pages.iter().any(|page| normalise(page).is_empty())
-                    {
-                        return Err(format!("riddle {riddle} has no readable page"));
-                    }
-                    if self.answers[..position]
-                        .iter()
-                        .any(|earlier| earlier.riddle == Some(riddle))
-                    {
-                        return Err(format!("riddle {riddle} is listed twice"));
-                    }
-                }
+            if self.answers[..position]
+                .iter()
+                .any(|earlier| earlier.riddle == Some(riddle))
+            {
+                return Err(format!("riddle {riddle} is listed twice"));
             }
         }
         Ok(())
@@ -285,16 +307,29 @@ impl CombinationLock {
         }
         self.answers
             .iter()
-            .filter_map(|answer| {
-                let riddle = answer.riddle?;
-                answer
-                    .pages
-                    .iter()
-                    .any(|text| normalise(text).contains(&page))
-                    .then_some(riddle)
-            })
+            .filter_map(|answer| answer_shows_riddle(answer, &page))
             .collect()
     }
+}
+
+/// Whether any dial value of `answer` sits outside the `wheel`.
+fn answer_outside_wheel(answer: &CombinationAnswer, wheel: i32) -> bool {
+    answer.dials.iter().any(|value| !(0..wheel).contains(value))
+}
+
+/// Whether `answer` carries at least one non-empty readable page.
+fn riddle_answer_readable(answer: &CombinationAnswer) -> bool {
+    !answer.pages.is_empty() && !answer.pages.iter().any(|page| normalise(page).is_empty())
+}
+
+/// The riddle `answer` answers with the shown `page`, when it answers one.
+fn answer_shows_riddle(answer: &CombinationAnswer, page: &str) -> Option<i32> {
+    let riddle = answer.riddle?;
+    answer
+        .pages
+        .iter()
+        .any(|text| normalise(text).contains(page))
+        .then_some(riddle)
 }
 
 /// Collapse every run of white space (and the content's `|` line break) to one space.

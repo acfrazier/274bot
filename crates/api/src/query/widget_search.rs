@@ -36,37 +36,49 @@ pub fn close_button_com_id(snapshot: &GameSnapshot, root_component_id: i32) -> i
         .unwrap_or(-1)
 }
 
+/// The button whose trimmed, case-insensitive text equals `wanted`.
+fn text_button_matches(w: &WidgetView, wanted: &str) -> bool {
+    w.button_text
+        .as_deref()
+        .is_some_and(|t| t.trim().to_ascii_lowercase() == wanted)
+}
+
 /// The component whose button text equals `label` (trimmed,
 /// case-insensitive), -1 when none matches.
 pub fn button_by_text(snapshot: &GameSnapshot, root_component_id: i32, label: &str) -> i32 {
     let wanted = label.trim().to_ascii_lowercase();
     all_widgets(snapshot, root_component_id)
-        .find(|w| {
-            w.button_text
-                .as_deref()
-                .is_some_and(|t| t.trim().to_ascii_lowercase() == wanted)
-        })
+        .find(|w| text_button_matches(w, &wanted))
         .map(|w| w.component_id)
         .unwrap_or(-1)
 }
 
 /// The BUTTON_TARGET component whose target base equals `base`
 /// (trimmed, case-insensitive), -1 when none matches.
+fn target_base_matches(w: &WidgetView, wanted: &str) -> bool {
+    w.button_type == 2
+        && w.target_base
+            .as_deref()
+            .is_some_and(|t| t.trim().to_ascii_lowercase() == wanted)
+}
+
 pub fn target_button_by_base(snapshot: &GameSnapshot, root_component_id: i32, base: &str) -> i32 {
     let wanted = base.trim().to_ascii_lowercase();
     all_widgets(snapshot, root_component_id)
-        .find(|w| {
-            w.button_type == 2
-                && w.target_base
-                    .as_deref()
-                    .is_some_and(|t| t.trim().to_ascii_lowercase() == wanted)
-        })
+        .find(|w| target_base_matches(w, &wanted))
         .map(|w| w.component_id)
         .unwrap_or(-1)
 }
 
 /// The BUTTON_SELECT component bound to `varp` = `value`, -1 when
 /// none matches.
+fn varp_select_matches(w: &WidgetView, varp: i32, value: i32) -> bool {
+    w.button_type == 5
+        && w.varp_bindings
+            .iter()
+            .any(|b| b.varp == varp && b.value == Some(value))
+}
+
 pub fn select_button_by_varp(
     snapshot: &GameSnapshot,
     root_component_id: i32,
@@ -74,12 +86,7 @@ pub fn select_button_by_varp(
     value: i32,
 ) -> i32 {
     all_widgets(snapshot, root_component_id)
-        .find(|w| {
-            w.button_type == 5
-                && w.varp_bindings
-                    .iter()
-                    .any(|b| b.varp == varp && b.value == Some(value))
-        })
+        .find(|w| varp_select_matches(w, varp, value))
         .map(|w| w.component_id)
         .unwrap_or(-1)
 }
@@ -107,6 +114,45 @@ fn nearest_text<'a>(texts: &[(&'a str, i32)], y: i32) -> Option<&'a str> {
         .map(|(t, _)| *t)
 }
 
+/// A widget's non-empty text paired with its row.
+fn text_row(w: &WidgetView) -> Option<(&str, i32)> {
+    w.text
+        .as_deref()
+        .filter(|t| !t.is_empty())
+        .map(|t| (t, w.y))
+}
+
+/// Whether the widget is a select button bound to `varp`.
+fn binds_varp(w: &WidgetView, varp: i32) -> bool {
+    w.button_type == 5 && w.varp_bindings.iter().any(|b| b.varp == varp)
+}
+
+/// One style label row: the value bound to `varp`, and the nearest text
+/// label, preferring a melee style name already on the IF over a closer
+/// action name.
+fn style_label(
+    w: &WidgetView,
+    varp: i32,
+    style_texts: &[(&str, i32)],
+    texts: &[(&str, i32)],
+) -> CombatStyleLabel {
+    let mode = w
+        .varp_bindings
+        .iter()
+        .find(|b| b.varp == varp)
+        .and_then(|b| b.value)
+        .unwrap_or(0);
+    let label = nearest_text(style_texts, w.y)
+        .or_else(|| nearest_text(texts, w.y))
+        .unwrap_or_default()
+        .to_string();
+    CombatStyleLabel {
+        mode,
+        label,
+        component_id: w.component_id,
+    }
+}
+
 /// The varp-select buttons of the root with their nearest text
 /// labels, sorted by mode (the m8aq default varp is 43). Prefers a
 /// melee style name already on the IF over a closer action name.
@@ -116,15 +162,7 @@ pub fn combat_style_labels(
     varp: i32,
 ) -> Vec<CombatStyleLabel> {
     let widgets: Vec<&WidgetView> = all_widgets(snapshot, root_component_id).collect();
-    let texts: Vec<(&str, i32)> = widgets
-        .iter()
-        .filter_map(|w| {
-            w.text
-                .as_deref()
-                .filter(|t| !t.is_empty())
-                .map(|t| (t, w.y))
-        })
-        .collect();
+    let texts: Vec<(&str, i32)> = widgets.iter().copied().filter_map(text_row).collect();
     let style_texts: Vec<(&str, i32)> = texts
         .iter()
         .copied()
@@ -132,24 +170,8 @@ pub fn combat_style_labels(
         .collect();
     let mut out: Vec<CombatStyleLabel> = widgets
         .iter()
-        .filter(|w| w.button_type == 5 && w.varp_bindings.iter().any(|b| b.varp == varp))
-        .map(|w| {
-            let mode = w
-                .varp_bindings
-                .iter()
-                .find(|b| b.varp == varp)
-                .and_then(|b| b.value)
-                .unwrap_or(0);
-            let label = nearest_text(&style_texts, w.y)
-                .or_else(|| nearest_text(&texts, w.y))
-                .unwrap_or_default()
-                .to_string();
-            CombatStyleLabel {
-                mode,
-                label,
-                component_id: w.component_id,
-            }
-        })
+        .filter(|w| binds_varp(w, varp))
+        .map(|w| style_label(w, varp, &style_texts, &texts))
         .collect();
     out.sort_by_key(|l| l.mode);
     out

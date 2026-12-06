@@ -290,34 +290,10 @@ fn search(
     group: &[u8],
     frozen: &[bool; PUZZLE_SIZE],
 ) -> Option<Vec<usize>> {
-    let encode = |pieces: &[u8], gap: u8| {
-        let mut key = u64::from(gap);
-        for piece in pieces {
-            key = key * PUZZLE_SIZE as u64 + u64::from(*piece);
-        }
-        key
-    };
-    let decode = |mut key: u64| {
-        let mut pieces = [0u8; MAX_GROUP];
-        for index in (0..start.len()).rev() {
-            pieces[index] = (key % PUZZLE_SIZE as u64) as u8;
-            key /= PUZZLE_SIZE as u64;
-        }
-        (pieces, key as u8)
-    };
-    let done = |pieces: &[u8], gap: u8| {
-        !group.contains(&gap)
-            && pieces
-                .iter()
-                .zip(group)
-                .all(|(piece, target)| piece == target)
-    };
-
-    if done(start, start_gap) {
+    if group_solved(start, start_gap, group) {
         return Some(Vec::new());
     }
-
-    let start_key = encode(start, start_gap);
+    let start_key = encode_state(start, start_gap);
     // state → the state it came from and the click that got there. The start's
     // own move is never read: the walk back stops when it reaches that key.
     let mut from: std::collections::HashMap<u64, (u64, u8)> =
@@ -327,7 +303,7 @@ fn search(
     while !frontier.is_empty() {
         let mut next = Vec::new();
         for key in frontier {
-            let (pieces, gap) = decode(key);
+            let (pieces, gap) = decode_state(key, start.len());
             for step in neighbours(usize::from(gap)) {
                 if frozen[step] {
                     continue;
@@ -336,7 +312,7 @@ fn search(
                 if let Some(index) = pieces.iter().position(|piece| usize::from(*piece) == step) {
                     pieces[index] = gap;
                 }
-                let reached = encode(&pieces[..start.len()], step as u8);
+                let reached = encode_state(&pieces[..start.len()], step as u8);
                 if from.contains_key(&reached) {
                     continue;
                 }
@@ -345,16 +321,8 @@ fn search(
                     return None;
                 }
                 from.insert(reached, (key, step as u8));
-                if done(&pieces[..start.len()], step as u8) {
-                    let mut leg = Vec::new();
-                    let mut cursor = reached;
-                    while cursor != start_key {
-                        let (previous, click) = from[&cursor];
-                        leg.push(usize::from(click));
-                        cursor = previous;
-                    }
-                    leg.reverse();
-                    return Some(leg);
+                if group_solved(&pieces[..start.len()], step as u8, group) {
+                    return Some(trace_leg(&from, reached, start_key));
                 }
                 next.push(reached);
             }
@@ -362,4 +330,52 @@ fn search(
         frontier = next;
     }
     None
+}
+
+/// One group state as a single base-25 number: the gap, then every piece
+/// slot, most significant first.
+fn encode_state(pieces: &[u8], gap: u8) -> u64 {
+    let mut key = u64::from(gap);
+    for piece in pieces {
+        key = key * PUZZLE_SIZE as u64 + u64::from(*piece);
+    }
+    key
+}
+
+/// The piece slots and gap one `key` names, reading `count` piece slots.
+fn decode_state(mut key: u64, count: usize) -> ([u8; MAX_GROUP], u8) {
+    let mut pieces = [0u8; MAX_GROUP];
+    for index in (0..count).rev() {
+        pieces[index] = (key % PUZZLE_SIZE as u64) as u8;
+        key /= PUZZLE_SIZE as u64;
+    }
+    (pieces, key as u8)
+}
+
+/// Whether every group piece stands on its own target and the gap sits
+/// outside the group.
+fn group_solved(pieces: &[u8], gap: u8, group: &[u8]) -> bool {
+    !group.contains(&gap)
+        && pieces
+            .iter()
+            .zip(group)
+            .all(|(piece, target)| piece == target)
+}
+
+/// The clicks from the start to `reached`, walking the recorded parents
+/// back and reversing them.
+fn trace_leg(
+    from: &std::collections::HashMap<u64, (u64, u8)>,
+    reached: u64,
+    start_key: u64,
+) -> Vec<usize> {
+    let mut leg = Vec::new();
+    let mut cursor = reached;
+    while cursor != start_key {
+        let (previous, click) = from[&cursor];
+        leg.push(usize::from(click));
+        cursor = previous;
+    }
+    leg.reverse();
+    leg
 }

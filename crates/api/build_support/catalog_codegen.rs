@@ -128,71 +128,52 @@ pub fn bank_catalog_rust(json: &str) -> Result<String, String> {
 
     let mut output = String::from("pub const BANK_CATALOG: &[BankDefinition] = &[\n");
     for bank in catalog.facts {
-        output.push_str("    BankDefinition { name: ");
-        write_string(&mut output, &bank.name);
-        output.push_str(", tile: ");
-        write_tile(&mut output, &bank.tile);
-        output.push_str(", approach: ");
-        match bank.approach {
-            Some(tile) => {
-                output.push_str("Some(");
-                write_tile(&mut output, &tile);
-                output.push(')');
-            }
-            None => output.push_str("None"),
-        }
-        output.push_str(", skill: ");
-        match bank.skill {
-            Some([skill, minimum]) => write!(output, "Some(({skill}, {minimum}))")
-                .expect("formatting into String cannot fail"),
-            None => output.push_str("None"),
-        }
-        output.push_str(", quest: ");
-        match bank.quest {
-            Some(value) => {
-                output.push_str("Some(");
-                write_string(&mut output, &value);
-                output.push(')');
-            }
-            None => output.push_str("None"),
-        }
-        output.push_str(", setting: ");
-        match bank.setting {
-            Some(value) => {
-                output.push_str("Some(");
-                write_string(&mut output, &value);
-                output.push(')');
-            }
-            None => output.push_str("None"),
-        }
-        output.push_str(", object: ");
-        match bank.object {
-            Some(operation) => write_operation(&mut output, &operation),
-            None => output.push_str("None"),
-        }
-        output.push_str(", open_first: ");
-        match bank.open_first {
-            Some(operation) => write_operation(&mut output, &operation),
-            None => output.push_str("None"),
-        }
-        output.push_str(", npc: ");
-        match bank.npc {
-            Some(operation) => write_operation(&mut output, &operation),
-            None => output.push_str("None"),
-        }
-        output.push_str(", choose: ");
-        match bank.choose {
-            Some(value) => {
-                output.push_str("Some(");
-                write_string(&mut output, &value);
-                output.push(')');
-            }
-            None => output.push_str("None"),
-        }
-        output.push_str(" },\n");
+        write_bank_fact(&mut output, &bank);
     }
     output.push_str("];\n");
     Ok(output)
+}
+
+/// One `BankDefinition` row: name, tile, then every optional field as
+/// `Some(...)` or `None`, in catalog order.
+fn write_bank_fact(output: &mut String, bank: &BankFact) {
+    output.push_str("    BankDefinition { name: ");
+    write_string(output, &bank.name);
+    output.push_str(", tile: ");
+    write_tile(output, &bank.tile);
+    output.push_str(", approach: ");
+    write_option(output, bank.approach.as_ref(), write_tile);
+    output.push_str(", skill: ");
+    write_option(output, bank.skill.as_ref(), write_skill_pair);
+    output.push_str(", quest: ");
+    write_option(output, bank.quest.as_deref(), write_string);
+    output.push_str(", setting: ");
+    write_option(output, bank.setting.as_deref(), write_string);
+    output.push_str(", object: ");
+    write_optional_operation(output, &bank.object);
+    output.push_str(", open_first: ");
+    write_optional_operation(output, &bank.open_first);
+    output.push_str(", npc: ");
+    write_optional_operation(output, &bank.npc);
+    output.push_str(", choose: ");
+    write_option(output, bank.choose.as_deref(), write_string);
+    output.push_str(" },\n");
+}
+
+/// The skill pair as `(skill, minimum)`; `write_option` wraps it in
+/// `Some(...)` or writes `None`.
+fn write_skill_pair(output: &mut String, skill: &[i32; 2]) {
+    let [skill, minimum] = *skill;
+    write!(output, "({skill}, {minimum})").expect("formatting into String cannot fail");
+}
+
+/// One optional bank operation: `write_operation` carries its own
+/// `Some(...)` wrapper, so the `None` arm is the only added text.
+fn write_optional_operation(output: &mut String, operation: &Option<Operation>) {
+    match operation {
+        Some(operation) => write_operation(output, operation),
+        None => output.push_str("None"),
+    }
 }
 
 pub fn cook_catalog_rust(json: &str) -> Result<String, String> {
@@ -200,55 +181,64 @@ pub fn cook_catalog_rust(json: &str) -> Result<String, String> {
     check_schema(COOK_CATALOG_NAME, catalog.schema)?;
 
     let mut output = String::new();
+    write_cook_constants(&mut output, &catalog.facts);
+    for camp in catalog.facts.camps {
+        write_cook_camp(&mut output, &camp);
+    }
+    output.push_str("];\n");
+    Ok(output)
+}
+
+/// The two derived i32 constants and the default-obstacle list, before the
+/// camp table header (the camp rows close it).
+fn write_cook_constants(output: &mut String, facts: &CookFacts) {
     writeln!(
         output,
         "pub const MAX_SURFACE_CHEB: i32 = {};",
-        catalog.facts.max_surface_cheb
+        facts.max_surface_cheb
     )
     .expect("formatting into String cannot fail");
     writeln!(
         output,
         "pub const DERIVED_ARRIVE_RADIUS: i32 = {};",
-        catalog.facts.derived_arrive_radius
+        facts.derived_arrive_radius
     )
     .expect("formatting into String cannot fail");
     output.push_str("pub const DEFAULT_OBSTACLES: &[&str] = &[\n");
-    for obstacle in &catalog.facts.default_obstacles {
+    for obstacle in &facts.default_obstacles {
         output.push_str("    ");
-        write_string(&mut output, obstacle);
+        write_string(output, obstacle);
         output.push_str(",\n");
     }
     output.push_str("];\n");
     output.push_str("pub const COOK_CAMPS: &[CookCamp] = &[\n");
-    for camp in catalog.facts.camps {
-        output.push_str("    CookCamp { bank: ");
-        write_string(&mut output, &camp.bank);
-        output.push_str(", stand: ");
-        write_tile(&mut output, &camp.stand);
-        output.push_str(", approach: ");
-        match camp.approach {
-            Some(tile) => {
-                output.push_str("Some(");
-                write_tile(&mut output, &tile);
-                output.push(')');
-            }
-            None => output.push_str("None"),
-        }
-        output.push_str(", loc: ");
-        write_tile(&mut output, &camp.loc);
-        output.push_str(", loc_name: ");
-        write_string(&mut output, &camp.loc_name);
-        output.push_str(", kind: CookSurfaceKind::");
-        output.push_str(match camp.kind {
-            CookKind::Oven => "Oven",
-            CookKind::Fire => "Fire",
-        });
-        output.push_str(", label: ");
-        write_string(&mut output, &camp.label);
-        output.push_str(" },\n");
+}
+
+/// One `CookCamp` row: bank, tiles, the surface kind and its label.
+fn write_cook_camp(output: &mut String, camp: &CookCampFact) {
+    output.push_str("    CookCamp { bank: ");
+    write_string(output, &camp.bank);
+    output.push_str(", stand: ");
+    write_tile(output, &camp.stand);
+    output.push_str(", approach: ");
+    write_option(output, camp.approach.as_ref(), write_tile);
+    output.push_str(", loc: ");
+    write_tile(output, &camp.loc);
+    output.push_str(", loc_name: ");
+    write_string(output, &camp.loc_name);
+    output.push_str(", kind: CookSurfaceKind::");
+    output.push_str(cook_camp_kind(&camp.kind));
+    output.push_str(", label: ");
+    write_string(output, &camp.label);
+    output.push_str(" },\n");
+}
+
+/// The generated `CookSurfaceKind` variant name for a cook camp's kind.
+fn cook_camp_kind(kind: &CookKind) -> &'static str {
+    match kind {
+        CookKind::Oven => "Oven",
+        CookKind::Fire => "Fire",
     }
-    output.push_str("];\n");
-    Ok(output)
 }
 
 const GATHER_CATALOG_NAME: &str = "gather-catalog.json";
@@ -346,6 +336,14 @@ impl CampKeyFact {
             Self::BoothOp => "BoothOp",
             Self::Verified => "Verified",
             Self::Obstacles => "Obstacles",
+            other => other.trail_variant(),
+        }
+    }
+
+    /// The camp properties after `Obstacles`; the generator emits every key
+    /// in declaration order.
+    fn trail_variant(self) -> &'static str {
+        match self {
             Self::CampRadius => "CampRadius",
             Self::ChaseRadius => "ChaseRadius",
             Self::Resources => "Resources",
@@ -354,6 +352,15 @@ impl CampKeyFact {
             Self::BaitVendor => "BaitVendor",
             Self::Notes => "Notes",
             Self::RecommendedCombat => "RecommendedCombat",
+            // `variant` routes the leading properties here first; this arm
+            // is unreachable by construction.
+            Self::Name
+            | Self::Spot
+            | Self::BankStand
+            | Self::BoothName
+            | Self::BoothOp
+            | Self::Verified
+            | Self::Obstacles => unreachable!("variant routes these first"),
         }
     }
 }
@@ -474,60 +481,92 @@ fn write_camp_table(output: &mut String, constant: &str, camps: &[GatherCampFact
     writeln!(output, "pub const {constant}: &[GatherCamp] = &[")
         .expect("formatting into String cannot fail");
     for camp in camps {
-        output.push_str("    GatherCamp { name: ");
-        write_string(output, &camp.name);
-        output.push_str(", spot: ");
-        write_tile(output, &camp.spot);
-        output.push_str(", bank_stand: ");
-        write_tile(output, &camp.bank_stand);
-        output.push_str(", booth_name: ");
-        write_option(output, camp.booth_name.as_deref(), write_string);
-        output.push_str(", booth_op: ");
-        write_option(output, camp.booth_op.as_deref(), write_string);
-        write!(output, ", verified: {}, obstacles: ", camp.verified)
-            .expect("formatting into String cannot fail");
-        write_option(output, camp.obstacles.as_deref(), |output, values| {
-            write_slice(output, values, |output, value| write_string(output, value));
-        });
-        output.push_str(", camp_radius: ");
-        write_option(output, camp.camp_radius, write_number);
-        output.push_str(", chase_radius: ");
-        write_option(output, camp.chase_radius, write_number);
-        output.push_str(", resources: ");
-        write_option(output, camp.resources.as_deref(), |output, values| {
-            write_slice(output, values, |output, value| write_string(output, value));
-        });
-        output.push_str(", avoid_spots: ");
-        write_option(output, camp.avoid_spots.as_deref(), |output, values| {
-            write_slice(output, values, write_tile);
-        });
-        output.push_str(", sweep: ");
-        write_option(output, camp.sweep.as_deref(), |output, values| {
-            write_slice(output, values, write_tile);
-        });
-        output.push_str(", bait_vendor: ");
-        write_option(output, camp.bait_vendor.as_ref(), |output, vendor| {
-            output.push_str("BaitVendor { keeper: ");
-            write_string(output, &vendor.keeper);
-            output.push_str(", stand: ");
-            write_tile(output, &vendor.stand);
-            write!(output, ", price: {}, item: ", vendor.price)
-                .expect("formatting into String cannot fail");
-            write_string(output, &vendor.item);
-            output.push_str(" }");
-        });
-        output.push_str(", notes: ");
-        write_option(output, camp.notes.as_deref(), write_string);
-        output.push_str(", recommended_combat: ");
-        write_option(output, camp.recommended_combat, write_number);
-        output.push_str(", keys: ");
-        write_slice(output, &camp.keys, |output, key| {
-            output.push_str("CampKey::");
-            output.push_str(key.variant());
-        });
-        output.push_str(" },\n");
+        write_camp_row(output, camp);
     }
     output.push_str("];\n");
+}
+
+/// One `GatherCamp` row: identity tiles, optional booth and radii, the
+/// resource and sweep lists, the bait vendor, and the camp's own key
+/// properties.
+fn write_camp_row(output: &mut String, camp: &GatherCampFact) {
+    output.push_str("    GatherCamp { name: ");
+    write_string(output, &camp.name);
+    output.push_str(", spot: ");
+    write_tile(output, &camp.spot);
+    output.push_str(", bank_stand: ");
+    write_tile(output, &camp.bank_stand);
+    write_camp_booth(output, camp);
+    write!(output, ", verified: {}, obstacles: ", camp.verified)
+        .expect("formatting into String cannot fail");
+    write_option(output, camp.obstacles.as_deref(), write_string_list);
+    write_camp_radii(output, camp);
+    write_camp_lists(output, camp);
+    output.push_str(", bait_vendor: ");
+    write_option(output, camp.bait_vendor.as_ref(), write_bait_vendor);
+    output.push_str(", notes: ");
+    write_option(output, camp.notes.as_deref(), write_string);
+    output.push_str(", recommended_combat: ");
+    write_option(output, camp.recommended_combat, write_number);
+    output.push_str(", keys: ");
+    write_slice(output, &camp.keys, write_camp_key);
+    output.push_str(" },\n");
+}
+
+/// The optional booth name and op, as one pair.
+fn write_camp_booth(output: &mut String, camp: &GatherCampFact) {
+    output.push_str(", booth_name: ");
+    write_option(output, camp.booth_name.as_deref(), write_string);
+    output.push_str(", booth_op: ");
+    write_option(output, camp.booth_op.as_deref(), write_string);
+}
+
+/// The optional camp and chase radii, as one pair.
+fn write_camp_radii(output: &mut String, camp: &GatherCampFact) {
+    output.push_str(", camp_radius: ");
+    write_option(output, camp.camp_radius, write_number);
+    output.push_str(", chase_radius: ");
+    write_option(output, camp.chase_radius, write_number);
+}
+
+/// The optional resource list and the avoid and sweep spot lists, as one
+/// group.
+fn write_camp_lists(output: &mut String, camp: &GatherCampFact) {
+    output.push_str(", resources: ");
+    write_option(output, camp.resources.as_deref(), write_string_list);
+    output.push_str(", avoid_spots: ");
+    write_option(output, camp.avoid_spots.as_deref(), write_tile_list);
+    output.push_str(", sweep: ");
+    write_option(output, camp.sweep.as_deref(), write_tile_list);
+}
+
+/// A `&[String]` list literal; the element closure coerces `&String` to
+/// `&str` the way the generated text always spelled it.
+fn write_string_list(output: &mut String, values: &[String]) {
+    write_slice(output, values, |output, value| write_string(output, value));
+}
+
+/// A `&[Tile]` list literal.
+fn write_tile_list(output: &mut String, values: &[Tile]) {
+    write_slice(output, values, write_tile);
+}
+
+/// One `BaitVendor` row: keeper, stand, price and the baited item.
+fn write_bait_vendor(output: &mut String, vendor: &BaitVendorFact) {
+    output.push_str("BaitVendor { keeper: ");
+    write_string(output, &vendor.keeper);
+    output.push_str(", stand: ");
+    write_tile(output, &vendor.stand);
+    write!(output, ", price: {}, item: ", vendor.price)
+        .expect("formatting into String cannot fail");
+    write_string(output, &vendor.item);
+    output.push_str(" }");
+}
+
+/// One `CampKey::` property reference.
+fn write_camp_key(output: &mut String, key: &CampKeyFact) {
+    output.push_str("CampKey::");
+    output.push_str(key.variant());
 }
 
 fn write_fishing_vendor(output: &mut String, vendor: &FishingVendorFact) {
@@ -549,110 +588,16 @@ pub fn gather_catalog_rust(json: &str) -> Result<GatherCatalogRust, String> {
     write_camp_table(&mut camps, "WOODCUTTING_CAMPS", &facts.woodcutting_camps);
     write_camp_table(&mut camps, "MINING_CAMPS", &facts.mining_camps);
     write_camp_table(&mut camps, "FISHING_CAMPS", &facts.fishing_camps);
-    camps.push_str("pub const SHILO_WATER_VENDOR: WaterVendor = WaterVendor { keeper: ");
-    write_string(&mut camps, &facts.shilo_water_vendor.keeper);
-    camps.push_str(", stand: ");
-    write_tile(&mut camps, &facts.shilo_water_vendor.stand);
-    camps.push_str(", item: ");
-    write_string(&mut camps, &facts.shilo_water_vendor.item);
-    camps.push_str(" };\n");
+    write_shilo_vendor(&mut camps, &facts.shilo_water_vendor);
 
-    let fishing_facts = facts.fishing;
     let mut fishing = String::new();
-    fishing.push_str("pub const WHIRLPOOL_IDS: &[i32] = ");
-    write_slice(&mut fishing, &fishing_facts.whirlpool_ids, |output, id| {
-        write_number(output, id);
-    });
-    fishing.push_str(";\npub const FISHING_METHODS: &[FishingMethod] = &[\n");
-    for method in &fishing_facts.methods {
-        fishing.push_str("    FishingMethod { name: ");
-        write_string(&mut fishing, &method.name);
-        fishing.push_str(", op: ");
-        write_string(&mut fishing, &method.op);
-        fishing.push_str(", pair: ");
-        write_string(&mut fishing, &method.pair);
-        fishing.push_str(", gear: ");
-        write_slice(&mut fishing, &method.gear, |output, piece| {
-            output.push_str("GearPiece { name: ");
-            write_string(output, &piece.name);
-            write!(
-                output,
-                ", min: {}, restock: {} }}",
-                piece.min, piece.restock
-            )
-            .expect("formatting into String cannot fail");
-        });
-        fishing.push_str(" },\n");
-    }
-    fishing.push_str("];\npub const FISHING_SHOP_COSTS: &[(&str, i32)] = ");
-    write_slice(
-        &mut fishing,
-        &fishing_facts.shop_costs,
-        |output, (name, cost)| {
-            output.push('(');
-            write_string(output, name);
-            write!(output, ", {cost})").expect("formatting into String cannot fail");
-        },
-    );
-    fishing.push_str(";\npub const GERRANT_ONLY_FISHING: &[&str] = ");
-    write_slice(&mut fishing, &fishing_facts.gerrant_only, |output, name| {
-        write_string(output, name);
-    });
-    fishing.push_str(";\npub const GERRANT_VENDOR: FishingVendor = ");
-    write_fishing_vendor(&mut fishing, &fishing_facts.gerrant);
-    fishing.push_str(";\npub const HARRY_VENDOR: FishingVendor = ");
-    write_fishing_vendor(&mut fishing, &fishing_facts.harry);
-    fishing.push_str(";\n");
+    write_fishing_tables(&mut fishing, &facts.fishing);
 
-    let mut cook = String::from("pub const FISH_CAMP_COOK_SURFACES: &[FishCookSurface] = &[\n");
-    for surface in &facts.cook.surfaces {
-        write!(
-            cook,
-            "    FishCookSurface {{ approach_first: {}, approach: ",
-            surface.approach_first
-        )
-        .expect("formatting into String cannot fail");
-        write_option(&mut cook, surface.approach.as_ref(), write_tile);
-        cook.push_str(", stand: ");
-        write_tile(&mut cook, &surface.stand);
-        cook.push_str(", loc: ");
-        write_option(&mut cook, surface.loc.as_ref(), write_tile);
-        cook.push_str(", loc_name: ");
-        write_string(&mut cook, &surface.loc_name);
-        cook.push_str(", kind: FishCookKind::");
-        cook.push_str(match surface.kind {
-            FishKindFact::Range => "Range",
-            FishKindFact::Fire => "Fire",
-            FishKindFact::Fireplace => "Fireplace",
-        });
-        cook.push_str(", label: ");
-        write_option(&mut cook, surface.label.as_deref(), write_string);
-        cook.push_str(", notes: ");
-        write_option(&mut cook, surface.notes.as_deref(), write_string);
-        cook.push_str(" },\n");
-    }
-    cook.push_str("];\npub const FISH_CAMP_COOK_PLANS: &[FishCampCookPlan] = &[\n");
-    for plan in &facts.cook.plans {
-        cook.push_str("    FishCampCookPlan { camp: ");
-        write_string(&mut cook, &plan.camp);
-        cook.push_str(", pier: ");
-        write_option(&mut cook, plan.pier, write_number);
-        cook.push_str(", bank: ");
-        write_option(&mut cook, plan.bank, write_number);
-        cook.push_str(" },\n");
-    }
-    cook.push_str("];\n");
+    let mut cook = String::new();
+    write_fish_cook_tables(&mut cook, &facts.cook);
 
-    let mut quest_junk = String::from("pub const QUEST_JUNK: &[QuestJunkEntry] = &[\n");
-    for row in &facts.quest_junk {
-        write!(quest_junk, "    QuestJunkEntry {{ id: {}, name: ", row.id)
-            .expect("formatting into String cannot fail");
-        write_string(&mut quest_junk, &row.name);
-        quest_junk.push_str(", quest: ");
-        write_string(&mut quest_junk, &row.quest);
-        quest_junk.push_str(" },\n");
-    }
-    quest_junk.push_str("];\n");
+    let mut quest_junk = String::new();
+    write_quest_junk(&mut quest_junk, &facts.quest_junk);
 
     Ok(GatherCatalogRust {
         camps,
@@ -660,4 +605,141 @@ pub fn gather_catalog_rust(json: &str) -> Result<GatherCatalogRust, String> {
         cook,
         quest_junk,
     })
+}
+
+/// The root-wide water vendor row that follows the three camp tables.
+fn write_shilo_vendor(output: &mut String, vendor: &WaterVendorFact) {
+    output.push_str("pub const SHILO_WATER_VENDOR: WaterVendor = WaterVendor { keeper: ");
+    write_string(output, &vendor.keeper);
+    output.push_str(", stand: ");
+    write_tile(output, &vendor.stand);
+    output.push_str(", item: ");
+    write_string(output, &vendor.item);
+    output.push_str(" };\n");
+}
+
+/// The whirlpool ids, fishing methods, shop costs and the two named
+/// vendors, in the order the generated file spells them.
+fn write_fishing_tables(output: &mut String, facts: &FishingFact) {
+    output.push_str("pub const WHIRLPOOL_IDS: &[i32] = ");
+    write_slice(output, &facts.whirlpool_ids, |out, id| {
+        write_number(out, id);
+    });
+    output.push_str(";\npub const FISHING_METHODS: &[FishingMethod] = &[\n");
+    for method in &facts.methods {
+        write_fishing_method(output, method);
+    }
+    output.push_str("];\npub const FISHING_SHOP_COSTS: &[(&str, i32)] = ");
+    write_slice(output, &facts.shop_costs, |out, (name, cost)| {
+        out.push('(');
+        write_string(out, name);
+        write!(out, ", {cost})").expect("formatting into String cannot fail");
+    });
+    output.push_str(";\npub const GERRANT_ONLY_FISHING: &[&str] = ");
+    write_slice(output, &facts.gerrant_only, |out, name| {
+        write_string(out, name);
+    });
+    output.push_str(";\npub const GERRANT_VENDOR: FishingVendor = ");
+    write_fishing_vendor(output, &facts.gerrant);
+    output.push_str(";\npub const HARRY_VENDOR: FishingVendor = ");
+    write_fishing_vendor(output, &facts.harry);
+    output.push_str(";\n");
+}
+
+/// One `FishingMethod` row with its gear pieces.
+fn write_fishing_method(output: &mut String, method: &FishingMethodFact) {
+    output.push_str("    FishingMethod { name: ");
+    write_string(output, &method.name);
+    output.push_str(", op: ");
+    write_string(output, &method.op);
+    output.push_str(", pair: ");
+    write_string(output, &method.pair);
+    output.push_str(", gear: ");
+    write_slice(output, &method.gear, write_gear_piece);
+    output.push_str(" },\n");
+}
+
+/// One `GearPiece` row: name, minimum level and restock count.
+fn write_gear_piece(output: &mut String, piece: &GearPieceFact) {
+    output.push_str("GearPiece { name: ");
+    write_string(output, &piece.name);
+    write!(
+        output,
+        ", min: {}, restock: {} }}",
+        piece.min, piece.restock
+    )
+    .expect("formatting into String cannot fail");
+}
+
+/// The fish-camp cook surfaces and plans, in the order the generated file
+/// spells them.
+fn write_fish_cook_tables(output: &mut String, facts: &FishCookFact) {
+    output.push_str("pub const FISH_CAMP_COOK_SURFACES: &[FishCookSurface] = &[\n");
+    for surface in &facts.surfaces {
+        write_fish_cook_surface(output, surface);
+    }
+    output.push_str("];\npub const FISH_CAMP_COOK_PLANS: &[FishCampCookPlan] = &[\n");
+    for plan in &facts.plans {
+        write_fish_cook_plan(output, plan);
+    }
+    output.push_str("];\n");
+}
+
+/// One `FishCookSurface` row: the approach flag and tiles, the kind and
+/// its optional label and notes.
+fn write_fish_cook_surface(output: &mut String, surface: &FishCookSurfaceFact) {
+    write!(
+        output,
+        "    FishCookSurface {{ approach_first: {}, approach: ",
+        surface.approach_first
+    )
+    .expect("formatting into String cannot fail");
+    write_option(output, surface.approach.as_ref(), write_tile);
+    output.push_str(", stand: ");
+    write_tile(output, &surface.stand);
+    output.push_str(", loc: ");
+    write_option(output, surface.loc.as_ref(), write_tile);
+    output.push_str(", loc_name: ");
+    write_string(output, &surface.loc_name);
+    output.push_str(", kind: FishCookKind::");
+    output.push_str(fish_cook_kind(&surface.kind));
+    output.push_str(", label: ");
+    write_option(output, surface.label.as_deref(), write_string);
+    output.push_str(", notes: ");
+    write_option(output, surface.notes.as_deref(), write_string);
+    output.push_str(" },\n");
+}
+
+/// The generated `FishCookKind` variant name for a surface's kind.
+fn fish_cook_kind(kind: &FishKindFact) -> &'static str {
+    match kind {
+        FishKindFact::Range => "Range",
+        FishKindFact::Fire => "Fire",
+        FishKindFact::Fireplace => "Fireplace",
+    }
+}
+
+/// One `FishCampCookPlan` row: the camp and its optional pier and bank.
+fn write_fish_cook_plan(output: &mut String, plan: &FishCookPlanFact) {
+    output.push_str("    FishCampCookPlan { camp: ");
+    write_string(output, &plan.camp);
+    output.push_str(", pier: ");
+    write_option(output, plan.pier, write_number);
+    output.push_str(", bank: ");
+    write_option(output, plan.bank, write_number);
+    output.push_str(" },\n");
+}
+
+/// The quest-junk table: one row per junk id with its name and quest.
+fn write_quest_junk(output: &mut String, rows: &[QuestJunkFact]) {
+    output.push_str("pub const QUEST_JUNK: &[QuestJunkEntry] = &[\n");
+    for row in rows {
+        write!(output, "    QuestJunkEntry {{ id: {}, name: ", row.id)
+            .expect("formatting into String cannot fail");
+        write_string(output, &row.name);
+        output.push_str(", quest: ");
+        write_string(output, &row.quest);
+        output.push_str(" },\n");
+    }
+    output.push_str("];\n");
 }

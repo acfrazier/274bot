@@ -370,79 +370,15 @@ impl PrereqCatalog {
             return Err(PrereqCatalogError::TooManyRows);
         }
         for row in &rows {
-            if row.id.is_empty()
-                || row.crossings.is_empty()
-                || row.crossings.len() > usize::from(u8::MAX) + 1
-            {
-                return Err(PrereqCatalogError::InvalidRowIdentity);
-            }
-            for (index, entry) in row.crossings.iter().enumerate() {
-                if row.crossings[..index]
-                    .iter()
-                    .any(|previous| previous.crossing == entry.crossing)
-                {
-                    return Err(PrereqCatalogError::DuplicateCrossing);
-                }
-                if !valid_range(&entry.pass.proves) {
-                    return Err(PrereqCatalogError::InvalidCrossingFacts);
-                }
-            }
-            if !valid_range(&row.establishes.values)
-                || row
-                    .after
-                    .iter()
-                    .any(|rule| !valid_range(&rule.proves) || !valid_range(&rule.after))
-            {
-                return Err(PrereqCatalogError::InvalidStageRange);
-            }
+            check_row(row)?;
         }
         for journal in &journals {
-            if journal.id.is_empty()
-                || journal.quest.0.is_empty()
-                || journal.rules.is_empty()
-                || journal.rules.len() > usize::from(u16::MAX)
-                || !valid_range(&journal.establishes.values)
-                || journal.rules.iter().any(|rule| {
-                    rule.all.is_empty()
-                        || rule.all.iter().any(|text| text.trim().is_empty())
-                        || rule.none.iter().any(|text| text.trim().is_empty())
-                        || !valid_range(&rule.proves)
-                        || journal
-                            .after
-                            .iter()
-                            .filter(|after| after.proves == rule.proves)
-                            .count()
-                            != 1
-                })
-                || journal
-                    .after
-                    .iter()
-                    .any(|rule| !valid_range(&rule.proves) || !valid_range(&rule.after))
-            {
-                return Err(PrereqCatalogError::InvalidJournalFacts);
-            }
+            check_journal(journal)?;
         }
         // A journal read also proves every window one of its rules proves
         // (`for_journal` serves the same windows), so each rule's window is
         // establishable too. A derived journal has an exact rule per stage.
-        let mut establishable_windows: Vec<StageWindow> = rows
-            .iter()
-            .map(|row| row.establishes.clone())
-            .chain(journals.iter().map(|journal| journal.establishes.clone()))
-            .collect();
-        for journal in &journals {
-            for rule in journal.rules.iter() {
-                let window = StageWindow {
-                    quest: journal.establishes.quest.clone(),
-                    signal: journal.establishes.signal.clone(),
-                    values: rule.proves,
-                };
-                if !establishable_windows.contains(&window) {
-                    establishable_windows.push(window);
-                }
-            }
-        }
-        let establishable_windows = establishable_windows.into();
+        let establishable_windows = establishable_windows(&rows, &journals);
         Ok(Self {
             entries: Arc::new(PrereqEntries {
                 rows: rows.into_boxed_slice(),
@@ -484,20 +420,16 @@ impl PrereqCatalog {
             .iter()
             .enumerate()
             .find(|(_, journal)| proves(&journal.establishes, gate));
-        let (index, journal) = strict.or_else(|| {
-            self.entries
+        let mut found = strict;
+        if found.is_none() {
+            found = self
+                .entries
                 .journals
                 .iter()
                 .enumerate()
-                .find(|(_, journal)| {
-                    journal.establishes.quest == required.quest
-                        && journal.establishes.signal == required.signal
-                        && journal
-                            .rules
-                            .iter()
-                            .any(|rule| required.values.test(&rule.proves) == Truth::True)
-                })
-        })?;
+                .find(|(_, journal)| window_rule_matches(journal, required));
+        }
+        let (index, journal) = found?;
         Some((ordinal(index), journal))
     }
 
@@ -543,4 +475,107 @@ pub fn proves(established: &StageWindow, gate: &QuestGate) -> bool {
     established.quest == required.quest
         && established.signal == required.signal
         && required.values.test(&established.values) == Truth::True
+}
+
+/// Validate one dialogue row: its identity, directed crossings, and stage
+/// ranges.
+fn check_row(row: &PrereqStep) -> Result<(), PrereqCatalogError> {
+    if row.id.is_empty()
+        || row.crossings.is_empty()
+        || row.crossings.len() > usize::from(u8::MAX) + 1
+    {
+        return Err(PrereqCatalogError::InvalidRowIdentity);
+    }
+    for (index, entry) in row.crossings.iter().enumerate() {
+        if row.crossings[..index]
+            .iter()
+            .any(|previous| previous.crossing == entry.crossing)
+        {
+            return Err(PrereqCatalogError::DuplicateCrossing);
+        }
+        if !valid_range(&entry.pass.proves) {
+            return Err(PrereqCatalogError::InvalidCrossingFacts);
+        }
+    }
+    if !valid_range(&row.establishes.values)
+        || row
+            .after
+            .iter()
+            .any(|rule| !valid_range(&rule.proves) || !valid_range(&rule.after))
+    {
+        return Err(PrereqCatalogError::InvalidStageRange);
+    }
+    Ok(())
+}
+
+/// Validate one journal page: its identity, rule texts, proved ranges, and
+/// the exact preservation rule behind every proved window.
+fn check_journal(journal: &PrereqJournal) -> Result<(), PrereqCatalogError> {
+    if journal.id.is_empty()
+        || journal.quest.0.is_empty()
+        || journal.rules.is_empty()
+        || journal.rules.len() > usize::from(u16::MAX)
+        || !valid_range(&journal.establishes.values)
+        || journal
+            .rules
+            .iter()
+            .any(|rule| !valid_journal_rule(journal, rule))
+        || journal
+            .after
+            .iter()
+            .any(|rule| !valid_range(&rule.proves) || !valid_range(&rule.after))
+    {
+        return Err(PrereqCatalogError::InvalidJournalFacts);
+    }
+    Ok(())
+}
+
+/// Whether one journal rule is valid: nonempty `all`/`none` texts, a valid
+/// proved range, and exactly one preservation rule for that range.
+fn valid_journal_rule(journal: &PrereqJournal, rule: &JournalRule) -> bool {
+    !rule.all.is_empty()
+        && !rule.all.iter().any(|text| text.trim().is_empty())
+        && !rule.none.iter().any(|text| text.trim().is_empty())
+        && valid_range(&rule.proves)
+        && journal
+            .after
+            .iter()
+            .filter(|after| after.proves == rule.proves)
+            .count()
+            == 1
+}
+
+/// Every window the rows and journals establish, plus every window a
+/// journal rule proves (a journal read proves those too, and `for_journal`
+/// serves the same windows).
+fn establishable_windows(rows: &[PrereqStep], journals: &[PrereqJournal]) -> Arc<[StageWindow]> {
+    let mut windows: Vec<StageWindow> = rows
+        .iter()
+        .map(|row| row.establishes.clone())
+        .chain(journals.iter().map(|journal| journal.establishes.clone()))
+        .collect();
+    for journal in journals {
+        for rule in journal.rules.iter() {
+            let window = StageWindow {
+                quest: journal.establishes.quest.clone(),
+                signal: journal.establishes.signal.clone(),
+                values: rule.proves,
+            };
+            if !windows.contains(&window) {
+                windows.push(window);
+            }
+        }
+    }
+    windows.into()
+}
+
+/// Whether a journal page establishes `required`'s quest and signal and
+/// proves one of its stages with a rule.
+fn window_rule_matches(journal: &PrereqJournal, required: &StageWindow) -> bool {
+    journal.establishes.quest == required.quest
+        && journal.establishes.signal == required.signal
+        && journal
+            .rules
+            .iter()
+            .any(|rule| required.values.test(&rule.proves) == Truth::True)
 }
