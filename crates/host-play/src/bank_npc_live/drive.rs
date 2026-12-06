@@ -162,10 +162,8 @@ fn drive_leg(
                 Phase::WaitSeeded { leg }
             };
         }
-        Phase::WaitSeeded { leg } => {
-            if check_seeded(g, leg, now) {
-                plan_seeded_leg(g, leg, legs[leg], here, now);
-            }
+        Phase::WaitSeeded { leg } if check_seeded(g, leg, now) => {
+            plan_seeded_leg(g, leg, legs[leg], here, now);
         }
         _ => {}
     }

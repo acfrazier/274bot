@@ -214,7 +214,7 @@ impl BankPickBurstScript {
             .definition
             .and_then(|definition| definition.npc)
             .map(|operation| operation.op.to_owned());
-        self.record_select_trace(&bank.name, &selected, &access, operation);
+        self.record_select_trace(bank.name, &selected, &access, operation);
         if bank.name != BANK_PICK_BURST_BANK || selected.kind != PickKind::Reachable {
             return self.blocked(format!(
                 "native Select did not resolve a reachable {BANK_PICK_BURST_BANK} bank: bank={} kind={:?}",

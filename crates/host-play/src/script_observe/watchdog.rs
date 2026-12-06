@@ -8,8 +8,6 @@ use api::hostlog::{Category, Level};
 use api::snapshot::GameSnapshot;
 use script::SlotScript;
 use std::collections::HashMap;
-#[cfg(test)]
-use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 

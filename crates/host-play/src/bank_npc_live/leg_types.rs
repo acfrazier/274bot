@@ -3,8 +3,6 @@ use api::snapshot::{GameSnapshot, WorldTile};
 use client::client::MiniMenuAction;
 use nav_planner::bank_fetch::BankStep;
 use nav_planner::world::NavWorld;
-#[cfg(test)]
-use script::bank::Withdraw;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -312,6 +310,22 @@ fn is_open_action(action: i32, access: Access) -> bool {
     }
 }
 
+pub(super) fn rows(items: &[api::snapshot::ItemView]) -> Vec<(i32, i32)> {
+    items.iter().map(|it| (it.def.id, it.count)).collect()
+}
+
+pub(super) fn wearing(snap: &GameSnapshot, id: i32) -> bool {
+    snap.equipment()
+        .iter()
+        .any(|it| it.def.id == id && it.count >= 1)
+}
+
+pub(super) fn holding(snap: &GameSnapshot, id: i32) -> bool {
+    snap.inventory()
+        .iter()
+        .any(|it| it.def.id == id && it.count >= 1)
+}
+
 #[cfg(test)]
 mod open_witness_tests {
     use super::*;
@@ -377,20 +391,4 @@ mod open_witness_tests {
             "a booth action cannot witness a banker Open"
         );
     }
-}
-
-pub(super) fn rows(items: &[api::snapshot::ItemView]) -> Vec<(i32, i32)> {
-    items.iter().map(|it| (it.def.id, it.count)).collect()
-}
-
-pub(super) fn wearing(snap: &GameSnapshot, id: i32) -> bool {
-    snap.equipment()
-        .iter()
-        .any(|it| it.def.id == id && it.count >= 1)
-}
-
-pub(super) fn holding(snap: &GameSnapshot, id: i32) -> bool {
-    snap.inventory()
-        .iter()
-        .any(|it| it.def.id == id && it.count >= 1)
 }

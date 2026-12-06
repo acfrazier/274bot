@@ -6,8 +6,6 @@ use client::client::Client;
 use nav_planner::WorldState;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::LazyLock;
 
 /// The generations that feed a slot's cached gating facts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

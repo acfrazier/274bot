@@ -437,11 +437,9 @@ fn advance_cellar(
             live.last_action = now;
             live.phase = TellerPrep::WaitClear;
         }
-        TellerPrep::WaitClear => {
-            if snapshot.inventory().is_empty() {
-                live.phase = TellerPrep::SeedLawRune;
-                live.last_action = now;
-            }
+        TellerPrep::WaitClear if snapshot.inventory().is_empty() => {
+            live.phase = TellerPrep::SeedLawRune;
+            live.last_action = now;
         }
         _ => {}
     }
