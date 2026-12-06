@@ -429,98 +429,125 @@ pub fn supply_bound(
     tables: &crate::combat::tables::CombatTables,
     food: Food,
 ) -> Result<odds::DeathBound, UnknownWhy> {
-    timeline::with_event_buffer(|events| {
-        events.clear();
-        let mut start = 0u16;
-        let (mut poison, mut poison_first) = match timeline::known_poison_charge(
-            input.poison,
-            input.tick,
-            tables.unknown_poison_pulse(),
-        )? {
-            timeline::PoisonCharge::Known { per_tick, first } => (per_tick, first),
-            timeline::PoisonCharge::None | timeline::PoisonCharge::Unknown { .. } => (0, u16::MAX),
-        };
-        for exposure in exposures {
-            let kind = exposure.kind;
-            if let Some(why) = kind.unknown_for() {
-                return Err(UnknownWhy::Kind(why));
-            }
-            if kind.rate == 0 || exposure.ticks == 0 {
-                return Err(UnknownWhy::MissingFacts);
-            }
-            let (event_kind, hit) = if kind.shared_attack() {
-                (
-                    odds::EventKind::Attack,
-                    timeline::npc_hit(exposure.ident, kind.attack_roll, input, tables)?,
-                )
-            } else {
-                (odds::EventKind::Certain, odds::HitChance::ceil_from(0.0))
-            };
-            let end = start
-                .checked_add(exposure.ticks)
-                .ok_or(UnknownWhy::Overflow)?;
-            let mut tick = start;
-            while tick < end {
-                events.push(odds::Event {
-                    tick,
-                    kind: event_kind,
-                    amount: kind.max_hit,
-                    hit,
-                })?;
-                if kind.hazard() {
-                    break;
-                }
-                tick = tick
-                    .checked_add(u16::from(kind.rate))
-                    .ok_or(UnknownWhy::Overflow)?;
-            }
-            if kind.poison != 0 {
-                poison = poison.max(kind.poison);
-                poison_first = poison_first.min(start);
-            }
-            start = end;
+    timeline::with_event_buffer(|events| bound_exposures(events, exposures, input, tables, food))
+}
+
+/// Build the exposures' attack and poison events into the cleared buffer, then
+/// bound them with the guard the declared exposures give each tick.
+fn bound_exposures(
+    events: &mut odds::EventBuf,
+    exposures: &[SupplyExposure],
+    input: &RiskInput,
+    tables: &crate::combat::tables::CombatTables,
+    food: Food,
+) -> Result<odds::DeathBound, UnknownWhy> {
+    events.clear();
+    let mut start = 0u16;
+    let (mut poison, mut poison_first) = match timeline::known_poison_charge(
+        input.poison,
+        input.tick,
+        tables.unknown_poison_pulse(),
+    )? {
+        timeline::PoisonCharge::Known { per_tick, first } => (per_tick, first),
+        timeline::PoisonCharge::None | timeline::PoisonCharge::Unknown { .. } => (0, u16::MAX),
+    };
+    for exposure in exposures {
+        let end = push_exposure(events, exposure, start, input, tables)?;
+        if exposure.kind.poison != 0 {
+            poison = poison.max(exposure.kind.poison);
+            poison_first = poison_first.min(start);
         }
-        let mut tick = poison_first;
-        while poison != 0 && tick < start {
-            events.push(odds::Event {
-                tick,
-                kind: odds::EventKind::Poison,
-                amount: poison,
-                hit: odds::HitChance::ceil_from(0.0),
-            })?;
-            tick = tick.checked_add(30).ok_or(UnknownWhy::Overflow)?;
+        start = end;
+    }
+    let mut tick = poison_first;
+    while poison != 0 && tick < start {
+        events.push(odds::Event {
+            tick,
+            kind: odds::EventKind::Poison,
+            amount: poison,
+            hit: odds::HitChance::ceil_from(0.0),
+        })?;
+        tick = tick.checked_add(30).ok_or(UnknownWhy::Overflow)?;
+    }
+    guarded_bound(events.events(), input.hp, input.hp_max, food, |tick| {
+        guard_tick(exposures, poison, tick)
+    })
+}
+
+/// Push one exposure's attack events from `start`; returns the tick the
+/// exposure ends at, where the next exposure starts.
+fn push_exposure(
+    events: &mut odds::EventBuf,
+    exposure: &SupplyExposure,
+    start: u16,
+    input: &RiskInput,
+    tables: &crate::combat::tables::CombatTables,
+) -> Result<u16, UnknownWhy> {
+    let kind = exposure.kind;
+    if let Some(why) = kind.unknown_for() {
+        return Err(UnknownWhy::Kind(why));
+    }
+    if kind.rate == 0 || exposure.ticks == 0 {
+        return Err(UnknownWhy::MissingFacts);
+    }
+    let (event_kind, hit) = if kind.shared_attack() {
+        (
+            odds::EventKind::Attack,
+            timeline::npc_hit(exposure.ident, kind.attack_roll, input, tables)?,
+        )
+    } else {
+        (odds::EventKind::Certain, odds::HitChance::ceil_from(0.0))
+    };
+    let end = start
+        .checked_add(exposure.ticks)
+        .ok_or(UnknownWhy::Overflow)?;
+    let mut tick = start;
+    while tick < end {
+        events.push(odds::Event {
+            tick,
+            kind: event_kind,
+            amount: kind.max_hit,
+            hit,
+        })?;
+        if kind.hazard() {
+            break;
         }
-        guarded_bound(events.events(), input.hp, input.hp_max, food, |tick| {
-            let mut start = 0u16;
-            for exposure in exposures {
-                let end = start.saturating_add(exposure.ticks);
-                if tick < end {
-                    let hit = i32::from(exposure.kind.max_hit);
-                    return GuardTick {
-                        danger: Some(hit),
-                        burst: Some(if exposure.kind.hazard() {
-                            hit
-                        } else {
-                            hit.saturating_mul(crate::combat::policy::hits_before_bite(
-                                exposure.kind.rate,
-                            ))
-                        }),
-                        poison_fire: i32::from(poison),
-                        eat_floor: 0,
-                        top_up: false,
-                        input_locked: false,
-                    };
-                }
-                start = end;
-            }
-            GuardTick {
-                danger: Some(0),
-                burst: Some(0),
+        tick = tick
+            .checked_add(u16::from(kind.rate))
+            .ok_or(UnknownWhy::Overflow)?;
+    }
+    Ok(end)
+}
+
+/// The guard's view of one tick: the declared exposure that covers it, if any,
+/// with the poison that fires on every tick.
+fn guard_tick(exposures: &[SupplyExposure], poison: u8, tick: u16) -> GuardTick {
+    let mut start = 0u16;
+    for exposure in exposures {
+        let end = start.saturating_add(exposure.ticks);
+        if tick < end {
+            let hit = i32::from(exposure.kind.max_hit);
+            return GuardTick {
+                danger: Some(hit),
+                burst: Some(if exposure.kind.hazard() {
+                    hit
+                } else {
+                    hit.saturating_mul(crate::combat::policy::hits_before_bite(exposure.kind.rate))
+                }),
                 poison_fire: i32::from(poison),
                 eat_floor: 0,
                 top_up: false,
                 input_locked: false,
-            }
-        })
-    })
+            };
+        }
+        start = end;
+    }
+    GuardTick {
+        danger: Some(0),
+        burst: Some(0),
+        poison_fire: i32::from(poison),
+        eat_floor: 0,
+        top_up: false,
+        input_locked: false,
+    }
 }

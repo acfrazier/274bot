@@ -65,13 +65,10 @@ pub fn onset(
     if !changed || update.sequence < 0 {
         return false;
     }
-    if local
-        .player
-        .actor
-        .target
-        .is_some_and(|target| !engaged.is_some_and(|actor| actor.matches(target)))
-    {
-        return false;
+    if let Some(target) = local.player.actor.target {
+        if !engaged.is_some_and(|actor| actor.matches(target)) {
+            return false;
+        }
     }
     tables
         .style_seq(update.sequence)

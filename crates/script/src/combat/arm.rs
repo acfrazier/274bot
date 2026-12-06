@@ -107,66 +107,116 @@ impl Arm {
         }
 
         match self.phase {
-            Phase::Start => {
-                if obs.combat_tab_root != controls.staff_tab_root {
-                    return self.finish(Err(ArmFailure::StaffMissing));
-                }
-                if obs.active_side_tab != COMBAT_TAB {
-                    self.emit(
-                        Phase::PendingTab,
-                        InteractReq::SideTab { tab: COMBAT_TAB },
-                        TAB_WAIT_MS,
-                    )
-                } else {
-                    self.choose(controls.choose_com)
-                }
-            }
+            Phase::Start => self.start(obs, controls),
+            Phase::PendingTab
+            | Phase::PendingChoose
+            | Phase::PendingSelect
+            | Phase::PendingToggle => self.pending(controls),
+            Phase::WaitTab => self.wait_tab(obs, controls, timeout),
+            Phase::WaitPanel => self.wait_panel(obs, controls, timeout),
+            Phase::WaitSelected => self.wait_selected(obs, controls, timeout),
+            Phase::WaitArmed => self.wait_armed(obs, controls, timeout),
+            Phase::Done(_) => unreachable!("terminal phase returned above"),
+        }
+    }
+
+    fn start(&mut self, obs: ArmObservation, controls: &AutocastControls) -> ArmStep {
+        if obs.combat_tab_root != controls.staff_tab_root {
+            return self.finish(Err(ArmFailure::StaffMissing));
+        }
+        if obs.active_side_tab != COMBAT_TAB {
+            self.emit(
+                Phase::PendingTab,
+                InteractReq::SideTab { tab: COMBAT_TAB },
+                TAB_WAIT_MS,
+            )
+        } else {
+            self.choose(controls.choose_com)
+        }
+    }
+
+    /// Re-issue the request of the staged phase; `emitted` moves it on to its wait.
+    fn pending(&self, controls: &AutocastControls) -> ArmStep {
+        match self.phase {
             Phase::PendingTab => {
                 ArmStep::Emit(InteractReq::SideTab { tab: COMBAT_TAB }, TAB_WAIT_MS)
             }
-            Phase::WaitTab if obs.active_side_tab == COMBAT_TAB => self.choose(controls.choose_com),
-            Phase::WaitTab if timeout => self.finish(Err(ArmFailure::TabTimeout)),
-            Phase::WaitTab => ArmStep::Wait,
-            Phase::PendingChoose => ArmStep::Emit(
-                InteractReq::IfButton {
-                    component_id: controls.choose_com,
-                },
-                STEP_MS,
-            ),
-            Phase::WaitPanel if obs.combat_tab_root == controls.spell_panel_root => self.emit(
+            Phase::PendingChoose => button(controls.choose_com),
+            Phase::PendingSelect => button(self.spell_com),
+            Phase::PendingToggle => button(controls.toggle_com),
+            _ => unreachable!("pending dispatched only from pending phases"),
+        }
+    }
+
+    fn wait_tab(
+        &mut self,
+        obs: ArmObservation,
+        controls: &AutocastControls,
+        timeout: bool,
+    ) -> ArmStep {
+        if obs.active_side_tab == COMBAT_TAB {
+            self.choose(controls.choose_com)
+        } else if timeout {
+            self.finish(Err(ArmFailure::TabTimeout))
+        } else {
+            ArmStep::Wait
+        }
+    }
+
+    fn wait_panel(
+        &mut self,
+        obs: ArmObservation,
+        controls: &AutocastControls,
+        timeout: bool,
+    ) -> ArmStep {
+        if obs.combat_tab_root == controls.spell_panel_root {
+            self.emit(
                 Phase::PendingSelect,
                 InteractReq::IfButton {
                     component_id: self.spell_com,
                 },
                 STEP_MS,
-            ),
-            Phase::WaitPanel if timeout => self.finish(Err(ArmFailure::ChooserTimeout)),
-            Phase::WaitPanel => ArmStep::Wait,
-            Phase::PendingSelect => ArmStep::Emit(
-                InteractReq::IfButton {
-                    component_id: self.spell_com,
-                },
-                STEP_MS,
-            ),
-            Phase::WaitSelected if obs.magic_varp_value == controls.selected_value => self.emit(
+            )
+        } else if timeout {
+            self.finish(Err(ArmFailure::ChooserTimeout))
+        } else {
+            ArmStep::Wait
+        }
+    }
+
+    fn wait_selected(
+        &mut self,
+        obs: ArmObservation,
+        controls: &AutocastControls,
+        timeout: bool,
+    ) -> ArmStep {
+        if obs.magic_varp_value == controls.selected_value {
+            self.emit(
                 Phase::PendingToggle,
                 InteractReq::IfButton {
                     component_id: controls.toggle_com,
                 },
                 STEP_MS,
-            ),
-            Phase::WaitSelected if timeout => self.finish(Err(ArmFailure::SelectTimeout)),
-            Phase::WaitSelected => ArmStep::Wait,
-            Phase::PendingToggle => ArmStep::Emit(
-                InteractReq::IfButton {
-                    component_id: controls.toggle_com,
-                },
-                STEP_MS,
-            ),
-            Phase::WaitArmed if obs.magic_varp_value == controls.armed_value => self.finish(Ok(())),
-            Phase::WaitArmed if timeout => self.finish(Err(ArmFailure::ToggleTimeout)),
-            Phase::WaitArmed => ArmStep::Wait,
-            Phase::Done(_) => unreachable!("terminal phase returned above"),
+            )
+        } else if timeout {
+            self.finish(Err(ArmFailure::SelectTimeout))
+        } else {
+            ArmStep::Wait
+        }
+    }
+
+    fn wait_armed(
+        &mut self,
+        obs: ArmObservation,
+        controls: &AutocastControls,
+        timeout: bool,
+    ) -> ArmStep {
+        if obs.magic_varp_value == controls.armed_value {
+            self.finish(Ok(()))
+        } else if timeout {
+            self.finish(Err(ArmFailure::ToggleTimeout))
+        } else {
+            ArmStep::Wait
         }
     }
 
@@ -199,4 +249,9 @@ impl Arm {
         self.phase = Phase::Done(result);
         ArmStep::Done(result)
     }
+}
+
+/// Ask the client to press one interface button; the step is `STEP_MS` long.
+fn button(component_id: i32) -> ArmStep {
+    ArmStep::Emit(InteractReq::IfButton { component_id }, STEP_MS)
 }

@@ -476,8 +476,10 @@ impl Combat {
                     frame,
                     &self.tables,
                     tick,
-                    self.shield(frame),
-                    self.antifire(tick),
+                    policy::Defences {
+                        shield: self.shield(frame),
+                        antifire: self.antifire(tick),
+                    },
                 )
             })
             .flatten();
@@ -530,15 +532,19 @@ impl Combat {
         threat.danger = self.threats.danger_with(
             &self.tables,
             tick,
-            self.shield(frame),
-            self.antifire(tick),
+            policy::Defences {
+                shield: self.shield(frame),
+                antifire: self.antifire(tick),
+            },
             style,
         );
         threat.burst = self.threats.burst_with(
             &self.tables,
             tick,
-            self.shield(frame),
-            self.antifire(tick),
+            policy::Defences {
+                shield: self.shield(frame),
+                antifire: self.antifire(tick),
+            },
             style,
         );
         threat.lines = select::lines(threat.danger, threat.hp_max).with_poison(threat.poison_fire);

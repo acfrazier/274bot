@@ -287,7 +287,10 @@ impl Combat {
         let danger = self.threats.danger_except(
             &self.tables,
             tick,
-            (self.shield(frame), self.antifire(tick)),
+            policy::Defences {
+                shield: self.shield(frame),
+                antifire: self.antifire(tick),
+            },
             select::active_protect(frame, &self.tables),
             corpse,
         );
