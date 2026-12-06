@@ -579,7 +579,7 @@ impl Pages for EchoPages<'_> {
         let Some(lines) = self.login.chat_lines() else {
             return false;
         };
-        latch.observe_lines(|| lines.iter().map(|line| (line.seq, line.text.as_ref())))
+        latch.observe_lines(|| observed::chat_seq_text(lines))
     }
 }
 

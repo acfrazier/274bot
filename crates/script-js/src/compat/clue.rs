@@ -21,7 +21,7 @@ fn i32_field(step: &Value, key: &str) -> Option<i32> {
     i32::try_from(step.get(key)?.as_i64()?).ok()
 }
 
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
+use crate::machine::{Begin, Call, Cx, Family, Reply, Step, Thrown};
 use crate::scene::selected_data::selected_data;
 use script::clue::verb_req;
 use serde::Deserialize;
@@ -65,6 +65,101 @@ impl Clue {
         self.duel_crossed = crossed;
         (!crossed).then(|| Step::Done(json!({ "kind": "aborted", "reason": "clue-duel" })))
     }
+
+    /// Records the last hook's reply; a thrown hook fails the step.
+    fn absorb_reply(&mut self, reply: Reply) -> Result<(), Thrown> {
+        match (self.last_hook.take(), reply) {
+            (None, _) => Ok(()),
+            (Some(HOOK_ENABLED), Reply::Value(value)) => {
+                self.resume = Some(value.as_bool() == Some(true));
+                Ok(())
+            }
+            (Some(_), Reply::Threw(thrown)) => Err(thrown),
+            (Some(_), Reply::Value(_)) => Ok(()),
+        }
+    }
+
+    fn next_payload(&mut self) -> Value {
+        let mut payload = json!({ "op": "next", "token": self.token });
+        if let Some(resume) = self.resume.take() {
+            payload["resume"] = json!(resume);
+        }
+        if self.duel_crossed {
+            payload["duel_crossed"] = json!(true);
+        }
+        payload
+    }
+
+    /// Handles one row the machine posted; `None` asks for the next row.
+    fn on_row(&mut self, cx: &mut Cx<'_>, step: Value) -> Option<Step<Value>> {
+        let kind = step.get("kind").and_then(Value::as_str).unwrap_or("");
+        match kind {
+            "callback.enabled" | "callback.log" | "callback.setStatus" => {
+                self.on_callback(cx, kind, &step)
+            }
+            "grind-ready" => None,
+            "wait" | "supplies-needed" | "no-shop" => Some(Step::Wait),
+            "yield" | "done" | "dead" | "abandon" | "guardian-lost" | "aborted" => {
+                Some(Step::Done(step))
+            }
+            "combat" => Some(Step::Done(
+                json!({ "kind": "aborted", "reason": "clue-combat-driver" }),
+            )),
+            "duel-travel" => self.start_travel(cx, &step),
+            _ => {
+                if let Some(req) = verb_req(&step) {
+                    cx.emit(req);
+                    return Some(Step::Wait);
+                }
+                Some(Step::Done(step))
+            }
+        }
+    }
+
+    /// The machine's three script hooks; a hook the script did not register
+    /// is skipped, except `enabled`, which resumes the trail as granted.
+    fn on_callback(&mut self, cx: &Cx<'_>, kind: &str, step: &Value) -> Option<Step<Value>> {
+        match kind {
+            "callback.enabled" if !cx.has(HOOK_ENABLED) => {
+                self.resume = Some(true);
+                None
+            }
+            "callback.enabled" => self.callback(HOOK_ENABLED, Vec::new()),
+            "callback.log" => self.message_callback(cx, HOOK_LOG, step),
+            _ => self.message_callback(cx, HOOK_STATUS, step),
+        }
+    }
+
+    fn callback(&mut self, hook: usize, args: Vec<Value>) -> Option<Step<Value>> {
+        self.last_hook = Some(hook);
+        Some(Step::Call(Call { hook, args }))
+    }
+
+    /// A message hook runs only when the script registered it.
+    fn message_callback(&mut self, cx: &Cx<'_>, hook: usize, step: &Value) -> Option<Step<Value>> {
+        if !cx.has(hook) {
+            return None;
+        }
+        self.callback(
+            hook,
+            vec![step.get("message").cloned().unwrap_or(json!(""))],
+        )
+    }
+
+    fn start_travel(&mut self, cx: &mut Cx<'_>, step: &Value) -> Option<Step<Value>> {
+        let field = |key| i32_field(step, key);
+        let (Some(x), Some(z), Some(level), Some(radius)) =
+            (field("x"), field("z"), field("level"), field("radius"))
+        else {
+            return Some(Step::Done(
+                json!({ "kind": "aborted", "reason": "clue-duel" }),
+            ));
+        };
+        self.duel_travel = Some(script::economy::duel::travel::Travel::clue(
+            x, z, level, radius,
+        ));
+        self.drive_travel(cx)
+    }
 }
 
 impl Family for Clue {
@@ -97,17 +192,8 @@ impl Family for Clue {
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
         if let Some(reply) = cx.reply() {
-            match self.last_hook.take() {
-                Some(HOOK_ENABLED) => match reply {
-                    Reply::Value(value) => self.resume = Some(value.as_bool() == Some(true)),
-                    Reply::Threw(thrown) => return Step::Fail(thrown),
-                },
-                Some(_) => {
-                    if let Reply::Threw(thrown) = reply {
-                        return Step::Fail(thrown);
-                    }
-                }
-                None => {}
+            if let Err(thrown) = self.absorb_reply(reply) {
+                return Step::Fail(thrown);
             }
         }
         if let Some(step) = self.drive_travel(cx) {
@@ -115,79 +201,10 @@ impl Family for Clue {
         }
         let selected = selected_data();
         loop {
-            let mut payload = json!({ "op": "next", "token": self.token });
-            if let Some(resume) = self.resume.take() {
-                payload["resume"] = json!(resume);
-            }
-            if self.duel_crossed {
-                payload["duel_crossed"] = json!(true);
-            }
+            let payload = self.next_payload();
             let step = clue_host::dispatch(selected.as_deref(), &payload);
-            let kind = step.get("kind").and_then(Value::as_str).unwrap_or("");
-            match kind {
-                "callback.enabled" => {
-                    if !cx.has(HOOK_ENABLED) {
-                        self.resume = Some(true);
-                        continue;
-                    }
-                    self.last_hook = Some(HOOK_ENABLED);
-                    return Step::Call(Call {
-                        hook: HOOK_ENABLED,
-                        args: Vec::new(),
-                    });
-                }
-                "callback.log" => {
-                    if !cx.has(HOOK_LOG) {
-                        continue;
-                    }
-                    self.last_hook = Some(HOOK_LOG);
-                    return Step::Call(Call {
-                        hook: HOOK_LOG,
-                        args: vec![step.get("message").cloned().unwrap_or(json!(""))],
-                    });
-                }
-                "callback.setStatus" => {
-                    if !cx.has(HOOK_STATUS) {
-                        continue;
-                    }
-                    self.last_hook = Some(HOOK_STATUS);
-                    return Step::Call(Call {
-                        hook: HOOK_STATUS,
-                        args: vec![step.get("message").cloned().unwrap_or(json!(""))],
-                    });
-                }
-                "grind-ready" => {}
-                "wait" | "supplies-needed" | "no-shop" => return Step::Wait,
-                "yield" => return Step::Done(step),
-                "done" | "dead" | "abandon" | "guardian-lost" | "aborted" => {
-                    return Step::Done(step)
-                }
-                "combat" => {
-                    return Step::Done(
-                        json!({ "kind": "aborted", "reason": "clue-combat-driver" }),
-                    );
-                }
-                "duel-travel" => {
-                    let field = |key| i32_field(&step, key);
-                    let (Some(x), Some(z), Some(level), Some(radius)) =
-                        (field("x"), field("z"), field("level"), field("radius"))
-                    else {
-                        return Step::Done(json!({ "kind": "aborted", "reason": "clue-duel" }));
-                    };
-                    self.duel_travel = Some(script::economy::duel::travel::Travel::clue(
-                        x, z, level, radius,
-                    ));
-                    if let Some(step) = self.drive_travel(cx) {
-                        return step;
-                    }
-                }
-                _ => {
-                    if let Some(req) = verb_req(&step) {
-                        cx.emit(req);
-                        return Step::Wait;
-                    }
-                    return Step::Done(step);
-                }
+            if let Some(stop) = self.on_row(cx, step) {
+                return stop;
             }
         }
     }

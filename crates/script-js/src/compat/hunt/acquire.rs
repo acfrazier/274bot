@@ -132,29 +132,42 @@ impl Acquire {
     }
 
     fn drive(&mut self, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
-        let Some(child) = self.child.as_mut() else {
-            // Start.
-            if self.held() {
-                return Ok(Step::Done(self.state()));
-            }
-            if self.inside(cx)? {
-                self.phase = AcquirePhase::Leaving;
-                self.child = Some(Child::Leave(Box::new(Hunt::run(self.site.clone()))));
-                return self.drive(cx);
-            }
-            return self.bank(cx);
-        };
-        let step = match child {
-            Child::Leave(hunt) => hunt.drive(cx)?,
-            Child::Bank(hunt) => hunt.drive(cx)?,
-            Child::Cell(hunt) => hunt.drive(cx)?,
-            _ => Step::Done(Value::Null),
-        };
+        if self.child.is_none() {
+            return self.start(cx);
+        }
+        let step = self.drive_child(cx)?;
         let Step::Done(value) = step else {
             return Ok(step);
         };
         self.child = None;
-        let ok = value == Value::Bool(true);
+        self.settle(value == Value::Bool(true), cx)
+    }
+
+    /// The first pass, before any child runs: stop if the key is held, leave
+    /// the lair when inside, else bank.
+    fn start(&mut self, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
+        if self.held() {
+            return Ok(Step::Done(self.state()));
+        }
+        if self.inside(cx)? {
+            self.phase = AcquirePhase::Leaving;
+            self.child = Some(Child::Leave(Box::new(Hunt::run(self.site.clone()))));
+            return self.drive(cx);
+        }
+        self.bank(cx)
+    }
+
+    fn drive_child(&mut self, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
+        match self.child.as_mut() {
+            Some(Child::Leave(hunt)) => hunt.drive(cx),
+            Some(Child::Bank(hunt)) => hunt.drive(cx),
+            Some(Child::Cell(hunt)) => hunt.drive(cx),
+            _ => Ok(Step::Done(Value::Null)),
+        }
+    }
+
+    /// Moves the phase on from a finished child's outcome `ok`.
+    fn settle(&mut self, ok: bool, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
         match self.phase {
             AcquirePhase::Start => Ok(Step::Done(self.state())),
             // A leave or a bank stop that never happened is a reason to
@@ -175,19 +188,21 @@ impl Acquire {
                 notify(cx, hook::SET_STATUS, &[status])?;
                 self.fetch(cx)
             }
-            AcquirePhase::Fetching => {
-                if ok {
-                    notify(
-                        cx,
-                        hook::LOG,
-                        &[json!(format!("Velrak handed over the {}", self.name))],
-                    )?;
-                }
-                if self.fetches < VELRAK_FETCHES && !self.held() {
-                    return self.fetch(cx);
-                }
-                Ok(Step::Done(self.state()))
-            }
+            AcquirePhase::Fetching => self.settle_fetch(ok, cx),
         }
+    }
+
+    fn settle_fetch(&mut self, ok: bool, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
+        if ok {
+            notify(
+                cx,
+                hook::LOG,
+                &[json!(format!("Velrak handed over the {}", self.name))],
+            )?;
+        }
+        if self.fetches < VELRAK_FETCHES && !self.held() {
+            return self.fetch(cx);
+        }
+        Ok(Step::Done(self.state()))
     }
 }

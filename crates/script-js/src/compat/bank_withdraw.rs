@@ -8,8 +8,9 @@
 //! frozen order; without one the count is `Inventory.count(name)` read from
 //! the posted backpack. Pack-full is read from the scene.
 
+use crate::compat::phases::run_phases;
 use crate::machine::{Begin, Call, Cx, Family, NativeBankChild, Reply, Step, Thrown};
-use crate::scene::observed::{self, Scene};
+use crate::scene::observed::{self, ItemRow, Scene};
 use script::bank::compat::js_number;
 use script::bank::ops::{next_chunk, same_name, Chunk};
 use script::bank::request::{BankSeatArgs, BankSeatOperation};
@@ -25,24 +26,28 @@ pub const CONFIRM_MS: u64 = 3_000;
 
 /// `Inventory.count(name)` from the posted backpack.
 fn inventory_count(scene: &Scene, name: &str) -> f64 {
-    scene.since_login().inv().map_or(0.0, |rows| {
-        rows.iter()
-            .filter(|row| row.name.as_deref().is_some_and(|got| same_name(got, name)))
-            .map(|row| f64::from(row.count))
-            .sum()
-    })
+    scene
+        .since_login()
+        .inv()
+        .map_or(0.0, |rows| named_count(rows, name))
+}
+
+fn named_count(rows: &[ItemRow], name: &str) -> f64 {
+    rows.iter()
+        .filter(|row| is_named(row, name))
+        .map(|row| f64::from(row.count))
+        .sum()
+}
+
+fn is_named(row: &ItemRow, name: &str) -> bool {
+    row.name.as_deref().is_some_and(|got| same_name(got, name))
 }
 
 /// `Inventory.isFull()` from the posted backpack.
 fn inventory_full(scene: &Scene) -> bool {
     let session = scene.since_login();
     let size = session.inv_size().unwrap_or(0);
-    let used = session.inv().map_or(0, |rows| {
-        rows.iter()
-            .filter(|row| row.name.as_deref().is_some_and(|name| !name.is_empty()))
-            .count()
-    });
-    size > 0 && used >= usize::try_from(size).unwrap_or(usize::MAX)
+    size > 0 && session.inv_used() >= usize::try_from(size).unwrap_or(usize::MAX)
 }
 
 /// The caller's `count` hook in both families.
@@ -208,101 +213,160 @@ impl Family for WithdrawTo {
                 self.phase = Phase::Finish;
                 continue;
             }
-            let count = match phase {
-                Phase::AwaitX { .. } | Phase::AwaitOp { .. } => None,
-                _ => match self.counter.read(cx) {
-                    Counted::Ask(call) => return Step::Call(call),
-                    Counted::Threw(thrown) => return Step::Fail(thrown),
-                    Counted::Value(count) => Some(count),
-                },
+            let count = match self.read_count(phase, cx) {
+                Ok(count) => count,
+                Err(stop) => return stop,
             };
-            let count = count.unwrap_or(f64::NAN);
-            match phase {
-                Phase::Start => {
-                    self.start = count;
-                    self.phase = Phase::Check;
-                }
-                Phase::Check => {
-                    let full = observed::with(inventory_full);
-                    self.phase = if count < self.target && !full {
-                        Phase::Before
-                    } else {
-                        Phase::Finish
-                    };
-                }
-                Phase::Before => {
-                    let before = count;
-                    let need = self.target - before;
-                    match next_chunk(need) {
-                        None => self.phase = Phase::Finish,
-                        Some(Chunk::Op(label)) => self.withdraw_op(label, before, cx),
-                        Some(Chunk::X(n))
-                            if !n.is_finite() || n.fract() != 0.0 || n > f64::from(i32::MAX) =>
-                        {
-                            if !self.fallback(before, need, cx) {
-                                self.phase = Phase::Finish;
-                            }
-                        }
-                        Some(Chunk::X(n)) => {
-                            let mut args = BankSeatArgs::new(BankSeatOperation::WithdrawDelta);
-                            args.set_item_name(Some(self.name.clone()));
-                            // The same integral i32 bound as the Bank withdraw-X primitive.
-                            args.set_quantity(Some(n as i64));
-                            match NativeBankChild::start(args, &[], cx) {
-                                Ok(waiting) => {
-                                    self.waiting = Some(waiting);
-                                    self.phase = Phase::AwaitX { before, need };
-                                }
-                                Err(error) => return Step::Fail(Thrown::new(error)),
-                            }
-                        }
-                    }
-                }
-                Phase::AwaitX { before, need } => {
-                    let ok = match self.waiting.as_mut().expect("withdraw child").step(cx) {
-                        Step::Wait => return Step::Wait,
-                        Step::Call(call) => return Step::Call(call),
-                        Step::Fail(thrown) => return Step::Fail(thrown),
-                        Step::Done(value) => value == Value::Bool(true),
-                    };
-                    self.waiting = None;
-                    if ok {
-                        self.phase = Phase::AfterX { before, need };
-                    } else if !self.fallback(before, need, cx) {
-                        self.phase = Phase::Finish;
-                    }
-                }
-                Phase::AfterX { before, need } => {
-                    if count > before {
-                        self.round += 1;
-                        self.phase = Phase::Check;
-                    } else if !self.fallback(before, need, cx) {
-                        self.phase = Phase::Finish;
-                    }
-                }
-                Phase::AwaitOp { before } => {
-                    match self.waiting.as_mut().expect("withdraw child").step(cx) {
-                        Step::Wait => return Step::Wait,
-                        Step::Call(call) => return Step::Call(call),
-                        Step::Fail(thrown) => return Step::Fail(thrown),
-                        Step::Done(_) => {}
-                    }
-                    self.waiting = None;
-                    self.land(before, cx);
-                }
-                Phase::Land { before } => {
-                    if count > before {
-                        self.round += 1;
-                        self.phase = Phase::Check;
-                    } else if cx.clock().bound_reached() {
-                        self.phase = Phase::Finish;
-                    } else {
-                        return Step::Wait;
-                    }
-                }
-                Phase::Finish => return Step::Done(json!(count - self.start)),
+            if let Some(stop) = self.advance(phase, count, cx) {
+                return stop;
             }
         }
+    }
+}
+
+impl WithdrawTo {
+    /// Runs one phase of the withdraw loop; `Some` returns that step.
+    fn advance(&mut self, phase: Phase, count: f64, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match phase {
+            Phase::Start => {
+                self.start = count;
+                self.phase = Phase::Check;
+                None
+            }
+            Phase::Check => self.check_room(count),
+            Phase::Before => self.plan_withdraw(count, cx),
+            Phase::AwaitX { before, need } => self.await_x(before, need, cx),
+            Phase::AfterX { before, need } => self.after_x(before, need, count, cx),
+            Phase::AwaitOp { before } => self.await_op(before, cx),
+            Phase::Land { before } => self.land_done(before, count, cx),
+            Phase::Finish => Some(Step::Done(json!(count - self.start))),
+        }
+    }
+
+    /// The count this phase reads; the awaited phases have none (`NaN`).
+    fn read_count(&mut self, phase: Phase, cx: &mut Cx<'_>) -> Result<f64, Step<Value>> {
+        if matches!(phase, Phase::AwaitX { .. } | Phase::AwaitOp { .. }) {
+            return Ok(f64::NAN);
+        }
+        match self.counter.read(cx) {
+            Counted::Ask(call) => Err(Step::Call(call)),
+            Counted::Threw(thrown) => Err(Step::Fail(thrown)),
+            Counted::Value(count) => Ok(count),
+        }
+    }
+
+    fn plan_withdraw(&mut self, before: f64, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        let need = self.target - before;
+        match next_chunk(need) {
+            None => {
+                self.phase = Phase::Finish;
+                None
+            }
+            Some(Chunk::Op(label)) => {
+                self.withdraw_op(label, before, cx);
+                None
+            }
+            Some(Chunk::X(n)) if !n.is_finite() || n.fract() != 0.0 || n > f64::from(i32::MAX) => {
+                if !self.fallback(before, need, cx) {
+                    self.phase = Phase::Finish;
+                }
+                None
+            }
+            Some(Chunk::X(n)) => self.start_withdraw_x(before, need, n, cx),
+        }
+    }
+
+    fn start_withdraw_x(
+        &mut self,
+        before: f64,
+        need: f64,
+        n: f64,
+        cx: &mut Cx<'_>,
+    ) -> Option<Step<Value>> {
+        let mut args = BankSeatArgs::new(BankSeatOperation::WithdrawDelta);
+        args.set_item_name(Some(self.name.clone()));
+        // The same integral i32 bound as the Bank withdraw-X primitive.
+        args.set_quantity(Some(n as i64));
+        match NativeBankChild::start(args, &[], cx) {
+            Ok(waiting) => {
+                self.waiting = Some(waiting);
+                self.phase = Phase::AwaitX { before, need };
+                None
+            }
+            Err(error) => Some(Step::Fail(Thrown::new(error))),
+        }
+    }
+
+    fn await_x(&mut self, before: f64, need: f64, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        let value = match self.await_child(cx) {
+            Ok(value) => value,
+            Err(stop) => return Some(stop),
+        };
+        self.waiting = None;
+        if value == Value::Bool(true) {
+            self.phase = Phase::AfterX { before, need };
+        } else if !self.fallback(before, need, cx) {
+            self.phase = Phase::Finish;
+        }
+        None
+    }
+
+    fn await_op(&mut self, before: f64, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        if let Err(stop) = self.await_child(cx) {
+            return Some(stop);
+        }
+        self.waiting = None;
+        self.land(before, cx);
+        None
+    }
+
+    /// Polls the awaited child; `Err` carries the step the caller returns.
+    fn await_child(&mut self, cx: &mut Cx<'_>) -> Result<Value, Step<Value>> {
+        match self.waiting.as_mut().expect("withdraw child").step(cx) {
+            Step::Wait => Err(Step::Wait),
+            Step::Call(call) => Err(Step::Call(call)),
+            Step::Fail(thrown) => Err(Step::Fail(thrown)),
+            Step::Done(value) => Ok(value),
+        }
+    }
+
+    fn land_done(&mut self, before: f64, count: f64, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        if count > before {
+            self.round += 1;
+            self.phase = Phase::Check;
+            None
+        } else if cx.clock().bound_reached() {
+            self.phase = Phase::Finish;
+            None
+        } else {
+            Some(Step::Wait)
+        }
+    }
+
+    fn check_room(&mut self, count: f64) -> Option<Step<Value>> {
+        let full = observed::with(inventory_full);
+        self.phase = if count < self.target && !full {
+            Phase::Before
+        } else {
+            Phase::Finish
+        };
+        None
+    }
+
+    fn after_x(
+        &mut self,
+        before: f64,
+        need: f64,
+        count: f64,
+        cx: &mut Cx<'_>,
+    ) -> Option<Step<Value>> {
+        if count > before {
+            self.round += 1;
+            self.phase = Phase::Check;
+        } else if !self.fallback(before, need, cx) {
+            self.phase = Phase::Finish;
+        }
+        None
     }
 }
 
@@ -353,54 +417,62 @@ impl Family for CloseConfirm {
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<bool> {
-        loop {
-            match &mut self.phase {
-                ClosePhase::Begin => {
-                    self.phase =
-                        if observed::with(|scene| scene.since_login().bank_open().unwrap_or(false))
-                        {
-                            match NativeBankChild::start(
-                                BankSeatArgs::new(BankSeatOperation::Close),
-                                &[],
-                                cx,
-                            ) {
-                                Ok(closing) => ClosePhase::Closing(closing),
-                                Err(error) => return Step::Fail(Thrown::new(error)),
-                            }
-                        } else {
-                            ClosePhase::Tick(posted_tick())
-                        };
+        run_phases(|| self.advance(cx))
+    }
+}
+
+impl CloseConfirm {
+    /// Runs one phase of the close; `Some` returns that step to the caller.
+    fn advance(&mut self, cx: &mut Cx<'_>) -> Option<Step<bool>> {
+        match &mut self.phase {
+            ClosePhase::Begin => self.begin_close(cx),
+            ClosePhase::Closing(closing) => match closing.step(cx) {
+                Step::Wait => Some(Step::Wait),
+                Step::Call(call) => Some(Step::Call(call)),
+                Step::Fail(thrown) => Some(Step::Fail(thrown)),
+                Step::Done(Value::Bool(true)) => {
+                    self.phase = ClosePhase::Tick(posted_tick());
+                    None
                 }
-                ClosePhase::Closing(closing) => match closing.step(cx) {
-                    Step::Wait => return Step::Wait,
-                    Step::Call(call) => return Step::Call(call),
-                    Step::Fail(thrown) => return Step::Fail(thrown),
-                    Step::Done(Value::Bool(true)) => self.phase = ClosePhase::Tick(posted_tick()),
-                    Step::Done(_) => return Step::Done(false),
-                },
-                ClosePhase::Tick(from) => {
-                    if posted_tick() <= *from {
-                        return Step::Wait;
-                    }
-                    cx.clock().arm(CONFIRM_MS);
-                    self.phase = ClosePhase::Confirm;
+                Step::Done(_) => Some(Step::Done(false)),
+            },
+            ClosePhase::Tick(from) => {
+                if posted_tick() <= *from {
+                    return Some(Step::Wait);
                 }
-                ClosePhase::Confirm => {
-                    // The caller's `count` is required, as frozen.
-                    let count = match self.counter.read(cx) {
-                        Counted::Ask(call) => return Step::Call(call),
-                        Counted::Threw(thrown) => return Step::Fail(thrown),
-                        Counted::Value(count) => count,
-                    };
-                    if count >= self.expected {
-                        return Step::Done(true);
-                    }
-                    if cx.clock().bound_reached() {
-                        return Step::Done(false);
-                    }
-                    return Step::Wait;
-                }
+                cx.clock().arm(CONFIRM_MS);
+                self.phase = ClosePhase::Confirm;
+                None
             }
+            ClosePhase::Confirm => self.confirm(cx),
         }
+    }
+
+    fn begin_close(&mut self, cx: &mut Cx<'_>) -> Option<Step<bool>> {
+        self.phase = if observed::with(|scene| scene.since_login().bank_open().unwrap_or(false)) {
+            match NativeBankChild::start(BankSeatArgs::new(BankSeatOperation::Close), &[], cx) {
+                Ok(closing) => ClosePhase::Closing(closing),
+                Err(error) => return Some(Step::Fail(Thrown::new(error))),
+            }
+        } else {
+            ClosePhase::Tick(posted_tick())
+        };
+        None
+    }
+
+    fn confirm(&mut self, cx: &mut Cx<'_>) -> Option<Step<bool>> {
+        // The caller's `count` is required, as frozen.
+        let count = match self.counter.read(cx) {
+            Counted::Ask(call) => return Some(Step::Call(call)),
+            Counted::Threw(thrown) => return Some(Step::Fail(thrown)),
+            Counted::Value(count) => count,
+        };
+        if count >= self.expected {
+            return Some(Step::Done(true));
+        }
+        if cx.clock().bound_reached() {
+            return Some(Step::Done(false));
+        }
+        Some(Step::Wait)
     }
 }

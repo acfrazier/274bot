@@ -12,9 +12,9 @@
 //! click produced), [`crate::compat::reach_entity::NpcReach`]. Game actions reuse the
 //! existing FlatBuffer walk, loc and npc verbs.
 
-use crate::compat::reach_entity::{NpcReach, NpcReachOpts, TalkExpect};
+use crate::compat::reach_entity::{world_tile, NpcReach, NpcReachOpts, TalkExpect};
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-use crate::scene::observed::{self, Ops, Scene, Text};
+use crate::scene::observed::{self, EntityRow, Ops, Scene, Text};
 use crate::scene::walk_wait;
 use crate::wire::Snapshot;
 use api::snapshot::WorldTile;
@@ -94,11 +94,7 @@ struct Tile {
 
 impl Tile {
     fn world(self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        world_tile(self.x, self.z, self.level)
     }
 }
 
@@ -140,37 +136,7 @@ impl Observation {
             chat_modal_id: session.chat_modal_id().unwrap_or(-1),
             npcs: session
                 .npcs()
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|npc| {
-                            let here = here?;
-                            let tile = npc.network_tile()?;
-                            let here = Tile {
-                                x: here.x,
-                                z: here.z,
-                                level: here.level,
-                            };
-                            let tile = Tile {
-                                x: tile.x,
-                                z: tile.z,
-                                level: tile.level,
-                            };
-                            let distance = crate::compat::reach_entity::npc_network_distance(
-                                here.world(),
-                                tile.world(),
-                                npc.size,
-                            )?;
-                            Some(Npc {
-                                name: npc.name.clone().unwrap_or_default(),
-                                actions: npc.actions.clone(),
-                                index: npc.index,
-                                tile,
-                                distance,
-                                size: npc.size,
-                            })
-                        })
-                        .collect()
-                })
+                .map(|rows| nearby_npcs(rows, here))
                 .unwrap_or_default(),
         }
     }
@@ -188,6 +154,40 @@ impl Observation {
     fn is_open(&self) -> bool {
         self.chat_modal_id != -1
     }
+}
+
+fn nearby_npcs(rows: &[EntityRow], here: Option<observed::Tile>) -> Vec<Npc> {
+    rows.iter().filter_map(|npc| npc_entry(npc, here)).collect()
+}
+
+fn npc_entry(npc: &EntityRow, here: Option<observed::Tile>) -> Option<Npc> {
+    let here = here?;
+    let tile = npc.network_tile()?;
+    let distance = crate::compat::reach_entity::npc_network_distance(
+        world_tile(here.x, here.z, here.level),
+        world_tile(tile.x, tile.z, tile.level),
+        npc.size,
+    )?;
+    Some(Npc {
+        name: npc.name.clone().unwrap_or_default(),
+        actions: npc.actions.clone(),
+        index: npc.index,
+        tile: Tile {
+            x: tile.x,
+            z: tile.z,
+            level: tile.level,
+        },
+        distance,
+        size: npc.size,
+    })
+}
+
+fn open_ms_of(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| float_ms(value))
+}
+
+fn float_ms(value: &Value) -> Option<u64> {
+    value.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64)
 }
 
 enum Phase {
@@ -269,16 +269,7 @@ impl Family for NpcDialog {
         if !obs.ingame || obs.pending() {
             return Begin::Done("retry");
         }
-        let open_ms = args
-            .open_ms
-            .as_u64()
-            .or_else(|| {
-                args.open_ms
-                    .as_f64()
-                    .filter(|n| *n >= 0.0)
-                    .map(|n| n as u64)
-            })
-            .unwrap_or(OPEN_MS);
+        let open_ms = open_ms_of(&args.open_ms).unwrap_or(OPEN_MS);
         let mut reach = Self {
             // Replaced by `start` before the row runs.
             phase: Phase::Talk(NpcReach::new("", talk_opts(open_ms))),
@@ -315,52 +306,79 @@ impl Family for NpcDialog {
             return Step::Fail(thrown);
         }
         loop {
-            if let Some(line) = self.logs.pop_front() {
-                if cx.has(LOG) {
-                    return Step::Call(Call {
-                        hook: LOG,
-                        args: vec![json!(line)],
-                    });
-                }
-                continue;
-            }
-            if let Some(status) = self.result {
-                return Step::Done(status);
-            }
-            if std::mem::take(&mut self.waiting) {
-                self.pumped = false;
-                return Step::Wait;
-            }
-            let obs = observed::with(Observation::from_scene);
-            if !obs.ingame || pending_posts() != self.pending_mark || obs.pending() {
-                // Stop the walk this reach armed: the host follow is only
-                // frozen by a hold and would resume after it.
-                if let Some(op) = self.release() {
-                    cx.emit(op);
-                }
-                return Step::Done("retry");
-            }
-            let walking = matches!(self.phase, Phase::CloseIn(_) | Phase::WalkStand(_));
-            if walking && !self.pumped && cx.has(SUSTAIN) {
-                self.pumped = true;
-                return Step::Call(Call {
-                    hook: SUSTAIN,
-                    args: Vec::new(),
-                });
-            }
-            let out = match self.phase {
-                Phase::CloseIn(_) | Phase::WalkStand(_) => self.ladder_step(cx),
-                Phase::Talk(_) => self.talk_step(cx),
-            };
-            match out {
-                Some(status) => self.result = Some(status),
-                None if self.logs.is_empty() => {
-                    self.pumped = false;
-                    return Step::Wait;
-                }
-                None => self.waiting = true,
+            if let Some(stop) = self.turn(cx) {
+                return stop;
             }
         }
+    }
+}
+
+impl NpcDialog {
+    /// One pass of the reach loop; `Some` returns that step to the caller.
+    fn turn(&mut self, cx: &mut Cx<'_>) -> Option<Step<&'static str>> {
+        if let Some(line) = self.logs.pop_front() {
+            return cx.has(LOG).then(|| {
+                Step::Call(Call {
+                    hook: LOG,
+                    args: vec![json!(line)],
+                })
+            });
+        }
+        if let Some(status) = self.result {
+            return Some(Step::Done(status));
+        }
+        if std::mem::take(&mut self.waiting) {
+            self.pumped = false;
+            return Some(Step::Wait);
+        }
+        let obs = observed::with(Observation::from_scene);
+        if self.abandoned(&obs) {
+            // Stop the walk this reach armed: the host follow is only
+            // frozen by a hold and would resume after it.
+            if let Some(op) = self.release() {
+                cx.emit(op);
+            }
+            return Some(Step::Done("retry"));
+        }
+        if self.wants_sustain(cx) {
+            self.pumped = true;
+            return Some(Step::Call(Call {
+                hook: SUSTAIN,
+                args: Vec::new(),
+            }));
+        }
+        let out = match self.phase {
+            Phase::CloseIn(_) | Phase::WalkStand(_) => self.ladder_step(cx),
+            Phase::Talk(_) => self.talk_step(cx),
+        };
+        self.settle(out)
+    }
+
+    /// Records a finished phase's status, or waits for the next row.
+    fn settle(&mut self, out: Option<&'static str>) -> Option<Step<&'static str>> {
+        match out {
+            Some(status) => {
+                self.result = Some(status);
+                None
+            }
+            None if self.logs.is_empty() => {
+                self.pumped = false;
+                Some(Step::Wait)
+            }
+            None => {
+                self.waiting = true;
+                None
+            }
+        }
+    }
+
+    fn abandoned(&self, obs: &Observation) -> bool {
+        !obs.ingame || pending_posts() != self.pending_mark || obs.pending()
+    }
+
+    fn wants_sustain(&self, cx: &Cx<'_>) -> bool {
+        let walking = matches!(self.phase, Phase::CloseIn(_) | Phase::WalkStand(_));
+        walking && !self.pumped && cx.has(SUSTAIN)
     }
 }
 
@@ -517,12 +535,16 @@ fn talk_target(npcs: &[Npc], wanted: &str) -> Option<Npc> {
 }
 
 fn talk_op(actions: &[Text]) -> Option<&str> {
-    actions.iter().find_map(|action| {
-        action
-            .get(..4)
-            .is_some_and(|head| head.eq_ignore_ascii_case("talk"))
-            .then_some(&**action)
-    })
+    actions
+        .iter()
+        .find(|action| is_talk(action))
+        .map(|action| &**action)
+}
+
+fn is_talk(action: &str) -> bool {
+    action
+        .get(..4)
+        .is_some_and(|head| head.eq_ignore_ascii_case("talk"))
 }
 
 fn within(here: Option<Tile>, dest: Tile, radius: i32) -> bool {
@@ -537,12 +559,14 @@ fn chebyshev(a: Tile, b: Tile) -> i32 {
 fn json_i32(value: &Value) -> i32 {
     value
         .as_i64()
-        .or_else(|| {
-            value
-                .as_f64()
-                .filter(|n| n.fract() == 0.0)
-                .map(|n| n as i64)
-        })
+        .or_else(|| whole_f64(value))
         .and_then(|n| i32::try_from(n).ok())
         .unwrap_or(0)
+}
+
+fn whole_f64(value: &Value) -> Option<i64> {
+    value
+        .as_f64()
+        .filter(|n| n.fract() == 0.0)
+        .map(|n| n as i64)
 }

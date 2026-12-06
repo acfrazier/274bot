@@ -16,11 +16,15 @@
 //! identity in `refused_id{,_2,_3}` without touching the ring. Last-seen
 //! `unobserved` may local-stale begin/authorize; it is not a reservation.
 
+mod route;
+
+use crate::scene::freeze::Freeze;
+use crate::scene::json_args::json_u64;
 use crate::scene::walk_wait;
 use crate::wire::{InspectHop as InspectHopTable, Snapshot};
+use route::{begin_invalid, route_args_invalid, RouteSpec};
 use script::hunt::InstantTaskClock;
-use script::interact::{InspectAvoidWire, InteractReq};
-use script::travel::walk::avoid_refusal;
+use script::interact::InteractReq;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -134,93 +138,6 @@ struct HostInspect {
     unobserved: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct RouteSpec {
-    from: (i32, i32, i32),
-    to: (i32, i32, i32),
-    allow_teleports: bool,
-    allow_wilderness: bool,
-    allow_bank_fetch: bool,
-    avoid: Vec<InspectAvoidWire>,
-    cross: Vec<String>,
-    max_expansions: Option<u64>,
-}
-
-impl RouteSpec {
-    fn from_begin(input: &Value) -> Self {
-        let opts = input.get("opts").unwrap_or(&Value::Null);
-        let from = input.get("from").or_else(|| opts.get("from"));
-        let to = input.get("to").or_else(|| opts.get("to"));
-        let avoid = input
-            .get("avoid")
-            .or_else(|| opts.get("avoid"))
-            .or_else(|| opts.get("avoidZones"));
-        let cross = input
-            .get("cross")
-            .or_else(|| opts.get("cross"))
-            .or_else(|| opts.get("crossZones"))
-            .or_else(|| opts.get("cross_zones"));
-        let max_expansions = input
-            .get("max_expansions")
-            .or_else(|| input.get("maxExpansions"))
-            .or_else(|| opts.get("maxExpansions"));
-        Self {
-            from: tile_xyz(from),
-            to: tile_xyz(to),
-            allow_teleports: json_bool(
-                input
-                    .get("allow_teleports")
-                    .or_else(|| opts.get("allow_teleports"))
-                    .or_else(|| opts.get("useTeleportCatalog"))
-                    .or_else(|| opts.get("policy").and_then(|p| p.get("useTeleports"))),
-            ),
-            allow_wilderness: json_bool(
-                input
-                    .get("allow_wilderness")
-                    .or_else(|| opts.get("allow_wilderness")),
-            ),
-            allow_bank_fetch: json_bool(
-                input
-                    .get("allow_bank_fetch")
-                    .or_else(|| opts.get("allow_bank_fetch")),
-            ),
-            avoid: avoid_spec(avoid),
-            cross: cross_spec(cross),
-            max_expansions: max_expansions.and_then(Value::as_u64),
-        }
-    }
-    fn from_route(req: &InteractReq) -> Option<Self> {
-        let InteractReq::InspectRoute {
-            x,
-            z,
-            level,
-            from_x,
-            from_z,
-            from_level,
-            allow_teleports,
-            allow_wilderness,
-            allow_bank_fetch,
-            avoid,
-            cross,
-            max_expansions,
-            ..
-        } = req
-        else {
-            return None;
-        };
-        Some(Self {
-            from: (*from_x, *from_z, *from_level),
-            to: (*x, *z, *level),
-            allow_teleports: *allow_teleports,
-            allow_wilderness: *allow_wilderness,
-            allow_bank_fetch: *allow_bank_fetch,
-            avoid: avoid.clone(),
-            cross: cross.clone(),
-            max_expansions: *max_expansions,
-        })
-    }
-}
-
 struct Waiter {
     token: u64,
     seq_at_begin: u64,
@@ -233,6 +150,12 @@ struct Waiter {
 struct PendingAck {
     seq: u64,
     generation: u64,
+}
+
+impl PendingAck {
+    fn pair(self) -> (u64, u64) {
+        (self.seq, self.generation)
+    }
 }
 
 struct InspectSlot {
@@ -275,11 +198,11 @@ impl InspectSlot {
         *self = Self::new();
     }
 
-    fn set_freeze(&mut self, paused: bool, held: bool) {
-        self.paused = paused;
-        self.held = held;
+    fn set_freeze(&mut self, freeze: Freeze) {
+        self.paused = freeze.paused;
+        self.held = freeze.held;
         for waiter in &mut self.unsettled {
-            waiter.clock.set_freeze(paused, held);
+            waiter.clock.set_freeze(freeze.paused, freeze.held);
         }
     }
 
@@ -459,33 +382,37 @@ impl InspectSlot {
         let InteractReq::InspectRoute { request_id, .. } = req else {
             return true;
         };
+        let request_id = *request_id;
+        if request_id == 0 {
+            return true;
+        }
         if route_args_invalid(req) {
-            if *request_id == 0 {
-                return true;
-            }
-            if self.unsettled.iter().any(|w| w.token == *request_id) {
-                self.settle_invalid(*request_id);
+            if self.unsettled.iter().any(|w| w.token == request_id) {
+                self.settle_invalid(request_id);
             }
             return false;
         }
-        if *request_id == 0 {
-            return true;
-        }
+        self.queue_route(req, request_id)
+    }
+
+    /// Queues a well-formed route for its waiter; a route the waiter does not
+    /// match, or that the host cannot take, settles or stays unqueued.
+    fn queue_route(&mut self, req: &InteractReq, token: u64) -> bool {
         let Some(spec) = RouteSpec::from_route(req) else {
             return false;
         };
-        let Some(pos) = self.unsettled.iter().position(|w| w.token == *request_id) else {
+        let Some(pos) = self.unsettled.iter().position(|w| w.token == token) else {
             return false;
         };
         if self.unsettled[pos].queued {
             return false;
         }
         if self.unsettled[pos].spec != spec {
-            self.settle_invalid(*request_id);
+            self.settle_invalid(token);
             return false;
         }
         if self.host.unobserved >= UNSETTLED_MAX as u64 {
-            self.settle_stale(*request_id);
+            self.settle_stale(token);
             return false;
         }
         self.unsettled[pos].queued = true;
@@ -652,123 +579,6 @@ fn hop_from_reader(h: &InspectHopTable<'_>) -> InspectHop {
     }
 }
 
-fn begin_invalid(input: &Value) -> bool {
-    let opts = input.get("opts").unwrap_or(&Value::Null);
-    if opts.get("avoidDoors").is_some() || opts.get("state").is_some() {
-        return true;
-    }
-    if let Some(value) = input
-        .get("max_expansions")
-        .or_else(|| input.get("maxExpansions"))
-        .or_else(|| opts.get("maxExpansions"))
-    {
-        if value
-            .as_u64()
-            .is_none_or(|limit| limit == 0 || limit > 9_007_199_254_740_991)
-        {
-            return true;
-        }
-    }
-    if let Some(policy) = opts.get("policy") {
-        if policy.get("distanceBeforeTeleport").is_some()
-            || policy.get("allowTeleportIds").is_some()
-            || policy.get("denyTeleportIds").is_some()
-            || policy.get("useShips").is_some()
-            || policy.get("useShortcuts").is_some()
-        {
-            return true;
-        }
-    }
-    if let Some(value) = opts.get("avoidZones").or_else(|| input.get("avoid")) {
-        let Ok(avoid) = serde_json::from_value::<Vec<InspectAvoidWire>>(value.clone()) else {
-            return true;
-        };
-        if avoid_refusal(&avoid).is_some() {
-            return true;
-        }
-    }
-    if let Some(from) = input.get("from") {
-        if !tile_ok(from) {
-            return true;
-        }
-    }
-    if let Some(to) = input.get("to") {
-        if !tile_ok(to) {
-            return true;
-        }
-    }
-    false
-}
-
-fn tile_ok(tile: &Value) -> bool {
-    let level = json_i32(tile.get("level"));
-    (0..=3).contains(&level)
-}
-
-fn json_i32(value: Option<&Value>) -> i32 {
-    value
-        .and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
-        .unwrap_or(0)
-}
-
-fn json_u64(value: Option<&Value>) -> u64 {
-    value
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            value
-                .and_then(Value::as_i64)
-                .and_then(|n| u64::try_from(n).ok())
-        })
-        .unwrap_or(0)
-}
-
-fn json_bool(value: Option<&Value>) -> bool {
-    value.and_then(Value::as_bool).unwrap_or(false)
-}
-
-fn tile_xyz(tile: Option<&Value>) -> (i32, i32, i32) {
-    let Some(tile) = tile else {
-        return (0, 0, 0);
-    };
-    (
-        json_i32(tile.get("x")),
-        json_i32(tile.get("z")),
-        json_i32(tile.get("level")),
-    )
-}
-
-fn avoid_spec(value: Option<&Value>) -> Vec<InspectAvoidWire> {
-    value
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .unwrap_or_default()
-}
-
-fn cross_spec(value: Option<&Value>) -> Vec<String> {
-    value
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .unwrap_or_default()
-}
-
-fn route_args_invalid(req: &InteractReq) -> bool {
-    let InteractReq::InspectRoute {
-        level,
-        from_level,
-        avoid,
-        cross,
-        max_expansions,
-        ..
-    } = req
-    else {
-        return false;
-    };
-    !(0..=3).contains(from_level)
-        || !(0..=3).contains(level)
-        || avoid_refusal(avoid).is_some()
-        || cross.len() > 8
-        || max_expansions.is_some_and(|limit| limit == 0 || limit > 9_007_199_254_740_991)
-}
-
 /// Drop JS-forged `inspect-ack` and unauthorized `inspect-route` before the
 /// isolate encodes the host FlatBuffer. Snapshot-only `request_id` 0 is
 /// forwarded after the same argument checks; invented tokens never leave.
@@ -776,14 +586,23 @@ pub(crate) fn filter_public_inspect_wire<T>(
     reqs: &mut Vec<T>,
     request: impl for<'a> Fn(&'a T) -> &'a InteractReq,
 ) {
-    SLOT.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        reqs.retain(|row| match request(row) {
-            InteractReq::InspectAck { .. } => false,
-            req @ InteractReq::InspectRoute { .. } => slot.authorize_route(req),
-            _ => true,
-        });
-    });
+    SLOT.with(|slot| retain_public(&mut slot.borrow_mut(), reqs, request));
+}
+
+fn retain_public<T>(
+    slot: &mut InspectSlot,
+    reqs: &mut Vec<T>,
+    request: impl for<'a> Fn(&'a T) -> &'a InteractReq,
+) {
+    reqs.retain(|row| keep_public(slot, request(row)));
+}
+
+fn keep_public(slot: &mut InspectSlot, req: &InteractReq) -> bool {
+    match req {
+        InteractReq::InspectAck { .. } => false,
+        InteractReq::InspectRoute { .. } => slot.authorize_route(req),
+        _ => true,
+    }
 }
 
 pub(crate) fn on_snapshot(snap: &Snapshot<'_>) {
@@ -794,12 +613,7 @@ pub(crate) fn on_snapshot(snap: &Snapshot<'_>) {
 /// not advance. Separate from producer acceptance: posting a snapshot is
 /// not this acknowledgment.
 pub(crate) fn take_pending_ack() -> Option<(u64, u64)> {
-    SLOT.with(|slot| {
-        slot.borrow_mut()
-            .pending_ack
-            .take()
-            .map(|ack| (ack.seq, ack.generation))
-    })
+    SLOT.with(|slot| slot.borrow_mut().pending_ack.take().map(PendingAck::pair))
 }
 
 pub(crate) fn on_reset() {
@@ -809,21 +623,24 @@ pub(crate) fn on_reset() {
 pub(crate) fn on_pause() {
     SLOT.with(|slot| {
         let held = slot.borrow().held;
-        slot.borrow_mut().set_freeze(true, held);
+        slot.borrow_mut().set_freeze(Freeze { paused: true, held });
     });
 }
 
 pub(crate) fn on_resume() {
     SLOT.with(|slot| {
         let held = slot.borrow().held;
-        slot.borrow_mut().set_freeze(false, held);
+        slot.borrow_mut().set_freeze(Freeze {
+            paused: false,
+            held,
+        });
     });
 }
 
 pub(crate) fn on_hold(held: bool) {
     SLOT.with(|slot| {
         let paused = slot.borrow().paused;
-        slot.borrow_mut().set_freeze(paused, held);
+        slot.borrow_mut().set_freeze(Freeze { paused, held });
     });
 }
 

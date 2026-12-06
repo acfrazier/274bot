@@ -37,17 +37,26 @@ fn with_latch<'s, R>(
 ) -> R {
     LATCHES.with(|latches| {
         let mut latches = latches.borrow_mut();
-        let index = latches.iter().position(|entry| {
-            v8::Local::new(scope, &entry.instance).strict_equals(instance.into())
-        });
-        let index = index.unwrap_or_else(|| {
-            latches.push(InstanceLatch {
-                instance: v8::Global::new(scope, instance),
-                latch: RecoveryLatch::default(),
-            });
-            latches.len() - 1
-        });
+        let index = latch_index(&mut latches, scope, instance);
         f(&mut latches[index].latch)
+    })
+}
+
+/// The entry for `instance`, registering a fresh latch the first time.
+fn latch_index<'s>(
+    latches: &mut Vec<InstanceLatch>,
+    scope: &mut v8::PinScope<'s, '_>,
+    instance: v8::Local<'s, v8::Object>,
+) -> usize {
+    let found = latches
+        .iter()
+        .position(|entry| v8::Local::new(scope, &entry.instance).strict_equals(instance.into()));
+    found.unwrap_or_else(|| {
+        latches.push(InstanceLatch {
+            instance: v8::Global::new(scope, instance),
+            latch: RecoveryLatch::default(),
+        });
+        latches.len() - 1
     })
 }
 
@@ -63,24 +72,32 @@ pub(crate) fn observe<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     instance: v8::Local<'s, v8::Object>,
 ) -> Observed {
-    let (died, here, latched) = observed::with(|scene| {
-        let session = scene.since_login();
-        let lines = session.chat_lines().map(Vec::as_slice).unwrap_or_default();
-        let (died, latched) = with_latch(scope, instance, |latch| {
-            let died = latch.observe(|| lines.iter().map(|line| (line.seq, line.text.as_ref())));
-            (died, latch.latched())
-        });
-        let here = session.here().map(|t| Tile {
-            x: t.x,
-            z: t.z,
-            level: t.level,
-        });
-        (died, here, latched)
-    });
+    let (died, here, latched) = observed::with(|scene| observe_scene(scope, instance, scene));
     Observed {
         died,
         check_from: here.filter(|_| due_while_idle(latched)),
     }
+}
+
+fn observe_scene<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    instance: v8::Local<'s, v8::Object>,
+    scene: &observed::Scene,
+) -> (bool, Option<Tile>, bool) {
+    let session = scene.since_login();
+    let lines = session.chat_lines().map(Vec::as_slice).unwrap_or_default();
+    let (died, latched) = with_latch(scope, instance, |latch| observe_latch(latch, lines));
+    let here = session.here().map(|t| Tile {
+        x: t.x,
+        z: t.z,
+        level: t.level,
+    });
+    (died, here, latched)
+}
+
+fn observe_latch(latch: &mut RecoveryLatch, lines: &[observed::ChatLine]) -> (bool, bool) {
+    let died = latch.observe(|| observed::chat_seq_text(lines));
+    (died, latch.latched())
 }
 
 fn due_while_idle(latched: bool) -> bool {

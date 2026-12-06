@@ -5,13 +5,7 @@ pub fn content_json(
 ) -> Result<String, api::selected::FactError> {
     use api::cake_stall::{BAKER_STALL, CAKE_ITEM_NAMES};
     use script::content::{FIRE_PLOTS, LOG_LEVELS};
-    let food_heals = game_data
-        .map(|data| {
-            data.fixed_food_heals()
-                .map(|(name, heal)| serde_json::json!([name, heal]))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let food_heals = game_data.map(food_heal_rows).unwrap_or_default();
     let rock_type_names = game_data
         .map(api::gather_methods::rock_type_names)
         .unwrap_or_default();
@@ -19,44 +13,8 @@ pub fn content_json(
         .map(api::shop_facts::content_json_value)
         .transpose()?
         .unwrap_or_default();
-    let spell_db = game_data
-        .map(|data| {
-            data.spells()
-                .iter()
-                .map(|spell| {
-                    (
-                        spell.name.clone(),
-                        serde_json::json!({
-                            "ssb": spell.ssb,
-                            "level": spell.level,
-                            "runes": spell
-                                .runes
-                                .iter()
-                                .map(|rune| serde_json::json!({"rune": rune.name, "count": rune.count}))
-                                .collect::<Vec<_>>(),
-                        }),
-                    )
-                })
-                .collect::<serde_json::Map<_, _>>()
-        })
-        .unwrap_or_default();
-    let staff_runes = game_data
-        .map(|data| {
-            data.staves()
-                .iter()
-                .map(|staff| {
-                    (
-                        staff.name.clone(),
-                        serde_json::json!(staff
-                            .runes
-                            .iter()
-                            .map(|rune| rune.name.clone())
-                            .collect::<Vec<_>>()),
-                    )
-                })
-                .collect::<serde_json::Map<_, _>>()
-        })
-        .unwrap_or_default();
+    let spell_db = game_data.map(spell_db_json).unwrap_or_default();
+    let staff_runes = game_data.map(staff_runes_json).unwrap_or_default();
     Ok(serde_json::json!({
         "selected_facts": game_data.is_some(),
         "food_heals": food_heals,
@@ -159,4 +117,48 @@ pub fn content_json(
         }),
     })
     .to_string())
+}
+
+fn food_heal_rows(data: &api::game_data::SelectedGameData) -> Vec<serde_json::Value> {
+    data.fixed_food_heals()
+        .map(|(name, heal)| serde_json::json!([name, heal]))
+        .collect()
+}
+
+fn spell_db_json(
+    data: &api::game_data::SelectedGameData,
+) -> serde_json::Map<String, serde_json::Value> {
+    data.spells().iter().map(spell_entry).collect()
+}
+
+fn spell_entry(spell: &api::game_data::SpellFact) -> (String, serde_json::Value) {
+    (
+        spell.name.clone(),
+        serde_json::json!({
+            "ssb": spell.ssb,
+            "level": spell.level,
+            "runes": spell
+                .runes
+                .iter()
+                .map(|rune| serde_json::json!({"rune": rune.name, "count": rune.count}))
+                .collect::<Vec<_>>(),
+        }),
+    )
+}
+
+fn staff_runes_json(
+    data: &api::game_data::SelectedGameData,
+) -> serde_json::Map<String, serde_json::Value> {
+    data.staves().iter().map(staff_entry).collect()
+}
+
+fn staff_entry(staff: &api::game_data::StaffFact) -> (String, serde_json::Value) {
+    (
+        staff.name.clone(),
+        serde_json::json!(staff
+            .runes
+            .iter()
+            .map(|rune| rune.name.clone())
+            .collect::<Vec<_>>()),
+    )
 }

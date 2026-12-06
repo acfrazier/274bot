@@ -26,8 +26,10 @@
 //! their tile or explicit-loc predicate in the native Walk adapter. Genuinely
 //! pending follow (`None`) keeps the caller timeout.
 
+use crate::scene::json_args::{json_i32, json_u64};
 use crate::scene::observed::{self, Scene};
 use crate::wire::Snapshot;
+use api::query::ReachQueryView;
 use api::snapshot::WorldTile;
 use script::native::walk_wait::{HostOutcome, Observation, WalkKey, WalkSlot};
 use serde_json::{json, Value};
@@ -106,22 +108,16 @@ impl Observation for IsolateObservation {
     fn cancelled(&self) -> bool {
         crate::scene::event_signal::pending()
             || crate::machine::user_move_intent_seq() > self.intent_baseline
-            || observed::with(|scene| {
-                let latest = scene.latest();
-                latest
-                    .walk_outcome()
-                    .is_some_and(|outcome| outcome.request_id == self.token)
-                    && latest.walk_outcome_cancel_reason()
-                        == Some(crate::wire::WalkCancelReason::UserInput)
-            })
+            || observed::with(|scene| user_cancelled(scene, self.token))
     }
 
     fn arrived(&self, key: WalkKey) -> bool {
-        self.here.is_some_and(|here| {
-            crate::materialize::reach_query::with_view(|view| {
-                api::query::is_arrived(here, key.tile, key.radius, || view)
-            })
-        })
+        match self.here {
+            Some(here) => {
+                crate::materialize::reach_query::with_view(|view| arrived_at(view, here, key))
+            }
+            None => false,
+        }
     }
     fn moving(&self) -> Option<bool> {
         observed::with(|scene| match scene.latest().local_player_motion() {
@@ -130,6 +126,31 @@ impl Observation for IsolateObservation {
             _ => None,
         })
     }
+}
+
+/// The walk token the slot is pending on, if any.
+fn active_token(slot: &WalkSlot) -> Option<u64> {
+    slot.current_token().filter(|token| slot.pending(*token))
+}
+
+fn remaining_for(scene: &Scene, token: u64) -> u64 {
+    scene
+        .latest()
+        .walk_outcome()
+        .filter(|outcome| outcome.remaining_request_id == token)
+        .map_or(0, |outcome| outcome.remaining)
+}
+
+fn user_cancelled(scene: &Scene, token: u64) -> bool {
+    let latest = scene.latest();
+    latest
+        .walk_outcome()
+        .is_some_and(|outcome| outcome.request_id == token)
+        && latest.walk_outcome_cancel_reason() == Some(crate::wire::WalkCancelReason::UserInput)
+}
+
+fn arrived_at(view: &ReachQueryView, here: WorldTile, key: WalkKey) -> bool {
+    api::query::is_arrived(here, key.tile, key.radius, || view)
 }
 
 /// After the isolate applied `snap` to the scene.
@@ -176,20 +197,11 @@ pub(crate) fn owns(token: u64) -> bool {
 /// The remaining route tiles for this isolate's active walk, never a retained
 /// count from a completed or replaced token.
 pub(crate) fn remaining() -> u64 {
-    let token = SLOT.with(|slot| {
-        let slot = slot.borrow();
-        slot.current_token().filter(|token| slot.pending(*token))
-    });
+    let token = SLOT.with(|slot| active_token(&slot.borrow()));
     let Some(token) = token else {
         return 0;
     };
-    observed::with(|scene| {
-        scene
-            .latest()
-            .walk_outcome()
-            .filter(|outcome| outcome.remaining_request_id == token)
-            .map_or(0, |outcome| outcome.remaining)
-    })
+    observed::with(|scene| remaining_for(scene, token))
 }
 
 /// Mark the active walk for a native re-plan on its next family step.
@@ -217,52 +229,8 @@ pub(crate) fn dispatch(input: &Value) -> Value {
     SLOT.with(|slot| {
         let mut slot = slot.borrow_mut();
         match op {
-            "begin" => {
-                let key = WalkKey {
-                    tile: WorldTile {
-                        x: json_i32(input.get("x")),
-                        z: json_i32(input.get("z")),
-                        level: json_i32(input.get("level")),
-                    },
-                    radius: json_i32(input.get("radius")),
-                    allow_teleports: Some(
-                        input
-                            .get("allow_teleports")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
-                    ),
-                };
-                let outcome = observed::with(posted);
-                let intent_baseline = input
-                    .get("intent_baseline")
-                    .and_then(Value::as_u64)
-                    .unwrap_or_else(crate::machine::user_move_intent_seq);
-                let token = alloc_token(outcome.request_id);
-                INTENT_BASELINE.with(|baseline| baseline.set((token, intent_baseline)));
-                slot.begin(
-                    std::num::NonZeroU64::new(token).expect("nonzero walk token"),
-                    key,
-                    outcome,
-                );
-                json!(token)
-            }
-            "settled" => {
-                let token = json_u64(input.get("token"));
-                let intent_baseline = INTENT_BASELINE
-                    .with(|baseline| {
-                        let (owner, intent_baseline) = baseline.get();
-                        (owner == token).then_some(intent_baseline)
-                    })
-                    .unwrap_or_else(crate::machine::user_move_intent_seq);
-                json!(slot.poll(
-                    token,
-                    &IsolateObservation {
-                        here: crate::materialize::reach_query::posted_here(),
-                        token,
-                        intent_baseline,
-                    }
-                ))
-            }
+            "begin" => begin_op(&mut slot, input),
+            "settled" => settled_op(&mut slot, input),
             "value" => json!(slot.value(json_u64(input.get("token")))),
             "blocked" => json!(slot.blocked(json_u64(input.get("token")))),
             "no-path" => json!(slot.no_path(json_u64(input.get("token")))),
@@ -271,20 +239,50 @@ pub(crate) fn dispatch(input: &Value) -> Value {
     })
 }
 
-fn json_i32(value: Option<&Value>) -> i32 {
-    value
-        .and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
-        .unwrap_or(0)
+fn begin_op(slot: &mut WalkSlot, input: &Value) -> Value {
+    let key = WalkKey {
+        tile: WorldTile {
+            x: json_i32(input.get("x")),
+            z: json_i32(input.get("z")),
+            level: json_i32(input.get("level")),
+        },
+        radius: json_i32(input.get("radius")),
+        allow_teleports: Some(
+            input
+                .get("allow_teleports")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ),
+    };
+    let outcome = observed::with(posted);
+    let intent_baseline = input
+        .get("intent_baseline")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(crate::machine::user_move_intent_seq);
+    let token = alloc_token(outcome.request_id);
+    INTENT_BASELINE.with(|baseline| baseline.set((token, intent_baseline)));
+    slot.begin(
+        std::num::NonZeroU64::new(token).expect("nonzero walk token"),
+        key,
+        outcome,
+    );
+    json!(token)
 }
 
-fn json_u64(value: Option<&Value>) -> u64 {
-    value
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            value
-                .and_then(Value::as_i64)
-                .and_then(|n| u64::try_from(n).ok())
+fn settled_op(slot: &mut WalkSlot, input: &Value) -> Value {
+    let token = json_u64(input.get("token"));
+    let intent_baseline = INTENT_BASELINE
+        .with(|baseline| {
+            let (owner, intent_baseline) = baseline.get();
+            (owner == token).then_some(intent_baseline)
         })
-        .unwrap_or(0)
+        .unwrap_or_else(crate::machine::user_move_intent_seq);
+    json!(slot.poll(
+        token,
+        &IsolateObservation {
+            here: crate::materialize::reach_query::posted_here(),
+            token,
+            intent_baseline,
+        }
+    ))
 }

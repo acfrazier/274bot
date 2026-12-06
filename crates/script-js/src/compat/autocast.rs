@@ -256,11 +256,7 @@ fn from_scene(scene: &observed::Scene, magic_varp: i32) -> ArmObservation {
         session.ingame().unwrap_or(false),
         session.side_tab().unwrap_or(-1),
         session.combat_tab_root().unwrap_or(-1),
-        session.varps().map_or(0, |rows| {
-            rows.iter()
-                .find(|row| row.index == magic_varp)
-                .map_or(0, |row| row.value)
-        }),
+        session.varp_value(magic_varp).unwrap_or(0),
     )
 }
 

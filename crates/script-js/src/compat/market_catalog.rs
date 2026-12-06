@@ -13,6 +13,9 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+mod aliases;
+use aliases::derive_aliases;
+
 /// Frozen `ItemAlias`: the words that separate an obj from its same-named
 /// siblings and the label the shop says back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,12 +165,13 @@ fn listed_name(item: &GameItem) -> Option<&str> {
 /// model, trade, and a shop would stock as their own row, in name then id
 /// order. The name order is a case-folded byte order, not ICU collation.
 pub(crate) fn listed(items: &[GameItem]) -> Vec<(&GameItem, &str)> {
-    let mut out: Vec<_> = items
-        .iter()
-        .filter_map(|item| listed_name(item).map(|name| (item, name)))
-        .collect();
+    let mut out: Vec<_> = items.iter().filter_map(listed_pair).collect();
     out.sort_by(|(a, an), (b, bn)| name_order(an, bn).then(a.id.cmp(&b.id)));
     out
+}
+
+fn listed_pair(item: &GameItem) -> Option<(&GameItem, &str)> {
+    listed_name(item).map(|name| (item, name))
 }
 
 /// Case-folded first; on a fold tie lowercase sorts ahead, as collation does.
@@ -198,16 +202,6 @@ pub(crate) fn worth_stocking(name: &str) -> bool {
         return false;
     }
     !matches!(arrows.as_str(), "lit arrow" | "unlit arrow")
-}
-
-/// Frozen `gen-namecollisions.ts` membership: a named, tradeable, unnoted
-/// obj with a debugname. Pile models carry a generated name, not a content
-/// one, and are left out.
-fn collides(item: &GameItem) -> Option<(&str, &str)> {
-    if item.is_certificate() || !item.tradeable || item.stack_variant {
-        return None;
-    }
-    Some((item.alias.as_deref()?, item.name.as_deref()?))
 }
 
 type Member<'a> = (i32, &'a str, &'a str);
@@ -256,7 +250,33 @@ pub(crate) fn market_index(data: &Arc<SelectedGameData>) -> Arc<MarketIndex> {
         return Arc::clone(index);
     }
 
-    let mut aliases = derive_aliases(data.items());
+    let index = Arc::new(build_index(data.items()));
+    cache.push((Arc::downgrade(data), Arc::clone(&index)));
+    index
+}
+
+fn build_index(items: &[GameItem]) -> MarketIndex {
+    let aliases = market_aliases(items);
+    let (alias_words, by_label) = alias_lookups(&aliases);
+    let listed = listed_items(items, &aliases);
+    let listed_ids = listed.iter().map(|item| item.id).collect();
+    let worn_ids = listed
+        .iter()
+        .filter(|item| item.worn)
+        .map(|item| item.id)
+        .collect();
+    MarketIndex {
+        aliases,
+        listed,
+        listed_ids,
+        worn_ids,
+        alias_words,
+        by_label,
+    }
+}
+
+fn market_aliases(items: &[GameItem]) -> Aliases {
+    let mut aliases = derive_aliases(items);
     for &(id, words, label) in HAND_ALIASES {
         aliases.insert(
             id,
@@ -266,50 +286,41 @@ pub(crate) fn market_index(data: &Arc<SelectedGameData>) -> Arc<MarketIndex> {
             ),
         );
     }
+    aliases
+}
+
+fn alias_lookups(aliases: &Aliases) -> (HashSet<String>, HashMap<String, HashSet<i32>>) {
     let mut alias_words = HashSet::new();
     let mut by_label: HashMap<String, HashSet<i32>> = HashMap::new();
-    for (&id, alias) in &aliases {
+    for (&id, alias) in aliases {
         by_label.entry(key(&alias.label)).or_default().insert(id);
         alias_words.extend(alias.normalized_words.iter().cloned());
     }
-    let listed = listed(data.items())
+    (alias_words, by_label)
+}
+
+fn listed_items(items: &[GameItem], aliases: &Aliases) -> Vec<ListedItem> {
+    listed(items)
         .into_iter()
         .map(|(item, name)| ListedItem {
             id: item.id,
             name_key: key(name),
-            display_key: aliases
-                .get(&item.id)
-                .map_or_else(|| key(name), |alias| key(&alias.label)),
+            display_key: display_key(item.id, name, aliases),
             worn: equippable(item),
         })
-        .collect::<Vec<_>>();
-    let listed_ids = listed.iter().map(|item| item.id).collect();
-    let worn_ids = listed
-        .iter()
-        .filter(|item| item.worn)
-        .map(|item| item.id)
-        .collect();
-    let index = Arc::new(MarketIndex {
-        aliases,
-        listed,
-        listed_ids,
-        worn_ids,
-        alias_words,
-        by_label,
-    });
-    cache.push((Arc::downgrade(data), Arc::clone(&index)));
-    index
+        .collect()
+}
+
+fn display_key(id: i32, name: &str, aliases: &Aliases) -> String {
+    aliases
+        .get(&id)
+        .map_or_else(|| key(name), |alias| key(&alias.label))
 }
 
 /// Frozen `resolveByName` over the same name-sorted rows returned by
 /// `liveCatalog`, including hand-written aliases and the frozen synonyms.
 pub(crate) fn resolve_by_name(index: &MarketIndex, query: &str, exact_only: bool) -> Vec<i32> {
-    let trimmed = query.trim();
-    if let Some(id) = trimmed
-        .strip_prefix('#')
-        .filter(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-        .and_then(|digits| digits.parse::<i32>().ok())
-    {
+    if let Some(id) = numeric_id(query.trim()) {
         return index
             .listed_ids
             .contains(&id)
@@ -322,11 +333,27 @@ pub(crate) fn resolve_by_name(index: &MarketIndex, query: &str, exact_only: bool
     if query.is_empty() {
         return Vec::new();
     }
-    let exact = exactish(index, &query);
+    resolve_keyed(index, &query, exact_only)
+}
+
+/// A `#<digits>` item id query.
+fn numeric_id(trimmed: &str) -> Option<i32> {
+    trimmed
+        .strip_prefix('#')
+        .filter(|digits| is_digits(digits))
+        .and_then(|digits| digits.parse::<i32>().ok())
+}
+
+fn is_digits(digits: &str) -> bool {
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn resolve_keyed(index: &MarketIndex, query: &str, exact_only: bool) -> Vec<i32> {
+    let exact = exactish(index, query);
     if !exact.is_empty() {
         return prefer_worn(index, exact, false);
     }
-    let aliased = resolve_aliased(index, &query);
+    let aliased = resolve_aliased(index, query);
     if !aliased.is_empty() {
         return aliased;
     }
@@ -339,7 +366,7 @@ pub(crate) fn resolve_by_name(index: &MarketIndex, query: &str, exact_only: bool
     if exact_only {
         return Vec::new();
     }
-    let query = expand_synonyms(query);
+    let query = expand_synonyms(query.to_owned());
     let matches = index
         .listed
         .iter()
@@ -432,17 +459,26 @@ fn resolve_aliased(index: &MarketIndex, query: &str) -> Vec<i32> {
         return base;
     }
     base.into_iter()
-        .filter(|id| {
-            index.aliases.get(id).is_some_and(|alias| {
-                words.iter().all(|word| {
-                    alias
-                        .normalized_words
-                        .iter()
-                        .any(|alias_word| alias_word.as_str() == *word)
-                })
-            })
-        })
+        .filter(|id| alias_has_all(index, id, &words))
         .collect()
+}
+
+fn has_word(alias: &ItemAlias, word: &str) -> bool {
+    alias
+        .normalized_words
+        .iter()
+        .any(|alias_word| alias_word.as_str() == word)
+}
+
+fn has_all_words(alias: &ItemAlias, words: &[&str]) -> bool {
+    words.iter().all(|word| has_word(alias, word))
+}
+
+fn alias_has_all(index: &MarketIndex, id: &i32, words: &[&str]) -> bool {
+    index
+        .aliases
+        .get(id)
+        .is_some_and(|alias| has_all_words(alias, words))
 }
 
 fn expand_synonyms(mut expanded: String) -> String {
@@ -480,63 +516,4 @@ fn prefer_worn(index: &MarketIndex, matches: Vec<i32>, unstrung: bool) -> Vec<i3
         }
     }
     preferred.map_or(matches, |id| vec![id])
-}
-fn derive_aliases(items: &[GameItem]) -> Aliases {
-    let mut groups: HashMap<String, Vec<Member>> = HashMap::new();
-    for item in items {
-        if let Some((debugname, name)) = collides(item) {
-            groups
-                .entry(name.to_lowercase())
-                .or_default()
-                .push((item.id, debugname, name));
-        }
-    }
-    groups.into_values().flat_map(distinguish).collect()
-}
-
-/// Frozen `distinguish` + `usable` + `titled` over one same-name group: the
-/// debugname tokens every member shares are dropped, and what is left (minus
-/// digits and single letters) names the member.
-fn distinguish(mut members: Vec<Member>) -> Vec<(i32, ItemAlias)> {
-    if members.len() < 2 {
-        return Vec::new();
-    }
-    members.sort_by_key(|(id, _, _)| *id);
-    let tokens: Vec<Vec<&str>> = members
-        .iter()
-        .map(|(_, debugname, _)| debugname.split('_').filter(|t| !t.is_empty()).collect())
-        .collect();
-    let shared: Vec<&str> = tokens[0]
-        .iter()
-        .copied()
-        .filter(|t| tokens.iter().all(|other| other.contains(t)))
-        .collect();
-    let group = members[0].2;
-    members
-        .iter()
-        .zip(&tokens)
-        .filter_map(|((id, _, _), tokens)| {
-            let words: Vec<String> = tokens
-                .iter()
-                .filter(|t| !shared.contains(t) && usable(t))
-                .map(|t| t.to_string())
-                .collect();
-            let label = titled(group, words.first()?);
-            Some((*id, ItemAlias::new(words, label)))
-        })
-        .collect()
-}
-
-fn usable(word: &str) -> bool {
-    word.chars().count() > 1 && !word.chars().any(|c| c.is_ascii_digit())
-}
-
-fn titled(name: &str, word: &str) -> String {
-    let mut chars = word.chars();
-    let head: String = chars
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .collect();
-    format!("{head}{} {}", chars.as_str(), name.to_lowercase())
 }

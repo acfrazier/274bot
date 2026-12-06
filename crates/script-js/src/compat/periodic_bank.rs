@@ -3,7 +3,9 @@
 //! The task owns its status callbacks and pause-aware schedule. Bank selection,
 //! access, deposit, afterDeposit, and return walking belong to the native seat.
 
+use crate::compat::phases::run_phases;
 use crate::machine::{Begin, Call, Cx, Family, NativeBankChild, Reply, Step, Thrown};
+use crate::scene::freeze::Freeze;
 use crate::scene::observed;
 use api::snapshot::WorldTile as Tile;
 use script::bank::compat::{read_destination, read_tile, truthy};
@@ -95,10 +97,10 @@ impl Clocks {
         self.frozen_at.unwrap_or_else(Instant::now)
     }
 
-    fn set_freeze(&mut self, paused: bool, held: bool) {
+    fn set_freeze(&mut self, freeze: Freeze) {
         let was = self.paused || self.held;
-        self.paused = paused;
-        self.held = held;
+        self.paused = freeze.paused;
+        self.held = freeze.held;
         let frozen = self.paused || self.held;
         if !was && frozen {
             self.frozen_at = Some(Instant::now());
@@ -123,11 +125,12 @@ impl Clocks {
 
 /// `performance.now() < this.suppressUntil`.
 pub(crate) fn suppressed() -> bool {
-    CLOCKS.with(|clocks| {
-        let clocks = clocks.borrow();
-        let now = clocks.now();
-        clocks.suppress_until.is_some_and(|until| now < until)
-    })
+    CLOCKS.with(|clocks| suppressed_at(&clocks.borrow()))
+}
+
+fn suppressed_at(clocks: &Clocks) -> bool {
+    let now = clocks.now();
+    clocks.suppress_until.is_some_and(|until| now < until)
 }
 
 /// `(performance.now() - this.lastBankAt) / 60_000`.
@@ -145,21 +148,26 @@ pub(crate) fn minutes_since_last_bank() -> f64 {
 pub fn on_pause() {
     CLOCKS.with(|clocks| {
         let held = clocks.borrow().held;
-        clocks.borrow_mut().set_freeze(true, held);
+        clocks
+            .borrow_mut()
+            .set_freeze(Freeze { paused: true, held });
     });
 }
 
 pub fn on_resume() {
     CLOCKS.with(|clocks| {
         let held = clocks.borrow().held;
-        clocks.borrow_mut().set_freeze(false, held);
+        clocks.borrow_mut().set_freeze(Freeze {
+            paused: false,
+            held,
+        });
     });
 }
 
 pub fn on_hold(held: bool) {
     CLOCKS.with(|clocks| {
         let paused = clocks.borrow().paused;
-        clocks.borrow_mut().set_freeze(paused, held);
+        clocks.borrow_mut().set_freeze(Freeze { paused, held });
     });
 }
 
@@ -273,102 +281,142 @@ impl Family for PeriodicBank {
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
-        loop {
-            match &mut self.phase {
-                TaskPhase::Status => {
-                    if let Err(step) = self.ask(SET_STATUS, vec![json!("periodic bank run")], cx) {
-                        return step;
-                    }
-                    self.phase = TaskPhase::Destination;
-                }
-                TaskPhase::Destination => match self.ask(DESTINATION, Vec::new(), cx) {
-                    Err(step) => return step,
-                    Ok(value) => {
-                        self.dest = value.as_ref().and_then(read_destination);
-                        self.phase = TaskPhase::CommonJunk;
-                    }
-                },
-                TaskPhase::CommonJunk => match self.ask(COMMON_JUNK, Vec::new(), cx) {
-                    Err(step) => return step,
-                    // Frozen `commonJunk?.() ?? true`.
-                    Ok(value) => {
-                        self.common_junk = value.as_ref().is_none_or(|v| v.is_null() || truthy(v));
-                        self.phase = TaskPhase::ReturnTo;
-                    }
-                },
-                TaskPhase::ReturnTo => match self.ask(RETURN_TO, Vec::new(), cx) {
-                    Err(step) => return step,
-                    Ok(value) => {
-                        self.return_to = value.as_ref().and_then(read_tile);
-                        let missing_deposit = !cx.has(DEPOSIT);
-                        let operation = if missing_deposit {
-                            BankSeatOperation::Open
-                        } else {
-                            BankSeatOperation::BankNearest
-                        };
-                        let mut args = BankSeatArgs::new(operation);
-                        args.set_destination(self.dest.take());
-                        if missing_deposit {
-                            args.set_hooks_present(u32::from(cx.has(LOG)));
-                        } else {
-                            args.set_return_to(self.return_to);
-                            args.set_common_junk(self.common_junk);
-                            args.set_hooks_present(
-                                1 | (u32::from(cx.has(AFTER_DEPOSIT)) << 1)
-                                    | (u32::from(cx.has(LOG)) << 2),
-                            );
-                        }
-                        let hooks: &[(&str, usize)] = if missing_deposit {
-                            &[("log", LOG)]
-                        } else {
-                            &[
-                                ("deposit", DEPOSIT),
-                                ("afterDeposit", AFTER_DEPOSIT),
-                                ("log", LOG),
-                            ]
-                        };
-                        match NativeBankChild::start(args, hooks, cx) {
-                            Ok(child) => {
-                                self.phase = TaskPhase::Run(Box::new(Run {
-                                    child,
-                                    missing_deposit,
-                                }));
-                            }
-                            Err(error) => return Step::Fail(Thrown::new(error)),
-                        }
-                    }
-                },
-                TaskPhase::Run(run) => match run.step(cx) {
-                    Step::Wait => return Step::Wait,
-                    Step::Call(call) => return Step::Call(call),
-                    Step::Fail(thrown) => return Step::Fail(thrown),
-                    Step::Done(ok) => {
-                        CLOCKS.with(|clocks| clocks.borrow_mut().record(ok));
-                        self.phase = TaskPhase::Log(ok);
-                    }
-                },
-                TaskPhase::Log(ok) => {
-                    let ok = *ok;
-                    let line = if ok {
-                        "periodic bank: completed"
-                    } else {
-                        "periodic bank: no bank reachable — will retry later"
-                    };
-                    if let Err(step) = self.ask(LOG, vec![json!(line)], cx) {
-                        return step;
-                    }
-                    if ok {
-                        return Step::Done(Value::Null);
-                    }
-                    self.phase = TaskPhase::Backoff(posted_tick().saturating_add(FAIL_TICKS));
-                }
-                TaskPhase::Backoff(due) => {
-                    if posted_tick() < *due {
-                        return Step::Wait;
-                    }
-                    return Step::Done(Value::Null);
+        run_phases(|| self.advance(cx))
+    }
+}
+
+impl PeriodicBank {
+    /// Runs one phase; `Some` returns that step, `None` runs the next phase.
+    fn advance(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match &mut self.phase {
+            TaskPhase::Status => self.status_phase(cx),
+            TaskPhase::Destination => self.destination_phase(cx),
+            TaskPhase::CommonJunk => self.common_junk_phase(cx),
+            TaskPhase::ReturnTo => self.return_to_phase(cx),
+            TaskPhase::Run(_) => self.run_step(cx),
+            TaskPhase::Log(ok) => {
+                let ok = *ok;
+                self.log_phase(ok, cx)
+            }
+            TaskPhase::Backoff(due) => {
+                if posted_tick() < *due {
+                    Some(Step::Wait)
+                } else {
+                    Some(Step::Done(Value::Null))
                 }
             }
         }
+    }
+
+    fn status_phase(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        if let Err(step) = self.ask(SET_STATUS, vec![json!("periodic bank run")], cx) {
+            return Some(step);
+        }
+        self.phase = TaskPhase::Destination;
+        None
+    }
+
+    fn destination_phase(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match self.ask(DESTINATION, Vec::new(), cx) {
+            Err(step) => Some(step),
+            Ok(value) => {
+                self.dest = value.as_ref().and_then(read_destination);
+                self.phase = TaskPhase::CommonJunk;
+                None
+            }
+        }
+    }
+
+    fn common_junk_phase(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match self.ask(COMMON_JUNK, Vec::new(), cx) {
+            Err(step) => Some(step),
+            // Frozen `commonJunk?.() ?? true`.
+            Ok(value) => {
+                self.common_junk = value.as_ref().is_none_or(|v| v.is_null() || truthy(v));
+                self.phase = TaskPhase::ReturnTo;
+                None
+            }
+        }
+    }
+
+    fn return_to_phase(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match self.ask(RETURN_TO, Vec::new(), cx) {
+            Err(step) => Some(step),
+            Ok(value) => {
+                self.return_to = value.as_ref().and_then(read_tile);
+                self.start_run(cx)
+            }
+        }
+    }
+
+    fn start_run(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        let missing_deposit = !cx.has(DEPOSIT);
+        let operation = if missing_deposit {
+            BankSeatOperation::Open
+        } else {
+            BankSeatOperation::BankNearest
+        };
+        let mut args = BankSeatArgs::new(operation);
+        args.set_destination(self.dest.take());
+        if missing_deposit {
+            args.set_hooks_present(u32::from(cx.has(LOG)));
+        } else {
+            args.set_return_to(self.return_to);
+            args.set_common_junk(self.common_junk);
+            args.set_hooks_present(
+                1 | (u32::from(cx.has(AFTER_DEPOSIT)) << 1) | (u32::from(cx.has(LOG)) << 2),
+            );
+        }
+        let hooks: &[(&str, usize)] = if missing_deposit {
+            &[("log", LOG)]
+        } else {
+            &[
+                ("deposit", DEPOSIT),
+                ("afterDeposit", AFTER_DEPOSIT),
+                ("log", LOG),
+            ]
+        };
+        match NativeBankChild::start(args, hooks, cx) {
+            Ok(child) => {
+                self.phase = TaskPhase::Run(Box::new(Run {
+                    child,
+                    missing_deposit,
+                }));
+                None
+            }
+            Err(error) => Some(Step::Fail(Thrown::new(error))),
+        }
+    }
+
+    fn run_step(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        let TaskPhase::Run(run) = &mut self.phase else {
+            return None;
+        };
+        match run.step(cx) {
+            Step::Wait => Some(Step::Wait),
+            Step::Call(call) => Some(Step::Call(call)),
+            Step::Fail(thrown) => Some(Step::Fail(thrown)),
+            Step::Done(ok) => {
+                CLOCKS.with(|clocks| clocks.borrow_mut().record(ok));
+                self.phase = TaskPhase::Log(ok);
+                None
+            }
+        }
+    }
+
+    fn log_phase(&mut self, ok: bool, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        let line = if ok {
+            "periodic bank: completed"
+        } else {
+            "periodic bank: no bank reachable — will retry later"
+        };
+        if let Err(step) = self.ask(LOG, vec![json!(line)], cx) {
+            return Some(step);
+        }
+        if ok {
+            return Some(Step::Done(Value::Null));
+        }
+        self.phase = TaskPhase::Backoff(posted_tick().saturating_add(FAIL_TICKS));
+        None
     }
 }

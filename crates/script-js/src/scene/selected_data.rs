@@ -46,17 +46,17 @@ pub(crate) fn selected_data() -> Option<Arc<SelectedGameData>> {
 pub(crate) fn combat_tables(
 ) -> Result<Arc<script::combat::tables::CombatTables>, script::native::ActionError> {
     COMBAT.with(|slot| {
-        let mut cached = slot.borrow_mut();
-        cached
-            .get_or_insert_with(|| {
-                selected_data()
-                    .ok_or_else(|| {
-                        script::native::ActionError::Unavailable(GAME_DATA_UNAVAILABLE.into())
-                    })
-                    .and_then(script::combat::tables::CombatTables::build)
-            })
+        slot.borrow_mut()
+            .get_or_insert_with(build_combat_tables)
             .clone()
     })
+}
+
+fn build_combat_tables(
+) -> Result<Arc<script::combat::tables::CombatTables>, script::native::ActionError> {
+    selected_data()
+        .ok_or_else(|| script::native::ActionError::Unavailable(GAME_DATA_UNAVAILABLE.into()))
+        .and_then(script::combat::tables::CombatTables::build)
 }
 
 pub(crate) fn random_event_casket_id() -> Option<i32> {

@@ -29,5 +29,9 @@ pub fn query_v1(from: WorldTile, to: WorldTile, size: Option<i32>) -> bool {
 }
 
 pub fn raw_flag_at(index: i32) -> Option<i32> {
-    observed::with(|scene| query(scene).and_then(|q| flag_at(q, index)))
+    observed::with(|scene| raw_flag(scene, index))
+}
+
+fn raw_flag(scene: &Scene, index: i32) -> Option<i32> {
+    query(scene).and_then(|q| flag_at(q, index))
 }

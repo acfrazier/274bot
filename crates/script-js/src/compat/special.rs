@@ -37,45 +37,7 @@ impl Family for Special {
     type Args = Value;
     type Output = bool;
     fn begin(args: Value, cx: &mut Cx<'_>) -> Begin<Self> {
-        let target_armed = match args.get("op") {
-            None => true,
-            Some(op) if op.as_str() == Some("disarm") => false,
-            _ => return Begin::Refuse("unknown special attack operation".into()),
-        };
-        let selected = crate::scene::selected_data::selected_data();
-        let Some(data) = selected.as_deref() else {
-            return Begin::Refuse(crate::scene::selected_data::GAME_DATA_UNAVAILABLE.into());
-        };
-        let Some(controls) = SelectedGameData::special_controls(data) else {
-            return Begin::Refuse("missing special controls".into());
-        };
-        let armed = observed::with(|scene| {
-            armed_observation(scene, controls.armed_varp, controls.armed_value)
-        });
-        // The frozen `Special.armed()` reads a posted varp: an unposted one
-        // is a missing fact, not a false.
-        let Some(armed) = armed else {
-            return Begin::Refuse("missing special attack varp".into());
-        };
-        if armed == target_armed {
-            return Begin::Done(true);
-        }
-        let root = observed::with(|scene| scene.since_login().combat_tab_root());
-        let bar = root.map_or(-1, |root| data.special_bar(root));
-        if bar == -1 {
-            return Begin::Done(false);
-        }
-        cx.emit(InteractReq::IfButton { component_id: bar });
-        Begin::Run(Self {
-            armed_varp: controls.armed_varp,
-            armed_value: controls.armed_value,
-            target_armed,
-            ticks_left: if controls.arm_confirm_ticks > 0 {
-                controls.arm_confirm_ticks
-            } else {
-                ARM_CONFIRM_TICKS
-            },
-        })
+        Self::plan(args, cx).unwrap_or_else(|stop| stop)
     }
 
     fn step(&mut self, _cx: &mut Cx<'_>) -> Step<bool> {
@@ -90,6 +52,53 @@ impl Family for Special {
             return Step::Done(false);
         }
         Step::Wait
+    }
+}
+
+impl Special {
+    /// Validates the request and the posted state, then starts the wait.
+    fn plan(args: Value, cx: &mut Cx<'_>) -> Result<Begin<Self>, Begin<Self>> {
+        let target_armed = target_armed(&args)?;
+        let selected = crate::scene::selected_data::selected_data();
+        let data = selected.as_deref().ok_or_else(|| {
+            Begin::Refuse(crate::scene::selected_data::GAME_DATA_UNAVAILABLE.into())
+        })?;
+        let controls = SelectedGameData::special_controls(data)
+            .ok_or_else(|| Begin::Refuse("missing special controls".into()))?;
+        let armed = observed::with(|scene| {
+            armed_observation(scene, controls.armed_varp, controls.armed_value)
+        });
+        // The frozen `Special.armed()` reads a posted varp: an unposted one
+        // is a missing fact, not a false.
+        let armed = armed.ok_or_else(|| Begin::Refuse("missing special attack varp".into()))?;
+        if armed == target_armed {
+            return Ok(Begin::Done(true));
+        }
+        let root = observed::with(|scene| scene.since_login().combat_tab_root());
+        let bar = root.map_or(-1, |root| data.special_bar(root));
+        if bar == -1 {
+            return Ok(Begin::Done(false));
+        }
+        cx.emit(InteractReq::IfButton { component_id: bar });
+        Ok(Begin::Run(Self {
+            armed_varp: controls.armed_varp,
+            armed_value: controls.armed_value,
+            target_armed,
+            ticks_left: if controls.arm_confirm_ticks > 0 {
+                controls.arm_confirm_ticks
+            } else {
+                ARM_CONFIRM_TICKS
+            },
+        }))
+    }
+}
+
+/// The requested end state: `op` absent arms, `op == "disarm"` disarms.
+fn target_armed(args: &Value) -> Result<bool, Begin<Special>> {
+    match args.get("op") {
+        None => Ok(true),
+        Some(op) if op.as_str() == Some("disarm") => Ok(false),
+        _ => Err(Begin::Refuse("unknown special attack operation".into())),
     }
 }
 
