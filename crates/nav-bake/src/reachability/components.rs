@@ -146,7 +146,7 @@ pub(super) fn movement_labels(
         idx,
     };
     let order = post_order(cells.len(), &hood);
-    let scc = component_ids(order, dense.len(), &hood)?;
+    let scc = component_ids(order, cells.len(), &hood)?;
     let mut labels = vec![0u32; dense.len()];
     for (dense_id, &cell) in cells.iter().enumerate() {
         labels[cell] = scc[dense_id];

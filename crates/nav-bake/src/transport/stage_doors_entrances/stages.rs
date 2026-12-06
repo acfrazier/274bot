@@ -39,31 +39,35 @@ pub(super) fn stage_dimensions(
     varps.sort_unstable();
     let mut dimensions = Vec::with_capacity(varps.len());
     for varp in varps {
-        let dimension = stage_dimension(varp, reads, src)?;
+        let Some(dimension) = stage_dimension(varp, reads, src)? else {
+            return Ok(None);
+        };
         dimensions.push(dimension);
     }
     Ok(Some(dimensions))
 }
 
-fn stage_dimension(varp: &str, reads: &Reads, src: &Sources) -> Result<StageDimension, ()> {
-    let varp_name = varp.strip_prefix('%').ok_or(())?;
+fn stage_dimension(varp: &str, reads: &Reads, src: &Sources) -> Result<Option<StageDimension>, ()> {
+    let Some(varp_name) = varp.strip_prefix('%') else {
+        return Ok(None);
+    };
     let Some((quest, complete)) = src.quest_complete.get(varp_name) else {
-        return Err(());
+        return Ok(None);
     };
     if src.quest_signals.get(varp_name) != Some(quest) {
-        return Err(());
+        return Ok(None);
     }
     let Some(facts) = src.quest_stage.get(varp_name).copied() else {
-        return Err(());
+        return Ok(None);
     };
     let Some((min, max)) = authoritative_stage_domain(facts, *complete) else {
-        return Err(());
+        return Ok(None);
     };
     let ranges = stage_ranges(varp, reads, min, max, *complete)?;
-    Ok(StageDimension {
+    Ok(Some(StageDimension {
         varp: varp.to_string(),
         ranges,
-    })
+    }))
 }
 
 fn stage_ranges(

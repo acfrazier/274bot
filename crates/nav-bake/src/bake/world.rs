@@ -72,6 +72,13 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
         &mut transport.graph,
         &content.loc_defs,
     )?;
+    notes.push(format!(
+        "atlas: unmatched joins {}, exceptional landings {}, unmatched teleports {}, unmatched sessions {}",
+        atlas.unmatched_join_count(),
+        atlas.exceptional_landing_count(),
+        atlas.unmatched_teleport_count(),
+        atlas.unmatched_session_count(),
+    ));
     let pois = produce_pois(
         request,
         content.content_root,

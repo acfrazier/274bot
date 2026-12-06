@@ -228,25 +228,28 @@ impl<'a> Motion<'a> {
             above,
             complete: *complete,
         };
-        let (min, max) = quest_stage_window(ctx)?;
-        if min > max {
+        let Some((min, max)) = quest_stage_window(ctx)?.filter(|(min, max)| min <= max) else {
             return Some(Cond::unknown());
-        }
+        };
         let value = comparison_value(op, min, max, threshold);
-        let needs = quest_needs(QuestWindowArgs {
-            op,
-            value,
-            threshold,
-            quest,
-            quest_varp,
-            stage_domain,
-            selected_stage,
-            min,
-            max,
-            colour_authoritative,
-            complete: *complete,
-        })?;
-        Some(Cond { value, needs })
+        Some(
+            match quest_needs(QuestWindowArgs {
+                op,
+                value,
+                threshold,
+                quest,
+                quest_varp,
+                stage_domain,
+                selected_stage,
+                min,
+                max,
+                colour_authoritative,
+                complete: *complete,
+            }) {
+                Some(needs) => Cond { value, needs },
+                None => Cond::unknown(),
+            },
+        )
     }
 
     fn inv_total_compare(
@@ -380,24 +383,24 @@ fn placement_at(placement: &Placement, coord: &WorldTile) -> bool {
     placement.x == coord.x && placement.z == coord.z && placement.level == coord.level
 }
 
-fn quest_stage_window(ctx: QuestContext<'_>) -> Option<(i32, i32)> {
+fn quest_stage_window(ctx: QuestContext<'_>) -> Option<Option<(i32, i32)>> {
     if let Some(stage) = ctx.selected_stage {
         let (Some(min), Some(max)) = (stage.values.min, stage.values.max) else {
-            return None;
+            return Some(None);
         };
-        return Some((min, max));
+        return Some(Some((min, max)));
     }
     match ctx.stage_domain {
         Some((domain_min, domain_max)) => {
             if !ctx.complete_input {
-                return Some((domain_min, ctx.complete.checked_sub(1)?));
+                return Some(Some((domain_min, ctx.complete.checked_sub(1)?)));
             }
             if ctx.above {
-                return Some((ctx.complete.checked_add(1)?, domain_max));
+                return Some(Some((ctx.complete.checked_add(1)?, domain_max)));
             }
-            Some((ctx.complete, ctx.complete))
+            Some(Some((ctx.complete, ctx.complete)))
         }
-        None => window_without_domain(ctx),
+        None => window_without_domain(ctx).map(Some),
     }
 }
 

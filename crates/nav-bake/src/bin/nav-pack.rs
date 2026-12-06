@@ -383,7 +383,7 @@ fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInp
 /// Apply one `--flag value` pair to the collected options.
 fn apply_bake_option(options: &mut BakeOptions, flag: &str, value: &str) -> Result<(), String> {
     match flag {
-        "--revision" => options.revision = Some(parse_revision(value)?),
+        "--revision" => first_revision_option(&mut options.revision, flag, value)?,
         "--content" => first_path_option(&mut options.content, flag, value)?,
         "--cache" => first_path_option(&mut options.cache_dir, flag, value)?,
         "--engine" => first_path_option(&mut options.engine_dir, flag, value)?,
@@ -403,6 +403,15 @@ fn first_path_option(slot: &mut Option<PathBuf>, flag: &str, value: &str) -> Res
         return Err(format!("duplicate explicit option {flag}"));
     }
     *slot = Some(PathBuf::from(value));
+    Ok(())
+}
+
+/// Record `--revision` the first time it appears; a repeat is an error.
+fn first_revision_option(slot: &mut Option<u16>, flag: &str, value: &str) -> Result<(), String> {
+    if slot.is_some() {
+        return Err(format!("duplicate explicit option {flag}"));
+    }
+    *slot = Some(parse_revision(value)?);
     Ok(())
 }
 
