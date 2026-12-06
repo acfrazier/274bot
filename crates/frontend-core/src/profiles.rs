@@ -12,12 +12,14 @@
 //! of its commit that wrote one of its profiles, so the session can tell
 //! which of the job's settings they replace.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+mod assignment;
+mod commit;
+mod writer;
 
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
 use host_play::profile_vault::ProfileStore;
@@ -58,14 +60,7 @@ impl AssignmentChange {
         before: Option<&ScriptAssignment>,
         after: Option<&ScriptAssignment>,
     ) -> Self {
-        let old_unavailable = before.and_then(|assignment| assignment.unavailable.as_deref());
-        let new_unavailable = after.and_then(|assignment| assignment.unavailable.as_deref());
-        let availability = (old_unavailable != new_unavailable).then(|| {
-            (
-                before.and_then(|assignment| assignment.unavailable.clone()),
-                after.and_then(|assignment| assignment.unavailable.clone()),
-            )
-        });
+        let availability = unavailable_transition(before, after);
         Self {
             profile: profile.to_string(),
             old_key: before.map(ScriptAssignment::key),
@@ -105,168 +100,26 @@ impl AssignmentChange {
     }
 }
 
-struct AssignmentNameState<'a> {
-    username: &'a str,
-    uid: Option<i32>,
+/// The availability transition the two assignments made, when they made
+/// one: the before and after unavailable reasons.
+fn unavailable_transition(
+    before: Option<&ScriptAssignment>,
+    after: Option<&ScriptAssignment>,
+) -> Option<(Option<String>, Option<String>)> {
+    let old_unavailable = before.and_then(|assignment| assignment.unavailable.as_deref());
+    let new_unavailable = after.and_then(|assignment| assignment.unavailable.as_deref());
+    (old_unavailable != new_unavailable).then(|| unavailable_pair(before, after))
 }
 
-/// Assignment snapshots are keyed by the profile UID, which is unchanged
-/// across a rename. References point into the durable store or queued changes;
-/// only the final log records clone assignment fields.
-struct AssignmentState<'a> {
-    uid: i32,
-    initial: Option<&'a ScriptAssignment>,
-    current: Option<&'a ScriptAssignment>,
-    current_name: Option<&'a str>,
-    log_name: Option<&'a str>,
-    owner: Option<(OperationId, &'static str)>,
-}
-
-fn durable_assignment_changes<'a>(
-    store: &'a ProfileStore,
-    batch: &'a [Job],
-) -> Vec<(OperationId, &'static str, AssignmentChange)> {
-    // Keep parameter-only batches allocation-free. The conservative check
-    // allows rename pairs through when their destination does not exist yet.
-    let might_change = batch.iter().any(|job| {
-        job.changes.iter().any(|change| match change {
-            VaultChange::Upsert(profile) => {
-                let after = profile.settings.script_assignment.as_ref();
-                match store.get(&profile.username) {
-                    Some(before) => {
-                        before.uid != profile.uid
-                            || before.settings.script_assignment.as_ref() != after
-                    }
-                    None => after.is_some(),
-                }
-            }
-            VaultChange::Remove(username) => store
-                .get(username)
-                .is_some_and(|profile| profile.settings.script_assignment.is_some()),
-        })
-    });
-    if !might_change {
-        return Vec::new();
-    }
-
-    let mut names: Vec<AssignmentNameState<'a>> = Vec::new();
-    let mut states: Vec<AssignmentState<'a>> = Vec::new();
-    for job in batch {
-        for change in &job.changes {
-            let username = change.username();
-            if names.iter().any(|name| name.username == username) {
-                continue;
-            }
-            let profile = store.get(username);
-            names.push(AssignmentNameState {
-                username,
-                uid: profile.map(|profile| profile.uid),
-            });
-            if let Some(profile) = profile {
-                if !states.iter().any(|state| state.uid == profile.uid) {
-                    let assignment = profile.settings.script_assignment.as_ref();
-                    states.push(AssignmentState {
-                        uid: profile.uid,
-                        initial: assignment,
-                        current: assignment,
-                        current_name: Some(profile.username.as_str()),
-                        log_name: Some(profile.username.as_str()),
-                        owner: None,
-                    });
-                }
-            }
-        }
-    }
-
-    for job in batch {
-        for change in &job.changes {
-            match change {
-                VaultChange::Upsert(profile) => {
-                    let username = profile.username.as_str();
-                    let name_index = names
-                        .iter()
-                        .position(|name| name.username == username)
-                        .expect("every changed profile name was collected");
-                    if let Some(previous_uid) = names[name_index].uid {
-                        if previous_uid != profile.uid {
-                            if let Some(state_index) =
-                                states.iter().position(|state| state.uid == previous_uid)
-                            {
-                                let state = &mut states[state_index];
-                                if state.current_name == Some(username) {
-                                    if state.current.is_some() {
-                                        state.owner = Some((job.op, job.assignment_action));
-                                    }
-                                    state.current = None;
-                                    state.current_name = None;
-                                }
-                            }
-                        }
-                    }
-                    names[name_index].uid = Some(profile.uid);
-
-                    let state_index = match states.iter().position(|state| state.uid == profile.uid)
-                    {
-                        Some(index) => index,
-                        None => {
-                            states.push(AssignmentState {
-                                uid: profile.uid,
-                                initial: None,
-                                current: None,
-                                current_name: None,
-                                log_name: None,
-                                owner: None,
-                            });
-                            states.len() - 1
-                        }
-                    };
-                    let state = &mut states[state_index];
-                    let after = profile.settings.script_assignment.as_ref();
-                    if state.current != after {
-                        state.owner = Some((job.op, job.assignment_action));
-                    }
-                    state.current = after;
-                    state.current_name = Some(username);
-                    state.log_name = Some(username);
-                }
-                VaultChange::Remove(username) => {
-                    let name_index = names
-                        .iter()
-                        .position(|name| name.username == username)
-                        .expect("every changed profile name was collected");
-                    if let Some(uid) = names[name_index].uid.take() {
-                        if let Some(state_index) = states.iter().position(|state| state.uid == uid)
-                        {
-                            let state = &mut states[state_index];
-                            if state.current_name == Some(username.as_str()) {
-                                if state.current.is_some() {
-                                    state.owner = Some((job.op, job.assignment_action));
-                                }
-                                state.current = None;
-                                state.current_name = None;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    states
-        .into_iter()
-        .filter_map(|state| {
-            if state.initial == state.current {
-                return None;
-            }
-            let (op, action) = state.owner?;
-            let username = state.current_name.or(state.log_name)?;
-            Some((
-                op,
-                action,
-                AssignmentChange::new(username, state.initial, state.current),
-            ))
-        })
-        .collect()
+/// The before and after unavailable reasons of the two assignments.
+fn unavailable_pair(
+    before: Option<&ScriptAssignment>,
+    after: Option<&ScriptAssignment>,
+) -> (Option<String>, Option<String>) {
+    (
+        before.and_then(|assignment| assignment.unavailable.clone()),
+        after.and_then(|assignment| assignment.unavailable.clone()),
+    )
 }
 
 /// The old username and renamed profile of a rename job (its upsert of a
@@ -278,104 +131,6 @@ fn rename_of(job: &Job) -> Option<(&str, &Profile)> {
         }
         _ => None,
     }
-}
-
-/// Commit one segment of a batch (one rename, or the jobs between renames)
-/// and report each job. `false` once the session stopped listening.
-fn commit_segment(store: &mut ProfileStore, batch: &[Job], report: &Sender<Written>) -> bool {
-    let mut audit_snapshots = HashMap::<(String, ProfileAuditKind), Arc<ProfileAuditBefore>>::new();
-    for job in batch {
-        let Some(kind) = job.audit.as_ref() else {
-            continue;
-        };
-        for change in &job.changes {
-            let name = change.username();
-            let key = (name.to_string(), kind.clone());
-            if let std::collections::hash_map::Entry::Vacant(entry) = audit_snapshots.entry(key) {
-                if let Some(profile) = store.get(name) {
-                    let before = match kind {
-                        ProfileAuditKind::SurvivalCurePoison => {
-                            ProfileAuditBefore::SurvivalCurePoison(
-                                profile.settings.survival.cure_poison,
-                            )
-                        }
-                        ProfileAuditKind::ScriptSettings(identity) => {
-                            ProfileAuditBefore::ScriptSettings(
-                                profile.settings.script_settings.get(identity).cloned(),
-                            )
-                        }
-                    };
-                    entry.insert(Arc::new(before));
-                }
-            }
-        }
-    }
-    let assignment_changes = durable_assignment_changes(store, batch);
-
-    // Applied in submission order in one commit, so the stores end with
-    // each profile's last value.
-    let result = match batch {
-        [job] if rename_of(job).is_some() => {
-            let (old, profile) = rename_of(job).expect("checked");
-            store.commit_rename(old, profile)
-        }
-        _ => {
-            let changes: Vec<VaultChange> = batch
-                .iter()
-                .flat_map(|job| job.changes.iter().cloned())
-                .collect();
-            store.commit(&changes)
-        }
-    };
-    if result.is_ok() {
-        for (op, action, change) in &assignment_changes {
-            change.log(*op, action);
-        }
-    }
-
-    for (index, job) in batch.iter().enumerate() {
-        let rest = &batch[index + 1..];
-        let writes = |next: &Job, name: &str| next.changes.iter().any(|c| c.username() == name);
-        let superseded = job
-            .changes
-            .iter()
-            .all(|change| rest.iter().any(|next| writes(next, change.username())));
-        let later = rest
-            .iter()
-            .filter(|next| {
-                job.changes
-                    .iter()
-                    .any(|change| writes(next, change.username()))
-            })
-            .map(|next| next.op)
-            .collect();
-        let durable = job
-            .changes
-            .iter()
-            .map(|change| {
-                let name = change.username();
-                (name.to_string(), store.get(name).cloned())
-            })
-            .collect();
-        let audit_before = job.audit.as_ref().and_then(|kind| {
-            job.changes.iter().find_map(|change| {
-                let key = (change.username().to_string(), kind.clone());
-                audit_snapshots.get(&key).map(Arc::clone)
-            })
-        });
-        let written = Written {
-            op: job.op,
-            result: result.clone(),
-            superseded,
-            later,
-            durable,
-            audit_before,
-        };
-        if report.send(written).is_err() {
-            return false;
-        }
-    }
-    true
 }
 
 /// The result of one submitted job.
@@ -406,7 +161,7 @@ impl ProfileWriter {
     /// Test builds pass a gate the writer holds while it gathers and
     /// commits a batch; tests hold it to queue several jobs into one batch.
     pub(crate) fn spawn(
-        mut store: ProfileStore,
+        store: ProfileStore,
         #[cfg(any(test, feature = "test-support"))] gate: Arc<Mutex<()>>,
     ) -> Self {
         let (jobs, inbox) = mpsc::channel::<Job>();
@@ -414,29 +169,13 @@ impl ProfileWriter {
         let thread = thread::Builder::new()
             .name("profile-writer".into())
             .spawn(move || {
-                while let Ok(first) = inbox.recv() {
+                writer::run_writer(
+                    store,
+                    inbox,
+                    report,
                     #[cfg(any(test, feature = "test-support"))]
-                    let _batch = gate.lock().unwrap_or_else(PoisonError::into_inner);
-                    let mut batch = vec![first];
-                    batch.extend(inbox.try_iter());
-                    // Renames commit alone; the jobs between them commit as
-                    // one write, in submission order.
-                    let mut start = 0;
-                    while start < batch.len() {
-                        let end = if rename_of(&batch[start]).is_some() {
-                            start + 1
-                        } else {
-                            batch[start..]
-                                .iter()
-                                .position(|job| rename_of(job).is_some())
-                                .map_or(batch.len(), |at| start + at)
-                        };
-                        if !commit_segment(&mut store, &batch[start..end], &report) {
-                            return;
-                        }
-                        start = end;
-                    }
-                }
+                    gate,
+                )
             })
             .expect("spawn profile writer");
         Self {

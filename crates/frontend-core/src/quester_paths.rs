@@ -188,77 +188,8 @@ impl ReloadPaths {
     }
 
     fn submit(&mut self, pending: &PendingReload) -> Result<(), SubmissionError> {
-        use script::preparation::CooperativePreparationStep as Step;
-        use script::quester::registry::RegistryPreparation;
-
-        let revision = self
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| SubmissionError::Failed("Path reload revision exhausted".into()))?;
-        let settings =
-            script::preparation::PreparationInput::new(revision, 0, 0, 0).map_err(|error| {
-                SubmissionError::Failed(format!("could not admit Path reload settings: {error}"))
-            })?;
-        let input = script::preparation::PreparationInput::for_quester_folder(
-            revision,
-            settings,
-            &pending.source,
-        )
-        .map_err(|error| {
-            SubmissionError::Failed(format!("could not admit Path reload: {error}"))
-        })?;
-        let selected = Arc::clone(&pending.selected);
-        let mut source = Some(pending.source.clone());
-        let mut nav = pending.nav.clone();
-        let mut preparation = None;
-        let mut actions = 0_u32;
-        let worker = script::preparation::submit_cooperative(
-            script::preparation::PreparationKind::Catalogue,
-            Scope::Process,
-            input,
-            move |context| {
-                actions = actions.checked_add(1).expect("bounded folder action count");
-                if preparation.is_none() {
-                    match RegistryPreparation::from_source_without_catalog(
-                        source.take().expect("first registry initialization"),
-                        Arc::clone(&selected),
-                        nav.take(),
-                    ) {
-                        Ok(candidate) => preparation = Some(candidate),
-                        Err(error) => {
-                            return Step::Complete {
-                                output: Err(compile_error_message(&error)),
-                                completed: actions,
-                                total: Some(actions),
-                            };
-                        }
-                    }
-                }
-                let candidate = preparation.as_mut().expect("registry initialized");
-                let result = match candidate.step(context) {
-                    Ok(Some(candidate)) => Some(Ok(ReloadValue::Prepared(candidate))),
-                    Ok(None) => None,
-                    Err(error) => Some(Err(compile_error_message(&error))),
-                };
-                match result {
-                    Some(output) => Step::Complete {
-                        output,
-                        completed: actions,
-                        total: Some(actions),
-                    },
-                    None => Step::Continue {
-                        completed: actions,
-                        total: None,
-                    },
-                }
-            },
-        )
-        .map_err(|error| match error {
-            script::preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full) => {
-                SubmissionError::Full
-            }
-            error => SubmissionError::Failed(format!("could not start Path reload: {error}")),
-        })?;
+        let (revision, input) = admit_folder_reload(self.revision, &pending.source)?;
+        let worker = submit_folder_reload(input, pending)?;
         self.current = Some(worker.identity());
         self.worker = Some(worker);
         self.revision = revision;
@@ -285,6 +216,111 @@ impl ReloadPaths {
 
     fn is_running(&self) -> bool {
         self.worker.is_some() || self.pending.is_some()
+    }
+}
+
+/// Advance the family revision and admit the bounded settings tree and
+/// the folder registry's retained documents a Path reload carries.
+fn admit_folder_reload(
+    revision: u64,
+    source: &script::quester::registry::FolderSource,
+) -> Result<(u64, script::preparation::PreparationInput), SubmissionError> {
+    let revision = revision
+        .checked_add(1)
+        .ok_or_else(|| SubmissionError::Failed("Path reload revision exhausted".into()))?;
+    let settings =
+        script::preparation::PreparationInput::new(revision, 0, 0, 0).map_err(|error| {
+            SubmissionError::Failed(format!("could not admit Path reload settings: {error}"))
+        })?;
+    let input =
+        script::preparation::PreparationInput::for_quester_folder(revision, settings, source)
+            .map_err(|error| {
+                SubmissionError::Failed(format!("could not admit Path reload: {error}"))
+            })?;
+    Ok((revision, input))
+}
+
+/// Submit one folder-sourced Path reload to the shared worker.
+fn submit_folder_reload(
+    input: script::preparation::PreparationInput,
+    pending: &PendingReload,
+) -> Result<script::preparation::PreparedTask<Result<ReloadValue, String>>, SubmissionError> {
+    let mut folder = FolderReload {
+        selected: Arc::clone(&pending.selected),
+        source: Some(pending.source.clone()),
+        nav: pending.nav.clone(),
+        preparation: None,
+        actions: 0,
+    };
+    script::preparation::submit_cooperative(
+        script::preparation::PreparationKind::Catalogue,
+        Scope::Process,
+        input,
+        move |context| folder.step(context),
+    )
+    .map_err(|error| match error {
+        script::preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full) => {
+            SubmissionError::Full
+        }
+        error => SubmissionError::Failed(format!("could not start Path reload: {error}")),
+    })
+}
+
+/// The owned state of one cooperative Path-registry reload: the selected
+/// game data, the folder source and navigation its first step consumes, the
+/// registry it builds step by step, and its bounded action count.
+struct FolderReload {
+    selected: Arc<api::game_data::SelectedGameData>,
+    source: Option<script::quester::registry::FolderSource>,
+    nav: Option<NavLease>,
+    preparation: Option<script::quester::registry::RegistryPreparation<'static>>,
+    actions: u32,
+}
+
+impl FolderReload {
+    fn step(
+        &mut self,
+        context: &mut api::selected::FamilyPreparation,
+    ) -> script::preparation::CooperativePreparationStep<Result<ReloadValue, String>> {
+        use script::preparation::CooperativePreparationStep as Step;
+        use script::quester::registry::RegistryPreparation;
+
+        self.actions = self
+            .actions
+            .checked_add(1)
+            .expect("bounded folder action count");
+        if self.preparation.is_none() {
+            let source = self.source.take().expect("first registry initialization");
+            let selected = Arc::clone(&self.selected);
+            let nav = self.nav.take();
+            match RegistryPreparation::from_source_without_catalog(source, selected, nav) {
+                Ok(candidate) => self.preparation = Some(candidate),
+                Err(error) => {
+                    return Step::Complete {
+                        output: Err(compile_error_message(&error)),
+                        completed: self.actions,
+                        total: Some(self.actions),
+                    };
+                }
+            }
+        }
+        let candidate = self.preparation.as_mut().expect("registry initialized");
+        let result = match candidate.step(context) {
+            Ok(Some(candidate)) => Some(Ok(ReloadValue::Prepared(candidate))),
+            Ok(None) => None,
+            Err(error) => Some(Err(compile_error_message(&error))),
+        };
+        match result {
+            Some(output) => Step::Complete {
+                output,
+                completed: self.actions,
+                total: Some(self.actions),
+            },
+            None => Step::Continue {
+                completed: self.actions,
+                total: None,
+            },
+        }
     }
 }
 
