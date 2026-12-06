@@ -1,0 +1,158 @@
+//! Play-side script lifecycle control: native pause/resume/stop, operator
+//! pause/resume/stop, identity attachment and fenced settings posts.
+use super::slot_lifecycle::{stop_script_slot, StopMiss};
+use crate::script_runtime::{pause_script, reset_script_nav, script_slot};
+use crate::Play;
+
+impl Play {
+    /// Native controls validate the worker/run/session under the mutation lock.
+    pub fn script_native_pause(
+        &self,
+        name: &str,
+        target: api::selected::RunKey,
+        paused: bool,
+    ) -> bool {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
+            return false;
+        };
+        let Ok(mut slot) = slot.lock() else {
+            return false;
+        };
+        if slot.native_run() != Some(target) {
+            return false;
+        }
+        if paused {
+            pause_script(&mut slot, &self.nav.navs, name);
+        } else {
+            slot.resume();
+        }
+        drop(slot);
+        self.wake(name);
+        true
+    }
+
+    pub fn script_native_stop(&self, name: &str, target: api::selected::RunKey) -> bool {
+        let stopped = stop_script_slot(
+            &self.scripting.scripts,
+            &self.nav.navs,
+            &self.statuses,
+            name,
+            |slot| slot.native_run() == Some(target),
+        )
+        .unwrap_or(false);
+        if stopped {
+            self.wake(name);
+        }
+        stopped
+    }
+
+    pub fn script_native_read_journal(
+        &self,
+        name: &str,
+        target: api::selected::RunKey,
+    ) -> Result<(), String> {
+        self.script_start_handle().read_journal(name, target)?;
+        self.wake(name);
+        Ok(())
+    }
+
+    /// Pause `name`'s script (operator Pause; survives login until
+    /// Resume re-arms it). No-op when the slot has no script.
+    pub fn script_pause(&self, name: &str) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
+            let Ok(mut slot) = slot.lock() else {
+                return;
+            };
+            pause_script(&mut slot, &self.nav.navs, name);
+        }
+        self.wake(name);
+    }
+
+    /// Resume `name`'s script; the next `on_is_up` re-gates it.
+    pub fn script_resume(&self, name: &str) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
+            let Ok(mut slot) = slot.lock() else {
+                return;
+            };
+            slot.resume();
+        }
+        self.wake(name);
+    }
+
+    /// Stop `name`'s script: teardown hook, instance dropped, Idle. Retire its
+    /// published paint and script-walk destination even while the client is
+    /// offline.
+    pub fn script_stop(&self, name: &str) {
+        // A stopped script's route and reconnect carry belong to that run.
+        match stop_script_slot(
+            &self.scripting.scripts,
+            &self.nav.navs,
+            &self.statuses,
+            name,
+            |_| true,
+        ) {
+            Err(StopMiss::Retiring) => return,
+            Err(StopMiss::NoSlot) => {
+                reset_script_nav(&self.nav.navs, name, None);
+                self.retire_script_run_status(name);
+            }
+            Ok(_) => {}
+        }
+        self.wake(name);
+    }
+
+    /// Stop only the exact active script lifetime inspected by a confirmation.
+    /// Identity, generation, state, and Stop are one slot-lock transaction, so
+    /// a completed run or a newer script can never be stopped by an old prompt.
+    pub fn script_stop_if_identity_generation(
+        &self,
+        name: &str,
+        identity: &str,
+        generation: u64,
+    ) -> bool {
+        let stopped = stop_script_slot(
+            &self.scripting.scripts,
+            &self.nav.navs,
+            &self.statuses,
+            name,
+            |slot| {
+                slot.source_identity() == Some(identity)
+                    && slot.runtime_generation() == generation
+                    && matches!(
+                        slot.state(),
+                        script::RunState::Starting
+                            | script::RunState::Running
+                            | script::RunState::Paused
+                    )
+            },
+        )
+        .unwrap_or(false);
+        if stopped {
+            self.wake(name);
+        }
+        stopped
+    }
+
+    pub fn script_attach_identity(&self, name: &str, identity: impl Into<String>) {
+        if let Some(slot) = script_slot(&self.scripting.scripts, name) {
+            if let Ok(mut slot) = slot.lock() {
+                slot.attach_source_identity(identity);
+            }
+        }
+    }
+
+    pub fn script_post_settings_fenced(
+        &self,
+        name: &str,
+        bag: &serde_json::Map<String, serde_json::Value>,
+        identity: &str,
+        generation: u64,
+    ) -> bool {
+        let Some(slot) = script_slot(&self.scripting.scripts, name) else {
+            return false;
+        };
+        slot.lock()
+            .ok()
+            .is_some_and(|mut slot| slot.post_settings_bag_fenced(bag, identity, generation))
+    }
+}
