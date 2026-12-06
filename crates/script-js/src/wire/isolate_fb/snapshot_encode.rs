@@ -2,6 +2,7 @@
 
 use super::snapshot_phases::encode_snapshot_masked_into;
 use super::*;
+use script::surface::SnapshotWakeFlags;
 
 /// One reusable FlatBuffer builder for isolate IPC. Each started JS slot
 /// holds one on the host encode path and one on the V8 isolate thread:
@@ -15,14 +16,6 @@ impl Default for IsolateBuf {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// What a wake encode retains from the previous fingerprint.
-pub struct WakeRetain {
-    /// Force bank retransmission (a `NavWorld` identity change).
-    pub force_banks: bool,
-    /// Retain inventory only when the wake has no decoded inventory.
-    pub preserve_inv: bool,
 }
 
 impl IsolateBuf {
@@ -120,7 +113,7 @@ impl IsolateBuf {
         last: Option<&mut SnapshotFingerprint>,
         input: &SnapshotInput<'_>,
         native: NativeFactsInput<'_>,
-        retain: WakeRetain,
+        retain: SnapshotWakeFlags,
     ) -> (Vec<u8>, SnapshotFingerprint) {
         let (bytes, fingerprint, _) =
             self.encode_snapshot_wake_with_native_and_evidence(last, input, &native, retain);
@@ -134,7 +127,7 @@ impl IsolateBuf {
         last: Option<&mut SnapshotFingerprint>,
         input: &SnapshotInput<'_>,
         native: &NativeFactsInput<'_>,
-        retain: WakeRetain,
+        retain: SnapshotWakeFlags,
     ) -> (Vec<u8>, SnapshotFingerprint, bool) {
         let Some(last) = last else {
             return self.encode_snapshot_delta_with_native_and_evidence(

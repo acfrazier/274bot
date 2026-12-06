@@ -12,8 +12,9 @@ use script::native::SettingsBag;
 use script::paint::ScriptPaint;
 use script::surface::{
     PostedSnapshotFacts, RouteInspectIdentities, ScriptRuntimeContext, ScriptStopReceipt,
-    StopCompletion, SurfaceCard, SurfaceError, SurfaceFactory, SurfaceFamily, SurfaceKind,
-    SurfaceReady, SurfaceRun, SurfaceStart, TickOutcome,
+    SnapshotWakeFlags, StopCompletion, SurfaceCard, SurfaceError, SurfaceExchange, SurfaceFactory,
+    SurfaceFamily, SurfaceKind, SurfaceLifecycle, SurfaceObservation, SurfaceReady, SurfaceRun,
+    SurfaceStart, TickOutcome,
 };
 use std::any::Any;
 use std::sync::{mpsc::Sender, Arc};
@@ -233,7 +234,10 @@ pub fn with_isolate_for_test<R>(
     .expect("active surface run")
 }
 
-impl SurfaceRun for JsSurfaceRun {
+mod exchange;
+mod observation;
+
+impl SurfaceLifecycle for JsSurfaceRun {
     fn poll_ready(&self) -> SurfaceReady {
         match self.isolate.poll_ready() {
             Ready::Pending => SurfaceReady::Pending,
@@ -306,222 +310,5 @@ impl SurfaceRun for JsSurfaceRun {
 
     fn take_script_cut(&self) -> bool {
         self.isolate.take_script_cut()
-    }
-
-    fn post_snapshot_delta(
-        &mut self,
-        input: &SnapshotInput<'_>,
-        native: NativeFactsInput<'_>,
-        force_banks: bool,
-    ) -> bool {
-        let (bytes, fingerprint, evidence_changed) =
-            self.ipc.encode_snapshot_delta_with_native_and_evidence(
-                self.last_snapshot.as_ref(),
-                input,
-                &native,
-                force_banks,
-            );
-        self.post_encoded_snapshot(bytes, fingerprint, evidence_changed)
-    }
-
-    fn post_snapshot_wake(
-        &mut self,
-        input: &SnapshotInput<'_>,
-        native: NativeFactsInput<'_>,
-        force_banks: bool,
-        preserve_inv: bool,
-    ) -> bool {
-        let (bytes, fingerprint, evidence_changed) =
-            self.ipc.encode_snapshot_wake_with_native_and_evidence(
-                self.last_snapshot.as_mut(),
-                input,
-                &native,
-                crate::wire::WakeRetain {
-                    force_banks,
-                    preserve_inv,
-                },
-            );
-        self.post_encoded_snapshot(bytes, fingerprint, evidence_changed)
-    }
-
-    fn posted_snapshot_facts(&self) -> Option<PostedSnapshotFacts> {
-        self.last_snapshot.as_ref().map(|fingerprint| {
-            let route = &fingerprint.route_inspect;
-            PostedSnapshotFacts {
-                withdraw_x_result_seq: fingerprint.withdraw_x_result_seq,
-                bank_op_result_seq: fingerprint.bank_op_result_seq,
-                walk_outcome_seq: fingerprint.walk_outcome_seq,
-                bank_selection: fingerprint.bank_selection,
-                route_inspect: RouteInspectIdentities {
-                    latest: (
-                        route.latest.seq,
-                        route.latest.generation,
-                        route.latest.request_id,
-                    ),
-                    prev: (route.prev.seq, route.prev.generation, route.prev.request_id),
-                    replaced_id: route.replaced_id,
-                    replaced_prev_id: route.replaced_prev_id,
-                    refused: [route.refused_id, route.refused_id_2, route.refused_id_3],
-                },
-            }
-        })
-    }
-
-    fn post_channel_events(&self, events: &[InteractReq]) -> bool {
-        self.isolate
-            .post_channel_events(crate::wire::encode_interact_batch(events))
-    }
-
-    fn post_settings_bag(&self, bag: &SettingsBag) {
-        self.isolate.post_settings_bag(bag);
-    }
-
-    fn post_loadouts(&self, loadouts: &[api::loadout::Loadout]) {
-        self.isolate.post_loadouts(loadouts);
-    }
-
-    fn on_game_tick_at(&self, snap_tick: u64, input_identity: u64) {
-        self.isolate.on_game_tick_at(snap_tick, input_identity);
-    }
-
-    fn on_snapshot_change_at(&self, snap_tick: u64, input_identity: u64) {
-        self.isolate.on_snapshot_change_at(
-            snap_tick,
-            input_identity,
-            self.isolate.snapshot_evidence_sequence(),
-        );
-    }
-
-    fn on_seat_page_at(&self, snap_tick: u64, input_identity: u64, release_floor: u64) -> bool {
-        self.isolate
-            .on_seat_page_at(snap_tick, input_identity, release_floor)
-    }
-
-    fn drain_interacts_stamped(&self) -> Vec<QueuedInteract> {
-        self.isolate.drain_interacts_stamped()
-    }
-
-    fn restore_interacts_stamped(&self, drained: Vec<QueuedInteract>) {
-        self.isolate.restore_interacts_stamped(drained);
-    }
-
-    fn drain_seat_batches(&self) -> Vec<QueuedSeatBatch> {
-        self.isolate.drain_seat_batches()
-    }
-
-    fn restore_seat_batches(&self, drained: Vec<QueuedSeatBatch>) {
-        self.isolate.restore_seat_batches(drained);
-    }
-
-    fn drain_lifecycle(&self) -> Vec<InteractReq> {
-        self.isolate.drain_lifecycle()
-    }
-
-    fn drain_tick_outcomes(&self) -> Vec<TickOutcome> {
-        self.isolate.drain_tick_outcomes()
-    }
-
-    fn discard_mouse_interacts(&self) {
-        self.isolate.discard_mouse_interacts();
-    }
-
-    fn rearm_host_discarded_walk(&self, token: u64) {
-        self.isolate.rearm_host_discarded_walk(token);
-    }
-
-    fn request_recovery_anchor(&self) {
-        self.isolate.request_recovery_anchor();
-    }
-
-    fn live_walking_operation(&self) -> bool {
-        self.isolate.live_walking_operation()
-    }
-
-    fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
-        self.isolate.note_manual_walk_takeover(user_move_intent_seq);
-    }
-
-    fn paint(&self) -> Option<Arc<ScriptPaint>> {
-        self.isolate.paint()
-    }
-
-    fn paint_click(&self, id: &str) {
-        self.isolate.paint_click(id);
-    }
-
-    fn paint_select(&self, key: &str, name: &str) {
-        self.isolate.paint_select(key, name);
-    }
-
-    fn journal_paint_hidden(&self, now: Instant) -> bool {
-        self.isolate.compat_journal_paint_hidden(now)
-    }
-
-    fn journal_wait(&self, now: Instant) -> Option<script::surface::JournalWait> {
-        self.isolate.compat_journal_wait(now)
-    }
-
-    fn expired_hold_owners(&self, now: Instant) -> [Option<api::identity::RequestId>; 2] {
-        self.isolate.compat_journal_expired_owners(now)
-    }
-
-    fn probe(&self, expr: &str) -> Result<serde_json::Value, SurfaceError> {
-        self.isolate.probe(expr).map_err(SurfaceError::Probe)
-    }
-
-    fn drain_logs(&self) -> Vec<String> {
-        self.isolate.drain_logs()
-    }
-
-    fn ignored_randoms(&self) -> Vec<String> {
-        self.isolate.ignored_randoms()
-    }
-
-    fn ignores_random(&self, name: &str) -> bool {
-        self.isolate.ignores_random(name)
-    }
-
-    fn memory_metrics(&self) -> Option<serde_json::Value> {
-        #[cfg(feature = "memory-profile")]
-        {
-            Some(self.isolate.memory_metrics())
-        }
-        #[cfg(not(feature = "memory-profile"))]
-        {
-            None
-        }
-    }
-
-    fn memory_progress(&self) -> serde_json::Value {
-        #[cfg(feature = "memory-profile")]
-        {
-            let mut value = self.isolate.memory_progress();
-            if let Some(fingerprint) = &self.last_snapshot {
-                value["inventory"] = serde_json::json!(inventory_rows(&fingerprint.inv));
-                value["bank"] = serde_json::json!(inventory_rows(&fingerprint.bank));
-                value["bank_open"] = serde_json::json!(fingerprint.bank_open);
-                value["bank_loaded"] = serde_json::json!(fingerprint.bank_loaded);
-            }
-            value
-        }
-        #[cfg(not(feature = "memory-profile"))]
-        {
-            serde_json::json!({})
-        }
-    }
-
-    #[cfg(any(test, feature = "test-hooks"))]
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    #[cfg(feature = "test-hooks")]
-    fn seat_batch_backlog(&self) -> usize {
-        self.isolate.seat_batch_backlog()
-    }
-
-    #[cfg(feature = "test-hooks")]
-    fn held_fold_len(&self) -> usize {
-        self.isolate.held_fold_len()
     }
 }

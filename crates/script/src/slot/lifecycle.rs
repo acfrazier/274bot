@@ -124,7 +124,7 @@ impl SlotScript {
         }
         self.surface
             .as_deref_mut()
-            .and_then(SurfaceRun::begin_client_frame)
+            .and_then(|surface| surface.begin_client_frame())
     }
     /// Whether the current surface has requested projection locs.
     pub fn loc_projection_wanted(&self) -> bool {
@@ -134,7 +134,7 @@ impl SlotScript {
         ) && self
             .surface
             .as_deref()
-            .is_some_and(SurfaceRun::loc_projection_wanted)
+            .is_some_and(|surface| surface.loc_projection_wanted())
     }
 
     /// Recompute the gate from client presence. With an instance, the slot

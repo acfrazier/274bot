@@ -1,7 +1,9 @@
 //! Snapshot posting, interaction waits and manual walk takeover.
 
 use super::*;
-use crate::surface::{InputDelivery, LentOutcome, PostedSnapshotFacts, SurfaceWake};
+use crate::surface::{
+    InputDelivery, LentOutcome, PostedSnapshotFacts, SnapshotWakeFlags, SurfaceWake,
+};
 
 impl SlotScript {
     /// The host uses the same surface selector at every dispatch site.
@@ -135,8 +137,7 @@ impl SlotScript {
         &mut self,
         input: &crate::native::snapshot_source::SnapshotInput<'_>,
         native: crate::native::snapshot_source::NativeFactsInput<'_>,
-        force_banks: bool,
-        preserve_inv: bool,
+        flags: SnapshotWakeFlags,
     ) -> bool {
         let Some(surface) = self.surface.as_mut() else {
             return false;
@@ -150,7 +151,7 @@ impl SlotScript {
             seat_compiled_owner: self.seat_compiled_owner,
         };
         Self::with_native_page(sources, &native, |native| {
-            surface.post_snapshot_wake(input, native, force_banks, preserve_inv)
+            surface.post_snapshot_wake(input, native, flags)
         })
     }
 
