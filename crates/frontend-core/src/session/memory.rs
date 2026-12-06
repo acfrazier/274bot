@@ -2,6 +2,8 @@
 //! Relog-now that applies a changed mode.
 
 use super::*;
+use crate::operations::{ActionKind, Outcome};
+use api::lifecycle::Intent;
 
 impl<Io> OperatorSession<Io> {
     /// The queued memory mode, including any session-only spawn override.

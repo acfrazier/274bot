@@ -3,6 +3,9 @@
 //! bag into the vault and submits its durable write.
 
 use super::*;
+use crate::operations::{ActionKind, Outcome};
+use crate::scripts::SettingsResult;
+use vault::VaultChange;
 
 impl<Io> OperatorSession<Io> {
     pub(in crate::session) fn queue_native_settings(

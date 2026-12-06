@@ -2,6 +2,12 @@
 //! running slot and the delivery of a saved script bag to its run.
 
 use super::*;
+use crate::operations::Outcome;
+use crate::profile_saves::SaveResult;
+use crate::profiles::{ProfileAuditBefore, Written};
+use crate::scripts::{LiveDelivery, LiveSettings, SettingsResult};
+use api::hostlog::{Level, Source};
+use std::sync::atomic::Ordering;
 
 /// One durable write on its way to settlement: the writer's report plus
 /// the session state the report settles against.

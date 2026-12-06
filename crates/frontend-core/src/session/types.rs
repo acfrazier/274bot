@@ -3,6 +3,10 @@
 //! settlements, the arm mirror a write applies, and the memory notice.
 
 use super::*;
+use crate::scripts::{LiveSettings, SettingsResult};
+use host::{FrameBuf, SlotInput};
+use host_play::SlotArm;
+use vault::RandomEventPolicy;
 
 /// A removal is owned by the exact arm that received its clean-logout
 /// request. `io` stays here while that worker drains so re-adding the member

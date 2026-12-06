@@ -3,6 +3,8 @@
 //! durable profile commit, and the release of a hold the writer abandoned.
 
 use super::*;
+use crate::operations::Outcome;
+use crate::scripts::SettingsResult;
 
 impl<Io> OperatorSession<Io> {
     /// Attach the Apply token to the existing preparation, not a second

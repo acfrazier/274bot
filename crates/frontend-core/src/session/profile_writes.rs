@@ -2,6 +2,10 @@
 //! write, and reading the staged and durable profile state.
 
 use super::*;
+use crate::operations::{ActionKind, Outcome};
+use crate::profile_saves::{SaveRecord, SaveSettled};
+use crate::profiles::ProfileAuditKind;
+use vault::{ProfileSettings, VaultChange};
 
 impl<Io> OperatorSession<Io> {
     /// Stage `profile` in the vault and queue its durable write, returning at once.

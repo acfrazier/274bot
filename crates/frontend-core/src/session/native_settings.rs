@@ -1,9 +1,11 @@
 //! Native settings preparation is a persistence prerequisite, never a pump callback.
 //! Same-card replacements inherit accepted copy holds through their durable commit.
 use super::*;
+use crate::scripts::LiveSettings;
 use script::native::{PreparedConfig, SettingsBag, StartError};
 use script::preparation::PreparedTask;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use vault::ProfileSettings;
 
 /// Cancellation is shared by the sync report and its existing preparations/
 /// writes. Equality follows the owning sync operation, not its mutable flag.

@@ -2,6 +2,7 @@
 //! the vault, and the order's durable writes.
 
 use super::*;
+use api::hostlog::{Category, Level};
 
 impl<Io> OperatorSession<Io> {
     /// Vault usernames plus any running slot outside the vault.
