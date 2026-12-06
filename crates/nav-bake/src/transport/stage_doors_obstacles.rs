@@ -67,18 +67,12 @@ fn templates() -> &'static Templates {
                     {
                         templates.failures.push(stmt.clone());
                     }
-                    if name == "gnome_areagate"
-                        && arms.iter().any(|(test, _)| mentions_server_only_help(test))
-                    {
+                    if name == "gnome_areagate" && arms_mention_help(arms) {
                         templates.dialogue_guards.push(stmt.clone());
                     }
                 }
                 if let Stmt::If(arms, _) = stmt {
-                    if arms.iter().any(|(test, _)| {
-                        let mut calls = Vec::new();
-                        Stmt::ReturnValue(test.clone()).calls(&mut calls);
-                        calls.iter().any(|call| call == "stat_random")
-                    }) {
+                    if arms_roll_stat_random(arms) {
                         templates.failures.push(stmt.clone());
                     }
                 }
@@ -94,6 +88,23 @@ fn templates() -> &'static Templates {
         templates
     });
     &TEMPLATES
+}
+
+/// Whether any arm condition mentions the server-only Femi help.
+fn arms_mention_help(arms: &[(Expr, Vec<Stmt>)]) -> bool {
+    arms.iter().any(|(test, _)| mentions_server_only_help(test))
+}
+
+/// Whether any arm condition calls `stat_random`.
+fn arms_roll_stat_random(arms: &[(Expr, Vec<Stmt>)]) -> bool {
+    arms.iter().any(|(test, _)| test_rolls_stat_random(test))
+}
+
+/// Whether the expression's returned value calls `stat_random`.
+fn test_rolls_stat_random(test: &Expr) -> bool {
+    let mut calls = Vec::new();
+    Stmt::ReturnValue(test.clone()).calls(&mut calls);
+    calls.iter().any(|call| call == "stat_random")
 }
 
 /// The class of the obstacle handler `name`. Every label the handler can
@@ -160,13 +171,7 @@ impl Class {
 impl Motion<'_> {
     pub(super) fn obstacle_assignment(&mut self, stmt: &Stmt, env: &mut Env) -> Option<End> {
         if self.obstacle == Some(Class::Rocks) {
-            if let Stmt::Def(name, Some(_)) = stmt {
-                if roll(stmt) {
-                    env.insert(name.clone(), Val::Bool(true));
-                    return Some(End::Continue);
-                }
-            }
-            return None;
+            return rocks_roll(stmt, env);
         }
         if self.obstacle != Some(Class::Gate) {
             return None;
@@ -180,28 +185,34 @@ impl Motion<'_> {
         if name != "~door_open" || !x.starts_with('$') || !z.starts_with('$') {
             return None;
         }
-        Some(
-            (|| {
-                let [angle, shape] = args.as_slice() else {
-                    return None;
-                };
-                if !self.base.supported.contains("door_open")
-                    || self.value(shape, env) != Some(Val::Int(0))
-                {
-                    return None;
-                }
-                let Val::Int(angle) = self.value(angle, env)? else {
-                    return None;
-                };
-                let (dx, dz) = dir_delta(door_dir(angle)?);
-                env.insert(x.clone(), Val::Int(dx));
-                env.insert(z.clone(), Val::Int(dz));
-                Some(())
-            })()
-            .map_or(End::Refused, |()| End::Continue),
-        )
+        self.door_open_assignment(args, env, x, z)
+            .map_or(Some(End::Refused), |()| Some(End::Continue))
     }
 
+    /// The `~door_open` assignment: a supported door with a flat shape and a
+    /// world direction stores the resulting `x`/`z` delta.
+    fn door_open_assignment(
+        &mut self,
+        args: &[Expr],
+        env: &mut Env,
+        x: &str,
+        z: &str,
+    ) -> Option<()> {
+        let [angle, shape] = args else {
+            return None;
+        };
+        if !self.base.supported.contains("door_open") || self.value(shape, env) != Some(Val::Int(0))
+        {
+            return None;
+        }
+        let Val::Int(angle) = self.value(angle, env)? else {
+            return None;
+        };
+        let (dx, dz) = dir_delta(door_dir(angle)?);
+        env.insert(x.to_owned(), Val::Int(dx));
+        env.insert(z.to_owned(), Val::Int(dz));
+        Some(())
+    }
     pub(super) fn obstacle_call(&mut self, name: &str, args: &[Expr], env: &Env) -> Option<End> {
         self.obstacle?;
         let result = match name {
@@ -224,11 +235,7 @@ impl Motion<'_> {
                 self.climb_obstacle(dest, env)
             }
             "~set_forcemove_bas" if self.proofs.contains("obstacle_appearance") => {
-                if matches!(args, [animation] if self.value(animation, env).is_some()) {
-                    Some(())
-                } else {
-                    None
-                }
+                self.set_forcemove_bas_call(args, env)
             }
             "~update_bas" if self.proofs.contains("obstacle_appearance") && args.is_empty() => {
                 Some(())
@@ -236,45 +243,61 @@ impl Motion<'_> {
             "loc_add"
                 if self.obstacle == Some(Class::Wall) || self.obstacle == Some(Class::Gate) =>
             {
-                match args {
-                    [coord, loc, angle, shape, duration] => {
-                        match (
-                            self.value(coord, env),
-                            self.value(loc, env),
-                            self.value(angle, env),
-                            self.value(shape, env),
-                            self.value(duration, env),
-                        ) {
-                            (
-                                Some(Val::Coord(coord)),
-                                Some(Val::Name(loc)),
-                                Some(Val::Int(angle)),
-                                Some(Val::Int(shape)),
-                                Some(Val::Int(duration)),
-                            ) if in_world_box(&coord)
-                                && self.base.src.ids.contains_key(&loc)
-                                && (0..=3).contains(&angle)
-                                && (0..=22).contains(&shape)
-                                && duration >= 0 =>
-                            {
-                                Some(())
-                            }
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                }
+                self.loc_add_call(args, env)
             }
-            "loc_del" if self.obstacle == Some(Class::Gate) => match args {
-                [duration] => {
-                    matches!(self.value(duration, env), Some(Val::Int(n)) if n >= 0).then_some(())
-                }
-                _ => None,
-            },
+            "loc_del" if self.obstacle == Some(Class::Gate) => self.loc_del_call(args, env),
             "~agility_climb_up" | "~climb_ladder" | "~set_forcemove_bas" | "~update_bas" => None,
             _ => return None,
         };
         Some(result.map_or(End::Refused, |()| End::Continue))
+    }
+
+    /// `loc_add` for a wall or gate: a world coord, a known loc, a valid
+    /// angle, shape and non-negative duration place the obstacle.
+    fn loc_add_call(&mut self, args: &[Expr], env: &Env) -> Option<()> {
+        let [coord, loc, angle, shape, duration] = args else {
+            return None;
+        };
+        match (
+            self.value(coord, env),
+            self.value(loc, env),
+            self.value(angle, env),
+            self.value(shape, env),
+            self.value(duration, env),
+        ) {
+            (
+                Some(Val::Coord(coord)),
+                Some(Val::Name(loc)),
+                Some(Val::Int(angle)),
+                Some(Val::Int(shape)),
+                Some(Val::Int(duration)),
+            ) if in_world_box(&coord)
+                && self.base.src.ids.contains_key(&loc)
+                && (0..=3).contains(&angle)
+                && (0..=22).contains(&shape)
+                && duration >= 0 =>
+            {
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    /// `loc_del` for a gate: a non-negative duration removes the obstacle.
+    fn loc_del_call(&mut self, args: &[Expr], env: &Env) -> Option<()> {
+        let [duration] = args else {
+            return None;
+        };
+        matches!(self.value(duration, env), Some(Val::Int(n)) if n >= 0).then_some(())
+    }
+
+    /// `~set_forcemove_bas`: a single animatable argument sets the appearance.
+    fn set_forcemove_bas_call(&mut self, args: &[Expr], env: &Env) -> Option<()> {
+        if matches!(args, [animation] if self.value(animation, env).is_some()) {
+            Some(())
+        } else {
+            None
+        }
     }
 
     fn climb_obstacle(&mut self, dest: &Expr, env: &Env) -> Option<()> {
@@ -286,4 +309,16 @@ impl Motion<'_> {
         self.moved = true;
         Some(())
     }
+}
+
+/// A reviewed rock climb stores its roll result as a boolean.
+fn rocks_roll(stmt: &Stmt, env: &mut Env) -> Option<End> {
+    let Stmt::Def(name, Some(_)) = stmt else {
+        return None;
+    };
+    if !roll(stmt) {
+        return None;
+    }
+    env.insert(name.clone(), Val::Bool(true));
+    Some(End::Continue)
 }

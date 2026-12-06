@@ -361,23 +361,23 @@ fn derive_transports_with_audit(
     );
     // After every other loc-backed producer: a named wall or ladder opener
     // no producer above admitted is evaluated per crossing.
-    stage_door_edges(
-        DoorContent {
+    stage_door_edges(StageDoorArgs {
+        content: DoorContent {
             content_root,
             ids: &ids,
             positions: &positions,
             loc_defs,
         },
-        DoorGates {
+        gates: DoorGates {
             collision,
             observable: &gates,
         },
-        &mut graph,
-        &mut skipped,
-        &mut audit,
+        graph: &mut graph,
+        skipped: &mut skipped,
+        audit: &mut audit,
         quests,
         shadow,
-    );
+    });
     scripted_climb_edges(
         content_root,
         &ids,
