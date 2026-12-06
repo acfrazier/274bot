@@ -86,57 +86,76 @@ pub(crate) fn smelting<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let operation = args.get(0);
-        if !operation.is_int32() {
-            return Err(cb::not_impl(scope, "smelting operation"));
-        }
-        let operation = operation.int32_value(scope).unwrap_or(-1);
-        match operation {
-            0 => value_v8::to_v8(scope, RECIPES)
-                .map_err(|err| cb::type_error(scope, &err.to_string())),
-            1..=6 => {
-                let field = cb::get(scope, args.get(1), "ingredients")?;
-                let ingredients = v8::Local::<v8::Array>::try_from(field)
-                    .map_err(|_| cb::type_error(scope, "expected recipe.ingredients"))?;
-                match operation {
-                    1 => total(scope, ingredients).map(|n| cb::num(scope, n)),
-                    2 => quantities(scope, ingredients, args.get(2)),
-                    3 => {
-                        let main = cb::get_index(scope, field, 0)?;
-                        cb::get(scope, main, "ore")
-                    }
-                    4 => smeltable(scope, ingredients, args.get(2)).map(|n| cb::num(scope, n)),
-                    5 => trip(scope, ingredients, args.get(2)).map(|n| cb::num(scope, n)),
-                    _ => {
-                        let funded = cb::number(scope, args.get(2))?;
-                        let trip = trip(scope, ingredients, args.get(3))?;
-                        let held = smeltable(scope, ingredients, args.get(4))?;
-                        Ok(cb::num(scope, minimum(minimum(funded, trip), held)))
-                    }
-                }
-            }
-            7 => {
-                let fields = [
-                    (
-                        "MAGIC_REQUIRED",
-                        v8::Integer::new(scope, MAGIC_REQUIRED).into(),
-                    ),
-                    (
-                        "SUPERHEAT_FIRES",
-                        v8::Integer::new(scope, SUPERHEAT_FIRES).into(),
-                    ),
-                    (
-                        "SUPERHEAT_SLOTS",
-                        v8::Integer::new(scope, SUPERHEAT_SLOTS).into(),
-                    ),
-                ];
-                cb::object(scope, &fields)
-            }
-            _ => Err(cb::not_impl(scope, "smelting operation")),
-        }
-    })();
+    let result = smelting_result(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn smelting_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let operation = args.get(0);
+    if !operation.is_int32() {
+        return Err(cb::not_impl(scope, "smelting operation"));
+    }
+    let operation = operation.int32_value(scope).unwrap_or(-1);
+    match operation {
+        0 => recipes(scope),
+        1..=6 => ingredient_operation(scope, args, operation),
+        7 => superheat_constants(scope),
+        _ => Err(cb::not_impl(scope, "smelting operation")),
+    }
+}
+
+/// `RECIPES` as JS rows.
+fn recipes<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>> {
+    value_v8::to_v8(scope, RECIPES).map_err(|err| cb::type_error(scope, &err.to_string()))
+}
+
+/// Operations 1 through 6, each over the `ingredients` of the recipe argument.
+fn ingredient_operation<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+    operation: i32,
+) -> cb::JsResult<'s, Value<'s>> {
+    let field = cb::get(scope, args.get(1), "ingredients")?;
+    let ingredients = v8::Local::<v8::Array>::try_from(field)
+        .map_err(|_| cb::type_error(scope, "expected recipe.ingredients"))?;
+    match operation {
+        1 => total(scope, ingredients).map(|n| cb::num(scope, n)),
+        2 => quantities(scope, ingredients, args.get(2)),
+        3 => {
+            let main = cb::get_index(scope, field, 0)?;
+            cb::get(scope, main, "ore")
+        }
+        4 => smeltable(scope, ingredients, args.get(2)).map(|n| cb::num(scope, n)),
+        5 => trip(scope, ingredients, args.get(2)).map(|n| cb::num(scope, n)),
+        _ => {
+            let funded = cb::number(scope, args.get(2))?;
+            let trip = trip(scope, ingredients, args.get(3))?;
+            let held = smeltable(scope, ingredients, args.get(4))?;
+            Ok(cb::num(scope, minimum(minimum(funded, trip), held)))
+        }
+    }
+}
+
+/// Operation 7: the superheat constants.
+fn superheat_constants<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>> {
+    let fields = [
+        (
+            "MAGIC_REQUIRED",
+            v8::Integer::new(scope, MAGIC_REQUIRED).into(),
+        ),
+        (
+            "SUPERHEAT_FIRES",
+            v8::Integer::new(scope, SUPERHEAT_FIRES).into(),
+        ),
+        (
+            "SUPERHEAT_SLOTS",
+            v8::Integer::new(scope, SUPERHEAT_SLOTS).into(),
+        ),
+    ];
+    cb::object(scope, &fields)
 }
 
 fn per_bar<'s>(scope: &mut v8::PinScope<'s, '_>, row: Value<'s>) -> cb::JsResult<'s, f64> {

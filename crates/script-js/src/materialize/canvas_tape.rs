@@ -47,10 +47,19 @@ fn arity(op: i64) -> Option<usize> {
     })
 }
 
+/// The reused read and decode buffers for the typed tape (no per-flush allocation).
+struct TapeBuffers {
+    bytes: Vec<u8>,
+    ops: Vec<f64>,
+}
+
 thread_local! {
-    /// Reused read buffers for the typed tape (no per-flush allocation).
-    static TAPE_BYTES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    static TAPE_OPS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    static TAPE: RefCell<TapeBuffers> = const {
+        RefCell::new(TapeBuffers {
+            bytes: Vec::new(),
+            ops: Vec::new(),
+        })
+    };
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -84,28 +93,38 @@ fn run(scope: &mut v8::PinScope, args: &v8::FunctionCallbackArguments) -> Result
     let strs = string_table(scope, args.get(1))?;
     let view = v8::Local::<v8::ArrayBufferView>::try_from(args.get(0))
         .map_err(|_| "canvas tape: expected a Float64Array".to_string())?;
-    TAPE_BYTES.with(|bytes| {
-        let mut bytes = bytes.borrow_mut();
-        let len = view.byte_length();
-        bytes.clear();
-        bytes.resize(len, 0);
-        let written = view.copy_contents(&mut bytes);
-        if written != len || len % 8 != 0 {
-            return Err(format!("canvas tape: read {written} of {len} bytes"));
-        }
-        TAPE_OPS.with(|ops| {
-            let mut ops = ops.borrow_mut();
-            ops.clear();
-            ops.extend(
-                bytes
-                    .as_chunks::<8>()
-                    .0
-                    .iter()
-                    .map(|c| f64::from_ne_bytes(*c)),
-            );
-            replay(&ops, &strs)
-        })
+    TAPE.with(|tape| -> Result<(), String> {
+        let mut tape = tape.borrow_mut();
+        let TapeBuffers { bytes, ops } = &mut *tape;
+        read_bytes(bytes, view)?;
+        decode_ops(bytes, ops);
+        replay(ops, &strs)
     })
+}
+
+/// Copy the view's bytes into `bytes`. A short read or a length that is not a
+/// whole number of 8-byte ops is an error.
+fn read_bytes(bytes: &mut Vec<u8>, view: v8::Local<v8::ArrayBufferView>) -> Result<(), String> {
+    let len = view.byte_length();
+    bytes.clear();
+    bytes.resize(len, 0);
+    let written = view.copy_contents(bytes.as_mut_slice());
+    if written != len || !len.is_multiple_of(8) {
+        return Err(format!("canvas tape: read {written} of {len} bytes"));
+    }
+    Ok(())
+}
+
+/// Decode the bytes as native-endian `f64` words, in order.
+fn decode_ops(bytes: &[u8], ops: &mut Vec<f64>) {
+    ops.clear();
+    ops.extend(
+        bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| f64::from_ne_bytes(*c)),
+    );
 }
 
 /// The ctx's deduplicated string table: prop names, text and colors.
@@ -126,12 +145,14 @@ fn string_table(
     Ok(out)
 }
 
+/// A string-table index argument. Only the ctx writes these: an in-range
+/// index, never a negative one.
+fn str_arg(strs: &[String], v: f64) -> &str {
+    let index = if v >= 0.0 { v as usize } else { usize::MAX };
+    strs.get(index).map(String::as_str).unwrap_or("")
+}
+
 fn replay(tape: &[f64], strs: &[String]) -> Result<(), String> {
-    let s = |v: f64| -> &str {
-        // Only the ctx writes these: an in-range index, never a negative one.
-        let index = if v >= 0.0 { v as usize } else { usize::MAX };
-        strs.get(index).map(String::as_str).unwrap_or("")
-    };
     let mut i = 0usize;
     while i < tape.len() {
         let op = tape[i];
@@ -141,40 +162,75 @@ fn replay(tape: &[f64], strs: &[String]) -> Result<(), String> {
         let args = tape
             .get(i + 1..i + 1 + n)
             .ok_or_else(|| "canvas tape: truncated args".to_string())?;
-        match op as i64 {
-            SET => script::canvas::set_style(s(args[0]), s(args[1])),
-            SET_NUM => script::canvas::set_number(s(args[0]), args[1]),
-            FILL_GRADIENT => script::canvas::set_fill_gradient(args[0] as u32),
-            FILL_RECT => script::canvas::fill_rect(args[0], args[1], args[2], args[3]),
-            FILL_TEXT => script::canvas::fill_text(s(args[0]), args[1], args[2]),
-            SAVE => script::canvas::save(),
-            RESTORE => script::canvas::restore(),
-            BEGIN_PATH => script::canvas::begin_path(),
-            CLOSE_PATH => script::canvas::close_path(),
-            MOVE_TO => script::canvas::move_to(args[0], args[1]),
-            LINE_TO => script::canvas::line_to(args[0], args[1]),
-            QUAD_TO => script::canvas::quadratic_curve_to(args[0], args[1], args[2], args[3]),
-            ARC => script::canvas::arc(args[0], args[1], args[2], args[3], args[4], args[5] != 0.0)
-                .map_err(|error| error.to_string())?,
-            FILL => script::canvas::fill(),
-            STROKE => script::canvas::stroke(),
-            CLIP => script::canvas::clip(),
-            // The ctx assigns the same ids the recorder does (creation order),
-            // so `addColorStop` and `fillStyle = gradient` reference them
-            // without a return crossing.
-            CREATE_LINEAR => {
-                script::canvas::create_linear(args[0], args[1], args[2], args[3])
-                    .map_err(|error| error.to_string())?;
-            }
-            CREATE_RADIAL => {
-                script::canvas::create_radial(args[0], args[1], args[2], args[3], args[4], args[5])
-                    .map_err(|error| error.to_string())?;
-            }
-            ADD_STOP => script::canvas::add_color_stop(args[0] as u32, args[1], s(args[2]))
-                .map_err(|error| error.to_string())?,
-            _ => unreachable!("arity() admits only the codes above"),
-        }
+        apply(op as i64, args, strs)?;
         i += 1 + n;
+    }
+    Ok(())
+}
+
+/// Route one decoded op to its family.
+fn apply(op: i64, args: &[f64], strs: &[String]) -> Result<(), String> {
+    match op {
+        SET | SET_NUM | FILL_GRADIENT | FILL_RECT | FILL_TEXT | SAVE | RESTORE => {
+            style_op(op, args, strs);
+            Ok(())
+        }
+        BEGIN_PATH | CLOSE_PATH | MOVE_TO | LINE_TO | QUAD_TO | ARC | FILL | STROKE | CLIP => {
+            path_op(op, args)
+        }
+        CREATE_LINEAR | CREATE_RADIAL | ADD_STOP => gradient_op(op, args, strs),
+        _ => unreachable!("arity() admits only the codes above"),
+    }
+}
+
+/// Style, fill and state ops: colors, numbers, rectangles, text, save/restore.
+fn style_op(op: i64, args: &[f64], strs: &[String]) {
+    match op {
+        SET => script::canvas::set_style(str_arg(strs, args[0]), str_arg(strs, args[1])),
+        SET_NUM => script::canvas::set_number(str_arg(strs, args[0]), args[1]),
+        FILL_GRADIENT => script::canvas::set_fill_gradient(args[0] as u32),
+        FILL_RECT => script::canvas::fill_rect(args[0], args[1], args[2], args[3]),
+        FILL_TEXT => script::canvas::fill_text(str_arg(strs, args[0]), args[1], args[2]),
+        SAVE => script::canvas::save(),
+        RESTORE => script::canvas::restore(),
+        _ => unreachable!("arity() admits only the codes above"),
+    }
+}
+
+/// Path and paint ops: path construction, curves, arcs, fill, stroke and clip.
+fn path_op(op: i64, args: &[f64]) -> Result<(), String> {
+    match op {
+        BEGIN_PATH => script::canvas::begin_path(),
+        CLOSE_PATH => script::canvas::close_path(),
+        MOVE_TO => script::canvas::move_to(args[0], args[1]),
+        LINE_TO => script::canvas::line_to(args[0], args[1]),
+        QUAD_TO => script::canvas::quadratic_curve_to(args[0], args[1], args[2], args[3]),
+        ARC => script::canvas::arc(args[0], args[1], args[2], args[3], args[4], args[5] != 0.0)
+            .map_err(|error| error.to_string())?,
+        FILL => script::canvas::fill(),
+        STROKE => script::canvas::stroke(),
+        CLIP => script::canvas::clip(),
+        _ => unreachable!("arity() admits only the codes above"),
+    }
+    Ok(())
+}
+
+/// Gradient ops. The ctx assigns the same ids the recorder does (creation
+/// order), so `addColorStop` and `fillStyle = gradient` reference them
+/// without a return crossing.
+fn gradient_op(op: i64, args: &[f64], strs: &[String]) -> Result<(), String> {
+    match op {
+        CREATE_LINEAR => {
+            script::canvas::create_linear(args[0], args[1], args[2], args[3])
+                .map_err(|error| error.to_string())?;
+        }
+        CREATE_RADIAL => {
+            script::canvas::create_radial(args[0], args[1], args[2], args[3], args[4], args[5])
+                .map_err(|error| error.to_string())?;
+        }
+        ADD_STOP => script::canvas::add_color_stop(args[0] as u32, args[1], str_arg(strs, args[2]))
+            .map_err(|error| error.to_string())?,
+        _ => unreachable!("arity() admits only the codes above"),
     }
     Ok(())
 }

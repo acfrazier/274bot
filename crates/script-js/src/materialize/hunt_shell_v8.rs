@@ -33,8 +33,39 @@ fn dispatch<'s>(
     args: v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
     let op = args.get(0).to_rust_string_lossy(scope);
-    let bot = args.get(1);
     match op.as_str() {
+        "outlineTarget" | "paintLevels" | "paintLoot" | "paintParkReason" => {
+            paint_dispatch(scope, &op, &args)
+        }
+        _ => bot_dispatch(scope, &op, &args),
+    }
+}
+
+/// The painting operations: each draws onto the paint context the shim passes.
+fn paint_dispatch<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    op: &str,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let bot = args.get(1);
+    match op {
+        "outlineTarget" => outline_target(scope, bot, args.get(2), args.get(3)),
+        "paintLevels" => paint_levels(scope, bot, args.get(2), args.get(3), args.get(4)),
+        "paintLoot" => paint_loot(scope, bot, args.get(2), args.get(3)),
+        "paintParkReason" => paint_park_reason(scope, bot, args.get(2), args.get(3), args.get(4)),
+        _ => Err(cb::type_error(scope, "unknown HuntingBot operation")),
+    }
+}
+
+/// The bot's state operations; counters and trip bookkeeping fall through to
+/// [`counter_dispatch`].
+fn bot_dispatch<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    op: &str,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let bot = args.get(1);
+    match op {
         "parkedValidate" => cb::get(scope, bot, "parked"),
         "parkedExecute" => parked_execute(scope, args.get(1)),
         "beginHunt" => begin_hunt(scope, bot, args.get(2)),
@@ -51,6 +82,18 @@ fn dispatch<'s>(
             set_property(scope, bot, "safespotIdx", args.get(2))?;
             Ok(undefined(scope))
         }
+        _ => counter_dispatch(scope, op, args),
+    }
+}
+
+/// Kill, bank-trip, loot and trip counters and the known-empty reads.
+fn counter_dispatch<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    op: &str,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let bot = args.get(1);
+    match op {
         "countKill" => {
             increment_property(scope, bot, "killsTotal")?;
             Ok(undefined(scope))
@@ -76,10 +119,6 @@ fn dispatch<'s>(
         }
         "bankKnownEmpty" => cb::get(scope, bot, "bankEmpty"),
         "supplyKnownEmpty" => cb::get(scope, bot, "supplyEmpty"),
-        "outlineTarget" => outline_target(scope, bot, args.get(2), args.get(3)),
-        "paintLevels" => paint_levels(scope, bot, args.get(2), args.get(3), args.get(4)),
-        "paintLoot" => paint_loot(scope, bot, args.get(2), args.get(3)),
-        "paintParkReason" => paint_park_reason(scope, bot, args.get(2), args.get(3), args.get(4)),
         _ => Err(cb::type_error(scope, "unknown HuntingBot operation")),
     }
 }
@@ -292,6 +331,22 @@ fn paint_loot<'s>(
     paint: v8::Local<'s, v8::Value>,
     extra: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let top = top_loot(scope, bot)?;
+    let looted_value = cb::get(scope, bot, "looted")?;
+    let looted = cb::to_string(scope, looted_value)?;
+    let header = text_cell(scope, &format!("Looted: {looted}"))?;
+    let extra = v8::Local::<v8::Array>::try_from(extra)
+        .map_err(|_| cb::type_error(scope, "paintLoot extra cells are not an array"))?;
+    let first_row = loot_first_row(scope, header, extra)?;
+    let rows = loot_rows(scope, first_row, &top)?;
+    cb::call_method(scope, paint, "statGrid", &[rows.into()], "statGrid")
+}
+
+/// The `LOOT_SHOWN` largest `lootCounts` entries, largest first, ties in map order.
+fn top_loot<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    bot: v8::Local<'s, v8::Value>,
+) -> cb::JsResult<'s, Vec<LootEntry<'s>>> {
     let counts = cb::get(scope, bot, "lootCounts")?;
     let Ok(counts) = v8::Local::<v8::Map>::try_from(counts) else {
         return Err(cb::type_error(
@@ -326,12 +381,15 @@ fn paint_loot<'s>(
             }
         }
     }
+    Ok(top)
+}
 
-    let looted_value = cb::get(scope, bot, "looted")?;
-    let looted = cb::to_string(scope, looted_value)?;
-    let header = text_cell(scope, &format!("Looted: {looted}"))?;
-    let extra = v8::Local::<v8::Array>::try_from(extra)
-        .map_err(|_| cb::type_error(scope, "paintLoot extra cells are not an array"))?;
+/// The first grid row: the header cell, then the `extra` cells.
+fn loot_first_row<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    header: v8::Local<'s, v8::Value>,
+    extra: v8::Local<'s, v8::Array>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Array>> {
     let first_length = extra.length().saturating_add(1);
     let first_row = v8::Array::new(scope, array_length(first_length));
     set_index(scope, first_row, 0, header)?;
@@ -339,7 +397,15 @@ fn paint_loot<'s>(
         let cell = cb::get_index(scope, extra.into(), index)?;
         set_index(scope, first_row, index + 1, cell)?;
     }
+    Ok(first_row)
+}
 
+/// The stat grid: the first row, then the loot entries two per row.
+fn loot_rows<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    first_row: v8::Local<'s, v8::Array>,
+    top: &[LootEntry<'s>],
+) -> cb::JsResult<'s, v8::Local<'s, v8::Array>> {
     let row_count = 1 + top.len().div_ceil(2);
     let rows = v8::Array::new(scope, array_length(row_count as u32));
     set_index(scope, rows, 0, first_row.into())?;
@@ -353,7 +419,7 @@ fn paint_loot<'s>(
         }
         set_index(scope, rows, row as u32 + 1, row_array.into())?;
     }
-    cb::call_method(scope, paint, "statGrid", &[rows.into()], "statGrid")
+    Ok(rows)
 }
 
 fn array_length(length: u32) -> i32 {
@@ -398,6 +464,18 @@ fn paint_park_reason<'s>(
             "wrapText(...).slice is not a function",
         ));
     };
+    paint_park_lines(scope, paint, lines, room)?;
+    Ok(undefined(scope))
+}
+
+/// Paint the wrapped park-reason lines that fit in `room` rows; the last one
+/// gets an ellipsis when the text was clipped.
+fn paint_park_lines<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    paint: v8::Local<'s, v8::Value>,
+    lines: v8::Local<'s, v8::Array>,
+    room: f64,
+) -> cb::JsResult<'s, ()> {
     let limit = if room.is_nan() || room <= 0.0 {
         0
     } else {
@@ -415,5 +493,5 @@ fn paint_park_reason<'s>(
         let color = cb::string(scope, PARK_FG);
         cb::call_method(scope, paint, "text", &[line, color], "text")?;
     }
-    Ok(undefined(scope))
+    Ok(())
 }

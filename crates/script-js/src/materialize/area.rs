@@ -176,54 +176,73 @@ fn run_area<'s>(
         .int32_value(scope)
         .ok_or_else(|| area_error(scope, "invalid area operation".to_string()))?;
     match operation {
-        0 => {
-            let a =
-                required_tile(scope, args.get(1), "a").map_err(|error| area_error(scope, error))?;
-            let b =
-                required_tile(scope, args.get(2), "b").map_err(|error| area_error(scope, error))?;
-            area_value(scope, Area::rectangular(a, b)).map_err(|error| area_error(scope, error))
-        }
-        1 => {
-            let center = required_tile(scope, args.get(1), "center")
-                .map_err(|error| area_error(scope, error))?;
-            let radius = required_number(scope, args.get(2), "radius")
-                .map_err(|error| area_error(scope, error))?;
-            area_value(scope, Area::circular(center, radius))
-                .map_err(|error| area_error(scope, error))
-        }
-        2 => {
-            let area =
-                required_area(scope, args.get(1)).map_err(|error| area_error(scope, error))?;
-            let Some(tile) = contains_tile(scope, args.get(2), "tile")
-                .map_err(|error| area_error(scope, error))?
-            else {
-                return Ok(v8::Boolean::new(scope, false).into());
-            };
-            let live_center = if matches!(area, Area::Circular { .. }) {
-                Some(
-                    required_tile(scope, args.get(3), "center")
-                        .map_err(|error| area_error(scope, error))?,
-                )
-            } else {
-                None
-            };
-            Ok(v8::Boolean::new(scope, area.contains(tile, live_center)).into())
-        }
-        3 => {
-            let area =
-                required_area(scope, args.get(1)).map_err(|error| area_error(scope, error))?;
-            let live_center = if matches!(area, Area::Circular { .. }) {
-                Some(
-                    required_tile(scope, args.get(2), "center")
-                        .map_err(|error| area_error(scope, error))?,
-                )
-            } else {
-                None
-            };
-            tile_value(scope, args.get(3), area.random_tile(live_center))
-        }
+        0 => rectangular_area(scope, args),
+        1 => circular_area(scope, args),
+        2 => area_contains(scope, args),
+        3 => area_random_tile(scope, args),
         _ => Err(area_error(scope, "invalid area operation".to_string())),
     }
+}
+
+/// Operation 0: the rectangle spanned by two tiles.
+fn rectangular_area<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let a = required_tile(scope, args.get(1), "a").map_err(|error| area_error(scope, error))?;
+    let b = required_tile(scope, args.get(2), "b").map_err(|error| area_error(scope, error))?;
+    area_value(scope, Area::rectangular(a, b)).map_err(|error| area_error(scope, error))
+}
+
+/// Operation 1: the circle around a center tile.
+fn circular_area<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let center =
+        required_tile(scope, args.get(1), "center").map_err(|error| area_error(scope, error))?;
+    let radius =
+        required_number(scope, args.get(2), "radius").map_err(|error| area_error(scope, error))?;
+    area_value(scope, Area::circular(center, radius)).map_err(|error| area_error(scope, error))
+}
+
+/// Operation 2: whether an area contains a tile.
+fn area_contains<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let area = required_area(scope, args.get(1)).map_err(|error| area_error(scope, error))?;
+    let Some(tile) =
+        contains_tile(scope, args.get(2), "tile").map_err(|error| area_error(scope, error))?
+    else {
+        return Ok(v8::Boolean::new(scope, false).into());
+    };
+    let live_center = live_center_of(scope, area, args.get(3))?;
+    Ok(v8::Boolean::new(scope, area.contains(tile, live_center)).into())
+}
+
+/// Operation 3: a random tile inside an area.
+fn area_random_tile<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let area = required_area(scope, args.get(1)).map_err(|error| area_error(scope, error))?;
+    let live_center = live_center_of(scope, area, args.get(2))?;
+    tile_value(scope, args.get(3), area.random_tile(live_center))
+}
+
+/// The live center a circular area reads from `value`; a rectangle reads none.
+fn live_center_of<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    area: Area,
+    value: v8::Local<'s, v8::Value>,
+) -> cb::JsResult<'s, Option<Tile>> {
+    if !matches!(area, Area::Circular { .. }) {
+        return Ok(None);
+    }
+    required_tile(scope, value, "center")
+        .map(Some)
+        .map_err(|error| area_error(scope, error))
 }
 
 fn area_value<'s>(

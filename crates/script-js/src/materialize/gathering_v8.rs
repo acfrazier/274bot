@@ -51,9 +51,6 @@ fn dispatch<'s>(
         return Err(cb::not_impl(scope, "gathering location helper"));
     }
     match operation.int32_value(scope).unwrap_or(-1) {
-        BOOTH_NAME => Ok(cb::string(scope, DEFAULT_BOOTH_NAME)),
-        BOOTH_OP => Ok(cb::string(scope, DEFAULT_BOOTH_OP)),
-        MAP_SQUARE_OP => Ok(cb::num(scope, MAP_SQUARE)),
         SAME_MAP_SQUARE => {
             let same = same_map_square(scope, args.get(1), args.get(2))?;
             Ok(v8::Boolean::new(scope, same).into())
@@ -61,18 +58,62 @@ fn dispatch<'s>(
         LOCATION_OPTIONS => location_options(scope, args.get(1)),
         BOOTH_FIELDS => booth_fields(scope, args.get(1)),
         RESOLVE => resolve_gathering_location(scope, args.get(1), args.get(2), args.get(3)),
-        USE_CLOSEST_OP => Ok(cb::string(scope, USE_CLOSEST)),
-        USE_START_POSITION_OP => Ok(cb::string(scope, USE_START_POSITION)),
-        USE_CUSTOM_POSITION_OP => Ok(cb::string(scope, USE_CUSTOM_POSITION)),
-        AUTO_LEGACY_OP => Ok(cb::string(scope, AUTO_LEGACY)),
-        NONE_LEGACY_OP => Ok(cb::string(scope, NONE_LEGACY)),
-        DEFAULT_CAMP_RADIUS_OP => Ok(cb::num(scope, DEFAULT_CAMP_RADIUS)),
-        DEFAULT_CHASE_RADIUS_OP => Ok(cb::num(scope, DEFAULT_CHASE_RADIUS)),
         RESOLVE_CAMP_RADIUS | RESOLVE_CHASE_RADIUS => {
             resolve_radius(scope, args.get(1), args.get(2))
         }
-        _ => Err(cb::not_impl(scope, "gathering location helper")),
+        other => match constant(scope, other) {
+            Some(value) => Ok(value),
+            None => Err(cb::not_impl(scope, "gathering location helper")),
+        },
     }
+}
+
+/// The helper operations that take no argument: their frozen constants.
+fn constant<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    operation: i32,
+) -> Option<v8::Local<'s, v8::Value>> {
+    match operation {
+        BOOTH_NAME
+        | BOOTH_OP
+        | USE_CLOSEST_OP
+        | USE_START_POSITION_OP
+        | USE_CUSTOM_POSITION_OP
+        | AUTO_LEGACY_OP
+        | NONE_LEGACY_OP => text_constant(scope, operation),
+        MAP_SQUARE_OP | DEFAULT_CAMP_RADIUS_OP | DEFAULT_CHASE_RADIUS_OP => {
+            number_constant(scope, operation)
+        }
+        _ => None,
+    }
+}
+
+fn text_constant<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    operation: i32,
+) -> Option<v8::Local<'s, v8::Value>> {
+    Some(match operation {
+        BOOTH_NAME => cb::string(scope, DEFAULT_BOOTH_NAME),
+        BOOTH_OP => cb::string(scope, DEFAULT_BOOTH_OP),
+        USE_CLOSEST_OP => cb::string(scope, USE_CLOSEST),
+        USE_START_POSITION_OP => cb::string(scope, USE_START_POSITION),
+        USE_CUSTOM_POSITION_OP => cb::string(scope, USE_CUSTOM_POSITION),
+        AUTO_LEGACY_OP => cb::string(scope, AUTO_LEGACY),
+        NONE_LEGACY_OP => cb::string(scope, NONE_LEGACY),
+        _ => return None,
+    })
+}
+
+fn number_constant<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    operation: i32,
+) -> Option<v8::Local<'s, v8::Value>> {
+    Some(match operation {
+        MAP_SQUARE_OP => cb::num(scope, MAP_SQUARE),
+        DEFAULT_CAMP_RADIUS_OP => cb::num(scope, DEFAULT_CAMP_RADIUS),
+        DEFAULT_CHASE_RADIUS_OP => cb::num(scope, DEFAULT_CHASE_RADIUS),
+        _ => return None,
+    })
 }
 
 /// Frozen `resolveCampRadius` / `resolveChaseRadius` (`gatheringLocations.ts:55-63`):
@@ -140,13 +181,7 @@ pub(super) fn location_options<'s>(
     let prefix = gather_locations::OPTION_PREFIX.map(|name| cb::string(scope, name));
     let output = v8::Array::new_with_elements(scope, &prefix);
     let map = cb::get(scope, table, "map")?;
-    let Some(map_callback) = v8::Function::builder(map_name_callback).build(scope) else {
-        return Err(cb::type_error(
-            scope,
-            "could not create gathering map callback",
-        ));
-    };
-    let map_callback: v8::Local<v8::Value> = map_callback.into();
+    let map_callback = map_name_function(scope)?;
     let mapped = cb::call(scope, map, table, &[map_callback], "map")?;
     let iterator = cb::ForOf::open(scope, mapped, "location options")?;
     let mut index = prefix.len() as u32;
@@ -167,11 +202,7 @@ pub(super) fn location_options<'s>(
                     let error = cb::type_error(scope, "gathering options exceed V8 array length");
                     return iterator.body(scope, Err(error));
                 }
-                let append = match cb::catching(scope, |s| output.set_index(s, index, value)) {
-                    Ok(true) => Ok(()),
-                    Ok(false) => Err(cb::type_error(scope, "could not append gathering option")),
-                    Err(error) => Err(error),
-                };
+                let append = append_option(scope, &output, index, value);
                 iterator.body(scope, append)?;
                 index += 1;
             }
@@ -180,6 +211,33 @@ pub(super) fn location_options<'s>(
         }
     }
     Ok(output.into())
+}
+
+/// The `(location) => location.name` callback handed to `table.map`.
+fn map_name_function<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let Some(map_callback) = v8::Function::builder(map_name_callback).build(scope) else {
+        return Err(cb::type_error(
+            scope,
+            "could not create gathering map callback",
+        ));
+    };
+    Ok(map_callback.into())
+}
+
+/// Store one option at `index` of `output`.
+fn append_option<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    output: &v8::Local<'s, v8::Array>,
+    index: u32,
+    value: v8::Local<'s, v8::Value>,
+) -> JsResult<'s, ()> {
+    match cb::catching(scope, |s| output.set_index(s, index, value)) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(cb::type_error(scope, "could not append gathering option")),
+        Err(error) => Err(error),
+    }
 }
 
 fn map_name_callback<'s>(

@@ -84,75 +84,116 @@ fn item_catalog<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let operation = cb::to_string(scope, args.get(0))?;
-        match operation.as_str() {
-            "amulets" => rows(scope, AMULETS, |scope, (label, unstrung, strung)| {
-                let fields = [
-                    ("label", cb::string(scope, label)),
-                    ("unstrung", int(scope, unstrung)),
-                    ("strung", int(scope, strung)),
-                ];
-                cb::object(scope, &fields)
-            }),
-            "tannedLeather" => {
-                let fields = TANNED_LEATHER.map(|(kind, id)| (kind, int(scope, id)));
-                cb::object(scope, &fields)
-            }
-            "potionSecondaries" => rows(scope, POTION_SECONDARIES, |scope, (key, name, id)| {
-                let fields = [
-                    ("key", cb::string(scope, key)),
-                    ("name", cb::string(scope, name)),
-                    ("id", int(scope, id)),
-                ];
-                cb::object(scope, &fields)
-            }),
-            "potionSecondaryByName" => {
-                let name = cb::to_string(scope, args.get(1))?;
-                match ingredient_index(
-                    POTION_SECONDARIES.iter().map(|&(_, label, _)| label),
-                    name.trim(),
-                ) {
-                    Some(index) => cb::get_index(scope, args.get(2), index as u32),
-                    None => Ok(v8::null(scope).into()),
-                }
-            }
-            "potionHerbs" => rows(scope, POTION_HERBS, |scope, (key, name, id, unfinished)| {
-                let fields = [
-                    ("key", cb::string(scope, key)),
-                    ("name", cb::string(scope, name)),
-                    ("id", int(scope, id)),
-                    ("unfId", int(scope, unfinished)),
-                ];
-                cb::object(scope, &fields)
-            }),
-            "potionHerbByName" => {
-                let name = cb::to_string(scope, args.get(1))?;
-                let name = name.trim();
-                let index =
-                    ingredient_index(POTION_HERBS.iter().map(|&(_, label, _, _)| label), name)
-                        .or_else(|| {
-                            POTION_HERBS
-                                .iter()
-                                .position(|&(key, _, _, _)| key.eq_ignore_ascii_case(name))
-                        });
-                match index {
-                    Some(index) => cb::get_index(scope, args.get(2), index as u32),
-                    None => Ok(v8::null(scope).into()),
-                }
-            }
-            "bowTiers" => rows(scope, BOW_TIERS, |scope, (name, id, level)| {
-                let fields = [
-                    ("name", cb::string(scope, name)),
-                    ("id", int(scope, id)),
-                    ("level", int(scope, level)),
-                ];
-                cb::object(scope, &fields)
-            }),
-            _ => Err(cb::not_impl(scope, "item catalog")),
-        }
-    })();
+    let result = item_catalog_result(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn item_catalog_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let operation = cb::to_string(scope, args.get(0))?;
+    match operation.as_str() {
+        "amulets" => amulets(scope),
+        "tannedLeather" => tanned_leather(scope),
+        "potionSecondaries" => potion_secondaries(scope),
+        "potionSecondaryByName" => potion_secondary_by_name(scope, args),
+        "potionHerbs" => potion_herbs(scope),
+        "potionHerbByName" => potion_herb_by_name(scope, args),
+        "bowTiers" => bow_tiers(scope),
+        _ => Err(cb::not_impl(scope, "item catalog")),
+    }
+}
+
+fn amulets<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    rows(scope, AMULETS, |scope, (label, unstrung, strung)| {
+        let fields = [
+            ("label", cb::string(scope, label)),
+            ("unstrung", int(scope, unstrung)),
+            ("strung", int(scope, strung)),
+        ];
+        cb::object(scope, &fields)
+    })
+}
+
+fn tanned_leather<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let fields = TANNED_LEATHER.map(|(kind, id)| (kind, int(scope, id)));
+    cb::object(scope, &fields)
+}
+
+fn potion_secondaries<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    rows(scope, POTION_SECONDARIES, |scope, (key, name, id)| {
+        let fields = [
+            ("key", cb::string(scope, key)),
+            ("name", cb::string(scope, name)),
+            ("id", int(scope, id)),
+        ];
+        cb::object(scope, &fields)
+    })
+}
+
+fn potion_secondary_by_name<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let name = cb::to_string(scope, args.get(1))?;
+    match ingredient_index(
+        POTION_SECONDARIES.iter().map(|&(_, label, _)| label),
+        name.trim(),
+    ) {
+        Some(index) => cb::get_index(scope, args.get(2), index as u32),
+        None => Ok(v8::null(scope).into()),
+    }
+}
+
+fn potion_herbs<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    rows(scope, POTION_HERBS, |scope, (key, name, id, unfinished)| {
+        let fields = [
+            ("key", cb::string(scope, key)),
+            ("name", cb::string(scope, name)),
+            ("id", int(scope, id)),
+            ("unfId", int(scope, unfinished)),
+        ];
+        cb::object(scope, &fields)
+    })
+}
+
+fn potion_herb_by_name<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let name = cb::to_string(scope, args.get(1))?;
+    match potion_herb_index(name.trim()) {
+        Some(index) => cb::get_index(scope, args.get(2), index as u32),
+        None => Ok(v8::null(scope).into()),
+    }
+}
+
+/// The herb whose display name or key matches `name`: display names first, then keys.
+fn potion_herb_index(name: &str) -> Option<usize> {
+    match ingredient_index(POTION_HERBS.iter().map(|&(_, label, _, _)| label), name) {
+        Some(index) => Some(index),
+        None => herb_key_index(name),
+    }
+}
+
+fn herb_key_index(name: &str) -> Option<usize> {
+    POTION_HERBS
+        .iter()
+        .position(|&(key, _, _, _)| key.eq_ignore_ascii_case(name))
+}
+
+fn bow_tiers<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    rows(scope, BOW_TIERS, |scope, (name, id, level)| {
+        let fields = [
+            ("name", cb::string(scope, name)),
+            ("id", int(scope, id)),
+            ("level", int(scope, level)),
+        ];
+        cb::object(scope, &fields)
+    })
 }
 
 fn int<'s>(scope: &mut v8::PinScope<'s, '_>, value: i32) -> v8::Local<'s, v8::Value> {
@@ -178,17 +219,21 @@ fn ingredient_index<'a>(
     if name.is_empty() {
         return None;
     }
-    labels
+    match labels
         .clone()
         .position(|label| label.eq_ignore_ascii_case(name))
-        .or_else(|| {
-            labels.position(|label| {
-                label
-                    .as_bytes()
-                    .windows(name.len())
-                    .any(|part| part.eq_ignore_ascii_case(name.as_bytes()))
-            })
-        })
+    {
+        Some(index) => Some(index),
+        None => labels.position(|label| contains_ignore_case(label, name)),
+    }
+}
+
+/// Whether `label` contains `name` as an ASCII-case-insensitive substring.
+fn contains_ignore_case(label: &str, name: &str) -> bool {
+    label
+        .as_bytes()
+        .windows(name.len())
+        .any(|part| part.eq_ignore_ascii_case(name.as_bytes()))
 }
 
 fn eligible_items<'s>(
@@ -196,24 +241,29 @@ fn eligible_items<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let data = v8::Array::new_with_elements(scope, &[args.get(1), args.get(2)]);
-        let filter = v8::Function::builder(is_eligible)
-            .data(data.into())
-            .build(scope)
-            .ok_or_else(|| cb::type_error(scope, "could not create item filter"))?;
-        let compare = v8::Function::new(scope, by_level)
-            .ok_or_else(|| cb::type_error(scope, "could not create item ordering"))?;
-        let items = cb::call_method(
-            scope,
-            args.get(0),
-            "filter",
-            &[filter.into()],
-            "catalog.filter",
-        )?;
-        cb::call_method(scope, items, "sort", &[compare.into()], "items.sort")
-    })();
+    let result = eligible_items_result(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn eligible_items_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let data = v8::Array::new_with_elements(scope, &[args.get(1), args.get(2)]);
+    let filter = v8::Function::builder(is_eligible)
+        .data(data.into())
+        .build(scope)
+        .ok_or_else(|| cb::type_error(scope, "could not create item filter"))?;
+    let compare = v8::Function::new(scope, by_level)
+        .ok_or_else(|| cb::type_error(scope, "could not create item ordering"))?;
+    let items = cb::call_method(
+        scope,
+        args.get(0),
+        "filter",
+        &[filter.into()],
+        "catalog.filter",
+    )?;
+    cb::call_method(scope, items, "sort", &[compare.into()], "items.sort")
 }
 
 fn is_eligible<'s>(

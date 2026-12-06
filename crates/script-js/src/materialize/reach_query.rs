@@ -4,12 +4,19 @@
 //! The isolate caches the last posted [`ReachQueryView`]. Helpers read it;
 //! JS does not re-implement bit math or arrival.
 
+pub(crate) mod js_envelope;
+
 use crate::runtime::v8_runtime::Runtime;
 use api::query::{ReachQueryView, SceneReachOptions};
 use api::snapshot::WorldTile;
 use std::cell::RefCell;
 
+mod probes;
 use crate::wire::{Reach, Snapshot};
+use js_envelope::{
+    bool_val, field, helper_err, helper_ok_bool, js_to_string, required_i32, required_i32_field,
+};
+use probes::{v1_arrival_probe, v1_route_probe};
 
 const PENDING: &str = "__pending__";
 
@@ -58,12 +65,10 @@ pub(crate) fn with_view<R>(f: impl FnOnce(&ReachQueryView) -> R) -> R {
 
 /// The last posted player tile (the tile walk arrival is measured from).
 pub(crate) fn posted_here() -> Option<WorldTile> {
-    crate::scene::observed::with(|scene| {
-        scene.latest().here().map(|here| WorldTile {
-            x: here.x,
-            z: here.z,
-            level: here.level,
-        })
+    crate::scene::observed::with(|scene| scene.latest().here()).map(|here| WorldTile {
+        x: here.x,
+        z: here.z,
+        level: here.level,
     })
 }
 
@@ -75,7 +80,12 @@ pub(crate) fn arrived(dest: WorldTile, radius: i32) -> bool {
     let Some(here) = posted_here() else {
         return false;
     };
-    with_view(|view| api::query::is_arrived(here, dest, radius, || view))
+    with_view(|view| is_arrived_over(here, dest, radius, view))
+}
+
+/// [`api::query::is_arrived`] over the cached reach `view`.
+fn is_arrived_over(here: WorldTile, dest: WorldTile, radius: i32, view: &ReachQueryView) -> bool {
+    api::query::is_arrived(here, dest, radius, || view)
 }
 
 /// [`arrived`] for a caller's JS numbers, with frozen `isArrived`'s
@@ -125,19 +135,25 @@ pub(crate) fn arrived_at(x: f64, z: f64, level: f64, radius: f64) -> bool {
         } else {
             radius.floor() as i32
         };
-        return with_view(|view| api::query::is_arrived(here, dest, bound, || view));
+        return with_view(|view| is_arrived_over(here, dest, bound, view));
     }
-    with_view(|view| {
-        if !view.available {
-            return true;
-        }
-        let lx = x - f64::from(view.base_x);
-        let lz = z - f64::from(view.base_z);
-        lx < 0.0 || lz < 0.0 || lx >= f64::from(view.width) || lz >= f64::from(view.height)
-    })
+    with_view(|view| off_grid_arrived(view, x, z))
+}
+
+/// The off-grid case of [`arrived_at`] over the cached view: unavailable or
+/// outside the scene window is unprobeable, so arrived; inside it is not.
+fn off_grid_arrived(view: &ReachQueryView, x: f64, z: f64) -> bool {
+    if !view.available {
+        return true;
+    }
+    let lx = x - f64::from(view.base_x);
+    let lz = z - f64::from(view.base_z);
+    lx < 0.0 || lz < 0.0 || lx >= f64::from(view.width) || lz >= f64::from(view.height)
 }
 
 fn view_from_reader(r: Reach<'_>) -> ReachQueryView {
+    let (walkable, reachable, reachable_adj) = view_masks(&r);
+    let (exact_rank, adjacent_rank) = view_ranks(&r);
     ReachQueryView {
         available: r.available(),
         base_x: r.base_x(),
@@ -145,26 +161,40 @@ fn view_from_reader(r: Reach<'_>) -> ReachQueryView {
         level: r.level(),
         width: r.width(),
         height: r.height(),
-        walkable: r.walkable().map(|v| v.iter().collect()).unwrap_or_default(),
-        reachable: r
-            .reachable()
-            .map(|v| v.iter().collect())
-            .unwrap_or_default(),
-        reachable_adj: r
-            .reachable_adj()
-            .map(|v| v.iter().collect())
-            .unwrap_or_default(),
-        exact_rank: r
-            .exact_rank()
-            .map(|v| v.iter().collect())
-            .unwrap_or_default(),
-        adjacent_rank: r
-            .adjacent_rank()
-            .map(|v| v.iter().collect())
-            .unwrap_or_default(),
+        walkable,
+        reachable,
+        reachable_adj,
+        exact_rank,
+        adjacent_rank,
         step: r.step().map(|v| v.iter().collect()).unwrap_or_default(),
         canlight: r.canlight().map(|v| v.iter().collect()).unwrap_or_default(),
     }
+}
+
+/// The walkable, reachable and adjacent-reachable masks of a posted reach
+/// view; an absent column is empty.
+fn view_masks(r: &Reach<'_>) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    (
+        r.walkable().map(|v| v.iter().collect()).unwrap_or_default(),
+        r.reachable()
+            .map(|v| v.iter().collect())
+            .unwrap_or_default(),
+        r.reachable_adj()
+            .map(|v| v.iter().collect())
+            .unwrap_or_default(),
+    )
+}
+
+/// The exact and adjacent dequeue-rank columns of a posted reach view.
+fn view_ranks(r: &Reach<'_>) -> (Vec<u16>, Vec<u16>) {
+    (
+        r.exact_rank()
+            .map(|v| v.iter().collect())
+            .unwrap_or_default(),
+        r.adjacent_rank()
+            .map(|v| v.iter().collect())
+            .unwrap_or_default(),
+    )
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -199,15 +229,26 @@ fn run_reach<'s>(
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let kind = js_to_string(scope, args.get(0))?;
     match kind.as_str() {
+        "v2-walkable" => v2_walkable(scope, args.get(1)),
+        "v2-canStep" => v2_can_step(scope, args.get(1)),
+        "v2-canReach" => v2_can_reach(scope, args.get(1)),
+        _ => v1_reach(scope, &kind, args),
+    }
+}
+
+/// The v1 operations, named by their `kind` string.
+fn v1_reach<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    kind: &str,
+    args: &v8::FunctionCallbackArguments,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    match kind {
         "walkable" => v1_walkable(scope, args.get(1)),
         "probeable" => v1_probeable(scope, args.get(1)),
         "canStep" => v1_can_step(scope, args.get(1), args.get(2)),
         "canReach" => v1_can_reach(scope, args.get(1), args.get(2)),
         "routeProbe" => v1_route_probe(scope, args.get(1), args.get(2)),
         "arrivalProbe" => v1_arrival_probe(scope),
-        "v2-walkable" => v2_walkable(scope, args.get(1)),
-        "v2-canStep" => v2_can_step(scope, args.get(1)),
-        "v2-canReach" => v2_can_reach(scope, args.get(1)),
         "arrived" => v1_arrived(scope, args.get(1), args.get(2)),
         _ => Err("invalid-args".into()),
     }
@@ -259,119 +300,6 @@ fn v1_can_reach<'s>(
         return bool_val(scope, false);
     };
     bool_val(scope, with_view(|view| view.can_reach(tile, &options)))
-}
-
-fn v1_route_probe<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    start: v8::Local<v8::Value>,
-    max_steps: v8::Local<v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let mut data = v8::undefined(scope).into();
-    if let Some(start) = tile_or_none(scope, start)? {
-        let max_steps = to_number(scope, Some(max_steps)) as usize;
-        if let Some((bits, frame)) = with_view(|view| {
-            let bits = view.route_probe(start, max_steps);
-            (!bits.is_empty()).then_some((
-                bits,
-                [
-                    view.base_x,
-                    view.base_z,
-                    view.width,
-                    view.height,
-                    view.level,
-                ],
-            ))
-        }) {
-            let store = v8::ArrayBuffer::new_backing_store_from_vec(bits).make_shared();
-            let bits = v8::ArrayBuffer::with_backing_store(scope, &store);
-            let [x, z, width, height, level] = frame.map(|n| v8::Integer::new(scope, n).into());
-            data = v8::Array::new_with_elements(scope, &[bits.into(), x, z, width, height, level])
-                .into();
-        }
-    }
-    v8::Function::builder(route_predicate)
-        .data(data)
-        .length(1)
-        .build(scope)
-        .map(Into::into)
-        .ok_or_else(|| "route probe function".to_string())
-}
-
-fn route_predicate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let Ok(tile) = tile_or_none(scope, args.get(0)) else {
-        return;
-    };
-    let matched = (|| {
-        let tile = tile?;
-        let data = v8::Local::<v8::Array>::try_from(args.data()).ok()?;
-        let bits = v8::Local::<v8::ArrayBuffer>::try_from(data.get_index(scope, 0)?).ok()?;
-        let read = |index| data.get_index(scope, index)?.int32_value(scope);
-        let (lx, lz) = (tile.x.checked_sub(read(1)?)?, tile.z.checked_sub(read(2)?)?);
-        let (width, height, level) = (read(3)?, read(4)?, read(5)?);
-        if tile.level != level || lx < 0 || lz < 0 || lx >= width || lz >= height {
-            return None;
-        }
-        let i = lx as usize * height as usize + lz as usize;
-        let store = bits.get_backing_store();
-        store
-            .get(i / 8)
-            .map(|word| word.get() & (1 << (i % 8)) != 0)
-    })();
-    rv.set(v8::Boolean::new(scope, matched.unwrap_or(false)).into());
-}
-
-const ARRIVAL_MAX_STEPS: u32 = 512;
-
-fn v1_arrival_probe<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let result = v8::Object::new(scope);
-    for (operation, name) in ["canReach", "walkable", "canReachAdjacent", "probeable"]
-        .into_iter()
-        .enumerate()
-    {
-        let key = v8::String::new(scope, name).ok_or_else(|| "arrival probe key".to_string())?;
-        let mode = v8::Integer::new_from_unsigned(scope, operation as u32);
-        let check = v8::Function::builder(arrival_predicate)
-            .data(mode.into())
-            .length(1)
-            .build(scope)
-            .ok_or_else(|| "arrival probe function".to_string())?;
-        result
-            .create_data_property(scope, key.into(), check.into())
-            .ok_or_else(|| "arrival probe property".to_string())?;
-    }
-    Ok(result.into())
-}
-
-fn arrival_predicate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let Ok(tile) = tile_or_none(scope, args.get(0)) else {
-        return;
-    };
-    let operation = args.data().uint32_value(scope);
-    let matched = tile.is_some_and(|tile| {
-        with_view(|view| match operation {
-            Some(0 | 2) => view.can_reach(
-                tile,
-                &SceneReachOptions {
-                    max_steps: Some(ARRIVAL_MAX_STEPS),
-                    adjacent_ok: operation == Some(2),
-                },
-            ),
-            Some(1) => view.walkable(tile),
-            Some(3) => view.probeable(tile),
-            _ => false,
-        })
-    });
-    rv.set(v8::Boolean::new(scope, matched).into());
 }
 
 /// `__rs2b0t_reach('arrived', dest, radius)`: [`arrived_at`] over JS
@@ -593,39 +521,6 @@ fn optional_field<'s>(
     Ok(obj.get(scope, key.into()))
 }
 
-fn field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<v8::Value>,
-    name: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    optional_field(scope, value, name)?.ok_or_else(|| PENDING.to_string())
-}
-
-fn required_i32_field(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-    name: &str,
-) -> Result<i32, String> {
-    let v = field(scope, value, name)?;
-    required_i32(scope, v)
-}
-
-fn required_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<i32, String> {
-    if !value.is_number() {
-        return Err("invalid-args".into());
-    }
-    let n = value
-        .number_value(scope)
-        .ok_or_else(|| PENDING.to_string())?;
-    if !n.is_finite() || n.fract() != 0.0 {
-        return Err("invalid-args".into());
-    }
-    if n < (i32::MIN as f64) || n > (i32::MAX as f64) {
-        return Err("invalid-args".into());
-    }
-    Ok(n as i32)
-}
-
 fn optional_u32(
     scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
@@ -644,53 +539,4 @@ fn optional_u32(
 
 fn required_u32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<u32, String> {
     optional_u32(scope, value)?.ok_or_else(|| "invalid-args".to_string())
-}
-
-fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
-    match value.to_string(scope) {
-        Some(s) => Ok(s.to_rust_string_lossy(scope)),
-        None => Err(PENDING.into()),
-    }
-}
-
-fn helper_ok_bool<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: bool,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, true);
-    set_key(scope, obj, "ok", ok.into());
-    let value = v8::Boolean::new(scope, value);
-    set_key(scope, obj, "value", value.into());
-    Ok(obj.into())
-}
-
-fn helper_err<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    error: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, false);
-    set_key(scope, obj, "ok", ok.into());
-    let msg = v8::String::new(scope, error).ok_or_else(|| "string".to_string())?;
-    set_key(scope, obj, "error", msg.into());
-    Ok(obj.into())
-}
-
-fn bool_val<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: bool,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    Ok(v8::Boolean::new(scope, value).into())
-}
-
-fn set_key<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    obj: v8::Local<'s, v8::Object>,
-    key: &str,
-    value: v8::Local<'s, v8::Value>,
-) {
-    if let Some(k) = v8::String::new(scope, key) {
-        obj.set(scope, k.into(), value);
-    }
 }

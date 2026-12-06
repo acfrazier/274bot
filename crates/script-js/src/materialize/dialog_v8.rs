@@ -73,14 +73,19 @@ fn needs_hop<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = callback_v8::number(scope, args.get(0)).and_then(|here_z| {
-        callback_v8::number(scope, args.get(1)).map(|anchor_z| {
-            v8::Boolean::new(
-                scope,
-                crate::compat::reach_entity::needs_hop_z(here_z, anchor_z),
-            )
-            .into()
-        })
-    });
+    let result = needs_hop_value(scope, &args);
     callback_v8::finish(scope, rv, result);
+}
+
+fn needs_hop_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let here_z = callback_v8::number(scope, args.get(0))?;
+    let anchor_z = callback_v8::number(scope, args.get(1))?;
+    Ok(v8::Boolean::new(
+        scope,
+        crate::compat::reach_entity::needs_hop_z(here_z, anchor_z),
+    )
+    .into())
 }

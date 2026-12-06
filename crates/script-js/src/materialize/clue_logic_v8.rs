@@ -192,34 +192,49 @@ fn materialize<'s>(
     match value {
         Value::Null => Ok(v8::null(scope).into()),
         Value::Bool(flag) => Ok(v8::Boolean::new(scope, *flag).into()),
-        Value::Number(number) => {
-            if let Some(integer) = number.as_i64() {
-                let integer = i32::try_from(integer).map_err(|_| "number".to_string())?;
-                Ok(v8::Integer::new(scope, integer).into())
-            } else {
-                let float = number.as_f64().ok_or_else(|| "number".to_string())?;
-                Ok(v8::Number::new(scope, float).into())
-            }
-        }
+        Value::Number(number) => materialize_number(scope, number),
         Value::String(text) => v8_str(scope, text),
-        Value::Array(items) => {
-            let arr = v8::Array::new(scope, i32::try_from(items.len()).unwrap_or(i32::MAX));
-            for (index, item) in items.iter().enumerate() {
-                let value = materialize(scope, item)?;
-                arr.set_index(scope, index as u32, value)
-                    .ok_or_else(|| "array".to_string())?;
-            }
-            Ok(arr.into())
-        }
-        Value::Object(map) => {
-            let obj = v8::Object::new(scope);
-            for (key, item) in map {
-                let value = materialize(scope, item)?;
-                set_key(scope, obj, key, value);
-            }
-            Ok(obj.into())
-        }
+        Value::Array(items) => materialize_array(scope, items),
+        Value::Object(map) => materialize_object(scope, map),
     }
+}
+
+fn materialize_number<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    number: &serde_json::Number,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    if let Some(integer) = number.as_i64() {
+        let integer = i32::try_from(integer).map_err(|_| "number".to_string())?;
+        Ok(v8::Integer::new(scope, integer).into())
+    } else {
+        let float = number.as_f64().ok_or_else(|| "number".to_string())?;
+        Ok(v8::Number::new(scope, float).into())
+    }
+}
+
+fn materialize_array<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    items: &[Value],
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    let arr = v8::Array::new(scope, i32::try_from(items.len()).unwrap_or(i32::MAX));
+    for (index, item) in items.iter().enumerate() {
+        let value = materialize(scope, item)?;
+        arr.set_index(scope, index as u32, value)
+            .ok_or_else(|| "array".to_string())?;
+    }
+    Ok(arr.into())
+}
+
+fn materialize_object<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    map: &serde_json::Map<String, Value>,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    let obj = v8::Object::new(scope);
+    for (key, item) in map {
+        let value = materialize(scope, item)?;
+        set_key(scope, obj, key, value);
+    }
+    Ok(obj.into())
 }
 
 fn v8_str<'s>(

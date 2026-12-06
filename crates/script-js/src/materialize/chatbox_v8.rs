@@ -125,27 +125,40 @@ pub(crate) fn ingest_posted(runtime: &mut Runtime) -> Result<(), String> {
     for index in (0..page.length()).rev() {
         poll.check(scope).map_err(host_throw_error)?;
         let row = cb::get_index(scope, page.into(), index).map_err(host_throw_error)?;
-        let seq = cb::get(scope, row, "seq").map_err(host_throw_error)?;
-        if !seq.is_int32() {
-            return Err("GameMessages posted chat sequence is not int32".to_string());
+        if let Some(host_seq) = ingest_row(scope, &state, row, cursor)? {
+            cursor = Some(host_seq);
+            state.history.borrow_mut().host_cursor = cursor;
         }
-        let host_seq = seq
-            .int32_value(scope)
-            .ok_or_else(|| "GameMessages posted chat sequence is unavailable".to_string())?;
-        if cursor.is_some_and(|seen| host_seq <= seen) {
-            continue;
-        }
-        // Frozen BotHost.ts:81-84 records MESSAGE_GAME lines only when type === 0.
-        // The posted ChatLine carries its numeric type, but not packet provenance.
-        let kind = cb::get(scope, row, "type").map_err(host_throw_error)?;
-        if kind.is_int32() && kind.int32_value(scope) == Some(0) {
-            let text = cb::get(scope, row, "text").map_err(host_throw_error)?;
-            append_record(scope, &state, text).map_err(host_throw_error)?;
-        }
-        cursor = Some(host_seq);
-        state.history.borrow_mut().host_cursor = cursor;
     }
     Ok(())
+}
+
+/// Ingest one posted chat row whose sequence is newer than `cursor`, returning
+/// that sequence; an older or equal row returns `None` and records nothing.
+fn ingest_row<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    state: &Rc<ChatboxState>,
+    row: v8::Local<'s, v8::Value>,
+    cursor: Option<i32>,
+) -> Result<Option<i32>, String> {
+    let seq = cb::get(scope, row, "seq").map_err(host_throw_error)?;
+    if !seq.is_int32() {
+        return Err("GameMessages posted chat sequence is not int32".to_string());
+    }
+    let host_seq = seq
+        .int32_value(scope)
+        .ok_or_else(|| "GameMessages posted chat sequence is unavailable".to_string())?;
+    if cursor.is_some_and(|seen| host_seq <= seen) {
+        return Ok(None);
+    }
+    // Frozen BotHost.ts:81-84 records MESSAGE_GAME lines only when type === 0.
+    // The posted ChatLine carries its numeric type, but not packet provenance.
+    let kind = cb::get(scope, row, "type").map_err(host_throw_error)?;
+    if kind.is_int32() && kind.int32_value(scope) == Some(0) {
+        let text = cb::get(scope, row, "text").map_err(host_throw_error)?;
+        append_record(scope, state, text).map_err(host_throw_error)?;
+    }
+    Ok(Some(host_seq))
 }
 
 /// Clear history and the posted-host cursor at the ResetSession boundary.
@@ -183,33 +196,51 @@ fn dispatch<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let opcode = args.get(0);
-    if !opcode.is_int32() {
-        return Err(cb::type_error(scope, "GameMessages opcode must be int32"));
-    }
-    let opcode = opcode
-        .int32_value(scope)
-        .ok_or_else(|| cb::type_error(scope, "GameMessages opcode must be int32"))?;
+    let opcode = opcode_of(scope, &args)?;
     match opcode {
-        OP_RECORD => {
-            let state = state_for_scope(scope)
-                .ok_or_else(|| cb::type_error(scope, "GameMessages state is not installed"))?;
-            append_record(scope, &state, args.get(1))?;
-            Ok(v8::undefined(scope).into())
-        }
+        OP_RECORD => record_op(scope, args.get(1)),
         OP_MARK => mark(scope),
         OP_SINCE => since(scope, args.get(1)),
         OP_SAW_SINCE => saw_since(scope, args.get(1), args.get(2)),
         OP_FIRST_SINCE => first_since(scope, args.get(1), args.get(2)),
         OP_RECENT => recent(scope, args.get(1)),
-        OP_RESET => {
-            let state = state_for_scope(scope)
-                .ok_or_else(|| cb::type_error(scope, "GameMessages state is not installed"))?;
-            state.history.borrow_mut().clear_messages();
-            Ok(v8::undefined(scope).into())
-        }
+        OP_RESET => reset_op(scope),
         _ => Err(cb::type_error(scope, "unknown GameMessages opcode")),
     }
+}
+
+/// The int32 opcode in argument 0.
+fn opcode_of<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, i32> {
+    let opcode = args.get(0);
+    if !opcode.is_int32() {
+        return Err(cb::type_error(scope, "GameMessages opcode must be int32"));
+    }
+    opcode
+        .int32_value(scope)
+        .ok_or_else(|| cb::type_error(scope, "GameMessages opcode must be int32"))
+}
+
+fn installed_state<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Rc<ChatboxState>> {
+    state_for_scope(scope)
+        .ok_or_else(|| cb::type_error(scope, "GameMessages state is not installed"))
+}
+
+fn record_op<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    record: v8::Local<'s, v8::Value>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let state = installed_state(scope)?;
+    append_record(scope, &state, record)?;
+    Ok(v8::undefined(scope).into())
+}
+
+fn reset_op<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let state = installed_state(scope)?;
+    state.history.borrow_mut().clear_messages();
+    Ok(v8::undefined(scope).into())
 }
 
 /// Read `globalThis.__rs2b0t_host || {}`, then its snapshot and chat page,

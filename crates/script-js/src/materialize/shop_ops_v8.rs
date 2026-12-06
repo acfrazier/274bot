@@ -41,15 +41,7 @@ fn run<'s>(
     let mut count = 0;
 
     while count < USER_EVENT_OPS_PER_TICK && cb::gt(scope, remaining, zero)? {
-        let mut selected = None;
-        for size in SHOP_STEPS {
-            let size_value = cb::num(scope, f64::from(size));
-            if cb::le(scope, size_value, remaining)? && has_shop_op(scope, ops, &verb, size)? {
-                selected = Some(size);
-                break;
-            }
-        }
-        let Some(size) = selected else {
+        let Some(size) = largest_fitting_size(scope, ops, &verb, remaining)? else {
             break;
         };
         let index = shop_op_index(scope, ops, &verb, size)?;
@@ -63,6 +55,23 @@ fn run<'s>(
         remaining = cb::sub(scope, remaining, size_value)?;
     }
     Ok(batch.into())
+}
+
+/// The largest of `SHOP_STEPS` that is no more than `remaining` and has a
+/// matching shop op, if any.
+fn largest_fitting_size<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    ops: v8::Local<'s, v8::Array>,
+    verb: &str,
+    remaining: v8::Local<'s, v8::Value>,
+) -> JsResult<'s, Option<i32>> {
+    for size in SHOP_STEPS {
+        let size_value = cb::num(scope, f64::from(size));
+        if cb::le(scope, size_value, remaining)? && has_shop_op(scope, ops, verb, size)? {
+            return Ok(Some(size));
+        }
+    }
+    Ok(None)
 }
 
 fn shop_price<'s>(
@@ -80,68 +89,92 @@ fn run_price<'s>(
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let export = cb::to_string(scope, args.get(0))?;
     let price = match export.as_str() {
-        "unitPrice" => {
-            let item = args.get(1);
-            let shop = args.get(2);
-            let stock = cb::number(scope, args.get(3))?;
-            let baseline_value = cb::get(scope, item, "baseline")?;
-            let baseline = cb::number(scope, baseline_value)?;
-            let delta_value = cb::get(scope, shop, "delta")?;
-            let delta = cb::number(scope, delta_value)?;
-            let sell_value = cb::get(scope, shop, "sell")?;
-            let sell = cb::number(scope, sell_value)?;
-            let cost_value = cb::get(scope, item, "cost")?;
-            let cost = cb::number(scope, cost_value)?;
-            match (
-                price_i32(cost),
-                price_i32(baseline),
-                price_i32(sell),
-                price_i32(delta),
-                price_i32(stock),
-            ) {
-                (Some(cost), Some(baseline), Some(sell), Some(delta), Some(stock)) => {
-                    api::shop_facts::unit_price_values(cost, baseline, sell, delta, stock) as f64
-                }
-                _ => f64::NAN,
-            }
-        }
-        "shopBuyPrice" => {
-            let cost = cb::number(scope, args.get(1))?;
-            let bought = cb::number(scope, args.get(2))?;
-            let sell = cb::number(scope, args.get(3))?;
-            let delta = cb::number(scope, args.get(4))?;
-            match (
-                price_i32(cost),
-                price_i32(bought),
-                price_i32(sell),
-                price_i32(delta),
-            ) {
-                (Some(cost), Some(bought), Some(sell), Some(delta)) => {
-                    api::shop_facts::shop_buy_price(cost, bought, sell, delta) as f64
-                }
-                _ => f64::NAN,
-            }
-        }
-        "buyoutCost" => {
-            let cost = cb::number(scope, args.get(1))?;
-            let stock = cb::number(scope, args.get(2))?;
-            let sell = cb::number(scope, args.get(3))?;
-            let delta = cb::number(scope, args.get(4))?;
-            match (
-                price_i32(cost),
-                price_stock(stock),
-                price_i32(sell),
-                price_i32(delta),
-            ) {
-                (Some(cost), Some(stock), Some(sell), Some(delta)) => {
-                    api::shop_facts::buyout_cost(cost, stock, sell, delta) as f64
-                }
-                _ => f64::NAN,
-            }
-        }
+        "unitPrice" => unit_price_of(scope, args)?,
+        "shopBuyPrice" => shop_buy_price_of(scope, args)?,
+        "buyoutCost" => buyout_cost_of(scope, args)?,
         _ => return Err(cb::type_error(scope, "unknown native shop price operation")),
     };
     Ok(cb::num(scope, price))
+}
+
+/// `unitPrice(item, shop, stock)` as the shop facts compute it.
+fn unit_price_of<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, f64> {
+    let item = args.get(1);
+    let shop = args.get(2);
+    let stock = cb::number(scope, args.get(3))?;
+    let baseline_value = cb::get(scope, item, "baseline")?;
+    let baseline = cb::number(scope, baseline_value)?;
+    let delta_value = cb::get(scope, shop, "delta")?;
+    let delta = cb::number(scope, delta_value)?;
+    let sell_value = cb::get(scope, shop, "sell")?;
+    let sell = cb::number(scope, sell_value)?;
+    let cost_value = cb::get(scope, item, "cost")?;
+    let cost = cb::number(scope, cost_value)?;
+    Ok(
+        match (
+            price_i32(cost),
+            price_i32(baseline),
+            price_i32(sell),
+            price_i32(delta),
+            price_i32(stock),
+        ) {
+            (Some(cost), Some(baseline), Some(sell), Some(delta), Some(stock)) => {
+                api::shop_facts::unit_price_values(cost, baseline, sell, delta, stock) as f64
+            }
+            _ => f64::NAN,
+        },
+    )
+}
+
+/// `shopBuyPrice(cost, bought, sell, delta)` as the shop facts compute it.
+fn shop_buy_price_of<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, f64> {
+    let cost = cb::number(scope, args.get(1))?;
+    let bought = cb::number(scope, args.get(2))?;
+    let sell = cb::number(scope, args.get(3))?;
+    let delta = cb::number(scope, args.get(4))?;
+    Ok(
+        match (
+            price_i32(cost),
+            price_i32(bought),
+            price_i32(sell),
+            price_i32(delta),
+        ) {
+            (Some(cost), Some(bought), Some(sell), Some(delta)) => {
+                api::shop_facts::shop_buy_price(cost, bought, sell, delta) as f64
+            }
+            _ => f64::NAN,
+        },
+    )
+}
+
+/// `buyoutCost(cost, stock, sell, delta)` as the shop facts compute it.
+fn buyout_cost_of<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, f64> {
+    let cost = cb::number(scope, args.get(1))?;
+    let stock = cb::number(scope, args.get(2))?;
+    let sell = cb::number(scope, args.get(3))?;
+    let delta = cb::number(scope, args.get(4))?;
+    Ok(
+        match (
+            price_i32(cost),
+            price_stock(stock),
+            price_i32(sell),
+            price_i32(delta),
+        ) {
+            (Some(cost), Some(stock), Some(sell), Some(delta)) => {
+                api::shop_facts::buyout_cost(cost, stock, sell, delta) as f64
+            }
+            _ => f64::NAN,
+        },
+    )
 }
 
 fn price_i32(value: f64) -> Option<i32> {

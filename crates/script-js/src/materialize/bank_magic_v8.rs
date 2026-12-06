@@ -36,24 +36,39 @@ fn dispatch<'s>(
     let op = args.get(0).to_rust_string_lossy(scope);
     match op.as_str() {
         "fireStaves" => fire_staves_table(scope),
-        "pickFireStaff" => {
-            let has = Callback::plain(scope, args.get(2), "has");
-            let found = find_staff(scope, args.get(1), &Probe::Callback(has))?;
-            Ok(found.unwrap_or_else(|| v8::undefined(scope).into()))
-        }
+        "pickFireStaff" => pick_fire_staff(scope, args),
         "booth" => booth(scope),
         "bankAccess" => bank_access(scope, args.get(1), args.get(2)),
-        "fireStaffValidate" => {
-            let valid =
-                fire_staff_validate(scope, args.get(1), args.get(2), args.get(3), args.get(4))?;
-            Ok(v8::Boolean::new(scope, valid).into())
-        }
-        "wieldReady" => {
-            let ready = wield_ready(scope, args.get(1), args.get(2), args.get(3))?;
-            Ok(v8::Boolean::new(scope, ready).into())
-        }
+        "fireStaffValidate" => fire_staff_validate_op(scope, args),
+        "wieldReady" => wield_ready_op(scope, args),
         _ => Err(cb::not_impl(scope, "BankMagicBot operation")),
     }
+}
+
+/// `pickFireStaff(list, has)`: the first staff name the caller's `has` accepts.
+fn pick_fire_staff<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, Value<'s>> {
+    let has = Callback::plain(scope, args.get(2), "has");
+    let found = find_staff(scope, args.get(1), &Probe::Callback(has))?;
+    Ok(found.unwrap_or_else(|| v8::undefined(scope).into()))
+}
+
+fn fire_staff_validate_op<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, Value<'s>> {
+    let valid = fire_staff_validate(scope, args.get(1), args.get(2), args.get(3), args.get(4))?;
+    Ok(v8::Boolean::new(scope, valid).into())
+}
+
+fn wield_ready_op<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, Value<'s>> {
+    let ready = wield_ready(scope, args.get(1), args.get(2), args.get(3))?;
+    Ok(v8::Boolean::new(scope, ready).into())
 }
 
 /// `{ NATURE_RUNE, FIRE_STAFF, FIRE_STAVES }`.
