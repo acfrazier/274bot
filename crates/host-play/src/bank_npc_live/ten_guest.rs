@@ -22,6 +22,116 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vault::{Profile, ProfileSettings};
 
+mod evidence;
+use evidence::{assert_verdicts, burst_evidence, write_evidence};
+
+type GuestMap = Arc<Mutex<HashMap<String, Arc<Mutex<BankPickBurstGuest>>>>>;
+type RunKeys = Vec<(api::selected::RunKey, String)>;
+type GuestSnapshots = Vec<(String, BankPickBurstGuest)>;
+type HolderTask = script::preparation::PreparedTask<
+    Result<crate::PreparedScriptConfig, script::native::StartError>,
+>;
+
+/// Environment the run reads once, before anything is started.
+struct LiveEnvironment {
+    prefix: String,
+    game_port: u16,
+    http_port: u16,
+    evidence_root: PathBuf,
+}
+
+/// Everything the burst loop reads but never reassigns.
+struct BurstRig {
+    play: Play,
+    start: ScriptStartHandle,
+    service: Arc<Mutex<WorkService>>,
+    names: Vec<String>,
+    interaction_account: String,
+    facts: Arc<api::named_banks::NamedBankFacts>,
+    selected: Arc<api::game_data::SelectedGameData>,
+    guest_map: GuestMap,
+    start_gate: Arc<AtomicBool>,
+    started: Instant,
+    holder_card: script::CompiledId,
+}
+
+/// Loop state the sampling loop mutates between passes.
+struct BurstLoopState {
+    run_keys: RunKeys,
+    relog_posted: HashSet<String>,
+    attempted_start: bool,
+    gate_released: bool,
+    admission: BankPickBurstAdmission,
+    saturation_holders: Vec<HolderTask>,
+    holder_receipts: Vec<serde_json::Value>,
+    holder_capacity: api::work::WorkCapacity,
+    holders_released_at_ms: Option<u128>,
+}
+
+/// The run's settled reading, taken after the loop ends.
+struct Settled {
+    snapshots: GuestSnapshots,
+    capacity: api::work::WorkCapacity,
+    worker_available: bool,
+    health: Option<String>,
+}
+
+/// Every verdict the evidence record and the final asserts check.
+struct Verdicts {
+    all_prepared: bool,
+    all_scripts_started: bool,
+    full_witness_observed: bool,
+    retried_after_release: bool,
+    all_selected: bool,
+    interaction_passed: bool,
+    all_terminal: bool,
+    no_capacity_leaks: bool,
+    final_service_healthy: bool,
+}
+
+impl BurstLoopState {
+    fn new() -> Self {
+        Self {
+            run_keys: Vec::with_capacity(BANK_PICK_BURST_GUESTS),
+            relog_posted: HashSet::new(),
+            attempted_start: false,
+            gate_released: false,
+            admission: BankPickBurstAdmission::default(),
+            saturation_holders: Vec::with_capacity(BANK_PICK_BURST_HOLDERS),
+            holder_receipts: Vec::with_capacity(BANK_PICK_BURST_HOLDERS),
+            holder_capacity: api::work::WorkCapacity::EMPTY,
+            holders_released_at_ms: None,
+        }
+    }
+}
+
+impl Verdicts {
+    fn derive(rig: &BurstRig, state: &BurstLoopState, settled: &Settled) -> Self {
+        Self {
+            all_prepared: all_prepared(settled),
+            all_scripts_started: state.run_keys.len() == BANK_PICK_BURST_GUESTS,
+            full_witness_observed: state.admission.full_witness.is_some(),
+            retried_after_release: retried_after_release(state, settled),
+            all_selected: all_selected(settled),
+            interaction_passed: interaction_passed(rig, settled),
+            all_terminal: all_terminal(settled),
+            no_capacity_leaks: settled.capacity == api::work::WorkCapacity::EMPTY,
+            final_service_healthy: settled.worker_available && settled.health.is_none(),
+        }
+    }
+
+    fn passed(&self) -> bool {
+        self.all_prepared
+            && self.all_scripts_started
+            && self.full_witness_observed
+            && self.retried_after_release
+            && self.all_selected
+            && self.interaction_passed
+            && self.all_terminal
+            && self.final_service_healthy
+    }
+}
+
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
@@ -304,52 +414,24 @@ fn post_relog_for_waiting(rig: &BurstRig, state: &mut BurstLoopState, snapshots:
     }
 }
 
-        if !attempted_start {
-            let all_ready = snapshots.len() == BANK_PICK_BURST_GUESTS
-                && snapshots
-                    .iter()
-                    .all(|(_, guest)| guest.phase == BankPickBurstPrep::Ready);
-            let prep_failed = snapshots
-                .iter()
-                .any(|(_, guest)| guest.phase == BankPickBurstPrep::Failed);
-            if all_ready {
-                attempted_start = true;
-                for account in &names {
-                    let guest = guest_map
-                        .lock()
-                        .get(account)
-                        .cloned()
-                        .expect("every minted account has a preparation owner");
-                    let script = BankPickBurstScript::new(
-                        account.clone(),
-                        interaction_account.clone(),
-                        Arc::clone(&facts),
-                        guest.clone(),
-                        Arc::clone(&start_gate),
-                        started,
-                    );
-                    match start.start_test_script(
-                        account,
-                        Box::new(script),
-                        Some(Arc::clone(&selected)),
-                    ) {
-                        Ok(run) if play.script_native_run(account) == Some(run) => {
-                            run_keys.push((run, account.clone()));
-                            play.wake(account);
-                        }
-                        Ok(_) => guest.lock().fail(
-                            "real Play did not publish the started bank-pick native run".into(),
-                            started,
-                        ),
-                        Err(error) => guest.lock().fail(
-                            format!("real Play rejected the native bank-pick script: {error}"),
-                            started,
-                        ),
-                    }
-                }
-            } else if prep_failed {
-                break;
-            }
+/// Starts every guest's native script once all ten are ready. Returns `true`
+/// when a guest failed preparation, which stops the loop.
+fn start_when_ready(
+    rig: &BurstRig,
+    state: &mut BurstLoopState,
+    snapshots: &GuestSnapshots,
+) -> bool {
+    let all_ready = snapshots.len() == BANK_PICK_BURST_GUESTS
+        && snapshots
+            .iter()
+            .all(|(_, guest)| guest.phase == BankPickBurstPrep::Ready);
+    let prep_failed = snapshots
+        .iter()
+        .any(|(_, guest)| guest.phase == BankPickBurstPrep::Failed);
+    if all_ready {
+        state.attempted_start = true;
+        for account in &rig.names {
+            start_guest_script(rig, state, account);
         }
         false
     } else {
@@ -452,73 +534,90 @@ fn observe_full_window(
         }
         state.holders_released_at_ms = Some(rig.started.elapsed().as_millis());
     }
-    let (final_capacity, final_worker_available, final_health) = {
-        let service = service.lock();
+    let all_terminal = snapshots.len() == BANK_PICK_BURST_GUESTS
+        && snapshots
+            .iter()
+            .all(|(_, guest)| guest.trace.outcome.is_some());
+    let capacity = sample.capacity;
+    let capacity_empty = capacity.jobs() == 0 && capacity.bytes() == 0 && capacity.handles() == 0;
+    all_terminal && capacity_empty
+}
+
+/// Reads the shared service and the guests once more after the loop ends.
+fn settle_run(rig: &BurstRig) -> Settled {
+    let (capacity, worker_available, health) = {
+        let service = rig.service.lock();
         (
             service.capacity(),
             service.worker_available(),
             service.health().map(|condition| format!("{condition:?}")),
         )
     };
-    let snapshots = bank_pick_burst_account_snapshots(&names, &guest_map);
-    let account_runs = run_keys.clone();
-    let admitted_accounts: HashSet<String> = admission
-        .work_identities
-        .iter()
-        .filter_map(|identity| account_for_work_identity(*identity, &account_runs))
-        .chain(
-            snapshots
-                .iter()
-                .filter(|(_, guest)| guest.burst.query_completed_at_ms.is_some())
-                .map(|(account, _)| account.clone()),
-        )
-        .collect();
-    let released_at_ms = admission
-        .first_release_after_full
-        .as_ref()
-        .and_then(|release| release.get("elapsed_ms"))
-        .and_then(serde_json::Value::as_u64)
-        .map(u128::from);
-    let retried_accounts = admission.admitted_after_full.clone();
-    let query_latencies: Vec<_> = snapshots
-        .iter()
-        .filter_map(|(_, guest)| {
-            guest
-                .burst
-                .query_started_at_ms
-                .zip(guest.burst.query_completed_at_ms)
-                .map(|(query_start, query_end)| query_end.saturating_sub(query_start))
+    Settled {
+        snapshots: bank_pick_burst_account_snapshots(&rig.names, &rig.guest_map),
+        capacity,
+        worker_available,
+        health,
+    }
+}
+
+fn all_prepared(settled: &Settled) -> bool {
+    settled.snapshots.len() == BANK_PICK_BURST_GUESTS
+        && settled.snapshots.iter().all(|(_, guest)| {
+            guest.burst.initial_scene2_at_ms.is_some()
+                && guest.burst.ready_scene2_at_ms.is_some()
+                && guest.burst.ready_tile
+                    == Some(super::teller_script::tile_tuple(BANK_PICK_BURST_ORIGIN))
+                && guest.burst.ready_law_runes == Some(1)
         })
-        .collect();
-    let guest_facts = GuestJsonFacts {
-        interaction_account: &interaction_account,
-        admitted_accounts: &admitted_accounts,
-        full_witness: admission.full_witness.as_ref(),
-        released_at_ms,
-        retried_accounts: &retried_accounts,
-    };
-    let guest_evidence: Vec<_> = snapshots
+}
+
+fn all_selected(settled: &Settled) -> bool {
+    settled.snapshots.len() == BANK_PICK_BURST_GUESTS
+        && settled.snapshots.iter().all(|(_, guest)| {
+            guest.burst.query_started_at_ms.is_some()
+                && guest.burst.query_submitted_at.is_some()
+                && guest.burst.query_completed_at_ms.is_some()
+                && guest.burst.query_from
+                    == Some(super::teller_script::tile_tuple(BANK_PICK_BURST_ORIGIN))
+                && guest.trace.selected_bank.as_deref() == Some(BANK_PICK_BURST_BANK)
+                && guest.trace.selected_kind.as_deref() == Some("Reachable")
+        })
+}
+
+fn all_terminal(settled: &Settled) -> bool {
+    settled.snapshots.len() == BANK_PICK_BURST_GUESTS
+        && settled.snapshots.iter().all(|(_, guest)| {
+            matches!(
+                guest.trace.outcome,
+                Some(super::teller_types::TellerOutcome::Passed)
+            )
+        })
+}
+
+fn interaction_passed(rig: &BurstRig, settled: &Settled) -> bool {
+    settled
+        .snapshots
         .iter()
-        .map(|(account, guest)| bank_pick_burst_guest_json(account, guest, &guest_facts))
-        .collect();
-    let full_witness = admission.full_witness.as_ref().map(|witness| {
-        serde_json::json!({
-            "refusal": "Full",
-            "refusal_observation":
-                "two accepted Slot-scoped owner tickets plus the exact SubmissionRefusal::Full retained job at the same capacity publication",
-            "completed_product_terminal_holders": holder_receipts.len(),
-            "account": witness.account,
-            "elapsed_ms": witness.elapsed_ms,
-            "capacity_publication_sequence": witness.capacity_sequence,
-            "capacity": {
-                "jobs": witness.capacity.jobs(),
-                "bytes": witness.capacity.bytes(),
-                "handles": witness.capacity.handles(),
-            },
-            "accepted_accounts": witness.accepted_accounts,
-            "accepted_identity_accounts": witness.accepted_identity_accounts,
-            "pending_owner_accounts": witness.pending_accounts,
-            "retained_input_revision": witness.retained_revision.get(),
-            "retained_job_charge_bytes": witness.retained_charge.total_bytes(),
+        .find(|(account, _)| account == &rig.interaction_account)
+        .is_some_and(|(_, guest)| {
+            super::burst_script::validate_bank_pick_burst_interaction(&guest.trace, &guest.burst)
+                .is_ok()
+        })
+}
+
+fn retried_after_release(state: &BurstLoopState, settled: &Settled) -> bool {
+    let Some(witness) = state.admission.full_witness.as_ref() else {
+        return false;
+    };
+    state.admission.first_release_after_full.is_some()
+        && state
+            .admission
+            .admitted_after_full
+            .contains(&witness.account)
+        && settled.snapshots.iter().any(|(account, guest)| {
+            account == &witness.account
+                && guest.burst.query_completed_at_ms.is_some()
+                && guest.trace.selected_kind.as_deref() == Some("Reachable")
         })
 }

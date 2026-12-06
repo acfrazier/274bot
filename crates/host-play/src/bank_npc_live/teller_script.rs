@@ -187,6 +187,54 @@ impl TellerScript {
         }
     }
 
+    fn begin_open(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let snapshot = tick.cx.snapshot();
+        let inventory = observed_item_count(
+            snapshot.inventory().map(|observed| observed.value),
+            LAW_RUNE_ID,
+        );
+        if inventory != Some(1) {
+            return self.blocked(format!(
+                "Mage cellar Start lacks exactly one seeded law rune: inventory={inventory:?}"
+            ));
+        }
+        self.live.lock().trace.inventory_law_before = inventory;
+        let Some(access) = self.access.as_ref().cloned() else {
+            return self.blocked("native Open has no selected Teller access");
+        };
+        match tick
+            .actions
+            .begin::<Open>(OpenArgs { access }, &mut tick.cx)
+        {
+            Ok(handle) => {
+                self.open = Some(handle);
+                ScriptFlow::Continue
+            }
+            Err(error) => self.blocked(format!("native Open begin failed: {error:?}")),
+        }
+    }
+
+    fn finish_open(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let snapshot = tick.cx.snapshot();
+        let loaded = snapshot.bank().is_some();
+        let bank = observed_item_count(snapshot.bank().map(|observed| observed.value), LAW_RUNE_ID);
+        let open = snapshot
+            .bank_session()
+            .is_some_and(|observed| observed.value.open);
+        {
+            let mut live = self.live.lock();
+            live.trace.open_loaded = loaded && open;
+            live.trace.bank_law_before = bank;
+        }
+        if !loaded || !open || bank.is_none() {
+            return self.blocked(format!(
+                "native Open returned without an observed loaded bank: loaded={loaded} open={open} law_rune={bank:?}"
+            ));
+        }
+        self.step = TellerStep::Deposit;
+        ScriptFlow::Continue
+    }
+
     fn step_deposit(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         if self.deposit.is_none() {
             match tick.actions.begin::<Deposit>(

@@ -272,6 +272,58 @@ impl BankPickBurstScript {
         }
     }
 
+    fn begin_walk(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let Some(target) = self.access_tile else {
+            return self.blocked("native Walk has no selected bank access tile");
+        };
+        let request = script::native::WalkRequest {
+            target,
+            candidate_goals: None,
+            loc_id: None,
+            radius: 0,
+            arrival: nav_planner::arrival::ArrivalKind::Reach,
+            options: script::native::WalkOptions::default(),
+            required_after: tick.cx.evidence(),
+            evidence: None,
+            cross: Box::default(),
+            avoid: Box::default(),
+            protect: false,
+            food_guard: false,
+            cure_guard: false,
+            allow: Default::default(),
+            dialogue_prefer: Default::default(),
+        };
+        self.guest.lock().burst.walk_started_at_ms = Some(self.started.elapsed().as_millis());
+        match tick.actions.begin::<Walk>(request, &mut tick.cx) {
+            Ok(handle) => {
+                self.walk = Some(handle);
+                ScriptFlow::Continue
+            }
+            Err(error) => self.blocked(format!("native Walk begin failed: {error:?}")),
+        }
+    }
+
+    fn finish_walk(
+        &mut self,
+        receipt: script::native::WalkReceipt,
+        tick: &mut NativeTick<'_>,
+    ) -> ScriptFlow {
+        {
+            let mut guest = self.guest.lock();
+            guest.burst.walk_completed_at_ms = Some(self.started.elapsed().as_millis());
+            guest.burst.walk_end = Some(format!("{:?}", receipt.end));
+            guest.trace.final_tile = tick.cx.snapshot().here().map(|here| tile_tuple(here.value));
+        }
+        if receipt.end != script::native::WalkEnd::Arrived {
+            return self.blocked(format!(
+                "native Walk did not arrive at the selected access tile: {:?}",
+                receipt.end
+            ));
+        }
+        self.step = BankPickBurstStep::Open;
+        ScriptFlow::Continue
+    }
+
     fn step_open(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         if self.open.is_none() {
             return Ok(self.begin_open(tick));
@@ -290,6 +342,54 @@ impl BankPickBurstScript {
                 Ok(self.finish_open(tick))
             }
         }
+    }
+
+    fn begin_open(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let snapshot = tick.cx.snapshot();
+        let inventory = observed_item_count(
+            snapshot.inventory().map(|observed| observed.value),
+            LAW_RUNE_ID,
+        );
+        if inventory != Some(1) {
+            return self.blocked(format!(
+                "selected bank interaction lacks its one seeded law rune: inventory={inventory:?}"
+            ));
+        }
+        self.guest.lock().trace.inventory_law_before = inventory;
+        let Some(access) = self.access.as_ref().cloned() else {
+            return self.blocked("native Open has no selected bank access");
+        };
+        match tick
+            .actions
+            .begin::<Open>(OpenArgs { access }, &mut tick.cx)
+        {
+            Ok(handle) => {
+                self.open = Some(handle);
+                ScriptFlow::Continue
+            }
+            Err(error) => self.blocked(format!("native Open begin failed: {error:?}")),
+        }
+    }
+
+    fn finish_open(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let snapshot = tick.cx.snapshot();
+        let loaded = snapshot.bank().is_some();
+        let bank = observed_item_count(snapshot.bank().map(|observed| observed.value), LAW_RUNE_ID);
+        let open = snapshot
+            .bank_session()
+            .is_some_and(|observed| observed.value.open);
+        {
+            let mut guest = self.guest.lock();
+            guest.trace.open_loaded = loaded && open;
+            guest.trace.bank_law_before = bank;
+        }
+        if !loaded || !open || bank.is_none() {
+            return self.blocked(format!(
+                "native Open returned without an observed loaded bank: loaded={loaded} open={open} law_rune={bank:?}"
+            ));
+        }
+        self.step = BankPickBurstStep::Deposit;
+        ScriptFlow::Continue
     }
 
     fn step_deposit(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
@@ -312,6 +412,47 @@ impl BankPickBurstScript {
         }
     }
 
+    fn begin_deposit(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        match tick.actions.begin::<Deposit>(
+            DepositArgs {
+                products: Arc::from([LAW_RUNE_ID]),
+                keep: Arc::from([]),
+                access: None,
+            },
+            &mut tick.cx,
+        ) {
+            Ok(handle) => {
+                self.deposit = Some(handle);
+                ScriptFlow::Continue
+            }
+            Err(error) => self.blocked(format!("native Deposit begin failed: {error:?}")),
+        }
+    }
+
+    fn finish_deposit(&mut self, deposited: u32, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let snapshot = tick.cx.snapshot();
+        let inventory = observed_item_count(
+            snapshot.inventory().map(|observed| observed.value),
+            LAW_RUNE_ID,
+        );
+        let bank = observed_item_count(snapshot.bank().map(|observed| observed.value), LAW_RUNE_ID);
+        let before = self.guest.lock().trace.bank_law_before;
+        {
+            let mut guest = self.guest.lock();
+            guest.trace.deposited = Some(deposited);
+            guest.trace.inventory_law_after_deposit = inventory;
+            guest.trace.bank_law_after_deposit = bank;
+        }
+        let expected_bank = before.and_then(|count| count.checked_add(1));
+        if deposited != 1 || inventory != Some(0) || bank != expected_bank {
+            return self.blocked(format!(
+                "native Deposit transfer was not observed: deposited={deposited} inventory={inventory:?} bank={bank:?} expected_bank={expected_bank:?}"
+            ));
+        }
+        self.step = BankPickBurstStep::Withdraw;
+        ScriptFlow::Continue
+    }
+
     fn step_withdraw(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         if self.withdraw.is_none() {
             return Ok(self.begin_withdraw(tick));
@@ -330,6 +471,49 @@ impl BankPickBurstScript {
                 Ok(self.finish_withdraw(complete, tick))
             }
         }
+    }
+
+    fn begin_withdraw(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        match tick.actions.begin::<Withdraw>(
+            WithdrawArgs {
+                withdrawals: Arc::from([Withdrawal {
+                    id: LAW_RUNE_ID,
+                    name: Arc::from("Law rune"),
+                    target: 1,
+                }]),
+                access: None,
+            },
+            &mut tick.cx,
+        ) {
+            Ok(handle) => {
+                self.withdraw = Some(handle);
+                ScriptFlow::Continue
+            }
+            Err(error) => self.blocked(format!("native Withdraw begin failed: {error:?}")),
+        }
+    }
+
+    fn finish_withdraw(&mut self, complete: bool, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let snapshot = tick.cx.snapshot();
+        let inventory = observed_item_count(
+            snapshot.inventory().map(|observed| observed.value),
+            LAW_RUNE_ID,
+        );
+        let bank = observed_item_count(snapshot.bank().map(|observed| observed.value), LAW_RUNE_ID);
+        let before = self.guest.lock().trace.bank_law_before;
+        {
+            let mut guest = self.guest.lock();
+            guest.trace.withdrew_complete = Some(complete);
+            guest.trace.inventory_law_after_withdraw = inventory;
+            guest.trace.bank_law_after_withdraw = bank;
+        }
+        if !complete || inventory != Some(1) || bank != before {
+            return self.blocked(format!(
+                "native Withdraw transfer was not observed: complete={complete} inventory={inventory:?} bank={bank:?} expected_bank={before:?}"
+            ));
+        }
+        self.step = BankPickBurstStep::Close;
+        ScriptFlow::Continue
     }
 
     fn step_close(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {

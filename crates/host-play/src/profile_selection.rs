@@ -269,19 +269,106 @@ impl ProfileOptions {
             .map(Ok)
             .unwrap_or_else(std::env::current_dir)
             .map_err(|error| format!("profile working directory: {error}"))?;
-        let absolute = |path: PathBuf| {
-            if path.is_absolute() {
-                path
-            } else {
-                working_dir.join(path)
-            }
+        let anchor = |path: PathBuf| absolute_in(&working_dir, path);
+        Ok(SelectedPaths {
+            engine_dir: engine_dir.map(anchor).unwrap_or_default(),
+            cache_dir: anchor(cache_dir),
+            unpack_dir: anchor(unpack_dir),
+            nav_pack: anchor(nav_pack),
+            nav_flags: anchor(nav_flags),
+            content_dir: anchor(content_dir),
+            vault_path: anchor(vault_path),
+            state_root: anchor(bot_dir.to_path_buf()),
+            catalog_root: self
+                .catalog_root
+                .clone()
+                .or_else(|| env.catalog_root.clone())
+                .map(anchor),
+            nav_pack_overridden,
+            nav_flags_overridden,
+        })
+    }
+
+    /// The engine directory from `--engine`, `ENGINE_DIR` or the saved login key.
+    /// A local profile must have one.
+    fn engine_dir_for(
+        &self,
+        env: &ProfileEnvironment,
+        profile: &LaunchProfile,
+        class: ProfileClass,
+    ) -> Result<Option<PathBuf>, String> {
+        let engine_dir = self
+            .engine_dir
+            .clone()
+            .or_else(|| env.engine_dir.clone())
+            .or_else(|| match &profile.login_key {
+                LoginKey::EngineDir { engine_dir } => engine_dir.clone(),
+                _ => None,
+            });
+        if class == ProfileClass::Local && engine_dir.is_none() {
+            return Err(format!(
+                "local profile {:?} needs an engine directory; set ENGINE_DIR, pass --engine, or configure login_key.engine_dir in the saved roster",
+                profile.name
+            ));
+        }
+        Ok(engine_dir)
+    }
+
+    /// The unpack, cache and navigation paths, before they are anchored.
+    fn data_dirs(
+        &self,
+        env: &ProfileEnvironment,
+        bot_dir: &Path,
+        revision: ClientRevision,
+    ) -> DataDirs {
+        let unpack_name = match revision {
+            ClientRevision::R274 => "unpack",
+            ClientRevision::R289 => "unpack-289",
+            ClientRevision::R377 => "unpack-377",
         };
-        let engine_dir = engine_dir.map(absolute).unwrap_or_default();
-        let content_dir = absolute(content_dir);
-        let unpack_dir = absolute(unpack_dir);
-        validate_unpack_root(&unpack_dir, &engine_dir, &content_dir)?;
+        let nav_name = match revision {
+            ClientRevision::R274 => "274bot.navpack",
+            ClientRevision::R289 => "289/274bot.navpack",
+            ClientRevision::R377 => "377/274bot.navpack",
+        };
+        let unpack_dir = self
+            .unpack_dir
+            .clone()
+            .or_else(|| env.unpack_dir.clone())
+            .unwrap_or_else(|| bot_dir.join(unpack_name));
+        let cache_dir = self.cache_dir.clone().unwrap_or_else(|| unpack_dir.clone());
+        let nav_pack_overridden = self.nav_pack.is_some() || env.nav_pack.is_some();
+        let nav_flags_overridden = self.nav_flags.is_some() || env.nav_flags.is_some();
+        let nav_pack = self
+            .nav_pack
+            .clone()
+            .or_else(|| env.nav_pack.clone())
+            .unwrap_or_else(|| bot_dir.join(nav_name));
+        let nav_flags = self
+            .nav_flags
+            .clone()
+            .or_else(|| env.nav_flags.clone())
+            .unwrap_or_else(|| nav_pack.with_extension("navflags"));
+        DataDirs {
+            unpack_dir,
+            cache_dir,
+            nav_pack,
+            nav_flags,
+            nav_pack_overridden,
+            nav_flags_overridden,
+        }
+    }
+
+    /// The world membership fact and the public roster the selection carries.
+    fn world_facts(
+        &self,
+        profile: &LaunchProfile,
+        class: ProfileClass,
+        transport: client::Transport,
+        engine_dir: &Path,
+    ) -> (WorldMembersFact, Option<Arc<PublicWorlds>>) {
         let guarded = (class == ProfileClass::Local)
-            .then(|| parse_guarded_local_world(profile.revision, &engine_dir))
+            .then(|| parse_guarded_local_world(profile.revision, engine_dir))
             .flatten();
         let public_worlds =
             (transport == client::Transport::Wss).then(|| Arc::new(profile.public_worlds()));
@@ -291,6 +378,18 @@ impl ProfileOptions {
             guarded.as_ref(),
             public_worlds.as_deref(),
         );
+        (world_members, public_worlds)
+    }
+
+    /// Whether this build supports the selected server: a local profile with no
+    /// endpoint override, a bundled public roster, or a loopback local world.
+    fn supported_server(
+        &self,
+        profile: &LaunchProfile,
+        class: ProfileClass,
+        world_members: &WorldMembersFact,
+    ) -> bool {
+        let transport = profile.client_transport();
         let endpoint_overridden = self.host.is_some()
             || self.port.is_some()
             || self.asset_host.is_some()

@@ -2,9 +2,9 @@ use super::super::{
     step_nav_bot, step_walk_arm_follow, tele_args, NavBot, PendingBankFetch, WalkArm,
 };
 use super::leg_types::{
-    holding, install_throwaway_home, is_loc_op, is_npc_op, legs, live, live_profile, near,
-    on_packed_stand, open_send_after_pump, post_relog_login, rows, wearing, Access, LegRun,
-    LegSpec, Live, OpenSend, Owner, Phase, BANKS, BONES, DAGGER, LEG_TIMEOUT, SEED,
+    holding, is_loc_op, is_npc_op, legs, near, on_packed_stand, open_send_after_pump, rows,
+    wearing, Access, LegRun, LegSpec, Live, OpenSend, Owner, Phase, BANKS, BONES, DAGGER,
+    LEG_TIMEOUT, SEED,
 };
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
@@ -595,4 +595,3 @@ fn open_used(
 fn client_scene_to_world(client: &Client, sx: i32, sz: i32) -> (i32, i32) {
     (client.map_build_base_x + sx, client.map_build_base_z + sz)
 }
-
