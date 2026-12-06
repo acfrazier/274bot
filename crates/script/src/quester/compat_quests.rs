@@ -106,10 +106,7 @@ pub fn compat_quests(selected: &SelectedGameData) -> Option<Vec<CompatQuest>> {
                     .and_then(|bytes| serde_json::from_slice::<PathHeader>(bytes).ok())
                     .and_then(|header| header.quest)
                     .map(|quest| start_requirements(&quest.requirements, display));
-                let id = RS2B0T_IDS
-                    .iter()
-                    .find(|(content, _)| *content == row.id)
-                    .map_or(row.id.as_str(), |(_, rs2b0t)| rs2b0t);
+                let id = rs2b0t_id(row.id.as_str());
                 CompatQuest {
                     id: id.to_owned(),
                     name: row.display.clone(),
@@ -119,4 +116,13 @@ pub fn compat_quests(selected: &SelectedGameData) -> Option<Vec<CompatQuest>> {
             })
             .collect(),
     )
+}
+
+/// The compat id of the content quest `content`, or `content` itself when the
+/// table has no entry for it.
+fn rs2b0t_id(content: &str) -> &str {
+    RS2B0T_IDS
+        .iter()
+        .find(|(id, _)| *id == content)
+        .map_or(content, |(_, rs2b0t)| rs2b0t)
 }
