@@ -12,8 +12,8 @@ pub struct VialFillerCycle {
 impl VialFillerCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
         if self.filled.is_none()
-            && now.item_id(catalog_item_id("vial_water")) >= 1
-            && baseline.item_id(catalog_item_id("vial_water")) == 0
+            && now.inventory_count("vial_water") >= 1
+            && baseline.inventory_count("vial_water") == 0
             && near(now.tile, FALADOR_FOUNTAIN, 4)
         {
             self.filled = Some(now.clone());
@@ -23,8 +23,8 @@ impl VialFillerCycle {
             && now.bank_open
             && now.bank_loaded
             && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("vial_water")) == 0
-            && now.bank_item_id(catalog_item_id("vial_water")) >= 1
+            && now.inventory_count("vial_water") == 0
+            && now.bank_count("vial_water") >= 1
         {
             self.deposited = Some(now.clone());
         }
@@ -33,9 +33,8 @@ impl VialFillerCycle {
                 && now.bank_open
                 && now.bank_loaded
                 && now.bank_generation == deposited.bank_generation
-                && now.item_id(catalog_item_id("vial_empty")) >= 1
-                && now.bank_item_id(catalog_item_id("vial_empty"))
-                    < deposited.bank_item_id(catalog_item_id("vial_empty"))
+                && now.inventory_count("vial_empty") >= 1
+                && now.bank_count("vial_empty") < deposited.bank_count("vial_empty")
             {
                 self.withdrawn = Some(now.clone());
             }
@@ -49,7 +48,7 @@ impl VialFillerCycle {
                 && near(now.tile, FALADOR_FOUNTAIN, 4);
         }
         if self.returned {
-            self.further |= !now.bank_open && now.item_id(catalog_item_id("vial_water")) >= 1;
+            self.further |= !now.bank_open && now.inventory_count("vial_water") >= 1;
         }
     }
 
@@ -70,6 +69,7 @@ pub struct PotionMakerCycle {
     pub filter_violated: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct PotionMakerSpec {
     pub herb: i32,
     pub unf: i32,
@@ -90,24 +90,25 @@ impl PotionMakerCycle {
             wrong_unf,
             wrong_finished,
             named,
+            ..
         } = spec;
         self.wrong_product |= now.item_id(wrong_unf) > 0
             || now.item_id(wrong_finished) > 0
             || now.bank_item_id(wrong_unf) > 0
             || now.bank_item_id(wrong_finished) > 0;
         if named
-            && (now.item_id(catalog_item_id("guam_leaf")) > 0
+            && (now.inventory_count("guam_leaf") > 0
                 || (now.bank_open
                     && now.bank_loaded
                     && now.bank_generation > baseline.bank_generation
-                    && now.bank_item_id(catalog_item_id("guam_leaf")) < 14))
+                    && now.bank_count("guam_leaf") < 14))
         {
             self.filter_violated = true;
         }
         if self.unfinished.is_none()
             && now.item_id(unf) >= 1
             && now.item_id(herb) < 14
-            && now.item_id(catalog_item_id("vial_water")) < 14
+            && now.inventory_count("vial_water") < 14
             && now.item_id(finished) == 0
             && baseline.item_id(unf) == 0
             && baseline.item_id(finished) == 0
@@ -125,6 +126,23 @@ impl PotionMakerCycle {
                 self.finished = Some(now.clone());
             }
         }
+        self.observe_deposit(baseline, now, spec);
+    }
+
+    /// The deposit of the finished potions, then the withdrawal of herb and water for the next brew.
+    fn observe_deposit(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: PotionMakerSpec,
+    ) {
+        let PotionMakerSpec {
+            herb,
+            unf,
+            finished,
+            named,
+            ..
+        } = spec;
         if self.finished.is_some()
             && self.deposited.is_none()
             && now.bank_open
@@ -141,11 +159,10 @@ impl PotionMakerCycle {
                 && now.bank_loaded
                 && now.bank_generation == deposited.bank_generation
                 && now.item_id(herb) >= 1
-                && now.item_id(catalog_item_id("vial_water")) >= 1
+                && now.inventory_count("vial_water") >= 1
                 && now.bank_item_id(herb) < deposited.bank_item_id(herb)
-                && now.bank_item_id(catalog_item_id("vial_water"))
-                    < deposited.bank_item_id(catalog_item_id("vial_water"))
-                && (!named || now.bank_item_id(catalog_item_id("guam_leaf")) == 14)
+                && now.bank_count("vial_water") < deposited.bank_count("vial_water")
+                && (!named || now.bank_count("guam_leaf") == 14)
             {
                 self.withdrawn = Some(now.clone());
             }
@@ -153,8 +170,7 @@ impl PotionMakerCycle {
         if let Some(withdrawn) = &self.withdrawn {
             self.further |= now.item_id(unf) >= 1
                 && now.item_id(herb) < withdrawn.item_id(herb)
-                && now.item_id(catalog_item_id("vial_water"))
-                    < withdrawn.item_id(catalog_item_id("vial_water"));
+                && now.inventory_count("vial_water") < withdrawn.inventory_count("vial_water");
         }
     }
 

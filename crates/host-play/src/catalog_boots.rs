@@ -90,16 +90,23 @@ impl ClimbingBootsCycle {
         if self.tenzing.is_none() && tenzing_visible(now) {
             self.tenzing = Some(now.clone());
         }
+        self.observe_purchase(baseline, now);
+        self.observe_cast(now, landing);
+        self.observe_return_and_deposit(baseline, now, use_teleport, bank);
+        self.observe_restock_and_departure(now);
+    }
+
+    /// The purchase, after Start, with the framed Tenzing and dialogue evidence.
+    fn observe_purchase(&mut self, baseline: &Observation, now: &Observation) {
         // The purchase: same player after Start, boots up, exactly 12 coins a
         // pair gone, with the framed Tenzing/dialogue evidence. The first
         // matching frame is typically one pair; earned_boots tracks the peak
         // pack after that until deposit.
         if self.tenzing.is_some() && self.dialogue {
             if self.bought.is_none() {
-                let gained = now.item_id(catalog_item_id("death_climbingboots"))
-                    - baseline.item_id(catalog_item_id("death_climbingboots"));
-                let spent = baseline.item_id(catalog_item_id("coins"))
-                    - now.item_id(catalog_item_id("coins"));
+                let gained = now.inventory_count("death_climbingboots")
+                    - baseline.inventory_count("death_climbingboots");
+                let spent = baseline.inventory_count("coins") - now.inventory_count("coins");
                 if gained >= 1 && spent == gained * CLIMBING_BOOTS_PAIR_COINS {
                     self.bought_pairs = gained;
                     self.earned_boots = gained;
@@ -108,9 +115,13 @@ impl ClimbingBootsCycle {
             } else if self.deposited.is_none() {
                 self.earned_boots = self
                     .earned_boots
-                    .max(now.item_id(catalog_item_id("death_climbingboots")));
+                    .max(now.inventory_count("death_climbingboots"));
             }
         }
+    }
+
+    /// The real cast after the purchase, once the teleport cell's landing is reached.
+    fn observe_cast(&mut self, now: &Observation, landing: (i32, i32, i32)) {
         // A real cast, not the option: magic XP plus the whole Falador cost
         // (Law, Air and Water, no staff assumed) and the landing. Only after
         // the purchase, on a frame that still carries the earned pack, so a
@@ -120,20 +131,27 @@ impl ClimbingBootsCycle {
         // Recorded for either cell, so a walking cell that cast fails closed.
         if self.cast.is_none()
             && self.earned_boots >= 1
-            && now.item_id(catalog_item_id("death_climbingboots")) >= self.earned_boots
+            && now.inventory_count("death_climbingboots") >= self.earned_boots
             && self.bought.as_ref().is_some_and(|bought| {
                 now.skill_xp("magic") > bought.skill_xp("magic")
-                    && now.item_id(catalog_item_id("lawrune"))
-                        < bought.item_id(catalog_item_id("lawrune"))
-                    && now.item_id(catalog_item_id("airrune"))
-                        < bought.item_id(catalog_item_id("airrune"))
-                    && now.item_id(catalog_item_id("waterrune"))
-                        < bought.item_id(catalog_item_id("waterrune"))
+                    && now.inventory_count("lawrune") < bought.inventory_count("lawrune")
+                    && now.inventory_count("airrune") < bought.inventory_count("airrune")
+                    && now.inventory_count("waterrune") < bought.inventory_count("waterrune")
             })
             && near(now.tile, landing, 8)
         {
             self.cast = Some(now.clone());
         }
+    }
+
+    /// The return to the bank after the purchase, then the verified deposit.
+    fn observe_return_and_deposit(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        use_teleport: bool,
+        bank: (i32, i32, i32),
+    ) {
         // Return is genuine position after the purchase (the first arrival can
         // still be inside the baseline bank generation), never a generation
         // counter that would demand a second bank trip. Teleport return must
@@ -143,14 +161,13 @@ impl ClimbingBootsCycle {
             && !now.bank_open
             && near(now.tile, bank, 8)
             && self.earned_boots >= 1
-            && now.item_id(catalog_item_id("death_climbingboots")) >= self.earned_boots
+            && now.inventory_count("death_climbingboots") >= self.earned_boots
             && (!use_teleport || self.cast.is_some())
         {
             self.returned = Some(now.clone());
         }
         if now.bank_open && now.bank_loaded && self.boot_bank_empty.is_none() {
-            self.boot_bank_empty =
-                Some(now.bank_item_id(catalog_item_id("death_climbingboots")) == 0);
+            self.boot_bank_empty = Some(now.bank_count("death_climbingboots") == 0);
         }
         // Deposit the earned peak against a verified empty boot bank, not the
         // first 1-pair bought sample and not leftover bank stock.
@@ -162,22 +179,23 @@ impl ClimbingBootsCycle {
             && now.bank_generation > baseline.bank_generation
             && self.earned_boots >= 1
         {
-            let carried_lost =
-                self.earned_boots - now.item_id(catalog_item_id("death_climbingboots"));
-            let bank_gained = now.bank_item_id(catalog_item_id("death_climbingboots"));
+            let carried_lost = self.earned_boots - now.inventory_count("death_climbingboots");
+            let bank_gained = now.bank_count("death_climbingboots");
             if carried_lost >= self.earned_boots && bank_gained >= self.earned_boots {
                 self.deposited = Some(now.clone());
             }
         }
+    }
+
+    /// The restock after the deposit, the departure, and the further pair.
+    fn observe_restock_and_departure(&mut self, now: &Observation) {
         if let Some(deposited) = &self.deposited {
             if self.restocked.is_none()
                 && now.bank_open
                 && now.bank_loaded
                 && now.bank_generation == deposited.bank_generation
-                && now.item_id(catalog_item_id("coins"))
-                    > deposited.item_id(catalog_item_id("coins"))
-                && now.bank_item_id(catalog_item_id("coins"))
-                    < deposited.bank_item_id(catalog_item_id("coins"))
+                && now.inventory_count("coins") > deposited.inventory_count("coins")
+                && now.bank_count("coins") < deposited.bank_count("coins")
             {
                 self.restocked = Some(now.clone());
             }
@@ -188,17 +206,16 @@ impl ClimbingBootsCycle {
                 && !now.bank_open
                 && !now.bank_loaded
                 && now.bank_generation > restocked.bank_generation
-                && now.item_id(catalog_item_id("coins")) >= CLIMBING_BOOTS_PAIR_COINS
+                && now.inventory_count("coins") >= CLIMBING_BOOTS_PAIR_COINS
             {
                 self.departed = Some(now.clone());
             }
         }
         // A further pair bought back at Tenzing's hut after the departure.
         if let Some(departed) = &self.departed {
-            let gained = now.item_id(catalog_item_id("death_climbingboots"))
-                - departed.item_id(catalog_item_id("death_climbingboots"));
-            let spent =
-                departed.item_id(catalog_item_id("coins")) - now.item_id(catalog_item_id("coins"));
+            let gained = now.inventory_count("death_climbingboots")
+                - departed.inventory_count("death_climbingboots");
+            let spent = departed.inventory_count("coins") - now.inventory_count("coins");
             self.further |= gained >= 1
                 && spent == gained * CLIMBING_BOOTS_PAIR_COINS
                 && near(now.tile, TENZING_HUT_DOOR, 12);

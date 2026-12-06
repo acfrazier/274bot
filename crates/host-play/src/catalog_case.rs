@@ -128,367 +128,393 @@ pub enum CoreCase {
     BrimhavenMossInspectV1,
 }
 
+/// Each core case with its scenario name and card name, one row per variant.
+const CASE_ROWS: &[(CoreCase, &str, &str)] = &[
+    (CoreCase::BoneBurier, "bone_burier", "BoneBurier"),
+    (CoreCase::ChickenKiller, "chicken_killer", "ChickenKiller"),
+    (
+        CoreCase::ChickenKillerBank,
+        "chicken_killer_bank",
+        "ChickenKiller",
+    ),
+    (CoreCase::Thiever, "thiever", "Thiever"),
+    (CoreCase::Alcher, "alcher", "Alcher"),
+    (CoreCase::AlcherDefaults, "alcher_defaults", "Alcher"),
+    (CoreCase::AlcherCustom, "alcher_custom", "Alcher"),
+    (CoreCase::AlcherCustomAlias, "alcher_custom_alias", "Alcher"),
+    (CoreCase::AlcherCustomName, "alcher_custom_name", "Alcher"),
+    (CoreCase::AlcherOrdered, "alcher_ordered", "Alcher"),
+    (CoreCase::AlcherLargeBatch, "alcher_large_batch", "Alcher"),
+    (CoreCase::AlcherLow, "alcher_low", "Alcher"),
+    (
+        CoreCase::AlcherFireBattlestaff,
+        "alcher_fire_battlestaff",
+        "Alcher",
+    ),
+    (CoreCase::AlcherSwarmDrain, "alcher_swarm_drain", "Alcher"),
+    (CoreCase::BankFletcher, "bank_fletcher", "BankFletcher"),
+    (
+        CoreCase::BankFletcherShafts,
+        "bank_fletcher_shafts",
+        "BankFletcher",
+    ),
+    (
+        CoreCase::BankFletcherHeadless,
+        "bank_fletcher_headless",
+        "BankFletcher",
+    ),
+    (
+        CoreCase::BankFletcherString,
+        "bank_fletcher_string",
+        "BankFletcher",
+    ),
+    (
+        CoreCase::BankFletcherCutString,
+        "bank_fletcher_cut_string",
+        "BankFletcher",
+    ),
+    (CoreCase::DartFletcher, "dart_fletcher", "DartFletcher"),
+    (
+        CoreCase::DartFletcherIron,
+        "dart_fletcher_iron",
+        "DartFletcher",
+    ),
+    (CoreCase::HerbCleaner, "herb_cleaner", "HerbCleaner"),
+    (
+        CoreCase::HerbCleanerNamed,
+        "herb_cleaner_named",
+        "HerbCleaner",
+    ),
+    (
+        CoreCase::HerbCleanerEmptyBank,
+        "herb_cleaner_empty_bank",
+        "HerbCleaner",
+    ),
+    (CoreCase::GemCutter, "gem_cutter", "GemCutter"),
+    (CoreCase::GemCutterNamed, "gem_cutter_named", "GemCutter"),
+    (CoreCase::DoorOpener, "door_opener", "DoorOpener"),
+    (CoreCase::DoorOpenerGate, "door_opener_gate", "DoorOpener"),
+    (CoreCase::GnomeCourse, "gnome_course", "GnomeCourse"),
+    (
+        CoreCase::GnomeCourseRadius,
+        "gnome_course_radius",
+        "GnomeCourse",
+    ),
+    (CoreCase::WildyAgility, "wildy_agility", "WildyAgility"),
+    (
+        CoreCase::BrimhavenAgility,
+        "brimhaven_agility",
+        "BrimhavenAgility",
+    ),
+    (CoreCase::FlaxPicker, "flax_picker", "FlaxPicker"),
+    (CoreCase::Superheater, "superheater", "Superheater"),
+    (
+        CoreCase::SuperheaterSteel,
+        "superheater_steel",
+        "Superheater",
+    ),
+    (
+        CoreCase::SuperheaterFireBattlestaff,
+        "superheater_fire_battlestaff",
+        "Superheater",
+    ),
+    (
+        CoreCase::SuperheaterSilverLowNatures,
+        "superheater_silver_low_natures",
+        "Superheater",
+    ),
+    (CoreCase::VialFiller, "vial_filler", "VialFiller"),
+    (CoreCase::VialFillerEast, "vial_filler_east", "VialFiller"),
+    (CoreCase::PotionMaker, "potion_maker", "PotionMaker"),
+    (
+        CoreCase::PotionMakerNamed,
+        "potion_maker_named",
+        "PotionMaker",
+    ),
+    (CoreCase::TannerBot, "tanner_bot", "TannerBot"),
+    (CoreCase::TannerBotHard, "tanner_bot_hard", "TannerBot"),
+    (CoreCase::RuneCrafter, "rune_crafter", "RuneCrafter"),
+    (
+        CoreCase::RuneCrafterEarth,
+        "rune_crafter_earth",
+        "RuneCrafter",
+    ),
+    (CoreCase::MuleCrafter, "mule_crafter", "MuleCrafter"),
+    (CoreCase::ArdyCakes, "ardy_cakes", "ArdyCakes"),
+    (CoreCase::ArdyCakesFight, "ardy_cakes_fight", "ArdyCakes"),
+    (CoreCase::ArdyThiever, "ardy_thiever", "ArdyThiever"),
+    (
+        CoreCase::ArdyThieverFight,
+        "ardy_thiever_fight",
+        "ArdyThiever",
+    ),
+    (
+        CoreCase::ArdyThieverKnight,
+        "ardy_thiever_knight",
+        "ArdyThiever",
+    ),
+    (CoreCase::GnomeChop, "gnome_chop", "GnomeMagicChopper"),
+    (
+        CoreCase::GnomeFletchShort,
+        "gnome_fletch_short",
+        "GnomeMagicChopper",
+    ),
+    (
+        CoreCase::GnomeFletchLong,
+        "gnome_fletch_long",
+        "GnomeMagicChopper",
+    ),
+    (CoreCase::CoalTrucks, "coal_trucks", "CoalTrucks"),
+    (CoreCase::CookBot, "cook_bot", "CookBot"),
+    (CoreCase::CookBotLobster, "cook_bot_lobster", "CookBot"),
+    (CoreCase::SmelterBot, "smelter_bot", "SmelterBot"),
+    (CoreCase::SmelterBotSteel, "smelter_bot_steel", "SmelterBot"),
+    (CoreCase::FlaxSpinner, "flax_spinner", "FlaxSpinner"),
+    (CoreCase::FlaxAio, "flax_aio", "FlaxAIO"),
+    (CoreCase::FlaxAioPick, "flax_aio_pick", "FlaxAIO"),
+    (CoreCase::FlaxAioSpin, "flax_aio_spin", "FlaxAIO"),
+    (
+        CoreCase::HerbloreSecondaries,
+        "herblore_secondaries",
+        "HerbloreSecondaries",
+    ),
+    (
+        CoreCase::HerbloreSecondariesNewt,
+        "herblore_secondaries_newt",
+        "HerbloreSecondaries",
+    ),
+    (CoreCase::ChaosDruid, "chaos_druid", "ChaosDruidKiller"),
+    (
+        CoreCase::ChaosDruidTower,
+        "chaos_druid_tower",
+        "ChaosDruidKiller",
+    ),
+    (
+        CoreCase::ChaosDruidYanille,
+        "chaos_druid_yanille",
+        "ChaosDruidKiller",
+    ),
+    (CoreCase::MossGiant, "moss_giant", "MossGiant"),
+    (
+        CoreCase::MossGiantPrepared,
+        "moss_giant_prepared",
+        "MossGiant",
+    ),
+    (CoreCase::MossGiantDart, "moss_giant_dart", "MossGiant"),
+    (CoreCase::HillGiant, "hill_giant", "HillGiant"),
+    (CoreCase::AutoFighter, "auto_fighter", "AutoFighter"),
+    (
+        CoreCase::AutoFighterMage,
+        "auto_fighter_mage",
+        "AutoFighter",
+    ),
+    (
+        CoreCase::AutoFighterRange,
+        "auto_fighter_range",
+        "AutoFighter",
+    ),
+    (CoreCase::RockCrab, "rock_crab", "RockCrab"),
+    (CoreCase::RockCrabRange, "rock_crab_range", "RockCrab"),
+    (CoreCase::GreenDragon, "green_dragon", "GreenDragon"),
+    (
+        CoreCase::GreenDragonPrepared,
+        "green_dragon_prepared",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonMagePrepared,
+        "green_dragon_mage_prepared",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonSpecial,
+        "green_dragon_special",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonSpecialPrepared,
+        "green_dragon_special_prepared",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonPotions,
+        "green_dragon_potions",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonPotionsPrepared,
+        "green_dragon_potions_prepared",
+        "GreenDragon",
+    ),
+    (CoreCase::FireGiant, "fire_giant", "FireGiant"),
+    (
+        CoreCase::FireGiantPrepared,
+        "fire_giant_prepared",
+        "FireGiant",
+    ),
+    (CoreCase::ArdyFighter, "ardy_fighter", "ArdyFighter"),
+    (
+        CoreCase::AutoFighterBank,
+        "auto_fighter_bank",
+        "AutoFighter",
+    ),
+    (CoreCase::MossGiantBank, "moss_giant_bank", "MossGiant"),
+    (CoreCase::HillGiantBank, "hill_giant_bank", "HillGiant"),
+    (
+        CoreCase::HillGiantBankPrepared,
+        "hill_giant_bank_prepared",
+        "HillGiant",
+    ),
+    (
+        CoreCase::ChaosDruidBank,
+        "chaos_druid_bank",
+        "ChaosDruidKiller",
+    ),
+    (
+        CoreCase::ArdyFighterBank,
+        "ardy_fighter_bank",
+        "ArdyFighter",
+    ),
+    (
+        CoreCase::GreenDragonBank,
+        "green_dragon_bank",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonBankPrepared,
+        "green_dragon_bank_prepared",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonBankDefaultPrepared,
+        "green_dragon_bank_default_prepared",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::GreenDragonTele,
+        "green_dragon_tele",
+        "GreenDragon",
+    ),
+    (
+        CoreCase::FireGiantApproach,
+        "fire_giant_approach",
+        "FireGiant",
+    ),
+    (CoreCase::FireGiantBank, "fire_giant_bank", "FireGiant"),
+    (
+        CoreCase::FireGiantBankPrepared,
+        "fire_giant_bank_prepared",
+        "FireGiant",
+    ),
+    (
+        CoreCase::FireGiantCamelotPrepared,
+        "fire_giant_camelot_prepared",
+        "FireGiant",
+    ),
+    (CoreCase::AioTeleport, "aio_teleport", "AIO Teleport"),
+    (
+        CoreCase::AioTeleportFalador,
+        "aio_teleport_falador",
+        "AIO Teleport",
+    ),
+    (
+        CoreCase::AioTeleportNoStaff,
+        "aio_teleport_no_staff",
+        "AIO Teleport",
+    ),
+    (CoreCase::ShopBuyout, "shop_buyout", "ShopBuyout"),
+    (
+        CoreCase::ShopBuyoutAubury,
+        "shop_buyout_aubury",
+        "ShopBuyout",
+    ),
+    (CoreCase::ShopBuyoutLowe, "shop_buyout_lowe", "ShopBuyout"),
+    (
+        CoreCase::ShopBuyoutHickton,
+        "shop_buyout_hickton",
+        "ShopBuyout",
+    ),
+    (CoreCase::ShopBuyoutHarry, "shop_buyout_harry", "ShopBuyout"),
+    (CoreCase::ShopBuyoutBetty, "shop_buyout_betty", "ShopBuyout"),
+    (
+        CoreCase::ShopBuyoutGerrant,
+        "shop_buyout_gerrant",
+        "ShopBuyout",
+    ),
+    (CoreCase::SmithingBot, "smithing_bot", "SmithingBot"),
+    (
+        CoreCase::SmithingBotPlatebody,
+        "smithing_bot_platebody",
+        "SmithingBot",
+    ),
+    (
+        CoreCase::LeatherCrafter,
+        "leather_crafter",
+        "LeatherCrafter",
+    ),
+    (
+        CoreCase::LeatherCrafterHardBody,
+        "leather_crafter_hard_body",
+        "LeatherCrafter",
+    ),
+    (CoreCase::Firemaker, "firemaker", "Firemaker"),
+    (CoreCase::FiremakerOak, "firemaker_oak", "Firemaker"),
+    (CoreCase::ClimbingBoots, "climbing_boots", "ClimbingBoots"),
+    (
+        CoreCase::ClimbingBootsTeleport,
+        "climbing_boots_teleport",
+        "ClimbingBoots",
+    ),
+    (
+        CoreCase::RangingGuildRound,
+        "ranging_guild_round",
+        "RangingGuild",
+    ),
+    (
+        CoreCase::RangingGuildRedeem,
+        "ranging_guild_redeem",
+        "RangingGuild",
+    ),
+    (
+        CoreCase::RangingGuildBank,
+        "ranging_guild_bank",
+        "RangingGuild",
+    ),
+    (
+        CoreCase::RangingGuildFull,
+        "ranging_guild_full",
+        "RangingGuild",
+    ),
+    (
+        CoreCase::BrimhavenMossInspectV1,
+        "brimhaven_moss_inspect_v1",
+        "BrimhavenMossGiants",
+    ),
+];
+
 impl CoreCase {
+    fn row(self) -> (&'static str, &'static str) {
+        let (_, scenario, card) = CASE_ROWS
+            .iter()
+            .find(|(case, _, _)| *case == self)
+            .expect("every core case has a row");
+        (scenario, card)
+    }
+
     pub fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "bone_burier" => Ok(Self::BoneBurier),
-            "chicken_killer" => Ok(Self::ChickenKiller),
-            "chicken_killer_bank" => Ok(Self::ChickenKillerBank),
-            "thiever" => Ok(Self::Thiever),
-            "alcher" => Ok(Self::Alcher),
-            "alcher_defaults" => Ok(Self::AlcherDefaults),
-            "alcher_custom" => Ok(Self::AlcherCustom),
-            "alcher_custom_alias" => Ok(Self::AlcherCustomAlias),
-            "alcher_custom_name" => Ok(Self::AlcherCustomName),
-            "alcher_ordered" => Ok(Self::AlcherOrdered),
-            "alcher_large_batch" => Ok(Self::AlcherLargeBatch),
-            "alcher_low" => Ok(Self::AlcherLow),
-            "alcher_fire_battlestaff" => Ok(Self::AlcherFireBattlestaff),
-            "alcher_swarm_drain" => Ok(Self::AlcherSwarmDrain),
-            "bank_fletcher" => Ok(Self::BankFletcher),
-            "bank_fletcher_shafts" => Ok(Self::BankFletcherShafts),
-            "bank_fletcher_headless" => Ok(Self::BankFletcherHeadless),
-            "bank_fletcher_string" => Ok(Self::BankFletcherString),
-            "bank_fletcher_cut_string" => Ok(Self::BankFletcherCutString),
-            "dart_fletcher" => Ok(Self::DartFletcher),
-            "dart_fletcher_iron" => Ok(Self::DartFletcherIron),
-            "herb_cleaner" => Ok(Self::HerbCleaner),
-            "herb_cleaner_named" => Ok(Self::HerbCleanerNamed),
-            "herb_cleaner_empty_bank" => Ok(Self::HerbCleanerEmptyBank),
-            "gem_cutter" => Ok(Self::GemCutter),
-            "gem_cutter_named" => Ok(Self::GemCutterNamed),
-            "door_opener" => Ok(Self::DoorOpener),
-            "door_opener_gate" => Ok(Self::DoorOpenerGate),
-            "gnome_course" => Ok(Self::GnomeCourse),
-            "gnome_course_radius" => Ok(Self::GnomeCourseRadius),
-            "wildy_agility" => Ok(Self::WildyAgility),
-            "brimhaven_agility" => Ok(Self::BrimhavenAgility),
-            "flax_picker" => Ok(Self::FlaxPicker),
-            "superheater" => Ok(Self::Superheater),
-            "superheater_steel" => Ok(Self::SuperheaterSteel),
-            "superheater_fire_battlestaff" => Ok(Self::SuperheaterFireBattlestaff),
-            "superheater_silver_low_natures" => Ok(Self::SuperheaterSilverLowNatures),
-            "vial_filler" => Ok(Self::VialFiller),
-            "vial_filler_east" => Ok(Self::VialFillerEast),
-            "potion_maker" => Ok(Self::PotionMaker),
-            "potion_maker_named" => Ok(Self::PotionMakerNamed),
-            "tanner_bot" => Ok(Self::TannerBot),
-            "tanner_bot_hard" => Ok(Self::TannerBotHard),
-            "rune_crafter" => Ok(Self::RuneCrafter),
-            "rune_crafter_earth" => Ok(Self::RuneCrafterEarth),
-            "mule_crafter" => Ok(Self::MuleCrafter),
-            "ardy_cakes" => Ok(Self::ArdyCakes),
-            "ardy_cakes_fight" => Ok(Self::ArdyCakesFight),
-            "ardy_thiever" => Ok(Self::ArdyThiever),
-            "ardy_thiever_fight" => Ok(Self::ArdyThieverFight),
-            "ardy_thiever_knight" => Ok(Self::ArdyThieverKnight),
-            "gnome_chop" => Ok(Self::GnomeChop),
-            "gnome_fletch_short" => Ok(Self::GnomeFletchShort),
-            "gnome_fletch_long" => Ok(Self::GnomeFletchLong),
-            "coal_trucks" => Ok(Self::CoalTrucks),
-            "cook_bot" => Ok(Self::CookBot),
-            "cook_bot_lobster" => Ok(Self::CookBotLobster),
-            "smelter_bot" => Ok(Self::SmelterBot),
-            "smelter_bot_steel" => Ok(Self::SmelterBotSteel),
-            "flax_spinner" => Ok(Self::FlaxSpinner),
-            "flax_aio" => Ok(Self::FlaxAio),
-            "flax_aio_pick" => Ok(Self::FlaxAioPick),
-            "flax_aio_spin" => Ok(Self::FlaxAioSpin),
-            "herblore_secondaries" => Ok(Self::HerbloreSecondaries),
-            "herblore_secondaries_newt" => Ok(Self::HerbloreSecondariesNewt),
-            "chaos_druid" => Ok(Self::ChaosDruid),
-            "chaos_druid_tower" => Ok(Self::ChaosDruidTower),
-            "chaos_druid_yanille" => Ok(Self::ChaosDruidYanille),
-            "moss_giant" => Ok(Self::MossGiant),
-            "moss_giant_prepared" => Ok(Self::MossGiantPrepared),
-            "moss_giant_dart" => Ok(Self::MossGiantDart),
-            "hill_giant" => Ok(Self::HillGiant),
-            "auto_fighter" => Ok(Self::AutoFighter),
-            "auto_fighter_mage" => Ok(Self::AutoFighterMage),
-            "auto_fighter_range" => Ok(Self::AutoFighterRange),
-            "rock_crab" => Ok(Self::RockCrab),
-            "rock_crab_range" => Ok(Self::RockCrabRange),
-            "green_dragon" => Ok(Self::GreenDragon),
-            "green_dragon_prepared" => Ok(Self::GreenDragonPrepared),
-            "green_dragon_mage_prepared" => Ok(Self::GreenDragonMagePrepared),
-            "green_dragon_special" => Ok(Self::GreenDragonSpecial),
-            "green_dragon_special_prepared" => Ok(Self::GreenDragonSpecialPrepared),
-            "green_dragon_potions" => Ok(Self::GreenDragonPotions),
-            "green_dragon_potions_prepared" => Ok(Self::GreenDragonPotionsPrepared),
-            "fire_giant" => Ok(Self::FireGiant),
-            "fire_giant_prepared" => Ok(Self::FireGiantPrepared),
-            "ardy_fighter" => Ok(Self::ArdyFighter),
-            "auto_fighter_bank" => Ok(Self::AutoFighterBank),
-            "moss_giant_bank" => Ok(Self::MossGiantBank),
-            "hill_giant_bank" => Ok(Self::HillGiantBank),
-            "hill_giant_bank_prepared" => Ok(Self::HillGiantBankPrepared),
-            "chaos_druid_bank" => Ok(Self::ChaosDruidBank),
-            "ardy_fighter_bank" => Ok(Self::ArdyFighterBank),
-            "green_dragon_bank" => Ok(Self::GreenDragonBank),
-            "green_dragon_bank_prepared" => Ok(Self::GreenDragonBankPrepared),
-            "green_dragon_bank_default_prepared" => Ok(Self::GreenDragonBankDefaultPrepared),
-            "green_dragon_tele" => Ok(Self::GreenDragonTele),
-            "fire_giant_approach" => Ok(Self::FireGiantApproach),
-            "fire_giant_bank" => Ok(Self::FireGiantBank),
-            "fire_giant_bank_prepared" => Ok(Self::FireGiantBankPrepared),
-            "fire_giant_camelot_prepared" => Ok(Self::FireGiantCamelotPrepared),
-            "aio_teleport" => Ok(Self::AioTeleport),
-            "aio_teleport_falador" => Ok(Self::AioTeleportFalador),
-            "aio_teleport_no_staff" => Ok(Self::AioTeleportNoStaff),
-            "shop_buyout" => Ok(Self::ShopBuyout),
-            "shop_buyout_aubury" => Ok(Self::ShopBuyoutAubury),
-            "shop_buyout_lowe" => Ok(Self::ShopBuyoutLowe),
-            "shop_buyout_hickton" => Ok(Self::ShopBuyoutHickton),
-            "shop_buyout_harry" => Ok(Self::ShopBuyoutHarry),
-            "shop_buyout_betty" => Ok(Self::ShopBuyoutBetty),
-            "shop_buyout_gerrant" => Ok(Self::ShopBuyoutGerrant),
-            "smithing_bot" => Ok(Self::SmithingBot),
-            "smithing_bot_platebody" => Ok(Self::SmithingBotPlatebody),
-            "leather_crafter" => Ok(Self::LeatherCrafter),
-            "leather_crafter_hard_body" => Ok(Self::LeatherCrafterHardBody),
-            "firemaker" => Ok(Self::Firemaker),
-            "firemaker_oak" => Ok(Self::FiremakerOak),
-            "climbing_boots" => Ok(Self::ClimbingBoots),
-            "climbing_boots_teleport" => Ok(Self::ClimbingBootsTeleport),
-            "ranging_guild_round" => Ok(Self::RangingGuildRound),
-            "ranging_guild_redeem" => Ok(Self::RangingGuildRedeem),
-            "ranging_guild_bank" => Ok(Self::RangingGuildBank),
-            "ranging_guild_full" => Ok(Self::RangingGuildFull),
-            "brimhaven_moss_inspect_v1" => Ok(Self::BrimhavenMossInspectV1),
-            _ => Err(format!(
-                "unknown CATALOG_SCENARIO {value:?}; expected {CORE_SCENARIOS}"
-            )),
-        }
+        CASE_ROWS
+            .iter()
+            .find(|(_, scenario, _)| *scenario == value)
+            .map(|(case, _, _)| *case)
+            .ok_or_else(|| format!("unknown CATALOG_SCENARIO {value:?}; expected {CORE_SCENARIOS}"))
     }
 
     pub fn scenario_name(self) -> &'static str {
-        match self {
-            Self::BoneBurier => "bone_burier",
-            Self::ChickenKiller => "chicken_killer",
-            Self::ChickenKillerBank => "chicken_killer_bank",
-            Self::Thiever => "thiever",
-            Self::Alcher => "alcher",
-            Self::AlcherDefaults => "alcher_defaults",
-            Self::AlcherCustom => "alcher_custom",
-            Self::AlcherCustomAlias => "alcher_custom_alias",
-            Self::AlcherCustomName => "alcher_custom_name",
-            Self::AlcherOrdered => "alcher_ordered",
-            Self::AlcherLargeBatch => "alcher_large_batch",
-            Self::AlcherLow => "alcher_low",
-            Self::AlcherFireBattlestaff => "alcher_fire_battlestaff",
-            Self::AlcherSwarmDrain => "alcher_swarm_drain",
-            Self::BankFletcher => "bank_fletcher",
-            Self::BankFletcherShafts => "bank_fletcher_shafts",
-            Self::BankFletcherHeadless => "bank_fletcher_headless",
-            Self::BankFletcherString => "bank_fletcher_string",
-            Self::BankFletcherCutString => "bank_fletcher_cut_string",
-            Self::DartFletcher => "dart_fletcher",
-            Self::DartFletcherIron => "dart_fletcher_iron",
-            Self::HerbCleaner => "herb_cleaner",
-            Self::HerbCleanerNamed => "herb_cleaner_named",
-            Self::HerbCleanerEmptyBank => "herb_cleaner_empty_bank",
-            Self::GemCutter => "gem_cutter",
-            Self::GemCutterNamed => "gem_cutter_named",
-            Self::DoorOpener => "door_opener",
-            Self::DoorOpenerGate => "door_opener_gate",
-            Self::GnomeCourse => "gnome_course",
-            Self::GnomeCourseRadius => "gnome_course_radius",
-            Self::WildyAgility => "wildy_agility",
-            Self::BrimhavenAgility => "brimhaven_agility",
-            Self::FlaxPicker => "flax_picker",
-            Self::Superheater => "superheater",
-            Self::SuperheaterSteel => "superheater_steel",
-            Self::SuperheaterFireBattlestaff => "superheater_fire_battlestaff",
-            Self::SuperheaterSilverLowNatures => "superheater_silver_low_natures",
-            Self::VialFiller => "vial_filler",
-            Self::VialFillerEast => "vial_filler_east",
-            Self::PotionMaker => "potion_maker",
-            Self::PotionMakerNamed => "potion_maker_named",
-            Self::TannerBot => "tanner_bot",
-            Self::TannerBotHard => "tanner_bot_hard",
-            Self::RuneCrafter => "rune_crafter",
-            Self::RuneCrafterEarth => "rune_crafter_earth",
-            Self::MuleCrafter => "mule_crafter",
-            Self::ArdyCakes => "ardy_cakes",
-            Self::ArdyCakesFight => "ardy_cakes_fight",
-            Self::ArdyThiever => "ardy_thiever",
-            Self::ArdyThieverFight => "ardy_thiever_fight",
-            Self::ArdyThieverKnight => "ardy_thiever_knight",
-            Self::GnomeChop => "gnome_chop",
-            Self::GnomeFletchShort => "gnome_fletch_short",
-            Self::GnomeFletchLong => "gnome_fletch_long",
-            Self::CoalTrucks => "coal_trucks",
-            Self::CookBot => "cook_bot",
-            Self::CookBotLobster => "cook_bot_lobster",
-            Self::SmelterBot => "smelter_bot",
-            Self::SmelterBotSteel => "smelter_bot_steel",
-            Self::FlaxSpinner => "flax_spinner",
-            Self::FlaxAio => "flax_aio",
-            Self::FlaxAioPick => "flax_aio_pick",
-            Self::FlaxAioSpin => "flax_aio_spin",
-            Self::HerbloreSecondaries => "herblore_secondaries",
-            Self::HerbloreSecondariesNewt => "herblore_secondaries_newt",
-            Self::ChaosDruid => "chaos_druid",
-            Self::ChaosDruidTower => "chaos_druid_tower",
-            Self::ChaosDruidYanille => "chaos_druid_yanille",
-            Self::MossGiant => "moss_giant",
-            Self::MossGiantPrepared => "moss_giant_prepared",
-            Self::MossGiantDart => "moss_giant_dart",
-            Self::HillGiant => "hill_giant",
-            Self::AutoFighter => "auto_fighter",
-            Self::AutoFighterMage => "auto_fighter_mage",
-            Self::AutoFighterRange => "auto_fighter_range",
-            Self::RockCrab => "rock_crab",
-            Self::RockCrabRange => "rock_crab_range",
-            Self::GreenDragon => "green_dragon",
-            Self::GreenDragonPrepared => "green_dragon_prepared",
-            Self::GreenDragonMagePrepared => "green_dragon_mage_prepared",
-            Self::GreenDragonSpecial => "green_dragon_special",
-            Self::GreenDragonSpecialPrepared => "green_dragon_special_prepared",
-            Self::GreenDragonPotions => "green_dragon_potions",
-            Self::GreenDragonPotionsPrepared => "green_dragon_potions_prepared",
-            Self::FireGiant => "fire_giant",
-            Self::FireGiantPrepared => "fire_giant_prepared",
-            Self::ArdyFighter => "ardy_fighter",
-            Self::AutoFighterBank => "auto_fighter_bank",
-            Self::MossGiantBank => "moss_giant_bank",
-            Self::HillGiantBank => "hill_giant_bank",
-            Self::HillGiantBankPrepared => "hill_giant_bank_prepared",
-            Self::ChaosDruidBank => "chaos_druid_bank",
-            Self::ArdyFighterBank => "ardy_fighter_bank",
-            Self::GreenDragonBank => "green_dragon_bank",
-            Self::GreenDragonBankPrepared => "green_dragon_bank_prepared",
-            Self::GreenDragonBankDefaultPrepared => "green_dragon_bank_default_prepared",
-            Self::GreenDragonTele => "green_dragon_tele",
-            Self::FireGiantApproach => "fire_giant_approach",
-            Self::FireGiantBank => "fire_giant_bank",
-            Self::FireGiantBankPrepared => "fire_giant_bank_prepared",
-            Self::FireGiantCamelotPrepared => "fire_giant_camelot_prepared",
-            Self::AioTeleport => "aio_teleport",
-            Self::AioTeleportFalador => "aio_teleport_falador",
-            Self::AioTeleportNoStaff => "aio_teleport_no_staff",
-            Self::ShopBuyout => "shop_buyout",
-            Self::ShopBuyoutAubury => "shop_buyout_aubury",
-            Self::ShopBuyoutLowe => "shop_buyout_lowe",
-            Self::ShopBuyoutHickton => "shop_buyout_hickton",
-            Self::ShopBuyoutHarry => "shop_buyout_harry",
-            Self::ShopBuyoutBetty => "shop_buyout_betty",
-            Self::ShopBuyoutGerrant => "shop_buyout_gerrant",
-            Self::SmithingBot => "smithing_bot",
-            Self::SmithingBotPlatebody => "smithing_bot_platebody",
-            Self::LeatherCrafter => "leather_crafter",
-            Self::LeatherCrafterHardBody => "leather_crafter_hard_body",
-            Self::Firemaker => "firemaker",
-            Self::FiremakerOak => "firemaker_oak",
-            Self::ClimbingBoots => "climbing_boots",
-            Self::ClimbingBootsTeleport => "climbing_boots_teleport",
-            Self::RangingGuildRound => "ranging_guild_round",
-            Self::RangingGuildRedeem => "ranging_guild_redeem",
-            Self::RangingGuildBank => "ranging_guild_bank",
-            Self::RangingGuildFull => "ranging_guild_full",
-            Self::BrimhavenMossInspectV1 => "brimhaven_moss_inspect_v1",
-        }
+        self.row().0
     }
 
     pub fn card_name(self) -> &'static str {
-        match self {
-            Self::BoneBurier => "BoneBurier",
-            Self::ChickenKiller | Self::ChickenKillerBank => "ChickenKiller",
-            Self::Thiever => "Thiever",
-            Self::Alcher | Self::AlcherDefaults => "Alcher",
-            Self::AlcherCustom
-            | Self::AlcherCustomAlias
-            | Self::AlcherCustomName
-            | Self::AlcherOrdered
-            | Self::AlcherLargeBatch
-            | Self::AlcherLow
-            | Self::AlcherFireBattlestaff
-            | Self::AlcherSwarmDrain => "Alcher",
-            Self::BankFletcher
-            | Self::BankFletcherShafts
-            | Self::BankFletcherHeadless
-            | Self::BankFletcherString
-            | Self::BankFletcherCutString => "BankFletcher",
-            Self::DartFletcher | Self::DartFletcherIron => "DartFletcher",
-            Self::HerbCleaner | Self::HerbCleanerNamed | Self::HerbCleanerEmptyBank => {
-                "HerbCleaner"
-            }
-            Self::GemCutter | Self::GemCutterNamed => "GemCutter",
-            Self::DoorOpener | Self::DoorOpenerGate => "DoorOpener",
-            Self::GnomeCourse | Self::GnomeCourseRadius => "GnomeCourse",
-            Self::WildyAgility => "WildyAgility",
-            Self::BrimhavenAgility => "BrimhavenAgility",
-            Self::FlaxPicker => "FlaxPicker",
-            Self::Superheater
-            | Self::SuperheaterSteel
-            | Self::SuperheaterFireBattlestaff
-            | Self::SuperheaterSilverLowNatures => "Superheater",
-            Self::VialFiller | Self::VialFillerEast => "VialFiller",
-            Self::PotionMaker | Self::PotionMakerNamed => "PotionMaker",
-            Self::TannerBot | Self::TannerBotHard => "TannerBot",
-            Self::RuneCrafter | Self::RuneCrafterEarth => "RuneCrafter",
-            Self::MuleCrafter => "MuleCrafter",
-            Self::ArdyCakes | Self::ArdyCakesFight => "ArdyCakes",
-            Self::ArdyThiever | Self::ArdyThieverFight | Self::ArdyThieverKnight => "ArdyThiever",
-            Self::GnomeChop | Self::GnomeFletchShort | Self::GnomeFletchLong => "GnomeMagicChopper",
-            Self::CoalTrucks => "CoalTrucks",
-            Self::CookBot | Self::CookBotLobster => "CookBot",
-            Self::SmelterBot | Self::SmelterBotSteel => "SmelterBot",
-            Self::FlaxSpinner => "FlaxSpinner",
-            Self::FlaxAio | Self::FlaxAioPick | Self::FlaxAioSpin => "FlaxAIO",
-            Self::HerbloreSecondaries | Self::HerbloreSecondariesNewt => "HerbloreSecondaries",
-            Self::ChaosDruid
-            | Self::ChaosDruidTower
-            | Self::ChaosDruidYanille
-            | Self::ChaosDruidBank => "ChaosDruidKiller",
-            Self::MossGiant
-            | Self::MossGiantPrepared
-            | Self::MossGiantDart
-            | Self::MossGiantBank => "MossGiant",
-            Self::HillGiant | Self::HillGiantBank | Self::HillGiantBankPrepared => "HillGiant",
-            Self::AutoFighter
-            | Self::AutoFighterMage
-            | Self::AutoFighterRange
-            | Self::AutoFighterBank => "AutoFighter",
-            Self::RockCrab | Self::RockCrabRange => "RockCrab",
-            Self::GreenDragon
-            | Self::GreenDragonPrepared
-            | Self::GreenDragonMagePrepared
-            | Self::GreenDragonSpecial
-            | Self::GreenDragonSpecialPrepared
-            | Self::GreenDragonPotions
-            | Self::GreenDragonPotionsPrepared
-            | Self::GreenDragonBank
-            | Self::GreenDragonBankPrepared
-            | Self::GreenDragonBankDefaultPrepared
-            | Self::GreenDragonTele => "GreenDragon",
-            Self::FireGiant
-            | Self::FireGiantPrepared
-            | Self::FireGiantApproach
-            | Self::FireGiantBank
-            | Self::FireGiantBankPrepared
-            | Self::FireGiantCamelotPrepared => "FireGiant",
-            Self::ArdyFighter | Self::ArdyFighterBank => "ArdyFighter",
-            Self::AioTeleport | Self::AioTeleportFalador | Self::AioTeleportNoStaff => {
-                "AIO Teleport"
-            }
-            Self::ShopBuyout
-            | Self::ShopBuyoutAubury
-            | Self::ShopBuyoutLowe
-            | Self::ShopBuyoutHickton
-            | Self::ShopBuyoutHarry
-            | Self::ShopBuyoutBetty
-            | Self::ShopBuyoutGerrant => "ShopBuyout",
-            Self::SmithingBot | Self::SmithingBotPlatebody => "SmithingBot",
-            Self::LeatherCrafter | Self::LeatherCrafterHardBody => "LeatherCrafter",
-            Self::Firemaker | Self::FiremakerOak => "Firemaker",
-            Self::ClimbingBoots | Self::ClimbingBootsTeleport => "ClimbingBoots",
-            Self::RangingGuildRound
-            | Self::RangingGuildRedeem
-            | Self::RangingGuildBank
-            | Self::RangingGuildFull => "RangingGuild",
-            Self::BrimhavenMossInspectV1 => "BrimhavenMossGiants",
-        }
+        self.row().1
     }
 
     pub fn copies_route_inspect(self) -> bool {

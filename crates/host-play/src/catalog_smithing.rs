@@ -12,6 +12,7 @@ pub struct SmithingBotCycle {
     pub wrong_product: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct SmithingBotSpec {
     pub product: i32,
     pub wrong: i32,
@@ -36,18 +37,25 @@ pub fn smithing_bot_spec(case: CoreCase) -> Option<SmithingBotSpec> {
 
 impl SmithingBotCycle {
     pub fn observe(&mut self, spec: SmithingBotSpec, baseline: &Observation, now: &Observation) {
+        self.wrong_product |= now.item_id(spec.wrong) > 0 || now.bank_item_id(spec.wrong) > 0;
+        self.observe_panel(baseline, now, spec);
+        self.observe_bank(baseline, now, spec);
+    }
+
+    /// The panel, then the bronze bars produced at the anvil.
+    fn observe_panel(&mut self, baseline: &Observation, now: &Observation, spec: SmithingBotSpec) {
         let SmithingBotSpec {
             product,
             wrong,
             bars_per,
+            ..
         } = spec;
-        self.wrong_product |= now.item_id(wrong) > 0 || now.bank_item_id(wrong) > 0;
         if self.panel.is_none()
             && now.has_main_make(product)
             && near(now.tile, VARROCK_ANVIL, 8)
-            && now.item_id(catalog_item_id("bronze_bar")) >= bars_per
+            && now.inventory_count("bronze_bar") >= bars_per
             && now.item_id(product) == 0
-            && now.item_id(catalog_item_id("hammer")) >= 1
+            && now.inventory_count("hammer") >= 1
         {
             self.panel = Some(now.clone());
         }
@@ -55,14 +63,24 @@ impl SmithingBotCycle {
             if self.produced.is_none()
                 && near(now.tile, VARROCK_ANVIL, 8)
                 && now.item_id(product) >= 1
-                && now.item_id(catalog_item_id("bronze_bar"))
-                    <= panel.item_id(catalog_item_id("bronze_bar")) - bars_per
+                && now.inventory_count("bronze_bar")
+                    <= panel.inventory_count("bronze_bar") - bars_per
                 && now.skill_xp("smithing") > baseline.skill_xp("smithing")
                 && now.item_id(wrong) == 0
             {
                 self.produced = Some(now.clone());
             }
         }
+    }
+
+    /// The deposit, the restock, and the further work after the return.
+    fn observe_bank(&mut self, baseline: &Observation, now: &Observation, spec: SmithingBotSpec) {
+        let SmithingBotSpec {
+            product,
+            wrong,
+            bars_per,
+            ..
+        } = spec;
         if self.produced.is_some()
             && self.deposited.is_none()
             && now.bank_open
@@ -70,7 +88,7 @@ impl SmithingBotCycle {
             && now.bank_generation > baseline.bank_generation
             && now.item_id(product) == 0
             && now.bank_item_id(product) >= 1
-            && now.item_id(catalog_item_id("hammer")) >= 1
+            && now.inventory_count("hammer") >= 1
         {
             self.deposited = Some(now.clone());
         }
@@ -79,9 +97,8 @@ impl SmithingBotCycle {
                 && now.bank_open
                 && now.bank_loaded
                 && now.bank_generation == deposited.bank_generation
-                && now.item_id(catalog_item_id("bronze_bar")) >= bars_per
-                && now.bank_item_id(catalog_item_id("bronze_bar"))
-                    < deposited.bank_item_id(catalog_item_id("bronze_bar"))
+                && now.inventory_count("bronze_bar") >= bars_per
+                && now.bank_count("bronze_bar") < deposited.bank_count("bronze_bar")
             {
                 self.restocked = Some(now.clone());
             }

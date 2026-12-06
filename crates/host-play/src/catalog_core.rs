@@ -28,6 +28,29 @@ pub use ranging::{
 #[path = "catalog_ids.rs"]
 mod ids;
 pub(crate) use ids::catalog_item_id;
+
+#[path = "catalog_snapshot_facts.rs"]
+mod snapshot_facts;
+pub(crate) use snapshot_facts::*;
+
+#[path = "catalog_witness_cycles.rs"]
+mod witness_cycles;
+
+#[path = "catalog_combat_specs.rs"]
+mod combat_specs;
+
+#[path = "catalog_combat_bank_specs.rs"]
+mod combat_bank_specs;
+
+#[path = "catalog_combat_ready.rs"]
+mod combat_ready;
+
+#[path = "catalog_combat_cycles.rs"]
+mod combat_cycles;
+
+#[path = "catalog_flax_failure.rs"]
+mod flax_failure;
+pub use flax_failure::*;
 pub use ids::*;
 #[path = "catalog_case.rs"]
 mod case;
@@ -111,6 +134,15 @@ mod firemaker;
 pub use firemaker::*;
 #[path = "catalog_baseline.rs"]
 mod baseline;
+
+#[path = "catalog_baseline_ready.rs"]
+mod baseline_ready;
+
+#[path = "catalog_baseline_ready_services.rs"]
+mod baseline_ready_services;
+
+#[path = "catalog_baseline_requirements.rs"]
+mod baseline_requirement;
 pub use baseline::*;
 #[path = "catalog_witness.rs"]
 mod witness;

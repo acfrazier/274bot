@@ -1,30 +1,30 @@
 use super::*;
 pub fn stall_food(observation: &Observation) -> i32 {
-    observation.item_id(catalog_item_id("cake"))
-        + observation.item_id(catalog_item_id("bread"))
-        + observation.item_id(catalog_item_id("chocolate_slice"))
+    observation.inventory_count("cake")
+        + observation.inventory_count("bread")
+        + observation.inventory_count("chocolate_slice")
 }
 
 pub fn bank_stall_food(observation: &Observation) -> i32 {
-    observation.bank_item_id(catalog_item_id("cake"))
-        + observation.bank_item_id(catalog_item_id("bread"))
-        + observation.bank_item_id(catalog_item_id("chocolate_slice"))
+    observation.bank_count("cake")
+        + observation.bank_count("bread")
+        + observation.bank_count("chocolate_slice")
 }
 
 pub fn noted_stall_food(observation: &Observation) -> i32 {
-    observation.item_id(catalog_item_id("cert_cake"))
-        + observation.item_id(catalog_item_id("cert_bread"))
-        + observation.item_id(catalog_item_id("cert_chocolate_slice"))
-        + observation.bank_item_id(catalog_item_id("cert_cake"))
-        + observation.bank_item_id(catalog_item_id("cert_bread"))
-        + observation.bank_item_id(catalog_item_id("cert_chocolate_slice"))
+    observation.inventory_count("cert_cake")
+        + observation.inventory_count("cert_bread")
+        + observation.inventory_count("cert_chocolate_slice")
+        + observation.bank_count("cert_cake")
+        + observation.bank_count("cert_bread")
+        + observation.bank_count("cert_chocolate_slice")
 }
 
 pub fn ardy_thiever_baseline_ready(baseline: &Observation, thieving: i32) -> bool {
     near(baseline.tile, ARDY_THIEVER_STAND, 8)
         && baseline.level("thieving") >= thieving
-        && baseline.item_id(catalog_item_id("coins")) == 0
-        && baseline.item_id(catalog_item_id("cake")) == 0
+        && baseline.inventory_count("coins") == 0
+        && baseline.inventory_count("cake") == 0
 }
 
 /// Baker's stall Flee cell prep plus combat stats and a weapon so FightBack can kill.
@@ -34,10 +34,10 @@ pub fn ardy_cakes_fight_baseline_ready(baseline: &Observation) -> bool {
         && baseline.level("attack") >= COMBAT_ATTACK_LEVEL
         && baseline.level("strength") >= COMBAT_ATTACK_LEVEL
         && baseline.level("hitpoints") >= COMBAT_ATTACK_LEVEL
-        && baseline.item_id(catalog_item_id("knife")) == ARDY_CAKES_BALLAST_KNIVES
+        && baseline.inventory_count("knife") == ARDY_CAKES_BALLAST_KNIVES
         && held_id(baseline, catalog_item_id("adamant_scimitar")) >= 1
         && stall_food(baseline) == 0
-        && baseline.item_id(catalog_item_id("chocolate_cake")) == 0
+        && baseline.inventory_count("chocolate_cake") == 0
         && noted_stall_food(baseline) == 0
 }
 
@@ -45,8 +45,8 @@ pub fn ardy_cakes_fight_baseline_ready(baseline: &Observation) -> bool {
 pub fn ardy_thiever_fight_baseline_ready(baseline: &Observation) -> bool {
     near(baseline.tile, ARDY_THIEVER_STAND, 8)
         && baseline.level("thieving") >= 99
-        && baseline.item_id(catalog_item_id("coins")) == 0
-        && baseline.item_id(catalog_item_id("cake")) == 8
+        && baseline.inventory_count("coins") == 0
+        && baseline.inventory_count("cake") == 8
         && baseline.level("attack") >= COMBAT_ATTACK_LEVEL
         && baseline.level("strength") >= COMBAT_ATTACK_LEVEL
         && baseline.level("hitpoints") >= COMBAT_ATTACK_LEVEL
@@ -67,14 +67,14 @@ pub struct ArdyCakesCycle {
 
 impl ArdyCakesCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
-        self.wrong_product |= now.item_id(catalog_item_id("chocolate_cake")) > 0
-            || now.bank_item_id(catalog_item_id("chocolate_cake")) > 0;
+        self.wrong_product |=
+            now.inventory_count("chocolate_cake") > 0 || now.bank_count("chocolate_cake") > 0;
         self.noted |= noted_stall_food(now) > 0;
         if self.stolen.is_none()
             && stall_food(now) >= 1
             && stall_food(baseline) == 0
             && now.skill_xp("thieving") > baseline.skill_xp("thieving")
-            && now.item_id(catalog_item_id("chocolate_cake")) == 0
+            && now.inventory_count("chocolate_cake") == 0
             && noted_stall_food(now) == 0
         {
             self.stolen = Some(now.clone());
@@ -86,9 +86,8 @@ impl ArdyCakesCycle {
             && now.bank_generation > baseline.bank_generation
             && stall_food(now) == 0
             && bank_stall_food(now) >= 1
-            && now.item_id(catalog_item_id("knife")) == 0
-            && now.bank_item_id(catalog_item_id("knife"))
-                >= baseline.bank_item_id(catalog_item_id("knife")) + ARDY_CAKES_BALLAST_KNIVES
+            && now.inventory_count("knife") == 0
+            && now.bank_count("knife") >= baseline.bank_count("knife") + ARDY_CAKES_BALLAST_KNIVES
         {
             self.deposited = Some(now.clone());
         }
@@ -127,8 +126,8 @@ pub struct ArdyCakesFightCycle {
 
 impl ArdyCakesFightCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
-        self.wrong_product |= now.item_id(catalog_item_id("chocolate_cake")) > 0
-            || now.bank_item_id(catalog_item_id("chocolate_cake")) > 0;
+        self.wrong_product |=
+            now.inventory_count("chocolate_cake") > 0 || now.bank_count("chocolate_cake") > 0;
         self.noted |= noted_stall_food(now) > 0;
         self.style_xp |= now.skill_xp("strength") > baseline.skill_xp("strength")
             || now.skill_xp("attack") > baseline.skill_xp("attack");
@@ -136,7 +135,7 @@ impl ArdyCakesFightCycle {
             && stall_food(now) >= 1
             && stall_food(baseline) == 0
             && now.skill_xp("thieving") > baseline.skill_xp("thieving")
-            && now.item_id(catalog_item_id("chocolate_cake")) == 0
+            && now.inventory_count("chocolate_cake") == 0
             && noted_stall_food(now) == 0
         {
             self.stolen = Some(now.clone());
@@ -144,6 +143,12 @@ impl ArdyCakesFightCycle {
         if self.stolen.is_some() && self.killed.is_none() {
             self.fled |= near(now.tile, ARDY_FLEE_TILE, 2);
         }
+        self.observe_guard_fight(now);
+        self.observe_despawn(now);
+    }
+
+    /// The guard the thief engages, and the guard's death once style XP landed.
+    fn observe_guard_fight(&mut self, now: &Observation) {
         for npc in &now.npc_facts {
             let Some(name) = npc.name.as_deref().map(str::trim) else {
                 continue;
@@ -166,13 +171,16 @@ impl ArdyCakesFightCycle {
                 self.killed = Some(now.clone());
             }
         }
-        // Despawn after engagement also counts once style XP landed.
+    }
+
+    /// The guard leaving the scene after engagement also counts once style XP landed.
+    fn observe_despawn(&mut self, now: &Observation) {
         if self.stolen.is_some()
             && self.killed.is_none()
             && self.style_xp
             && self
                 .engaged_guard
-                .is_some_and(|index| !now.npc_facts.iter().any(|npc| npc.index == index))
+                .is_some_and(|index| guard_gone(now, index))
         {
             self.killed = Some(now.clone());
         }
@@ -186,6 +194,11 @@ impl ArdyCakesFightCycle {
             && !self.wrong_product
             && !self.noted
     }
+}
+
+/// Whether no NPC with `index` remains in the scene.
+fn guard_gone(now: &Observation, index: usize) -> bool {
+    !now.npc_facts.iter().any(|npc| npc.index == index)
 }
 
 /// Pickpocket coins with Thieving XP, deposit coins at loot-count 1, return
@@ -202,8 +215,8 @@ pub struct ArdyThieverCycle {
 impl ArdyThieverCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
         if self.pickpocketed.is_none()
-            && now.item_id(catalog_item_id("coins")) >= 1
-            && baseline.item_id(catalog_item_id("coins")) == 0
+            && now.inventory_count("coins") >= 1
+            && baseline.inventory_count("coins") == 0
             && now.skill_xp("thieving") > baseline.skill_xp("thieving")
         {
             self.pickpocketed = Some(now.clone());
@@ -213,8 +226,8 @@ impl ArdyThieverCycle {
             && now.bank_open
             && now.bank_loaded
             && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("coins")) == 0
-            && now.bank_item_id(catalog_item_id("coins")) >= 1
+            && now.inventory_count("coins") == 0
+            && now.bank_count("coins") >= 1
         {
             self.deposited = Some(now.clone());
         }
@@ -225,7 +238,7 @@ impl ArdyThieverCycle {
                 && near(now.tile, ARDY_THIEVER_STAND, 6);
         }
         if self.returned {
-            self.further |= !now.bank_open && now.item_id(catalog_item_id("coins")) >= 1;
+            self.further |= !now.bank_open && now.inventory_count("coins") >= 1;
         }
     }
 
@@ -264,25 +277,47 @@ impl ArdyThieverFightCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
         self.style_xp |= now.skill_xp("strength") > baseline.skill_xp("strength")
             || now.skill_xp("attack") > baseline.skill_xp("attack");
-        let (coins, thieving) = (
-            now.item_id(catalog_item_id("coins")),
-            now.skill_xp("thieving"),
-        );
+        let (coins, thieving) = (now.inventory_count("coins"), now.skill_xp("thieving"));
         let (last_coins, last_thieving, xp_rose_before) = self.last.unwrap_or((
-            baseline.item_id(catalog_item_id("coins")),
+            baseline.inventory_count("coins"),
             baseline.skill_xp("thieving"),
             false,
         ));
         let xp_rose = thieving > last_thieving;
         let picked = coins > last_coins && (xp_rose || xp_rose_before);
         self.last = Some((coins, thieving, xp_rose));
-        if self.pickpocketed.is_none() && picked && baseline.item_id(catalog_item_id("coins")) == 0
-        {
+        if self.pickpocketed.is_none() && picked && baseline.inventory_count("coins") == 0 {
             self.pickpocketed = Some(now.clone());
         }
         if self.killed.is_none() {
             self.fled |= near(now.tile, ARDY_FLEE_TILE, 2);
         }
+        self.observe_guard_fight(now);
+        self.observe_despawn(now);
+        if self.pickpocketed.is_some()
+            && self.killed.is_some()
+            && self.deposited.is_none()
+            && now.bank_open
+            && now.bank_loaded
+            && now.bank_generation > baseline.bank_generation
+            && now.inventory_count("coins") == 0
+            && now.bank_count("coins") >= 1
+        {
+            self.deposited = Some(now.clone());
+        }
+        if let Some(deposited) = &self.deposited {
+            self.returned |= !now.bank_open
+                && !now.bank_loaded
+                && now.bank_generation > deposited.bank_generation
+                && near(now.tile, ARDY_THIEVER_STAND, 6);
+        }
+        if self.returned {
+            self.further |= !now.bank_open && picked;
+        }
+    }
+
+    /// The guard the thief engages, and the guard's death once style XP landed.
+    fn observe_guard_fight(&mut self, now: &Observation) {
         for npc in &now.npc_facts {
             let Some(name) = npc.name.as_deref().map(str::trim) else {
                 continue;
@@ -304,33 +339,17 @@ impl ArdyThieverFightCycle {
                 self.killed = Some(now.clone());
             }
         }
+    }
+
+    /// The guard leaving the scene after engagement also counts once style XP landed.
+    fn observe_despawn(&mut self, now: &Observation) {
         if self.killed.is_none()
             && self.style_xp
             && self
                 .engaged_guard
-                .is_some_and(|index| !now.npc_facts.iter().any(|npc| npc.index == index))
+                .is_some_and(|index| guard_gone(now, index))
         {
             self.killed = Some(now.clone());
-        }
-        if self.pickpocketed.is_some()
-            && self.killed.is_some()
-            && self.deposited.is_none()
-            && now.bank_open
-            && now.bank_loaded
-            && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("coins")) == 0
-            && now.bank_item_id(catalog_item_id("coins")) >= 1
-        {
-            self.deposited = Some(now.clone());
-        }
-        if let Some(deposited) = &self.deposited {
-            self.returned |= !now.bank_open
-                && !now.bank_loaded
-                && now.bank_generation > deposited.bank_generation
-                && near(now.tile, ARDY_THIEVER_STAND, 6);
-        }
-        if self.returned {
-            self.further |= !now.bank_open && picked;
         }
     }
 

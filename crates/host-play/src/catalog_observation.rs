@@ -162,86 +162,6 @@ pub struct FlaxAioPickFailureFacts {
     pub nearest_reachable: Option<(i32, i32, i32)>,
 }
 
-pub fn flax_aio_pick_failure_facts(
-    case: CoreCase,
-    observation: &Observation,
-    scene: &SceneView,
-    locs: &[LocView],
-) -> Option<FlaxAioPickFailureFacts> {
-    if case != CoreCase::FlaxAioPick {
-        return None;
-    }
-    let player_tile = observation.tile;
-    let player_world = player_tile.map(|(x, z, level)| WorldTile { x, z, level });
-    let flood = api::query::SceneQuery::new(scene, player_world).flood_reach();
-    let field_world = WorldTile {
-        x: FLAX_FIELD.0,
-        z: FLAX_FIELD.1,
-        level: FLAX_FIELD.2,
-    };
-    let distance = |a: WorldTile, b: WorldTile| {
-        let xz = (a.x - b.x).abs().max((a.z - b.z).abs());
-        if a.level == b.level {
-            xz
-        } else {
-            1_000_000 + xz
-        }
-    };
-    let mut relevant_locs = locs
-        .iter()
-        .filter(|loc| {
-            loc.name
-                .as_deref()
-                .is_some_and(|name| name.trim().eq_ignore_ascii_case("Flax"))
-                && loc
-                    .actions
-                    .iter()
-                    .flatten()
-                    .any(|action| action.eq_ignore_ascii_case("Pick"))
-                && distance(loc.tile, field_world) <= FLAX_FIELD_SCOPE
-        })
-        .map(|loc| {
-            let (reachable, reachable_adj) = flood
-                .as_ref()
-                .map(|flood| flood.at(&loc.tile))
-                .unwrap_or((false, false));
-            FlaxLocFailureFact {
-                id: loc.id,
-                tile: (loc.tile.x, loc.tile.z, loc.tile.level),
-                name: loc.name.clone(),
-                actions: loc.actions.iter().flatten().cloned().collect(),
-                field_distance: distance(loc.tile, field_world),
-                player_distance: player_world
-                    .map(|player| distance(loc.tile, player))
-                    .unwrap_or(1_000_000),
-                reachable,
-                reachable_adj,
-            }
-        })
-        .collect::<Vec<_>>();
-    relevant_locs.sort_by_key(|loc| loc.player_distance);
-    let nearest_reachable = relevant_locs
-        .iter()
-        .find(|loc| loc.reachable_adj)
-        .map(|loc| loc.tile);
-
-    Some(FlaxAioPickFailureFacts {
-        player_tile,
-        field_center: FLAX_FIELD,
-        field_scope: FLAX_FIELD_SCOPE,
-        at_field: player_world
-            .is_some_and(|player| distance(player, field_world) <= FLAX_FIELD_SCOPE),
-        bank_open: observation.bank_open,
-        bank_loaded: observation.bank_loaded,
-        bank_generation: observation.bank_generation,
-        reachability_source: "api::query::SceneQuery::flood_reach().at(tile)",
-        adapter_query: "Reachability.canReach(tile,{adjacentOk:true,maxSteps:400})",
-        reachability_available: flood.is_some(),
-        relevant_locs,
-        nearest_reachable,
-    })
-}
-
 pub fn failure_diagnostic(case: CoreCase, snapshot: &GameSnapshot, names: &ObjNames) -> Value {
     let observation = Observation::from_snapshot(snapshot, names);
     json!({
@@ -257,46 +177,94 @@ pub fn failure_diagnostic(case: CoreCase, snapshot: &GameSnapshot, names: &ObjNa
 
 impl Observation {
     pub fn from_snapshot(snapshot: &GameSnapshot, names: &ObjNames) -> Self {
-        let mut items = BTreeMap::new();
-        for (id, count) in snapshot.inv() {
-            let name = names
-                .name(*id)
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("obj#{id}"));
-            *items.entry(name).or_insert(0) += *count;
+        let mut observation = Self::from_inventory(snapshot, names);
+        observation.fill_identity(snapshot);
+        observation.fill_stats(snapshot);
+        observation.fill_local_and_world(snapshot);
+        observation
+    }
+
+    /// Inventory, bank and equipment counts; every other field is defaulted.
+    fn from_inventory(snapshot: &GameSnapshot, names: &ObjNames) -> Self {
+        let (items, item_ids) = inventory_counts(snapshot, names);
+        let (bank, bank_ids) = bank_counts(snapshot, names);
+        Self {
+            items,
+            item_ids,
+            bank,
+            bank_ids,
+            equipment_ids: equipment_counts(snapshot),
+            ..Self::default()
         }
-        let mut item_ids = BTreeMap::new();
-        for (id, count) in snapshot.inv() {
-            *item_ids.entry(*id).or_insert(0) += *count;
-        }
-        let xp = snapshot
+    }
+
+    /// Scene, player, bank session, combat, damage, modal, widget and shop state.
+    fn fill_identity(&mut self, snapshot: &GameSnapshot) {
+        self.ingame = snapshot.ingame() && snapshot.attached();
+        self.scene_state = snapshot.scene_state();
+        self.player = snapshot
+            .local_player()
+            .and_then(|local| local.player.actor.name.clone());
+        self.tile = snapshot.tile();
+        self.combat_level = snapshot
+            .local_player()
+            .map(|local| local.player.combat_level)
+            .unwrap_or(0);
+        self.tick = snapshot.tick();
+        self.bank_open = snapshot.bank_component_id() >= 0;
+        self.bank_loaded = snapshot.bank_loaded();
+        self.bank_generation = snapshot.bank_session_generation();
+        self.taking_damage = snapshot.taking_damage();
+        self.main_modal = snapshot.modals().main;
+        self.fill_shop_and_widgets(snapshot);
+    }
+
+    /// Open widgets, the shop stock, and the items the main modal can make.
+    fn fill_shop_and_widgets(&mut self, snapshot: &GameSnapshot) {
+        self.widget_ids = snapshot
+            .widgets()
+            .iter()
+            .map(|widget| widget.component_id)
+            .collect();
+        self.shop_open = snapshot.shop().open;
+        self.shop_stock = snapshot
+            .shop()
+            .stock
+            .iter()
+            .filter(|item| item.count > 0 && item.def.id >= 0)
+            .take(16)
+            .map(|item| BoundedShopItem {
+                id: item.def.id,
+                count: item.count,
+            })
+            .collect();
+        self.main_make_ids = snapshot
+            .main_make()
+            .iter()
+            .filter(|item| item.def.id >= 0)
+            .take(16)
+            .map(|item| item.def.id)
+            .collect();
+    }
+
+    /// Skill levels and experience, varps and chat lines.
+    fn fill_stats(&mut self, snapshot: &GameSnapshot) {
+        self.xp = snapshot
             .stats()
             .iter()
             .map(|stat| (stat.name.to_ascii_lowercase(), stat.xp))
             .collect();
-        let mut bank = BTreeMap::new();
-        for row in snapshot.bank() {
-            let name = names
-                .name(row.def.id)
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("obj#{}", row.def.id));
-            *bank.entry(name).or_insert(0) += row.count;
-        }
-        let mut bank_ids = BTreeMap::new();
-        for row in snapshot.bank() {
-            *bank_ids.entry(row.def.id).or_insert(0) += row.count;
-        }
-        let levels = snapshot
+        self.levels = snapshot
             .stats()
             .iter()
             .map(|stat| (stat.name.to_ascii_lowercase(), stat.base))
             .collect();
-        let effective_levels = snapshot
+        self.effective_levels = snapshot
             .stats()
             .iter()
             .map(|stat| (stat.name.to_ascii_lowercase(), stat.effective))
             .collect();
-        let varps = snapshot
+        self.varps = snapshot
             .varps()
             .iter()
             .filter(|varp| {
@@ -314,177 +282,31 @@ impl Observation {
             })
             .map(|varp| (varp.index, varp.value))
             .collect();
-        let chat = snapshot
+        self.chat = snapshot
             .chat_lines()
             .iter()
             .map(|line| (line.sequence, line.text.clone()))
             .collect();
-        let player = snapshot
-            .local_player()
-            .and_then(|local| local.player.actor.name.clone());
-        let loc_facts = snapshot
-            .locs()
-            .iter()
-            .filter(|loc| loc.distance <= 8 && keep_bounded_loc(loc.id, loc.name.as_deref()))
-            .take(16)
-            .map(|loc| BoundedLoc {
-                id: loc.id,
-                x: loc.tile.x,
-                z: loc.tile.z,
-                level: loc.tile.level,
-                name: loc.name.clone(),
-                open: loc
-                    .actions
-                    .iter()
-                    .flatten()
-                    .any(|op| op.trim().to_ascii_lowercase().starts_with("open")),
-            })
-            .collect();
-        let magic_tree_ready = snapshot.locs().iter().any(|loc| {
-            loc.id == MAGIC_TREE_ID
-                && (loc.tile.x, loc.tile.z, loc.tile.level) == GNOME_SOUTH_BANK_MAGIC_TREE
-                && loc
-                    .actions
-                    .iter()
-                    .flatten()
-                    .any(|action| action.trim().eq_ignore_ascii_case("Chop down"))
-        });
-        let mut equipment_ids = BTreeMap::new();
-        for item in snapshot.equipment() {
-            if item.count > 0 && item.def.id >= 0 {
-                *equipment_ids.entry(item.def.id).or_insert(0) += item.count;
-            }
-        }
-        let self_slot = snapshot.self_slot();
+    }
+
+    /// The local player's combat state, then the nearby locs, NPCs and ground items.
+    fn fill_local_and_world(&mut self, snapshot: &GameSnapshot) {
         let local = snapshot.local_player();
-        let local_in_combat = local.is_some_and(|player| player.player.actor.in_combat);
-        let local_target_npc = local
+        self.local_in_combat = local.is_some_and(|player| player.player.actor.in_combat);
+        self.local_target_npc = local
             .and_then(|player| player.player.actor.target)
             .and_then(|target| (target.kind == ActorKind::Npc).then_some(target.index));
-        let local_health = local.map(|player| player.player.actor.health).unwrap_or(0);
-        let local_animation = local
+        self.local_health = local.map(|player| player.player.actor.health).unwrap_or(0);
+        self.local_animation = local
             .map(|player| player.player.actor.animation)
             .unwrap_or(0);
-        let nearby_npc_facts = snapshot
-            .npcs()
-            .iter()
-            .filter(|npc| {
-                npc.distance <= 8
-                    && (npc.in_combat
-                        || combat_npc_name(npc.name.as_deref())
-                        || npc.target.is_some_and(|target| {
-                            target.kind == ActorKind::Player
-                                && self_slot >= 0
-                                && target.index == self_slot as usize
-                        })
-                        || local_target_npc == Some(npc.index))
-            })
-            .take(8)
-            .map(|npc| bounded_combat_npc(npc, self_slot));
-        // Dormant RockCrab `Rocks` are outside that combat window by
-        // construction (no target, not in combat, parked far from the player),
-        // yet their real index/tile identity is what the activation witness
-        // matches: a `Rock Crab` on one of those witnesses is the source's own
-        // Rocks->crab transition, not a separately spawned crab. Project the
-        // nearest dormant Rocks inside the supported field, bounded, so the
-        // cycle can see that identity without the world copy.
-        let mut dormant_rocks = snapshot
-            .npcs()
-            .iter()
-            .filter(|npc| dormant_rock_in_field(npc))
-            .collect::<Vec<_>>();
-        dormant_rocks.sort_by_key(|npc| (npc.distance, npc.index));
-        dormant_rocks.truncate(DORMANT_ROCK_FACTS_MAX);
-        // The field boolean is this projection, not a second sweep.
-        let dormant_rocks_seen = !dormant_rocks.is_empty();
-        let npc_facts = nearby_npc_facts
-            .chain(
-                dormant_rocks
-                    .into_iter()
-                    .map(|npc| bounded_combat_npc(npc, self_slot)),
-            )
-            .collect();
-        let ground_loot = snapshot
-            .ground_items()
-            .iter()
-            .filter(|item| item.distance <= 8 && combat_ground_id(item.def.id))
-            .take(8)
-            .map(|item| BoundedGround {
-                id: item.def.id,
-                count: item.count,
-                tile: (item.tile.x, item.tile.z, item.tile.level),
-                distance: item.distance,
-            })
-            .collect();
-        Self {
-            ingame: snapshot.ingame() && snapshot.attached(),
-            scene_state: snapshot.scene_state(),
-            player,
-            tile: snapshot.tile(),
-            combat_level: snapshot
-                .local_player()
-                .map(|local| local.player.combat_level)
-                .unwrap_or(0),
-            tick: snapshot.tick(),
-            items,
-            item_ids,
-            bank,
-            bank_ids,
-            bank_open: snapshot.bank_component_id() >= 0,
-            bank_loaded: snapshot.bank_loaded(),
-            bank_generation: snapshot.bank_session_generation(),
-            script_lifecycle: None,
-            levels,
-            effective_levels,
-            xp,
-            varps,
-            chat,
-            loc_facts,
-            npc_facts,
-            magic_tree_ready,
-            dormant_rocks_seen,
-            ground_loot,
-            local_in_combat,
-            taking_damage: snapshot.taking_damage(),
-            local_target_npc,
-            local_health,
-            local_animation,
-            guardian: BoundedGuardian::default(),
-            equipment_ids,
-            main_modal: snapshot.modals().main,
-            widget_ids: snapshot
-                .widgets()
-                .iter()
-                .map(|widget| widget.component_id)
-                .collect(),
-            shop_open: snapshot.shop().open,
-            shop_stock: snapshot
-                .shop()
-                .stock
-                .iter()
-                .filter(|item| item.count > 0 && item.def.id >= 0)
-                .take(16)
-                .map(|item| BoundedShopItem {
-                    id: item.def.id,
-                    count: item.count,
-                })
-                .collect(),
-            main_make_ids: snapshot
-                .main_make()
-                .iter()
-                .filter(|item| item.def.id >= 0)
-                .take(16)
-                .map(|item| item.def.id)
-                .collect(),
-            route_inspect_seq: 0,
-            route_inspect_generation: 0,
-            route_inspect_request_id: 0,
-            route_inspect_ok: false,
-            route_inspect_reason: String::new(),
-            route_inspect_hops: Vec::new(),
-            route_inspect_live_generation: 0,
-            route_inspect_has_terminal: false,
-        }
+        self.loc_facts = bounded_locs(snapshot);
+        self.magic_tree_ready = magic_tree_chop_ready(snapshot);
+        let (npc_facts, dormant_rocks_seen) =
+            npc_facts(snapshot, snapshot.self_slot(), self.local_target_npc);
+        self.npc_facts = npc_facts;
+        self.dormant_rocks_seen = dormant_rocks_seen;
+        self.ground_loot = bounded_ground(snapshot);
     }
 
     pub fn attach_route_inspect(&mut self, published: RouteInspectPublished) {
@@ -508,6 +330,16 @@ impl Observation {
 
     pub fn skill_xp(&self, name: &str) -> i32 {
         self.xp.get(name).copied().unwrap_or(0)
+    }
+
+    /// The inventory count of a catalog item alias.
+    pub fn inventory_count(&self, alias: &'static str) -> i32 {
+        self.item_id(catalog_item_id(alias))
+    }
+
+    /// The bank count of a catalog item alias.
+    pub fn bank_count(&self, alias: &'static str) -> i32 {
+        self.bank_item_id(catalog_item_id(alias))
     }
 
     pub fn item_id(&self, id: i32) -> i32 {
@@ -565,7 +397,7 @@ pub fn combat_npc_name(name: Option<&str>) -> bool {
 /// One compact combat/fact record from the published npc family. The
 /// `targeting_local` flag is recomputed here rather than copied, so a decoded
 /// face target is the only source of that claim.
-fn bounded_combat_npc(npc: &NpcView, self_slot: i32) -> BoundedNpc {
+pub(crate) fn bounded_combat_npc(npc: &NpcView, self_slot: i32) -> BoundedNpc {
     BoundedNpc {
         index: npc.index,
         name: npc.name.clone(),
@@ -584,7 +416,7 @@ fn bounded_combat_npc(npc: &NpcView, self_slot: i32) -> BoundedNpc {
 /// A dormant RockCrab `Rocks` parked inside the supported field. This is the
 /// field predicate the scoped stand is audited against; it is identity
 /// evidence for the activation witness, never combat evidence on its own.
-fn dormant_rock_in_field(npc: &NpcView) -> bool {
+pub(crate) fn dormant_rock_in_field(npc: &NpcView) -> bool {
     npc.name.as_deref() == Some(ROCK_CRAB_DORMANT_NAME)
         && npc.tile.level == ROCK_CRAB_SPOT.2
         && (npc.tile.x - ROCK_CRAB_SPOT.0)
@@ -658,9 +490,10 @@ pub fn loc_at(
 }
 
 pub fn near(tile: Option<(i32, i32, i32)>, target: (i32, i32, i32), radius: i32) -> bool {
-    tile.is_some_and(|tile| {
-        tile.2 == target.2 && (tile.0 - target.0).abs().max((tile.1 - target.1).abs()) <= radius
-    })
+    let Some((x, z, level)) = tile else {
+        return false;
+    };
+    level == target.2 && (x - target.0).abs().max((z - target.1).abs()) <= radius
 }
 
 pub fn empty_pack(observation: &Observation) -> bool {

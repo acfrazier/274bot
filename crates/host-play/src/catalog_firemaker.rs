@@ -6,10 +6,7 @@ pub fn fire_in_varrock_east_plot(observation: &Observation) -> bool {
             && loc.x <= FIRE_PLOT_VARROCK_EAST_X1
             && loc.z >= FIRE_PLOT_VARROCK_EAST_Z0
             && loc.z <= FIRE_PLOT_VARROCK_EAST_Z1
-            && loc
-                .name
-                .as_deref()
-                .is_some_and(|name| name.trim().eq_ignore_ascii_case("fire"))
+            && matches!(loc.name.as_deref(), Some(name) if name.trim().eq_ignore_ascii_case("fire"))
     })
 }
 /// Firemaking XP plus a Fire loc inside the posted Varrock East AABB, then
@@ -47,11 +44,23 @@ pub fn firemaker_spec(case: CoreCase) -> Option<FiremakerSpec> {
 
 impl FiremakerCycle {
     pub fn observe(&mut self, spec: FiremakerSpec, baseline: &Observation, now: &Observation) {
-        let FiremakerSpec { log, wrong } = spec;
+        let FiremakerSpec { wrong, .. } = spec;
         self.wrong_log |= now.item_id(wrong) > 0 || now.bank_item_id(wrong) > 0;
+        self.observe_withdrawal_and_lit(baseline, now, spec);
+        self.observe_bank_and_further(baseline, now, spec);
+    }
+
+    /// The withdrawal of logs with the tinderbox, then the firemaking XP and a fire lit from them.
+    fn observe_withdrawal_and_lit(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: FiremakerSpec,
+    ) {
+        let FiremakerSpec { log, .. } = spec;
         if self.withdrawn.is_none()
             && now.item_id(log) >= 1
-            && now.item_id(catalog_item_id("tinderbox")) >= 1
+            && now.inventory_count("tinderbox") >= 1
             && baseline.item_id(log) == 0
             && !fire_in_varrock_east_plot(now)
         {
@@ -66,13 +75,23 @@ impl FiremakerCycle {
                 self.lit = Some(now.clone());
             }
         }
+    }
+
+    /// The deposit of the tinderbox, the restock of logs, and the further light after the return.
+    fn observe_bank_and_further(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: FiremakerSpec,
+    ) {
+        let FiremakerSpec { log, .. } = spec;
         if self.lit.is_some()
             && self.deposited.is_none()
             && now.bank_open
             && now.bank_loaded
             && now.bank_generation > baseline.bank_generation
             && now.item_id(log) == 0
-            && now.item_id(catalog_item_id("tinderbox")) >= 1
+            && now.inventory_count("tinderbox") >= 1
         {
             self.deposited = Some(now.clone());
         }

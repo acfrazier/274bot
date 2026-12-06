@@ -1,23 +1,23 @@
 use super::*;
 pub fn gnome_wrong_bows(observation: &Observation) -> bool {
-    observation.item_id(catalog_item_id("magic_shortbow")) > 0
-        || observation.bank_item_id(catalog_item_id("magic_shortbow")) > 0
-        || observation.item_id(catalog_item_id("magic_longbow")) > 0
-        || observation.bank_item_id(catalog_item_id("magic_longbow")) > 0
+    observation.inventory_count("magic_shortbow") > 0
+        || observation.bank_count("magic_shortbow") > 0
+        || observation.inventory_count("magic_longbow") > 0
+        || observation.bank_count("magic_longbow") > 0
 }
 
 pub fn gnome_noted(observation: &Observation) -> bool {
-    observation.item_id(catalog_item_id("cert_magic_logs")) > 0
-        || observation.bank_item_id(catalog_item_id("cert_magic_logs")) > 0
-        || observation.item_id(catalog_item_id("cert_unstrung_magic_shortbow")) > 0
-        || observation.bank_item_id(catalog_item_id("cert_unstrung_magic_shortbow")) > 0
-        || observation.item_id(catalog_item_id("cert_unstrung_magic_longbow")) > 0
-        || observation.bank_item_id(catalog_item_id("cert_unstrung_magic_longbow")) > 0
+    observation.inventory_count("cert_magic_logs") > 0
+        || observation.bank_count("cert_magic_logs") > 0
+        || observation.inventory_count("cert_unstrung_magic_shortbow") > 0
+        || observation.bank_count("cert_unstrung_magic_shortbow") > 0
+        || observation.inventory_count("cert_unstrung_magic_longbow") > 0
+        || observation.bank_count("cert_unstrung_magic_longbow") > 0
 }
 
 pub fn gnome_resource_tools(observation: &Observation) -> bool {
     held_id(observation, catalog_item_id("rune_axe")) == 1
-        && observation.item_id(catalog_item_id("knife")) == GNOME_BALLAST_KNIVES
+        && observation.inventory_count("knife") == GNOME_BALLAST_KNIVES
 }
 
 pub fn gnome_chop_baseline_ready(baseline: &Observation) -> bool {
@@ -25,9 +25,9 @@ pub fn gnome_chop_baseline_ready(baseline: &Observation) -> bool {
         && baseline.magic_tree_ready
         && baseline.level("woodcutting") >= 75
         && gnome_resource_tools(baseline)
-        && baseline.item_id(catalog_item_id("magic_logs")) == 0
-        && baseline.item_id(catalog_item_id("unstrung_magic_shortbow")) == 0
-        && baseline.item_id(catalog_item_id("unstrung_magic_longbow")) == 0
+        && baseline.inventory_count("magic_logs") == 0
+        && baseline.inventory_count("unstrung_magic_shortbow") == 0
+        && baseline.inventory_count("unstrung_magic_longbow") == 0
         && !gnome_wrong_bows(baseline)
         && !gnome_noted(baseline)
 }
@@ -58,14 +58,14 @@ pub struct GnomeChopCycle {
 impl GnomeChopCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
         self.wrong_product |= gnome_wrong_bows(now)
-            || now.item_id(catalog_item_id("unstrung_magic_shortbow")) > 0
-            || now.bank_item_id(catalog_item_id("unstrung_magic_shortbow")) > 0
-            || now.item_id(catalog_item_id("unstrung_magic_longbow")) > 0
-            || now.bank_item_id(catalog_item_id("unstrung_magic_longbow")) > 0;
+            || now.inventory_count("unstrung_magic_shortbow") > 0
+            || now.bank_count("unstrung_magic_shortbow") > 0
+            || now.inventory_count("unstrung_magic_longbow") > 0
+            || now.bank_count("unstrung_magic_longbow") > 0;
         self.noted |= gnome_noted(now);
         if self.chopped.is_none()
-            && now.item_id(catalog_item_id("magic_logs")) >= 1
-            && baseline.item_id(catalog_item_id("magic_logs")) == 0
+            && now.inventory_count("magic_logs") >= 1
+            && baseline.inventory_count("magic_logs") == 0
             && now.skill_xp("woodcutting") > baseline.skill_xp("woodcutting")
             && gnome_resource_tools(now)
             && !gnome_wrong_bows(now)
@@ -78,8 +78,8 @@ impl GnomeChopCycle {
             && now.bank_open
             && now.bank_loaded
             && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("magic_logs")) == 0
-            && now.bank_item_id(catalog_item_id("magic_logs")) >= 1
+            && now.inventory_count("magic_logs") == 0
+            && now.bank_count("magic_logs") >= 1
             && near(now.tile, GNOME_BANK_STAND, 8)
             && gnome_resource_tools(now)
         {
@@ -94,7 +94,7 @@ impl GnomeChopCycle {
         }
         if self.returned {
             self.further |= !now.bank_open
-                && now.item_id(catalog_item_id("magic_logs")) >= 1
+                && now.inventory_count("magic_logs") >= 1
                 && gnome_resource_tools(now);
         }
     }
@@ -127,9 +127,21 @@ impl GnomeFletchCycle {
         self.wrong_product |=
             gnome_wrong_bows(now) || now.item_id(other) > 0 || now.bank_item_id(other) > 0;
         self.noted |= gnome_noted(now);
+        self.observe_chop_and_fletch(baseline, now, product, other);
+        self.observe_deposit_and_further(baseline, now, product);
+    }
+
+    /// The chopped logs, then the fletching of the bows from them.
+    fn observe_chop_and_fletch(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        product: i32,
+        other: i32,
+    ) {
         if self.chopped.is_none()
-            && now.item_id(catalog_item_id("magic_logs")) >= 1
-            && baseline.item_id(catalog_item_id("magic_logs")) == 0
+            && now.inventory_count("magic_logs") >= 1
+            && baseline.inventory_count("magic_logs") == 0
             && now.skill_xp("woodcutting") > baseline.skill_xp("woodcutting")
             && now.item_id(product) == 0
             && gnome_resource_tools(now)
@@ -141,11 +153,11 @@ impl GnomeFletchCycle {
         if self.chopped.is_some()
             && self.fletched.is_none()
             && now.item_id(product) >= 1
-            && now.item_id(catalog_item_id("magic_logs"))
+            && now.inventory_count("magic_logs")
                 < self
                     .chopped
                     .as_ref()
-                    .map(|row| row.item_id(catalog_item_id("magic_logs")))
+                    .map(|row| row.inventory_count("magic_logs"))
                     .unwrap_or(0)
             && now.skill_xp("fletching") > baseline.skill_xp("fletching")
             && now.item_id(other) == 0
@@ -155,6 +167,15 @@ impl GnomeFletchCycle {
         {
             self.fletched = Some(now.clone());
         }
+    }
+
+    /// The deposit of the bows, then the return from the bank and the further fletching.
+    fn observe_deposit_and_further(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        product: i32,
+    ) {
         if self.fletched.is_some()
             && self.deposited.is_none()
             && now.bank_open
@@ -176,7 +197,7 @@ impl GnomeFletchCycle {
         }
         if self.returned {
             self.further |= !now.bank_open
-                && now.item_id(catalog_item_id("magic_logs")) >= 1
+                && now.inventory_count("magic_logs") >= 1
                 && gnome_resource_tools(now);
         }
     }
