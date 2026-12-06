@@ -38,8 +38,8 @@ pub struct GridRun(Option<Box<RunRoute>>);
 /// What one run knows of its route and of the route's saved fact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::quester::handlers) struct RunRoute {
-    pub(super) memory: GridMemory,
-    pub(super) store: RouteStore,
+    pub(in crate::quester::handlers) memory: GridMemory,
+    pub(in crate::quester::handlers) store: RouteStore,
 }
 
 impl GridRun {

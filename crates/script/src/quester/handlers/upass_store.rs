@@ -54,6 +54,9 @@ use api::process_condition::Recoverability;
 use std::sync::Arc;
 use std::task::Poll;
 
+/// A load step: still pending, or the load's final result.
+type LoadStep = Poll<Result<(GridMemory, Loaded), ActionError>>;
+
 /// The fact's key in the account's knowledge scope.
 pub(super) const KEY: &str = "upass.grid_route";
 
@@ -302,11 +305,7 @@ impl RouteStore {
 
     /// Unwraps a read start that was accepted; a refused start waits for the
     /// next tick or ends the load.
-    fn started<T>(
-        &mut self,
-        started: Result<T, ErrorCode>,
-        tick: u64,
-    ) -> Result<T, Poll<Result<(GridMemory, Loaded), ActionError>>> {
+    fn started<T>(&mut self, started: Result<T, ErrorCode>, tick: u64) -> Result<T, LoadStep> {
         match started {
             Ok(ticket) => Ok(ticket),
             Err(code) if waits(code) => Err(self.wait(tick)),
@@ -320,7 +319,7 @@ impl RouteStore {
         &mut self,
         read: Option<Result<T, ErrorCode>>,
         tick: u64,
-    ) -> Result<T, Poll<Result<(GridMemory, Loaded), ActionError>>> {
+    ) -> Result<T, LoadStep> {
         match read {
             None => Err(self.wait(tick)),
             Some(Err(code)) if waits(code) => {

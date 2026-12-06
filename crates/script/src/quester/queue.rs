@@ -543,12 +543,15 @@ fn queue_row(
     })
 }
 
+/// The built queue rows, each with its unavailable reason when it has one.
+type BuiltRows = (Vec<QueueRow>, Vec<Option<Arc<str>>>);
+
 fn build_rows(
     index: &ReleaseIndex,
     settings: &QueueSettings,
     ids: &SettingIds<'_>,
     allow_unqualified: bool,
-) -> Result<(Vec<QueueRow>, Vec<Option<Arc<str>>>), QueueConfigError> {
+) -> Result<BuiltRows, QueueConfigError> {
     let mut rows = Vec::with_capacity(index.paths.len());
     let mut reasons = Vec::with_capacity(index.paths.len());
     for (ordinal, path) in index.paths.iter().enumerate() {

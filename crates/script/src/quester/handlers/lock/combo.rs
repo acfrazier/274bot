@@ -8,6 +8,9 @@ use api::combination_lock::{CombinationLock, DIALS};
 use std::sync::Arc;
 use std::task::Poll;
 
+/// A dial click's state: the dial value, the clicks counted, and the deadline.
+type DialClickState = (Option<i32>, u8, u64);
+
 pub(super) struct ComboArgs {
     pub(super) lock: Arc<CombinationLock>,
     pub(super) dials: [i32; DIALS],
@@ -246,9 +249,9 @@ impl Combo {
         &mut self,
         cx: &mut ActionContext<'_>,
         current: Option<i32>,
-        (last, clicks, deadline): (Option<i32>, u8, u64),
+        (last, clicks, deadline): DialClickState,
         request_id: Option<u64>,
-    ) -> Result<(Option<i32>, u8, u64), Poll<Result<(), ActionError>>> {
+    ) -> Result<DialClickState, Poll<Result<(), ActionError>>> {
         let Some(request_id) = request_id else {
             return Ok((last, clicks, deadline));
         };

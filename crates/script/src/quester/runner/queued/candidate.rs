@@ -8,6 +8,10 @@ use api::quest_facts::QuestCatalog;
 use api::selected::FamilyPreparation;
 use nav_planner::contract::NavLease;
 
+/// The worker a candidate's preparation submitted, or the error it stopped with.
+type PreparedWorker =
+    Result<PreparedTask<Result<Arc<CompiledPath>, Arc<str>>>, preparation::PreparationError>;
+
 impl QueuedQuester {
     pub(super) fn tick_candidate(
         &mut self,
@@ -142,15 +146,7 @@ impl QueuedQuester {
 
     /// Keeps the submitted worker, or records why the candidate waits or is
     /// blocked.
-    fn note_submission(
-        &mut self,
-        tick: &mut NativeTick<'_>,
-        index: usize,
-        worker: Result<
-            PreparedTask<Result<Arc<CompiledPath>, Arc<str>>>,
-            preparation::PreparationError,
-        >,
-    ) {
+    fn note_submission(&mut self, tick: &mut NativeTick<'_>, index: usize, worker: PreparedWorker) {
         match worker {
             Ok(worker) => {
                 tick.output.log(
