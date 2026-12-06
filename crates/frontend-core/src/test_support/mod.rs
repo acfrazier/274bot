@@ -50,11 +50,10 @@ pub fn wait_for_work_admission_publication(
         }
         match WorkService::wait_for_publication_change(&service, observed, remaining) {
             PublicationWaitOutcome::Changed => {}
-            PublicationWaitOutcome::TimedOut | PublicationWaitOutcome::Unavailable => {
-                return false;
-            }
+            PublicationWaitOutcome::TimedOut | PublicationWaitOutcome::Unavailable => break,
         }
     }
+    false
 }
 
 /// A scratch `$HOME` (and cleared `$RS2B0T`) pinned to this thread while it

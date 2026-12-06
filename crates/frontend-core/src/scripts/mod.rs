@@ -136,7 +136,7 @@ use start_tally::{Outcome, StartTally};
 use starts::{LogTo, PendingCard, PendingStart, SettingsCard, StartAttempt, StartKind};
 #[cfg(feature = "luau")]
 use util::is_luau_identity;
-use util::{arm_flags, live_fence, refill, wall_member};
+use util::{arm_flags, live_fence, wall_member};
 
 #[cfg(feature = "luau")]
 use crate::session::ScriptStart;

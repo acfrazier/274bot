@@ -120,25 +120,16 @@ impl StartTally {
             let _ = write!(text, ", failed {failed}");
         }
         let mut sep = ": ";
-        for (name, reason) in self.reasons(|o| match o {
-            Outcome::Failed(reason) => Some(reason),
-            _ => None,
-        }) {
+        for (name, reason) in self.reasons(failed_reason) {
             let _ = write!(text, "{sep}{name}: {reason}");
             sep = "; ";
         }
         let mut sep = if failed > 0 { "; skipped " } else { ": " };
-        for (name, reason) in self.reasons(|o| match o {
-            Outcome::Skipped(reason) => Some(reason),
-            _ => None,
-        }) {
+        for (name, reason) in self.reasons(skipped_reason) {
             let _ = write!(text, "{sep}{name}: {reason}");
             sep = ", ";
         }
-        for (_, reason) in self.reasons(|o| match o {
-            Outcome::Held(reason) => Some(reason),
-            _ => None,
-        }) {
+        for (_, reason) in self.reasons(held_reason) {
             let _ = write!(text, "; {reason}");
         }
         text
@@ -151,8 +142,33 @@ impl StartTally {
         self.bots
             .iter()
             .filter_map(move |(name, outcome)| {
-                pick(outcome).map(|reason| (name.as_str(), reason.as_str()))
+                let reason = pick(outcome)?;
+                Some((name.as_str(), reason.as_str()))
             })
             .take(LISTED)
+    }
+}
+
+/// The failure reason of a failed outcome.
+fn failed_reason(outcome: &Outcome) -> Option<&String> {
+    match outcome {
+        Outcome::Failed(reason) => Some(reason),
+        _ => None,
+    }
+}
+
+/// The skip reason of a skipped outcome.
+fn skipped_reason(outcome: &Outcome) -> Option<&String> {
+    match outcome {
+        Outcome::Skipped(reason) => Some(reason),
+        _ => None,
+    }
+}
+
+/// The hold reason of a held outcome.
+fn held_reason(outcome: &Outcome) -> Option<&String> {
+    match outcome {
+        Outcome::Held(reason) => Some(reason),
+        _ => None,
     }
 }
