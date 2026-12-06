@@ -10,7 +10,11 @@ use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 
 use super::sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause};
+
+mod job;
+mod state;
 use super::*;
+pub(super) use state::*;
 
 const DOMAIN: LocalStateDomain = LocalStateDomain::Knowledge;
 
@@ -61,9 +65,9 @@ impl KnowledgeFact {
 }
 
 #[derive(Debug)]
-struct Rows {
-    identity: DomainIdentity,
-    facts: Vec<KnowledgeFact>,
+pub(in crate::local_state) struct Rows {
+    pub(in crate::local_state) identity: DomainIdentity,
+    pub(in crate::local_state) facts: Vec<KnowledgeFact>,
 }
 
 /// An immutable cache view that pins its identity until the last clone is dropped.
@@ -102,369 +106,6 @@ impl KnowledgeSnapshot {
     /// All committed facts in this bounded identity, ordered by typed key.
     pub fn records(&self) -> &[KnowledgeFact] {
         &self.rows.facts
-    }
-}
-
-struct Entry {
-    identity: DomainIdentity,
-    resident: u64,
-    used: u64,
-    pin: Arc<()>,
-    rows: Option<Arc<Rows>>,
-    retired: Weak<Rows>,
-    error: Option<ErrorCode>,
-    readback: Readback,
-    reads: u64,
-    order: u64,
-    retry: Retry,
-    history: VecDeque<RequestId>,
-}
-
-impl Entry {
-    fn snapshot(&self) -> Result<KnowledgeSnapshot, ErrorCode> {
-        if let Some(code) = self.error {
-            return Err(code);
-        }
-        Ok(KnowledgeSnapshot {
-            rows: Arc::clone(self.rows.as_ref().ok_or(not_ready())?),
-            _pin: Arc::clone(&self.pin),
-        })
-    }
-
-    fn can_replace(&self) -> bool {
-        self.retired.strong_count() == 0
-    }
-
-    /// A read waits on the writer queue, with or without a coalesced caller.
-    fn read_queued(&self) -> bool {
-        matches!(self.readback, Readback::Queued | Readback::QueuedAgain)
-    }
-
-    /// End every pending read with `error`. A caller coalesced behind the
-    /// pending read (`*Again`) waits for the count after it, so it ends too
-    /// instead of waiting until its deadline.
-    fn end_reads(&mut self, error: ErrorCode) {
-        let again = matches!(
-            self.readback,
-            Readback::InFlightAgain | Readback::QueuedAgain
-        );
-        self.error = Some(error);
-        self.readback = Readback::Idle;
-        self.reads += 1 + u64::from(again);
-    }
-
-    /// Adopt `rows` unless a third live generation would result: a held
-    /// current generation can only retire while no older one is still held.
-    /// An unheld current generation is dropped and `retired` keeps tracking
-    /// the older held one. Returns whether `rows` became current.
-    fn adopt(&mut self, rows: Arc<Rows>) -> bool {
-        let held = self
-            .rows
-            .as_ref()
-            .is_some_and(|current| Arc::strong_count(current) > 1);
-        if held && !self.can_replace() {
-            return false;
-        }
-        if let Some(previous) = self.rows.replace(rows) {
-            if held {
-                self.retired = Arc::downgrade(&previous);
-            }
-        }
-        self.error = None;
-        true
-    }
-}
-
-#[derive(Default)]
-pub(super) struct KnowledgeState {
-    entries: Vec<Entry>,
-    queue: VecDeque<Write>,
-    active: Option<(u64, RequestId, bool)>,
-    results: HashMap<RequestId, Option<Settled>>,
-    serial: u64,
-}
-
-pub(super) struct Write {
-    resident: u64,
-    request: RequestId,
-    record: Arc<KnowledgeRecord>,
-    retry: Retry,
-}
-
-impl Write {
-    fn terminal(&self) -> Terminal {
-        Terminal {
-            identity: self.record.identity().clone(),
-            action: CommitAction::KnowledgeWrite,
-            request: self.request,
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn invalidating(&self) -> bool {
-        self.record.revocation().is_some()
-    }
-}
-
-pub(super) enum KnowledgeJob {
-    Read {
-        resident: u64,
-        identity: DomainIdentity,
-    },
-    Write(Write),
-}
-
-fn not_ready() -> ErrorCode {
-    ErrorCode::NotReady { domain: DOMAIN }
-}
-
-fn busy() -> ErrorCode {
-    ErrorCode::Busy { domain: DOMAIN }
-}
-
-/// The root already holds facts for [`MAX_KNOWLEDGE_STORES`] identities and
-/// no fact is ever reclaimed, so a new identity is refused for good: not a
-/// transient `Busy` a caller would retry.
-fn identities_full() -> ErrorCode {
-    ErrorCode::Validation {
-        domain: DOMAIN,
-        reason: ValidationReason::TooManyRows,
-    }
-}
-
-fn failed(reason: FailureReason) -> ErrorCode {
-    ErrorCode::Failed {
-        domain: DOMAIN,
-        reason,
-    }
-}
-
-impl KnowledgeState {
-    fn admit(&mut self, identity: &DomainIdentity) -> Result<&mut Entry, ErrorCode> {
-        self.serial = self.serial.checked_add(1).ok_or_else(busy)?;
-        let index = if let Some(index) = self
-            .entries
-            .iter()
-            .position(|entry| entry.identity == *identity)
-        {
-            index
-        } else {
-            if self.entries.len() == MAX_KNOWLEDGE_STORES {
-                let victim = self
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, entry)| {
-                        Arc::strong_count(&entry.pin) == 1
-                            && entry.readback == Readback::Idle
-                            && !self
-                                .queue
-                                .iter()
-                                .any(|write| write.resident == entry.resident)
-                            && self.active.is_none_or(|active| active.0 != entry.resident)
-                    })
-                    .min_by_key(|(_, entry)| entry.used)
-                    .map(|(index, _)| index)
-                    .ok_or_else(busy)?;
-                let old = self.entries.swap_remove(victim);
-                for request in old.history {
-                    self.results.remove(&request);
-                }
-            }
-            self.entries.push(Entry {
-                identity: identity.clone(),
-                resident: self.serial,
-                used: self.serial,
-                pin: Arc::new(()),
-                rows: None,
-                retired: Weak::new(),
-                error: None,
-                readback: Readback::Idle,
-                reads: 0,
-                order: 0,
-                retry: Retry::default(),
-                history: VecDeque::new(),
-            });
-            self.entries.len() - 1
-        };
-        self.entries[index].used = self.serial;
-        Ok(&mut self.entries[index])
-    }
-
-    fn entry(&mut self, resident: u64) -> Option<&mut Entry> {
-        self.entries
-            .iter_mut()
-            .find(|entry| entry.resident == resident)
-    }
-
-    pub(super) fn settled_of(&self, request: RequestId) -> Option<Option<&Settled>> {
-        self.results.get(&request).map(Option::as_ref)
-    }
-
-    pub(super) fn outstanding(&self) -> usize {
-        self.queue.len() + usize::from(self.active.is_some())
-    }
-
-    fn settle(&mut self, write: &Write, settlement: WriteSettlement) -> bool {
-        if self.active.is_some_and(|active| active.1 == write.request) {
-            self.active = None;
-        }
-        let Some(result) = self.results.get_mut(&write.request) else {
-            return false;
-        };
-        if result.is_some() {
-            return false;
-        }
-        *result = Some(Settled {
-            request: write.request,
-            settlement,
-            successor: None,
-        });
-        if let Some(entry) = self.entry(write.resident) {
-            entry.history.push_back(write.request);
-            if entry.history.len() > SETTLED_PER_STORE {
-                let forgotten = entry.history.pop_front().expect("bounded history");
-                self.results.remove(&forgotten);
-            }
-        }
-        true
-    }
-
-    pub(super) fn take_job(
-        &mut self,
-        now: Instant,
-        stopping: bool,
-    ) -> Result<KnowledgeJob, Option<Instant>> {
-        let mut next = None;
-        for entry in &mut self.entries {
-            if stopping && entry.readback != Readback::Idle {
-                entry.end_reads(not_ready());
-            }
-        }
-        if let Some(entry) = self
-            .entries
-            .iter_mut()
-            .filter(|entry| entry.read_queued() && entry.retry.due(now))
-            .min_by_key(|entry| entry.order)
-        {
-            entry.readback = if entry.readback == Readback::QueuedAgain {
-                Readback::InFlightAgain
-            } else {
-                Readback::InFlight
-            };
-            return Ok(KnowledgeJob::Read {
-                resident: entry.resident,
-                identity: entry.identity.clone(),
-            });
-        }
-        if let Some(index) = self.queue.iter().position(|write| write.retry.due(now)) {
-            let mut write = self.queue.remove(index).expect("selected write");
-            write.retry.first.get_or_insert(now);
-            self.active = Some((write.resident, write.request, false));
-            return Ok(KnowledgeJob::Write(write));
-        }
-        for at in self
-            .entries
-            .iter()
-            .filter(|entry| entry.read_queued())
-            .filter_map(|entry| entry.retry.at)
-            .chain(self.queue.iter().filter_map(|write| write.retry.at))
-        {
-            next = Some(next.map_or(at, |earlier: Instant| earlier.min(at)));
-        }
-        Err(next)
-    }
-
-    pub(super) fn requeue(
-        &mut self,
-        job: KnowledgeJob,
-        now: Instant,
-        abandoned: bool,
-    ) -> Option<(Terminal, WriteSettlement)> {
-        match job {
-            KnowledgeJob::Read { resident, .. } => {
-                if let Some(entry) = self.entry(resident) {
-                    if abandoned || entry.retry.expired(now) {
-                        entry.end_reads(busy());
-                    } else {
-                        entry.retry.first.get_or_insert(now);
-                        entry.retry.delay(now);
-                        // A caller that asked while this read ran still waits
-                        // for the read after the retried one.
-                        entry.readback = if entry.readback == Readback::InFlightAgain {
-                            Readback::QueuedAgain
-                        } else {
-                            Readback::Queued
-                        };
-                    }
-                }
-            }
-            KnowledgeJob::Write(mut write) => {
-                self.active = None;
-                if abandoned || write.retry.expired(now) {
-                    let settlement = if abandoned {
-                        Settlement::Cancelled(Cancellation::Shutdown)
-                    } else {
-                        Settlement::Failed(busy())
-                    };
-                    if self.settle(&write, settlement.clone()) {
-                        return Some((write.terminal(), settlement));
-                    }
-                } else {
-                    write.retry.delay(now);
-                    self.queue.push_front(write);
-                }
-            }
-        }
-        None
-    }
-
-    pub(super) fn contain(&mut self, job: &KnowledgeJob) -> Option<(Terminal, WriteSettlement)> {
-        match job {
-            KnowledgeJob::Read { resident, .. } => {
-                if let Some(entry) = self.entry(*resident) {
-                    entry.end_reads(failed(FailureReason::Io));
-                }
-            }
-            KnowledgeJob::Write(write) => {
-                let settlement = Settlement::Failed(failed(FailureReason::Io));
-                if self.settle(write, settlement.clone()) {
-                    return Some((write.terminal(), settlement));
-                }
-            }
-        }
-        None
-    }
-
-    pub(super) fn abandon(&mut self) -> (Vec<Terminal>, usize) {
-        let mut terminals = Vec::new();
-        while let Some(write) = self.queue.pop_front() {
-            if self.settle(&write, Settlement::Cancelled(Cancellation::Shutdown)) {
-                terminals.push(write.terminal());
-            }
-        }
-        let mut publishing = 0;
-        if let Some((resident, request, begun)) = self.active {
-            if begun {
-                publishing = 1;
-            } else if let Some(result) = self.results.get_mut(&request) {
-                if result.is_none() {
-                    *result = Some(Settled {
-                        request,
-                        settlement: Settlement::Cancelled(Cancellation::Shutdown),
-                        successor: None,
-                    });
-                    if let Some(entry) = self.entry(resident) {
-                        terminals.push(Terminal {
-                            identity: entry.identity.clone(),
-                            action: CommitAction::KnowledgeWrite,
-                            request,
-                        });
-                    }
-                }
-            }
-        }
-        (terminals, publishing)
     }
 }
 
@@ -611,11 +252,7 @@ impl LocalStateService {
         let (resident, target) = ticket.parts();
         let snapshot =
             self.poll_knowledge_readback(identity, ReadbackTicket { resident, target })?;
-        Some(snapshot.map(|snapshot| {
-            snapshot
-                .fact(key)
-                .map(|fact| StoredKnowledge::new(Arc::clone(&fact.record), fact.version))
-        }))
+        Some(snapshot.map(|snapshot| stored_fact(&snapshot, key)))
     }
 
     /// A Knowledge lease from the resident cache: every fact of the identity
@@ -635,29 +272,7 @@ impl LocalStateService {
             return Err(code);
         }
         if let Some(rows) = &entry.rows {
-            let version = rows
-                .facts
-                .iter()
-                .map(|fact| fact.version)
-                .max()
-                .unwrap_or(StoreVersion::INITIAL);
-            let at = rows
-                .facts
-                .iter()
-                .map(|fact| fact.record.observed_at())
-                .max_by_key(|at| at.unix_seconds())
-                .unwrap_or(DurableTimestamp::from_unix_seconds(0));
-            let records = rows
-                .facts
-                .iter()
-                .map(|fact| KnowledgeRecord::clone(&fact.record))
-                .collect();
-            return DomainLease::try_new(
-                identity.clone(),
-                version,
-                at,
-                LeaseSnapshot::knowledge(records)?,
-            );
+            return lease_of_rows(identity, rows);
         }
         if entry.readback == Readback::Idle {
             entry.readback = Readback::Queued;
@@ -673,31 +288,32 @@ impl LocalStateService {
 
     /// Publish a fact with mandatory per-fact CAS. Acceptance is not durability.
     pub fn publish_knowledge(&self, record: KnowledgeRecord) -> SubmitReceipt {
-        if let Err(code) = self.check_knowledge(record.identity()) {
-            return SubmitReceipt::Refused(code);
+        match self.enqueue_publish(record) {
+            Ok(request) => SubmitReceipt::Accepted { request },
+            Err(code) => SubmitReceipt::Refused(code),
         }
+    }
+
+    /// Admit and queue one publish: the identity's entry must accept a replace,
+    /// and the write takes the next request in the queue.
+    fn enqueue_publish(&self, record: KnowledgeRecord) -> Result<RequestId, ErrorCode> {
+        self.check_knowledge(record.identity())?;
         let mut state = self.shared.state.lock();
         if state.shutdown {
-            return SubmitReceipt::Refused(not_ready());
+            return Err(not_ready());
         }
         if state.knowledge.queue.len() >= OPERATOR_QUEUE_CAP {
-            return SubmitReceipt::Refused(busy());
+            return Err(busy());
         }
-        let entry = match state.knowledge.admit(record.identity()) {
-            Ok(entry) => entry,
-            Err(code) => return SubmitReceipt::Refused(code),
-        };
+        let entry = state.knowledge.admit(record.identity())?;
         if !entry.can_replace() {
-            return SubmitReceipt::Refused(busy());
+            return Err(busy());
         }
         let resident = entry.resident;
         if !self.shared.start_writer(&mut state) {
-            return SubmitReceipt::Refused(not_ready());
+            return Err(not_ready());
         }
-        let request = match self.shared.minter.mint() {
-            Ok(request) => request,
-            Err(_) => return SubmitReceipt::Refused(busy()),
-        };
+        let request = self.shared.minter.mint().map_err(|_| busy())?;
         state.knowledge.results.insert(request, None);
         state.knowledge.queue.push_back(Write {
             resident,
@@ -706,7 +322,7 @@ impl LocalStateService {
             retry: Retry::default(),
         });
         self.shared.wake.notify_one();
-        SubmitReceipt::Accepted { request }
+        Ok(request)
     }
 
     /// Publish an Unknown tombstone. A stale positive retry keeps its old expected version.
@@ -803,86 +419,9 @@ fn load(conn: &Connection, identity: &DomainIdentity) -> Result<Loaded<Arc<Rows>
         if facts.len() == MAX_KNOWLEDGE_RECORDS {
             return Err(damaged());
         }
-        let get_error = |error| db_error(error, "decoding a knowledge fact");
-        let key: String = row.get(0).map_err(get_error)?;
-        let schema: u32 = row.get(1).map_err(get_error)?;
-        let source = match row.get::<_, i64>(2).map_err(get_error)? {
-            0 => KnowledgeProvenance::QuestList,
-            1 => KnowledgeProvenance::Journal,
-            2 => KnowledgeProvenance::Operator,
-            3 => KnowledgeProvenance::Observed,
-            _ => return Err(damaged()),
-        };
-        let stamp = decode_stamp(
-            row.get_ref(3)
-                .map_err(get_error)?
-                .as_blob()
-                .map_err(|_| damaged())?,
-        )?;
-        let state = match row.get::<_, i64>(4).map_err(get_error)? {
-            0 => KnowledgeStatus::Known,
-            1 => KnowledgeStatus::Partial,
-            2 => KnowledgeStatus::Unknown,
-            _ => return Err(damaged()),
-        };
-        let revoked = match row.get::<_, Option<i64>>(5).map_err(get_error)? {
-            None => None,
-            Some(0) => Some(KnowledgeRevocation::Operator),
-            Some(1) => Some(KnowledgeRevocation::ObservationRefused),
-            Some(2) => Some(KnowledgeRevocation::ContentChanged),
-            _ => return Err(damaged()),
-        };
-        let expected = StoreVersion::from_durable(decode_stamp(
-            row.get_ref(6)
-                .map_err(get_error)?
-                .as_blob()
-                .map_err(|_| damaged())?,
-        )?);
-        let version = StoreVersion::from_durable(decode_stamp(
-            row.get_ref(7)
-                .map_err(get_error)?
-                .as_blob()
-                .map_err(|_| damaged())?,
-        )?);
-        let sequence = decode_stamp(
-            row.get_ref(8)
-                .map_err(get_error)?
-                .as_blob()
-                .map_err(|_| damaged())?,
-        )?;
-        if version == StoreVersion::INITIAL || sequence != version.get() {
-            return Err(damaged());
-        }
-        let payload = row
-            .get_ref(9)
-            .map_err(get_error)?
-            .as_blob()
-            .map_err(|_| damaged())?;
-        if revoked.is_some() && (state != KnowledgeStatus::Unknown || !payload.is_empty()) {
-            return Err(damaged());
-        }
-        let validated = validate_knowledge_payload(schema, payload).map_err(|_| damaged())?;
-        let at = DurableTimestamp::from_unix_seconds(stamp);
-        let mut record = KnowledgeRecord::try_new(
-            identity.account().clone(),
-            identity.scope().clone(),
-            expected,
-            &key,
-            source,
-            state,
-            validated,
-            at,
-        )
-        .map_err(|_| damaged())?;
-        if let Some(reason) = revoked {
-            record = record.invalidated_with(expected, at, reason);
-        }
-        head = head.max(version);
-        facts.push(KnowledgeFact {
-            record: Arc::new(record),
-            version,
-            sequence,
-        });
+        let fact = decode_fact(row, identity)?;
+        head = head.max(fact.version);
+        facts.push(fact);
     }
     Ok(Loaded {
         head,
@@ -893,316 +432,134 @@ fn load(conn: &Connection, identity: &DomainIdentity) -> Result<Loaded<Arc<Rows>
     })
 }
 
-struct StagedFact {
-    rows: Arc<Rows>,
+/// Decode one `knowledge_fact` row into the fact it stores.
+fn decode_fact(
+    row: &rusqlite::Row<'_>,
+    identity: &DomainIdentity,
+) -> Result<KnowledgeFact, SqlFailure> {
+    let key: String = column(row, 0)?;
+    let schema: u32 = column(row, 1)?;
+    let source = provenance_code(column(row, 2)?)?;
+    let stamp = decode_stamp(blob(row, 3)?)?;
+    let state = status_code(column(row, 4)?)?;
+    let revoked = revocation_code(column(row, 5)?)?;
+    let (expected, version, sequence) = version_stamps(row)?;
+    let payload = blob(row, 9)?;
+    if revoked.is_some() && (state != KnowledgeStatus::Unknown || !payload.is_empty()) {
+        return Err(damaged());
+    }
+    let validated = validate_knowledge_payload(schema, payload).map_err(|_| damaged())?;
+    let at = DurableTimestamp::from_unix_seconds(stamp);
+    let mut record = KnowledgeRecord::try_new(
+        identity.account().clone(),
+        identity.scope().clone(),
+        expected,
+        &key,
+        source,
+        state,
+        validated,
+        at,
+    )
+    .map_err(|_| damaged())?;
+    if let Some(reason) = revoked {
+        record = record.invalidated_with(expected, at, reason);
+    }
+    Ok(KnowledgeFact {
+        record: Arc::new(record),
+        version,
+        sequence,
+    })
+}
+
+/// One column of a fact row, a damaged row when it cannot be read.
+fn column<T: rusqlite::types::FromSql>(
+    row: &rusqlite::Row<'_>,
     index: usize,
-    previous: StoreVersion,
+) -> Result<T, SqlFailure> {
+    row.get(index)
+        .map_err(|error| db_error(error, "decoding a knowledge fact"))
 }
 
-impl Staging for StagedFact {
-    type Durable = Arc<Rows>;
-    const DOMAIN: LocalStateDomain = DOMAIN;
-    const MAX_PAGES: u64 = 32;
-    const HEAD: &'static str = "knowledge";
-    const ACTION: &'static str = "knowledge-write";
-    fn unchanged(&self) -> bool {
-        false
-    }
-    fn admit(&self, tx: &Connection) -> Result<(), (ErrorCode, &'static str)> {
-        if self.rows.facts.len() != 1 || self.previous != StoreVersion::INITIAL {
-            return Ok(());
-        }
-        let identities: i64 = tx.query_row("SELECT count(*) FROM (SELECT 1 FROM knowledge_fact GROUP BY profile,account,revision,content)", [], |row| row.get(0))
-            .map_err(|_| (failed(FailureReason::Io), "Could not count stored knowledge identities."))?;
-        if identities >= MAX_KNOWLEDGE_STORES as i64 {
-            return Err((
-                identities_full(),
-                "The durable knowledge identity limit is full. No fact was evicted, and the new identity is refused until facts are reclaimed.",
-            ));
-        }
-        Ok(())
-    }
-    fn digest(&self) -> ContentDigest {
-        let record = &self.rows.facts[self.index].record;
-        let mut hash = Sha256::new();
-        for part in [
-            record.identity().account().profile(),
-            record.identity().account().account(),
-            record.identity().scope().content(),
-            record.key(),
-        ] {
-            hash.update((part.len() as u64).to_be_bytes());
-            hash.update(part.as_bytes());
-        }
-        hash.update(record.identity().scope().revision().as_i32().to_be_bytes());
-        hash.update(record.schema_version().to_be_bytes());
-        hash.update(provenance(record.provenance()).to_be_bytes());
-        hash.update(status(record.status()).to_be_bytes());
-        hash.update(record.observed_at().unix_seconds().to_be_bytes());
-        hash.update(record.expected().get().to_be_bytes());
-        hash.update(record.revocation().map_or(-1, revocation).to_be_bytes());
-        hash.update(record.payload());
-        hash.finalize().into()
-    }
-    fn set_version(&mut self, version: StoreVersion) {
-        let fact = &mut Arc::get_mut(&mut self.rows)
-            .expect("unpublished staged rows")
-            .facts[self.index];
-        fact.version = version;
-        fact.sequence = version.get();
-    }
-    fn write(&self, tx: &Connection, version: StoreVersion) -> rusqlite::Result<()> {
-        let record = &self.rows.facts[self.index].record;
-        let identity = record.identity();
-        tx.execute("INSERT INTO knowledge_fact
-            (profile,account,revision,content,key,schema,provenance,observed_stamp,status,revocation,expected_version,version,transaction_sequence,payload)
-            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13)
-            ON CONFLICT(profile,account,revision,content,key) DO UPDATE SET schema=excluded.schema,
-            provenance=excluded.provenance,observed_stamp=excluded.observed_stamp,status=excluded.status,
-            revocation=excluded.revocation,expected_version=excluded.expected_version,version=excluded.version,
-            transaction_sequence=excluded.transaction_sequence,payload=excluded.payload",
-            params![identity.account().profile(),identity.account().account(),identity.scope().revision().as_i32(),identity.scope().content(),
-                record.key(),record.schema_version(),provenance(record.provenance()),sql::be(record.observed_at().unix_seconds()),
-                status(record.status()),record.revocation().map(revocation),sql::be(record.expected().get()),sql::be(version.get()),record.payload()])?;
-        Ok(())
-    }
-    fn durable(&self, _version: StoreVersion, _digest: ContentDigest) -> Arc<Rows> {
-        Arc::clone(&self.rows)
+/// One blob column of a fact row, borrowed from the row.
+fn blob<'r>(row: &'r rusqlite::Row<'_>, index: usize) -> Result<&'r [u8], SqlFailure> {
+    row.get_ref(index)
+        .map_err(|error| db_error(error, "decoding a knowledge fact"))?
+        .as_blob()
+        .map_err(|_| damaged())
+}
+
+fn provenance_code(code: i64) -> Result<KnowledgeProvenance, SqlFailure> {
+    match code {
+        0 => Ok(KnowledgeProvenance::QuestList),
+        1 => Ok(KnowledgeProvenance::Journal),
+        2 => Ok(KnowledgeProvenance::Operator),
+        3 => Ok(KnowledgeProvenance::Observed),
+        _ => Err(damaged()),
     }
 }
 
-impl Shared {
-    pub(super) fn run_knowledge_job(&self, db: &mut Db, job: &KnowledgeJob) -> Option<WaitCause> {
-        if let Err(error) = db.open_for_domain() {
-            return self.knowledge_failure(job, error);
-        }
-        match job {
-            KnowledgeJob::Read { resident, identity } => {
-                self.stall_read();
-                let mut result = (|| {
-                    let conn = db.conn.as_mut().ok_or_else(sql::closed)?;
-                    let tx = conn
-                        .transaction()
-                        .map_err(|error| db_error(error, "starting a knowledge read"))?;
-                    let loaded = load(&tx, identity)?;
-                    tx.commit()
-                        .map_err(|error| db_error(error, "ending a knowledge read"))?;
-                    Ok(loaded
-                        .observed
-                        .expect("knowledge read always projects absence"))
-                })();
-                db.after_failure(&mut result);
-                match result {
-                    Ok(rows) => {
-                        let mut state = self.state.lock();
-                        if let Some(entry) = state.knowledge.entry(*resident) {
-                            // A write may have retired a held generation since this
-                            // read was admitted: refuse it as admission would, so no
-                            // third generation is ever live.
-                            if !entry.adopt(rows) {
-                                entry.error = Some(busy());
-                            }
-                            entry.reads += 1;
-                            entry.readback = if entry.readback == Readback::InFlightAgain {
-                                Readback::Queued
-                            } else {
-                                Readback::Idle
-                            };
-                            entry.retry = Retry::default();
-                        }
-                        None
-                    }
-                    Err(error) => self.knowledge_failure(job, error),
-                }
-            }
-            KnowledgeJob::Write(write) => {
-                {
-                    let mut state = self.state.lock();
-                    if !state
-                        .knowledge
-                        .entry(write.resident)
-                        .is_some_and(|entry| entry.can_replace())
-                    {
-                        drop(state);
-                        self.finish_knowledge(write, Settlement::Failed(busy()));
-                        return None;
-                    }
-                }
-                let committed = db.commit(
-                    write.request,
-                    None,
-                    None,
-                    || {
-                        let mut state = self.state.lock();
-                        if state.abandoned {
-                            return false;
-                        }
-                        if let Some(active) = &mut state.knowledge.active {
-                            active.2 = true;
-                        }
-                        true
-                    },
-                    |conn| load(conn, write.record.identity()),
-                    |current: &Arc<Rows>| {
-                        let index = current
-                            .facts
-                            .binary_search_by(|fact| fact.record.key().cmp(write.record.key()));
-                        let previous = index
-                            .as_ref()
-                            .ok()
-                            .map_or(StoreVersion::INITIAL, |index| current.facts[*index].version);
-                        if write.record.expected() != previous {
-                            return Err(ErrorCode::Conflict {
-                                expected: write.record.expected(),
-                                found: previous,
-                            });
-                        }
-                        if index.is_err() && current.facts.len() >= MAX_KNOWLEDGE_RECORDS {
-                            return Err(ErrorCode::Validation {
-                                domain: DOMAIN,
-                                reason: ValidationReason::TooManyRows,
-                            });
-                        }
-                        let mut facts = current.facts.clone();
-                        let fact = KnowledgeFact {
-                            record: Arc::clone(&write.record),
-                            version: StoreVersion::INITIAL,
-                            sequence: 0,
-                        };
-                        let index = match index {
-                            Ok(index) => {
-                                facts[index] = fact;
-                                index
-                            }
-                            Err(index) => {
-                                facts.insert(index, fact);
-                                index
-                            }
-                        };
-                        Ok(StagedFact {
-                            rows: Arc::new(Rows {
-                                identity: current.identity.clone(),
-                                facts,
-                            }),
-                            index,
-                            previous,
-                        })
-                    },
-                );
-                match committed {
-                    Err(error) => self.knowledge_failure(job, error),
-                    Ok(Commit::Committed {
-                        staged,
-                        durable,
-                        truncate_due,
-                        ..
-                    }) => {
-                        let fact = &durable.facts[staged.index];
-                        let version = fact.version;
-                        let at = DurableTimestamp::now();
-                        {
-                            let mut state = self.state.lock();
-                            state.truncate.due |= truncate_due;
-                            if let Some(entry) = state.knowledge.entry(write.resident) {
-                                // The job checked `can_replace` and no reader can
-                                // re-pin an unheld retired generation since.
-                                let adopted = entry.adopt(durable);
-                                debug_assert!(adopted, "a checked write adopts its commit");
-                            }
-                        }
-                        self.audit(AuditCommit::after_commit(
-                            write.record.identity().clone(),
-                            CommitAction::KnowledgeWrite,
-                            staged.previous,
-                            version,
-                            AuditOrigin::Submitted {
-                                request: write.request,
-                            },
-                            at,
-                        ));
-                        self.finish_knowledge(
-                            write,
-                            Settlement::Completed(DurableReceipt::new(
-                                write.record.identity().clone(),
-                                version,
-                                at,
-                                Some(write.request),
-                            )),
-                        );
-                        None
-                    }
-                    Ok(Commit::Declined {
-                        code,
-                        observed,
-                        detail,
-                    }) => {
-                        if let Some(detail) = detail {
-                            self.notice(Level::Warn, format_args!("{detail}"));
-                        }
-                        if let Some(rows) = observed {
-                            if let Some(entry) = self.state.lock().knowledge.entry(write.resident) {
-                                entry.adopt(rows);
-                            }
-                        }
-                        self.finish_knowledge(write, Settlement::Failed(code));
-                        None
-                    }
-                    Ok(Commit::Unresolved { detail, .. }) => {
-                        self.notice(Level::Warn, format_args!("{detail}"));
-                        if let Some(entry) = self.state.lock().knowledge.entry(write.resident) {
-                            entry.error = Some(failed(FailureReason::Io));
-                        }
-                        self.finish_knowledge(write, Settlement::Failed(failed(FailureReason::Io)));
-                        None
-                    }
-                    Ok(Commit::Abandoned) => {
-                        self.finish_knowledge(write, Settlement::Cancelled(Cancellation::Shutdown));
-                        None
-                    }
-                    Ok(Commit::Unchanged { .. }) => unreachable!(
-                        "knowledge publications always advance the transaction sequence"
-                    ),
-                }
-            }
-        }
+fn status_code(code: i64) -> Result<KnowledgeStatus, SqlFailure> {
+    match code {
+        0 => Ok(KnowledgeStatus::Known),
+        1 => Ok(KnowledgeStatus::Partial),
+        2 => Ok(KnowledgeStatus::Unknown),
+        _ => Err(damaged()),
     }
+}
 
-    fn knowledge_failure(&self, job: &KnowledgeJob, error: SqlFailure) -> Option<WaitCause> {
-        match error {
-            SqlFailure::Wait(cause) => Some(cause),
-            SqlFailure::Refused { reason, detail } => {
-                self.notice(Level::Warn, format_args!("{detail}"));
-                match job {
-                    KnowledgeJob::Read { resident, .. } => {
-                        if let Some(entry) = self.state.lock().knowledge.entry(*resident) {
-                            entry.end_reads(failed(reason));
-                        }
-                    }
-                    KnowledgeJob::Write(write) => {
-                        self.finish_knowledge(write, Settlement::Failed(failed(reason)))
-                    }
-                }
-                None
-            }
-        }
+fn revocation_code(code: Option<i64>) -> Result<Option<KnowledgeRevocation>, SqlFailure> {
+    match code {
+        None => Ok(None),
+        Some(0) => Ok(Some(KnowledgeRevocation::Operator)),
+        Some(1) => Ok(Some(KnowledgeRevocation::ObservationRefused)),
+        Some(2) => Ok(Some(KnowledgeRevocation::ContentChanged)),
+        _ => Err(damaged()),
     }
+}
 
-    fn finish_knowledge(&self, write: &Write, settlement: WriteSettlement) {
-        if self
-            .state
-            .lock()
-            .knowledge
-            .settle(write, settlement.clone())
-        {
-            self.terminal(
-                &Terminal {
-                    identity: write.record.identity().clone(),
-                    request: write.request,
-                    action: CommitAction::KnowledgeWrite,
-                },
-                &settlement,
-                None,
-            );
-        }
+/// The expected, current and sequence stamps of a fact row, which must agree.
+fn version_stamps(
+    row: &rusqlite::Row<'_>,
+) -> Result<(StoreVersion, StoreVersion, u64), SqlFailure> {
+    let expected = StoreVersion::from_durable(decode_stamp(blob(row, 6)?)?);
+    let version = StoreVersion::from_durable(decode_stamp(blob(row, 7)?)?);
+    let sequence = decode_stamp(blob(row, 8)?)?;
+    if version == StoreVersion::INITIAL || sequence != version.get() {
+        return Err(damaged());
     }
+    Ok((expected, version, sequence))
+}
+
+/// The stored form of the fact `key` names in `snapshot`, shared from the cache.
+fn stored_fact(snapshot: &KnowledgeSnapshot, key: &KnowledgeKey) -> Option<StoredKnowledge> {
+    snapshot
+        .fact(key)
+        .map(|fact| StoredKnowledge::new(Arc::clone(&fact.record), fact.version))
+}
+
+/// The lease of a resident identity's rows: every fact at the newest version.
+fn lease_of_rows(identity: &DomainIdentity, rows: &Rows) -> Result<DomainLease, ErrorCode> {
+    let version = rows
+        .facts
+        .iter()
+        .map(|fact| fact.version)
+        .max()
+        .unwrap_or(StoreVersion::INITIAL);
+    let at = rows
+        .facts
+        .iter()
+        .map(|fact| fact.record.observed_at())
+        .max_by_key(|at| at.unix_seconds())
+        .unwrap_or(DurableTimestamp::from_unix_seconds(0));
+    let records = rows
+        .facts
+        .iter()
+        .map(|fact| KnowledgeRecord::clone(&fact.record))
+        .collect();
+    DomainLease::try_new(
+        identity.clone(),
+        version,
+        at,
+        LeaseSnapshot::knowledge(records)?,
+    )
 }

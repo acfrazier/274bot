@@ -11,8 +11,10 @@ use api::local_state::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
+mod codec;
 use super::sql::{Db, SqlFailure};
 use super::*;
+use codec::*;
 
 const DOMAIN: &str = "catalogue-references";
 const PIECE: usize = 32 * 1024;
@@ -174,105 +176,17 @@ impl Port {
         let request = self.service.shared.minter.mint().map_err(|_| {
             CatalogueReferenceError::Unavailable("the request ID space is spent".into())
         })?;
-        let shared = Arc::clone(&self.service.shared);
         let body: Arc<[u8]> = body.into();
-        let digest = files::digest(&body);
-        Ok(move |db: &mut Db| {
-            #[cfg(any(test, feature = "test-support"))]
-            {
-                let (stall, fault) = {
-                    let state = shared.state.lock();
-                    (state.write_stall.clone(), state.write_fault.clone())
-                };
-                if let Some(stall) = stall {
-                    stall();
-                }
-                if fault.is_some_and(|fault| fault()) {
-                    return Ok(Err(state_error(
-                        &db.root,
-                        "the catalogue edit was not written: injected write failure",
-                    )));
-                }
-            }
-            let clock = shared.state.lock().clock;
-            let result = db.commit(
-                request,
-                clock,
-                None,
-                || !shared.state.lock().abandoned,
-                |conn| {
-                    let head = read_head(conn, part)?;
-                    Ok(sql::Loaded {
-                        head: head.map_or(StoreVersion::INITIAL, |head| head.version),
-                        observed: Some(head),
-                    })
-                },
-                |head: &Option<Head>| {
-                    let found = head.map_or(StoreVersion::INITIAL, |head| head.version);
-                    if expected.is_some_and(|version| found != version) {
-                        return Err(ErrorCode::Conflict {
-                            expected: expected.expect("checked expected version"),
-                            found,
-                        });
-                    }
-                    Ok(Staged {
-                        part,
-                        previous: *head,
-                        body: Arc::clone(&body),
-                        digest,
-                        rows,
-                    })
-                },
-            )?;
-            let (version, truncate_due) = match result {
-                sql::Commit::Committed {
-                    durable,
-                    truncate_due,
-                    ..
-                } => {
-                    let durable = durable.expect("a committed catalogue edit has a head");
-                    shared.notice(
-                        Level::Info,
-                        format_args!(
-                            "local state: catalogue edit component={:?} request={} version={}",
-                            part,
-                            request.get(),
-                            durable.version
-                        ),
-                    );
-                    (durable.version, truncate_due)
-                }
-                sql::Commit::Unchanged { staged, .. } => (
-                    staged
-                        .previous
-                        .expect("unchanged values have a head")
-                        .version,
-                    false,
-                ),
-                sql::Commit::Declined {
-                    code: ErrorCode::Conflict { .. },
-                    ..
-                } => return Ok(Err(CatalogueReferenceError::Conflict)),
-                sql::Commit::Declined { code, detail, .. } => {
-                    return Ok(Err(state_error(
-                        &db.root,
-                        detail.unwrap_or_else(|| Arc::from(code.to_string())),
-                    )))
-                }
-                sql::Commit::Unresolved { detail, .. } => {
-                    return Ok(Err(state_error(&db.root, detail)))
-                }
-                sql::Commit::Abandoned => {
-                    return Ok(Err(CatalogueReferenceError::Unavailable(
-                        "the edit was cancelled at shutdown".into(),
-                    )))
-                }
-            };
-            let mut state = shared.state.lock();
-            state.clock = state.clock.max(Some(version));
-            state.truncate.due |= truncate_due;
-            Ok(Ok(version))
-        })
+        let save = CatalogueSave {
+            shared: Arc::clone(&self.service.shared),
+            part,
+            request,
+            expected,
+            digest: files::digest(&body),
+            body,
+            rows,
+        };
+        Ok(move |db: &mut Db| save.run(db))
     }
 
     fn save(
@@ -336,22 +250,6 @@ impl Port {
     }
 }
 
-fn decode_file_component(
-    packed: Packed,
-    root: &StateRoot,
-) -> Result<CatalogueComponent<Arc<[FileCardReference]>>, CatalogueReferenceError> {
-    let rows = decode_files(&packed.body, packed.head.rows).ok_or_else(|| {
-        state_error(
-            root,
-            "invalid file reference encoding; restore the paired state backup",
-        )
-    })?;
-    Ok(CatalogueComponent {
-        version: packed.head.version,
-        value: rows.into(),
-    })
-}
-
 impl CatalogueReferenceStore for Port {
     fn file_cards(
         &self,
@@ -360,19 +258,7 @@ impl CatalogueReferenceStore for Port {
     }
 
     fn saved_root(&self) -> Result<CatalogueComponent<Option<PathBuf>>, CatalogueReferenceError> {
-        self.read(Part::Root, |packed, root| {
-            let text =
-                std::str::from_utf8(&packed.body).map_err(|error| state_error(root, error))?;
-            let value = if text.is_empty() {
-                None
-            } else {
-                Some(checked_root(text).map_err(|reason| state_error(root, reason))?)
-            };
-            Ok(CatalogueComponent {
-                version: packed.head.version,
-                value,
-            })
-        })
+        self.read(Part::Root, decode_saved_root)
     }
 
     fn import_deferred(&self) -> Result<CatalogueComponent<bool>, CatalogueReferenceError> {
@@ -460,95 +346,29 @@ impl CatalogueReferenceStore for Port {
     }
 }
 
-fn checked_root(text: &str) -> Result<PathBuf, &'static str> {
-    let path = PathBuf::from(text);
-    if !path.is_absolute() {
-        return Err("not an absolute path");
-    }
-    if path
-        .components()
-        .any(|component| component == Component::ParentDir)
-    {
-        return Err("the path contains `..`");
-    }
-    Ok(path)
-}
-
-struct Count(usize);
-impl Write for Count {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0 = self.0.saturating_add(bytes.len());
-        if self.0 > MAX_CATALOGUE_FILE_BYTES {
-            return Err(io::Error::other("file references exceed 4194304 bytes"));
-        }
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn encode_files(rows: &[FileCardReference]) -> Result<Vec<u8>, String> {
-    if rows.len() > MAX_CATALOGUE_FILE_ROWS {
-        return Err(format!(
-            "file references exceed {MAX_CATALOGUE_FILE_ROWS} rows"
-        ));
-    }
-    serde_json::to_writer(Count(0), rows).map_err(|error| error.to_string())?;
-    let bytes = rows
-        .iter()
-        .map(|row| 8 + row.name.len() + row.path.len())
-        .sum();
-    let mut body = Vec::with_capacity(bytes);
-    for row in rows {
-        body.extend_from_slice(&(row.name.len() as u32).to_be_bytes());
-        body.extend_from_slice(&(row.path.len() as u32).to_be_bytes());
-        body.extend_from_slice(row.name.as_bytes());
-        body.extend_from_slice(row.path.as_bytes());
-    }
-    Ok(body)
-}
-
-fn decode_files(mut body: &[u8], rows: usize) -> Option<Vec<FileCardReference>> {
-    if rows > MAX_CATALOGUE_FILE_ROWS || body.len() > MAX_CATALOGUE_FILE_BYTES {
-        return None;
-    }
-    let mut result = Vec::with_capacity(rows);
-    for _ in 0..rows {
-        let lengths = body.get(..8)?;
-        let name_len = u32::from_be_bytes(lengths[..4].try_into().ok()?) as usize;
-        let path_len = u32::from_be_bytes(lengths[4..].try_into().ok()?) as usize;
-        body = body.get(8..)?;
-        let name = std::str::from_utf8(body.get(..name_len)?).ok()?.to_string();
-        body = body.get(name_len..)?;
-        let path = std::str::from_utf8(body.get(..path_len)?).ok()?.to_string();
-        body = body.get(path_len..)?;
-        result.push(FileCardReference { name, path });
-    }
-    body.is_empty().then_some(result)
-}
-
 fn read_head(conn: &Connection, part: Part) -> Result<Option<Head>, SqlFailure> {
     conn.query_row(
         "SELECT version,digest,bytes,rows FROM catalogue_head WHERE component=?1",
         [part as u8],
-        |row| {
-            let version: Vec<u8> = row.get(0)?;
-            let digest: Vec<u8> = row.get(1)?;
-            Ok(Head {
-                version: StoreVersion::from_durable(
-                    sql::decode_u64(&version).ok_or(rusqlite::Error::InvalidQuery)?,
-                ),
-                digest: digest
-                    .try_into()
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                bytes: row.get::<_, u32>(2)? as usize,
-                rows: row.get::<_, u32>(3)? as usize,
-            })
-        },
+        head_from_row,
     )
     .optional()
     .map_err(sql_error)
+}
+
+fn head_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Head> {
+    let version: Vec<u8> = row.get(0)?;
+    let digest: Vec<u8> = row.get(1)?;
+    Ok(Head {
+        version: StoreVersion::from_durable(
+            sql::decode_u64(&version).ok_or(rusqlite::Error::InvalidQuery)?,
+        ),
+        digest: digest
+            .try_into()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        bytes: row.get::<_, u32>(2)? as usize,
+        rows: row.get::<_, u32>(3)? as usize,
+    })
 }
 
 fn read_body(conn: &Connection, part: Part, head: Head) -> Result<Packed, SqlFailure> {
@@ -659,5 +479,127 @@ impl sql::Staging for Staged {
             bytes: self.body.len(),
             rows: self.rows,
         })
+    }
+}
+
+/// One catalogue save: the inputs its transaction writes, owned by the writer.
+struct CatalogueSave {
+    shared: Arc<Shared>,
+    part: Part,
+    request: RequestId,
+    expected: Option<StoreVersion>,
+    body: Arc<[u8]>,
+    digest: files::ContentDigest,
+    rows: usize,
+}
+
+impl CatalogueSave {
+    fn run(
+        &self,
+        db: &mut Db,
+    ) -> Result<Result<StoreVersion, CatalogueReferenceError>, SqlFailure> {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            let (stall, fault) = {
+                let state = self.shared.state.lock();
+                (state.write_stall.clone(), state.write_fault.clone())
+            };
+            if let Some(stall) = stall {
+                stall();
+            }
+            if fault.is_some_and(|fault| fault()) {
+                return Ok(Err(state_error(
+                    &db.root,
+                    "the catalogue edit was not written: injected write failure",
+                )));
+            }
+        }
+        let clock = self.shared.state.lock().clock;
+        let result = db.commit(
+            self.request,
+            clock,
+            None,
+            || !self.shared.state.lock().abandoned,
+            |conn| self.load(conn),
+            |head| self.stage(head),
+        )?;
+        let (version, truncate_due) = match self.outcome(&db.root, result) {
+            Ok(settled) => settled,
+            Err(error) => return Ok(Err(error)),
+        };
+        let mut state = self.shared.state.lock();
+        state.clock = state.clock.max(Some(version));
+        state.truncate.due |= truncate_due;
+        Ok(Ok(version))
+    }
+
+    fn load(&self, conn: &Connection) -> Result<sql::Loaded<Option<Head>>, SqlFailure> {
+        let head = read_head(conn, self.part)?;
+        Ok(sql::Loaded {
+            head: head.map_or(StoreVersion::INITIAL, |head| head.version),
+            observed: Some(head),
+        })
+    }
+
+    fn stage(&self, head: &Option<Head>) -> Result<Staged, ErrorCode> {
+        let found = head.map_or(StoreVersion::INITIAL, |head| head.version);
+        if self.expected.is_some_and(|version| found != version) {
+            return Err(ErrorCode::Conflict {
+                expected: self.expected.expect("checked expected version"),
+                found,
+            });
+        }
+        Ok(Staged {
+            part: self.part,
+            previous: *head,
+            body: Arc::clone(&self.body),
+            digest: self.digest,
+            rows: self.rows,
+        })
+    }
+
+    fn outcome(
+        &self,
+        root: &StateRoot,
+        result: sql::Commit<Staged>,
+    ) -> Result<(StoreVersion, bool), CatalogueReferenceError> {
+        match result {
+            sql::Commit::Committed {
+                durable,
+                truncate_due,
+                ..
+            } => {
+                let durable = durable.expect("a committed catalogue edit has a head");
+                self.shared.notice(
+                    Level::Info,
+                    format_args!(
+                        "local state: catalogue edit component={:?} request={} version={}",
+                        self.part,
+                        self.request.get(),
+                        durable.version
+                    ),
+                );
+                Ok((durable.version, truncate_due))
+            }
+            sql::Commit::Unchanged { staged, .. } => Ok((
+                staged
+                    .previous
+                    .expect("unchanged values have a head")
+                    .version,
+                false,
+            )),
+            sql::Commit::Declined {
+                code: ErrorCode::Conflict { .. },
+                ..
+            } => Err(CatalogueReferenceError::Conflict),
+            sql::Commit::Declined { code, detail, .. } => Err(state_error(
+                root,
+                detail.unwrap_or_else(|| Arc::from(code.to_string())),
+            )),
+            sql::Commit::Unresolved { detail, .. } => Err(state_error(root, detail)),
+            sql::Commit::Abandoned => Err(CatalogueReferenceError::Unavailable(
+                "the edit was cancelled at shutdown".into(),
+            )),
+        }
     }
 }

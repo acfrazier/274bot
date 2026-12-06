@@ -36,6 +36,18 @@ use serde_json::{Map, Value};
 use super::{files, ReadbackTicket};
 use super::{LocalStateService, PreferenceWatchPoll, RequestState};
 
+mod error;
+mod patch;
+mod service;
+#[cfg(any(test, feature = "test-support"))]
+mod testing;
+
+pub use error::PreferenceError;
+pub use patch::*;
+pub use service::*;
+#[cfg(any(test, feature = "test-support"))]
+pub use testing::*;
+
 /// Product bound for front-end operations. Test-support readbacks use a
 /// longer hang guard; writes retain the product timeout.
 pub const FRONTEND_TIMEOUT: Duration = Duration::from_secs(5);
@@ -79,491 +91,6 @@ pub(super) fn operator_identity(domain: LocalStateDomain) -> DomainIdentity {
             .expect("a fixed content identity"),
     )
 }
-/// A typed preference failure with the affected preference path and cause.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum PreferenceError {
-    /// The preference service refused or failed an operation with a typed code.
-    #[error("preferences at {path}: {cause}")]
-    Store {
-        /// The preference key or file path associated with this error.
-        path: Arc<str>,
-        /// The bounded diagnostic cause.
-        cause: Arc<str>,
-        /// The neutral service code.
-        code: ErrorCode,
-    },
-    /// The preference service cancelled an accepted request.
-    #[error("preferences at {path}: {cause}")]
-    Cancelled {
-        /// The preference key or file path associated with this error.
-        path: Arc<str>,
-        /// The bounded cancellation diagnostic.
-        cause: Arc<str>,
-    },
-    /// The service no longer retains the request's terminal result.
-    #[error("preferences at {path}: {cause}")]
-    ResultNotRetained {
-        /// The preference key or file path associated with this error.
-        path: Arc<str>,
-        /// The bounded diagnostic cause.
-        cause: Arc<str>,
-    },
-    /// A preference failure without a service error code.
-    #[error("preferences at {path}: {cause}")]
-    Other {
-        /// The preference key or file path associated with this error.
-        path: Arc<str>,
-        /// The bounded diagnostic cause.
-        cause: Arc<str>,
-    },
-    /// A save whose COMMIT ended in a disk error that the database could not
-    /// settle (it could not be reopened, or held no row of the save): it may
-    /// or may not be stored, and it was not retried (plan §4.2). The neutral
-    /// code is the `Failed(Io)` of any store I/O failure.
-    #[error("preferences at {path}: {cause}")]
-    Unresolved {
-        /// The preference key or file path associated with this error.
-        path: Arc<str>,
-        /// The bounded diagnostic cause.
-        cause: Arc<str>,
-        /// The neutral service code.
-        code: ErrorCode,
-    },
-}
-
-impl PreferenceError {
-    fn from_code(path: impl Into<String>, code: ErrorCode) -> Self {
-        Self::Store {
-            path: Arc::from(path.into()),
-            cause: Arc::from(code.to_string()),
-            code,
-        }
-    }
-
-    fn caused(path: impl Into<String>, cause: impl Into<String>) -> Self {
-        Self::Other {
-            path: Arc::from(path.into()),
-            cause: Arc::from(cause.into()),
-        }
-    }
-
-    fn cancelled(path: impl Into<String>, cause: impl Into<String>) -> Self {
-        Self::Cancelled {
-            path: Arc::from(path.into()),
-            cause: Arc::from(cause.into()),
-        }
-    }
-
-    fn result_not_retained(path: impl Into<String>) -> Self {
-        Self::ResultNotRetained {
-            path: Arc::from(path.into()),
-            cause: Arc::from("the request's terminal result is no longer retained"),
-        }
-    }
-
-    pub(super) fn from_cached(path: Arc<str>, cause: Arc<str>, code: Option<ErrorCode>) -> Self {
-        match code {
-            Some(code) => Self::Store { path, cause, code },
-            None => Self::Other { path, cause },
-        }
-    }
-
-    fn validation(
-        path: impl Into<String>,
-        reason: ValidationReason,
-        cause: impl Into<String>,
-    ) -> Self {
-        Self::Store {
-            path: Arc::from(path.into()),
-            cause: Arc::from(cause.into()),
-            code: ErrorCode::Validation {
-                domain: LocalStateDomain::Preferences,
-                reason,
-            },
-        }
-    }
-
-    /// The preference key or file path associated with this error.
-    pub fn path(&self) -> &str {
-        match self {
-            Self::Store { path, .. }
-            | Self::Cancelled { path, .. }
-            | Self::ResultNotRetained { path, .. }
-            | Self::Other { path, .. }
-            | Self::Unresolved { path, .. } => path,
-        }
-    }
-
-    /// The bounded diagnostic cause.
-    pub fn cause(&self) -> &str {
-        match self {
-            Self::Store { cause, .. }
-            | Self::Cancelled { cause, .. }
-            | Self::ResultNotRetained { cause, .. }
-            | Self::Other { cause, .. }
-            | Self::Unresolved { cause, .. } => cause,
-        }
-    }
-
-    /// The neutral service code, when the failure came from the store.
-    pub fn code(&self) -> Option<ErrorCode> {
-        match self {
-            Self::Store { code, .. } | Self::Unresolved { code, .. } => Some(*code),
-            Self::Cancelled { .. } | Self::ResultNotRetained { .. } | Self::Other { .. } => None,
-        }
-    }
-
-    /// Whether the save's outcome is unknown: its COMMIT ended in a disk
-    /// error that the database could not settle, so the save may or may not
-    /// be stored (plan §4.2). Such a save is neither done nor "not saved": a
-    /// front end words it as unknown.
-    pub fn outcome_unknown(&self) -> bool {
-        matches!(self, Self::Unresolved { .. })
-    }
-
-    /// Whether this store was refused for a pre-0.2.8 saved-data shape.
-    pub fn is_unsupported_saved_format(&self) -> bool {
-        matches!(
-            self.code(),
-            Some(ErrorCode::Failed {
-                domain: LocalStateDomain::Preferences,
-                reason: FailureReason::UnsupportedSavedFormat,
-            })
-        )
-    }
-
-    /// Whether the preference document is still hydrating.
-    pub fn is_not_ready(&self) -> bool {
-        matches!(
-            self,
-            Self::Store {
-                code: ErrorCode::NotReady { .. },
-                ..
-            }
-        )
-    }
-}
-
-#[derive(Debug)]
-pub(super) struct PatchMember {
-    pub(super) path: Vec<String>,
-    pub(super) value: Option<Value>,
-}
-
-/// One bounded set of changed JSON-member intents.
-#[derive(Debug, Default)]
-pub struct PreferencePatch {
-    pub(super) members: Vec<PatchMember>,
-    pub(super) encoded_bytes: usize,
-}
-
-struct PlannedMember<'a> {
-    path: Vec<String>,
-    value: Option<&'a Value>,
-}
-
-#[derive(Default)]
-struct PatchPlan<'a> {
-    members: Vec<PlannedMember<'a>>,
-    encoded_bytes: usize,
-}
-struct JsonByteCounter(usize);
-
-impl io::Write for JsonByteCounter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0 = self
-            .0
-            .checked_add(bytes.len())
-            .ok_or_else(|| io::Error::other("serialized preference value is too large"))?;
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn encoded_json_len(value: &Value) -> Result<usize, serde_json::Error> {
-    let mut counter = JsonByteCounter(0);
-    serde_json::to_writer(&mut counter, value)?;
-    Ok(counter.0)
-}
-
-impl PreferencePatch {
-    /// Create an empty patch.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// The recursive member intent that changes `before` into `after`.
-    pub fn between(
-        before: &Map<String, Value>,
-        after: &Map<String, Value>,
-    ) -> Result<Self, PreferenceError> {
-        let mut plan = PatchPlan::default();
-        collect_patch_diff(before, after, &mut Vec::new(), &mut plan)?;
-        Ok(Self::from_plan(plan))
-    }
-
-    /// Set one top-level member.
-    pub fn set(key: &str, value: Value) -> Result<Self, PreferenceError> {
-        Self::member(&[key], Some(value))
-    }
-
-    /// Create a patch with one member set or removed.
-    pub fn member(path: &[&str], value: Option<Value>) -> Result<Self, PreferenceError> {
-        let mut patch = Self::new();
-        patch.set_member(path, value)?;
-        Ok(patch)
-    }
-
-    /// Add one set or removal intent at a nested JSON-member path.
-    pub fn set_member(
-        &mut self,
-        path: &[&str],
-        value: Option<Value>,
-    ) -> Result<(), PreferenceError> {
-        let mut addition = Self::new();
-        match value {
-            Some(value) => plan_owned_value(path, value, &mut addition)?,
-            None => add_owned_member(path, None, path_bytes(path)?, &mut addition)?,
-        }
-        self.append_patch(addition)
-    }
-
-    /// Whether this patch has no changed-member intent.
-    pub fn is_empty(&self) -> bool {
-        self.members.is_empty()
-    }
-
-    fn from_plan(plan: PatchPlan<'_>) -> Self {
-        let members = plan
-            .members
-            .into_iter()
-            .map(|member| PatchMember {
-                path: member.path,
-                value: member.value.cloned(),
-            })
-            .collect();
-        Self {
-            members,
-            encoded_bytes: plan.encoded_bytes,
-        }
-    }
-
-    fn append_patch(&mut self, mut addition: Self) -> Result<(), PreferenceError> {
-        let count = self.members.len().saturating_add(addition.members.len());
-        let bytes = self.encoded_bytes.saturating_add(addition.encoded_bytes);
-        if count > MAX_PREF_EDIT_CHANGES || bytes > MAX_PREF_EDIT_BYTES {
-            return Err(PreferenceError::validation(
-                "<document>",
-                ValidationReason::TooLong,
-                "the preference patch exceeds its change or byte limit",
-            ));
-        }
-        if self.members.is_empty() {
-            *self = addition;
-        } else {
-            self.members.append(&mut addition.members);
-            self.encoded_bytes = bytes;
-        }
-        Ok(())
-    }
-}
-
-fn plan_owned_value(
-    path: &[&str],
-    value: Value,
-    patch: &mut PreferencePatch,
-) -> Result<(), PreferenceError> {
-    let key_bytes = path_bytes(path)?;
-    let encoded_len = encoded_json_len(&value).map_err(|error| {
-        PreferenceError::caused(
-            join_path(path),
-            format!("cannot encode JSON value: {error}"),
-        )
-    })?;
-    if encoded_len <= MAX_PREF_VALUE_BYTES {
-        return add_owned_member(path, Some(value), key_bytes + encoded_len, patch);
-    }
-    let Value::Object(members) = value else {
-        return Err(PreferenceError::validation(
-            join_path(path),
-            ValidationReason::TooLong,
-            "a preference value exceeds the per-member byte limit",
-        ));
-    };
-    add_owned_member(path, None, key_bytes, patch)?;
-    for (member, value) in members {
-        let mut nested = path.to_vec();
-        nested.push(&member);
-        plan_owned_value(&nested, value, patch)?;
-    }
-    Ok(())
-}
-
-fn add_owned_member(
-    path: &[&str],
-    value: Option<Value>,
-    encoded_bytes: usize,
-    patch: &mut PreferencePatch,
-) -> Result<(), PreferenceError> {
-    let next_bytes = patch.encoded_bytes.saturating_add(encoded_bytes);
-    if patch.members.len() >= MAX_PREF_EDIT_CHANGES || next_bytes > MAX_PREF_EDIT_BYTES {
-        return Err(PreferenceError::validation(
-            join_path(path),
-            ValidationReason::TooLong,
-            "the preference patch exceeds its change or byte limit",
-        ));
-    }
-    patch.members.push(PatchMember {
-        path: path.iter().map(|member| (*member).to_string()).collect(),
-        value,
-    });
-    patch.encoded_bytes = next_bytes;
-    Ok(())
-}
-
-fn collect_patch_diff<'a>(
-    before: &'a Map<String, Value>,
-    after: &'a Map<String, Value>,
-    path: &mut Vec<String>,
-    plan: &mut PatchPlan<'a>,
-) -> Result<(), PreferenceError> {
-    for key in before.keys().filter(|key| !after.contains_key(*key)) {
-        path.push(key.clone());
-        let refs: Vec<&str> = path.iter().map(String::as_str).collect();
-        plan_add(&refs, None, path_bytes(&refs)?, plan)?;
-        path.pop();
-    }
-    for (key, new) in after {
-        let old = before.get(key);
-        if old == Some(new) {
-            continue;
-        }
-        path.push(key.clone());
-        let refs: Vec<&str> = path.iter().map(String::as_str).collect();
-        match (old.and_then(Value::as_object), new.as_object()) {
-            (Some(old), Some(new)) => collect_patch_diff(old, new, path, plan)?,
-            _ => plan_value(&refs, new, plan)?,
-        }
-        path.pop();
-    }
-    Ok(())
-}
-
-fn plan_value<'a>(
-    path: &[&str],
-    value: &'a Value,
-    plan: &mut PatchPlan<'a>,
-) -> Result<(), PreferenceError> {
-    let key_bytes = path_bytes(path)?;
-    let encoded_len = encoded_json_len(value).map_err(|error| {
-        PreferenceError::caused(
-            join_path(path),
-            format!("cannot encode JSON value: {error}"),
-        )
-    })?;
-    if encoded_len <= MAX_PREF_VALUE_BYTES {
-        return plan_add(path, Some(value), key_bytes + encoded_len, plan);
-    }
-    let Some(members) = value.as_object() else {
-        return Err(PreferenceError::validation(
-            join_path(path),
-            ValidationReason::TooLong,
-            "a preference value exceeds the per-member byte limit",
-        ));
-    };
-    plan_add(path, None, key_bytes, plan)?;
-    for (member, value) in members {
-        let mut nested = path.to_vec();
-        nested.push(member);
-        plan_value(&nested, value, plan)?;
-    }
-    Ok(())
-}
-
-fn plan_add<'a>(
-    path: &[&str],
-    value: Option<&'a Value>,
-    encoded_bytes: usize,
-    plan: &mut PatchPlan<'a>,
-) -> Result<(), PreferenceError> {
-    let key_bytes = path_bytes(path)?;
-    let encoded_bytes = encoded_bytes.max(key_bytes);
-    let next_bytes = plan.encoded_bytes.saturating_add(encoded_bytes);
-    if plan.members.len() >= MAX_PREF_EDIT_CHANGES || next_bytes > MAX_PREF_EDIT_BYTES {
-        return Err(PreferenceError::validation(
-            join_path(path),
-            ValidationReason::TooLong,
-            "the preference patch exceeds its change or byte limit",
-        ));
-    }
-    plan.members.push(PlannedMember {
-        path: path.iter().map(|member| (*member).to_string()).collect(),
-        value,
-    });
-    plan.encoded_bytes = next_bytes;
-    Ok(())
-}
-
-fn path_bytes(path: &[&str]) -> Result<usize, PreferenceError> {
-    if path.is_empty() {
-        return Err(PreferenceError::validation(
-            "<document>",
-            ValidationReason::Empty,
-            "a preference path must contain at least one member",
-        ));
-    }
-    let bytes = path.iter().map(|member| member.len()).sum::<usize>() + path.len() - 1;
-    if bytes > MAX_PREF_KEY_CHARS {
-        return Err(PreferenceError::validation(
-            join_path(path),
-            ValidationReason::TooLong,
-            "a preference path exceeds the key byte limit",
-        ));
-    }
-    if path.iter().any(|member| {
-        member.is_empty()
-            || !member
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-    }) {
-        return Err(PreferenceError::validation(
-            join_path(path),
-            ValidationReason::BadChars,
-            "preference path members must use letters, digits, '.', '_' or '-'",
-        ));
-    }
-    Ok(bytes)
-}
-
-fn join_path(path: &[&str]) -> String {
-    let mut joined = String::new();
-    write_preference_path(path, &mut joined);
-    joined
-}
-
-pub(super) fn write_preference_path(path: &[&str], output: &mut String) {
-    for (index, member) in path.iter().enumerate() {
-        if index > 0 {
-            output.push('.');
-        }
-        for character in member.chars() {
-            if matches!(character, '.' | '\\' | ';' | ':') {
-                output.push('\\');
-                output.push(character);
-            } else if character.is_control() {
-                output.extend(character.escape_default());
-            } else if matches!(character, '\u{2028}' | '\u{2029}') {
-                output.extend(character.escape_unicode());
-            } else {
-                output.push(character);
-            }
-        }
-    }
-}
-
 /// The preference document and the durable version it was published under.
 /// A clone is one reference count: the document is immutable and shared.
 #[derive(Debug, Clone)]
@@ -844,67 +371,104 @@ impl Preferences {
         run: &mut UpdateRun<F>,
         wait: Option<Duration>,
     ) -> Option<io::Result<()>> {
-        let shared = &*self.shared;
         loop {
-            match &mut run.stage {
+            let step = match &run.stage {
                 Stage::Reading(ticket) => {
-                    let read = shared.service.finish_readback(
-                        &shared.identity,
-                        *ticket,
-                        wait.map(|wait| Instant::now() + wait),
-                    )?;
-                    let started = read
-                        .map_err(|code| self.error(code))
-                        .and_then(|(lease, _)| self.start_edits(&mut run.merge, &lease));
-                    match started {
-                        Err(error) => return Some(Err(error)),
-                        Ok(None) => return Some(self.finished()),
-                        Ok(Some(stage)) => run.stage = stage,
-                    }
+                    let ticket = *ticket;
+                    self.drive_read(run, ticket, wait)
                 }
                 Stage::Writing(request) => {
-                    let state = match wait {
-                        Some(wait) => shared.service.wait_request(*request, wait),
-                        None => shared.service.request_state(*request),
-                    };
-                    match state {
-                        RequestState::Pending => return None,
-                        RequestState::Settled(Settlement::Completed(_)) => {
-                            return Some(self.finished())
-                        }
-                        RequestState::Settled(Settlement::Failed(
-                            code @ ErrorCode::Conflict { .. },
-                        )) => {
-                            // Another writer changed the file first: read
-                            // and merge again (a few times at most).
-                            if run.reads == UPDATE_ATTEMPTS {
-                                return Some(Err(self.error(code)));
-                            }
-                            match shared.service.start_readback(&shared.identity) {
-                                Ok(ticket) => {
-                                    run.reads += 1;
-                                    run.stage = Stage::Reading(ticket);
-                                }
-                                Err(code) => return Some(Err(self.error(code))),
-                            }
-                        }
-                        RequestState::Settled(Settlement::Failed(code)) => {
-                            return Some(Err(self.error(code)))
-                        }
-                        RequestState::Settled(Settlement::Cancelled(why)) => {
-                            return Some(Err(self.wrap(io::Error::new(
-                                io::ErrorKind::Interrupted,
-                                format!("the write was cancelled ({why:?})"),
-                            ))))
-                        }
-                        RequestState::Forgotten => {
-                            return Some(Err(self.wrap(io::Error::other(
-                                "the service no longer holds the write's settlement",
-                            ))))
-                        }
-                    }
+                    let request = *request;
+                    self.drive_write(run, request, wait)
                 }
+            };
+            if let std::ops::ControlFlow::Break(outcome) = step {
+                return outcome;
             }
+        }
+    }
+
+    /// One read step of `drive`: a finished read starts the edit or ends the run.
+    #[cfg(any(test, feature = "test-support"))]
+    fn drive_read<F: FnMut(&mut Map<String, Value>) -> io::Result<()>>(
+        &self,
+        run: &mut UpdateRun<F>,
+        ticket: ReadbackTicket,
+        wait: Option<Duration>,
+    ) -> std::ops::ControlFlow<Option<io::Result<()>>> {
+        let shared = &*self.shared;
+        let Some(read) = shared.service.finish_readback(
+            &shared.identity,
+            ticket,
+            wait.map(|wait| Instant::now() + wait),
+        ) else {
+            return std::ops::ControlFlow::Break(None);
+        };
+        let started = read
+            .map_err(|code| self.error(code))
+            .and_then(|(lease, _)| self.start_edits(&mut run.merge, &lease));
+        match started {
+            Err(error) => std::ops::ControlFlow::Break(Some(Err(error))),
+            Ok(None) => std::ops::ControlFlow::Break(Some(self.finished())),
+            Ok(Some(stage)) => {
+                run.stage = stage;
+                std::ops::ControlFlow::Continue(())
+            }
+        }
+    }
+
+    /// One write step of `drive`: a settled write ends the run, or a conflict
+    /// starts another read while the attempts last.
+    #[cfg(any(test, feature = "test-support"))]
+    fn drive_write<F: FnMut(&mut Map<String, Value>) -> io::Result<()>>(
+        &self,
+        run: &mut UpdateRun<F>,
+        request: RequestId,
+        wait: Option<Duration>,
+    ) -> std::ops::ControlFlow<Option<io::Result<()>>> {
+        use std::ops::ControlFlow::Break;
+        let shared = &*self.shared;
+        let state = match wait {
+            Some(wait) => shared.service.wait_request(request, wait),
+            None => shared.service.request_state(request),
+        };
+        match state {
+            RequestState::Pending => Break(None),
+            RequestState::Settled(Settlement::Completed(_)) => Break(Some(self.finished())),
+            RequestState::Settled(Settlement::Failed(code @ ErrorCode::Conflict { .. })) => {
+                self.restart_after_conflict(run, code)
+            }
+            RequestState::Settled(Settlement::Failed(code)) => Break(Some(Err(self.error(code)))),
+            RequestState::Settled(Settlement::Cancelled(why)) => {
+                Break(Some(Err(self.wrap(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    format!("the write was cancelled ({why:?})"),
+                )))))
+            }
+            RequestState::Forgotten => Break(Some(Err(self.wrap(io::Error::other(
+                "the service no longer holds the write's settlement",
+            ))))),
+        }
+    }
+
+    /// Another writer changed the file first: read and merge again, a few times at most.
+    #[cfg(any(test, feature = "test-support"))]
+    fn restart_after_conflict<F: FnMut(&mut Map<String, Value>) -> io::Result<()>>(
+        &self,
+        run: &mut UpdateRun<F>,
+        code: ErrorCode,
+    ) -> std::ops::ControlFlow<Option<io::Result<()>>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        if run.reads == UPDATE_ATTEMPTS {
+            return Break(Some(Err(self.error(code))));
+        }
+        match self.shared.service.start_readback(&self.shared.identity) {
+            Ok(ticket) => {
+                run.reads += 1;
+                run.stage = Stage::Reading(ticket);
+                Continue(())
+            }
+            Err(code) => Break(Some(Err(self.error(code)))),
         }
     }
 
@@ -991,380 +555,3 @@ impl Preferences {
         )
     }
 }
-
-/// The changes that turn `before` into `after`: one per changed or removed
-/// top-level member, or, for an object too long for one row, one per
-/// changed or removed member of it (`<member>.<nested>`). A value too long
-/// for one row that is not an object cannot be written.
-#[cfg(any(test, feature = "test-support"))]
-fn preference_changes(
-    before: &Map<String, Value>,
-    after: &Map<String, Value>,
-) -> Result<Vec<PreferenceChange>, ErrorCode> {
-    let mut changes = Vec::new();
-    for key in before.keys().filter(|key| !after.contains_key(*key)) {
-        changes.push(PreferenceChange::remove(key)?);
-    }
-    for (key, value) in after {
-        let old = before.get(key);
-        if old == Some(value) {
-            continue;
-        }
-        let text = value.to_string();
-        if text.len() <= MAX_PREF_VALUE_BYTES {
-            changes.push(PreferenceChange::set(key, &text)?);
-            continue;
-        }
-        let Value::Object(members) = value else {
-            return Err(ErrorCode::Validation {
-                domain: LocalStateDomain::Preferences,
-                reason: ValidationReason::TooLong,
-            });
-        };
-        let old = match old {
-            Some(Value::Object(old)) => Some(old),
-            Some(_) => {
-                // Not an object before: replace it with the members.
-                changes.push(PreferenceChange::remove(key)?);
-                None
-            }
-            None => None,
-        };
-        if let Some(old) = old {
-            for gone in old.keys().filter(|member| !members.contains_key(*member)) {
-                changes.push(PreferenceChange::remove(&format!("{key}.{gone}"))?);
-            }
-        }
-        for (member, value) in members {
-            if old.and_then(|old| old.get(member)) != Some(value) {
-                changes.push(PreferenceChange::set(
-                    &format!("{key}.{member}"),
-                    &value.to_string(),
-                )?);
-            }
-        }
-    }
-    Ok(changes)
-}
-
-/// One fixture-only preferences update in progress: its read, then write.
-#[cfg(any(test, feature = "test-support"))]
-struct UpdateRun<F> {
-    merge: F,
-    stage: Stage,
-    reads: usize,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-enum Stage {
-    Reading(ReadbackTicket),
-    Writing(RequestId),
-}
-
-/// Whether the request was already durable or remains service-owned.
-pub enum Update {
-    /// The patch was empty and required no write.
-    Durable,
-    /// The accepted request is owned by the process service.
-    Queued(QueuedUpdate),
-}
-
-impl std::fmt::Debug for Update {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Durable => f.write_str("Durable"),
-            Self::Queued(_) => f.write_str("Queued"),
-        }
-    }
-}
-
-/// A watch on one process-service-owned preference request. Dropping the
-/// watch only unsubscribes; it does not cancel the accepted intent.
-pub struct QueuedUpdate {
-    preferences: Preferences,
-    request: RequestId,
-}
-
-impl QueuedUpdate {
-    fn service(preferences: Preferences, request: RequestId) -> Self {
-        Self {
-            preferences,
-            request,
-        }
-    }
-
-    /// The identity of this accepted service request.
-    pub fn request_id(&self) -> RequestId {
-        self.request
-    }
-
-    /// Check without waiting for the request's retained terminal result.
-    pub fn poll(&mut self) -> Option<Result<(), PreferenceError>> {
-        self.preferences.poll_preference(self.request)
-    }
-
-    /// Test-only bounded wait for a request terminal.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn wait(&mut self, wait: Duration) -> Option<Result<(), PreferenceError>> {
-        self.preferences.wait_preference(self.request, wait)
-    }
-
-    /// Wait for the writer without consuming its terminal result.
-    /// Return `false` only when the request remains pending at the timeout.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn wait_for_completion(&self, wait: Duration) -> bool {
-        !matches!(
-            self.preferences
-                .shared
-                .service
-                .wait_request(self.request, wait),
-            RequestState::Pending
-        )
-    }
-}
-
-/// The operator loadouts a frontend's form edits ([`script::LoadoutsStore`]
-/// over this backing). Loads request a durable writer-thread readback. Saves
-/// are typed edits against the loaded version. A rename replaces its row in
-/// one transaction.
-pub struct ServiceLoadouts {
-    service: Arc<LocalStateService>,
-    identity: DomainIdentity,
-}
-
-impl ServiceLoadouts {
-    pub(super) fn new(service: Arc<LocalStateService>) -> Self {
-        Self {
-            service,
-            identity: operator_identity(LocalStateDomain::LoadoutsReferences),
-        }
-    }
-
-    fn describe(&self, what: impl std::fmt::Display) -> String {
-        format!(
-            "loadouts: {what} ({})",
-            self.service.root().database_file().display()
-        )
-    }
-}
-
-impl LoadoutsBacking for ServiceLoadouts {
-    fn load(&self) -> Result<LoadoutsBaseline, String> {
-        let (lease, _) = self
-            .service
-            .readback(&self.identity, frontend_readback_wait_limit())
-            .map_err(|code| self.describe(code))?;
-        Ok(baseline_of(&lease))
-    }
-
-    fn commit(
-        &self,
-        ops: Vec<LoadoutOp>,
-        expected: StoreVersion,
-    ) -> Result<LoadoutsBaseline, LoadoutsSaveError> {
-        let mut expected = expected;
-        for op in ops {
-            let renamed_to = match &op {
-                LoadoutOp::Rename { loadout, .. } => Some(loadout.name.clone()),
-                LoadoutOp::Upsert(_) | LoadoutOp::Remove { .. } => None,
-            };
-            let edit = match op {
-                LoadoutOp::Upsert(loadout) => {
-                    LoadoutEdit::upsert(self.identity.clone(), Some(expected), loadout)
-                }
-                LoadoutOp::Remove { name } => {
-                    LoadoutEdit::remove(self.identity.clone(), Some(expected), &name)
-                }
-                LoadoutOp::Rename { from, loadout } => {
-                    LoadoutEdit::rename(self.identity.clone(), Some(expected), &from, loadout)
-                }
-            }
-            .map_err(|code| LoadoutsSaveError::Failed(self.describe(code)))?;
-            match settle(&self.service, DomainEdit::Loadout(edit))
-                .map_err(|error| LoadoutsSaveError::Failed(self.describe(error)))?
-            {
-                Settled::Durable(receipt) => expected = receipt.version(),
-                Settled::Refused(code) => {
-                    // A rename onto a name another row has: the editors
-                    // refuse that first, so that row is another writer's.
-                    return Err(LoadoutsSaveError::Failed(match (code, renamed_to) {
-                        (
-                            ErrorCode::Validation {
-                                reason: ValidationReason::DuplicateId,
-                                ..
-                            },
-                            Some(name),
-                        ) => format!("A loadout named \"{name}\" already exists."),
-                        (code, _) => self.describe(code),
-                    }));
-                }
-                Settled::Conflict(code) => {
-                    let latest = self.load().map_err(LoadoutsSaveError::Failed)?;
-                    return Err(LoadoutsSaveError::Conflict {
-                        latest,
-                        reason: self.describe(code),
-                    });
-                }
-            }
-        }
-        let lease = self
-            .service
-            .lease(&self.identity)
-            .map_err(|code| LoadoutsSaveError::Failed(self.describe(code)))?;
-        Ok(baseline_of(&lease))
-    }
-}
-
-fn baseline_of(lease: &DomainLease) -> LoadoutsBaseline {
-    LoadoutsBaseline {
-        rows: lease.snapshot().as_loadouts().unwrap_or(&[]).to_vec(),
-        version: lease.version(),
-    }
-}
-
-/// How a frontend's write ended, short of a failure to settle it.
-enum Settled {
-    Durable(DurableReceipt),
-    /// Another writer changed the store first: retry against what it holds.
-    Conflict(ErrorCode),
-    /// The service refused the edit, at submission or when it decided it.
-    Refused(ErrorCode),
-}
-
-/// Submit `edit` and wait, bounded, for its terminal.
-fn settle(service: &LocalStateService, edit: DomainEdit) -> io::Result<Settled> {
-    let request = match service.submit(edit) {
-        SubmitReceipt::Accepted { request } => request,
-        SubmitReceipt::Refused(code) => return Ok(Settled::Refused(code)),
-    };
-    match service.wait_request(request, FRONTEND_TIMEOUT) {
-        RequestState::Settled(Settlement::Completed(receipt)) => Ok(Settled::Durable(receipt)),
-        RequestState::Settled(Settlement::Failed(code @ ErrorCode::Conflict { .. })) => {
-            Ok(Settled::Conflict(code))
-        }
-        RequestState::Settled(Settlement::Failed(code)) => Ok(Settled::Refused(code)),
-        RequestState::Settled(Settlement::Cancelled(why)) => Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            format!("the write was cancelled ({why:?})"),
-        )),
-        RequestState::Pending => Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!(
-                "the write was not durable within {FRONTEND_TIMEOUT:?}; it stays queued and \
-                 settles later"
-            ),
-        )),
-        RequestState::Forgotten => Err(io::Error::other(
-            "the service no longer holds the write's settlement",
-        )),
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-fn error_kind(code: ErrorCode) -> io::ErrorKind {
-    match code {
-        ErrorCode::Validation { .. } => io::ErrorKind::InvalidInput,
-        ErrorCode::Conflict { .. } => io::ErrorKind::AlreadyExists,
-        ErrorCode::NotReady { .. } => io::ErrorKind::TimedOut,
-        ErrorCode::Busy { .. } => io::ErrorKind::WouldBlock,
-        ErrorCode::Failed { .. } => io::ErrorKind::InvalidData,
-        ErrorCode::ProcessService(_) => io::ErrorKind::Other,
-    }
-}
-
-/// A bounded wait that ended a fixture-only synchronous preference call:
-/// either a transient outcome a test retries, or a terminal verdict.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WaitOutcome {
-    /// Typed [`ErrorCode::NotReady`]: the store was still hydrating when
-    /// the frontend's bounded read wait expired. It settles later.
-    NotReady,
-    /// The fixture's own bound expired on a queued write: it stays queued
-    /// and settles later.
-    WriteExpired,
-    /// Any other outcome: a refusal, a conflict, a store failure, a
-    /// cancellation, or an error the fixture did not mint.
-    Terminal,
-}
-
-/// Test fixture: what ended a synchronous preference helper's wait. The
-/// message and the error kind the helpers report are unchanged; this reads
-/// the typed outcome a test needs to retry `NotReady` like the write bound
-/// and to keep its fast verdict for every other failure.
-#[cfg(any(test, feature = "test-support"))]
-pub fn wait_outcome(error: &io::Error) -> WaitOutcome {
-    let Some(failure) = error
-        .get_ref()
-        .and_then(|cause| cause.downcast_ref::<PreferenceFailure>())
-    else {
-        return WaitOutcome::Terminal;
-    };
-    if failure.wait_expired {
-        WaitOutcome::WriteExpired
-    } else if matches!(failure.code, Some(ErrorCode::NotReady { .. })) {
-        WaitOutcome::NotReady
-    } else {
-        WaitOutcome::Terminal
-    }
-}
-
-/// Test fixture: whether a synchronous preference helper's error is a
-/// transient wait this suite retries: [`WaitOutcome::NotReady`] (the typed
-/// Reading-phase outcome) or [`WaitOutcome::WriteExpired`] (the Writing
-/// phase outlasting the frontend's bound). Both settle later.
-#[cfg(any(test, feature = "test-support"))]
-pub fn transient_wait(error: &io::Error) -> bool {
-    matches!(
-        wait_outcome(error),
-        WaitOutcome::NotReady | WaitOutcome::WriteExpired
-    )
-}
-
-/// A fixture-only synchronous failure: the message the helpers always
-/// reported, the store's typed code when the failure came from one, and
-/// whether the fixture's own bound, not a store outcome, ended the call.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Debug)]
-struct PreferenceFailure {
-    message: String,
-    code: Option<ErrorCode>,
-    wait_expired: bool,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl PreferenceFailure {
-    fn store(message: String, code: ErrorCode) -> Self {
-        Self {
-            message,
-            code: Some(code),
-            wait_expired: false,
-        }
-    }
-
-    fn other(message: String) -> Self {
-        Self {
-            message,
-            code: None,
-            wait_expired: false,
-        }
-    }
-
-    fn expired_wait(message: String) -> Self {
-        Self {
-            message,
-            code: None,
-            wait_expired: true,
-        }
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl std::fmt::Display for PreferenceFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl std::error::Error for PreferenceFailure {}

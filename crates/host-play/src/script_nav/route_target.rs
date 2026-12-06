@@ -1,4 +1,5 @@
 use super::*;
+use api::snapshot::GameSnapshot;
 
 /// Captured loc footprint input. The same scalar geometry/window are scanned
 /// by selection without copying this scene-clipped collision-flag array.
@@ -124,20 +125,7 @@ impl RouteTargetCursor {
             return false;
         }
         match self.mode {
-            RouteTargetMode::Candidates => {
-                let goals = request
-                    .candidate_goals
-                    .as_ref()
-                    .expect("candidate mode")
-                    .as_slice();
-                if let Some(&tile) = goals.get(self.index) {
-                    if request.world.collision.standable(tile) {
-                        self.targets.push(tile);
-                    }
-                }
-                self.index += 1;
-                self.index >= goals.len()
-            }
+            RouteTargetMode::Candidates => self.advance_candidates(request),
             RouteTargetMode::Exact => {
                 if self.index == 0 {
                     self.targets.push(request.to);
@@ -145,32 +133,51 @@ impl RouteTargetCursor {
                 }
                 true
             }
-            RouteTargetMode::Geometry => {
-                let Some(geometry) = request.live_geometry.as_ref() else {
-                    return true;
-                };
-                if let Some(tile) = geometry.candidate_at(self.index) {
-                    self.targets.push(tile);
-                }
-                self.index += 1;
-                self.index >= geometry.flags.len()
-            }
-            RouteTargetMode::Radius => {
-                let Some(radius) = self.radius else {
-                    return true;
-                };
-                if self.index >= radius.len() {
-                    return true;
-                }
-                if let Some(tile) = radius.candidate_at(self.index) {
-                    if request.world.collision.standable(tile) {
-                        self.targets.push(tile);
-                    }
-                }
-                self.index += 1;
-                false
+            RouteTargetMode::Geometry => self.advance_geometry(request),
+            RouteTargetMode::Radius => self.advance_radius(request),
+        }
+    }
+
+    fn advance_candidates(&mut self, request: &ScriptRouteRequest) -> bool {
+        let goals = request
+            .candidate_goals
+            .as_ref()
+            .expect("candidate mode")
+            .as_slice();
+        if let Some(&tile) = goals.get(self.index) {
+            if request.world.collision.standable(tile) {
+                self.targets.push(tile);
             }
         }
+        self.index += 1;
+        self.index >= goals.len()
+    }
+
+    fn advance_geometry(&mut self, request: &ScriptRouteRequest) -> bool {
+        let Some(geometry) = request.live_geometry.as_ref() else {
+            return true;
+        };
+        if let Some(tile) = geometry.candidate_at(self.index) {
+            self.targets.push(tile);
+        }
+        self.index += 1;
+        self.index >= geometry.flags.len()
+    }
+
+    fn advance_radius(&mut self, request: &ScriptRouteRequest) -> bool {
+        let Some(radius) = self.radius else {
+            return true;
+        };
+        if self.index >= radius.len() {
+            return true;
+        }
+        if let Some(tile) = radius.candidate_at(self.index) {
+            if request.world.collision.standable(tile) {
+                self.targets.push(tile);
+            }
+        }
+        self.index += 1;
+        false
     }
 
     pub(super) fn start_sort(&mut self) {
