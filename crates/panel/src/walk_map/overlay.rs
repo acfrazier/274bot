@@ -1,12 +1,13 @@
 //! Viewport-local grid/collision/reach overlay. One RGBA image, never per-tile quads.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-
 use api::snapshot::WorldTile;
 use nav_planner::map::spatial::{GameTile, View};
 use nav_planner::paint::{collision_at, reached};
 use nav_planner::world::NavWorld;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::nav_settings::{parse_html_color, NavSettings};
 
 /// Overlay texture ceiling from design §5.2.
 pub const OVERLAY_MAX_W: u32 = 768;
@@ -99,6 +100,24 @@ impl Default for OverlayColors {
     }
 }
 
+pub fn overlay_colors(nav: &NavSettings) -> OverlayColors {
+    let rgba = |raw: &str, fallback: [u8; 3], a: u8| {
+        let [r, g, b] = parse_html_color(raw, fallback);
+        [r, g, b, a]
+    };
+    OverlayColors {
+        grid: [255, 176, 0, 180],
+        collision: rgba(&nav.color_collision, [0, 128, 255], 200),
+        path: rgba(&nav.color_path, [255, 0, 0], 220),
+        transport: rgba(&nav.color_transport, [0, 255, 0], 220),
+        flood_a: [0, 0, 255, 160],
+        flood_b: [200, 40, 240, 160],
+        unreached: [200, 40, 240, 160],
+        nsew: [220, 220, 220, 220],
+        special_areas: [0, 180, 160, 52],
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct OverlayPaint<'a> {
     pub world: &'a NavWorld,
@@ -107,6 +126,16 @@ pub struct OverlayPaint<'a> {
     pub path: &'a [(WorldTile, bool)],
     pub floods: &'a [Arc<HashSet<WorldTile>>],
     pub reach: Option<&'a [u64]>,
+}
+
+/// The raster target and view the cell passes share (grouped within the
+/// argument budget).
+struct Raster<'a> {
+    rgba: &'a mut [u8],
+    w: u32,
+    h: u32,
+    view: View,
+    paint: &'a OverlayPaint<'a>,
 }
 
 /// Rasterize visible cells into `rgba` (`w*h*4`). Transparent until a layer paints.
@@ -142,10 +171,30 @@ pub fn rasterize(rgba: &mut [u8], w: u32, h: u32, view: View, paint: OverlayPain
             };
             let color = cell_color(wt, paint.world, &paint, &path_at);
             if color[3] != 0 {
-                fill_tile(rgba, w, h, view, tile, color, &paint);
+                fill_tile(
+                    Raster {
+                        rgba,
+                        w,
+                        h,
+                        view,
+                        paint: &paint,
+                    },
+                    tile,
+                    color,
+                );
             }
             if paint.layers.nsew {
-                stroke_faces(rgba, w, h, view, wt, paint.world, paint.colors.nsew);
+                stroke_faces(
+                    Raster {
+                        rgba,
+                        w,
+                        h,
+                        view,
+                        paint: &paint,
+                    },
+                    wt,
+                    paint.colors.nsew,
+                );
             }
         }
     }
@@ -166,26 +215,11 @@ fn cell_color(
             };
         }
     }
-    if paint.layers.flood {
-        if let Some(id) = paint
-            .floods
-            .iter()
-            .position(|set| set.contains(&wt))
-            .map(|i| i as u32)
-        {
-            return if id == 0 {
-                paint.colors.flood_a
-            } else {
-                paint.colors.flood_b
-            };
-        }
+    if let Some(color) = flood_color(wt, paint) {
+        return color;
     }
-    if paint.layers.reach {
-        if let Some(bits) = paint.reach {
-            if !reached(bits, &world.collision, wt) && world.collision.standable(wt) {
-                return paint.colors.unreached;
-            }
-        }
+    if let Some(color) = unreached_color(wt, world, paint) {
+        return color;
     }
     if paint.layers.collision_fill && collision_at(&world.collision, wt).blocked {
         return paint.colors.collision;
@@ -196,17 +230,47 @@ fn cell_color(
     [0, 0, 0, 0]
 }
 
-fn fill_tile(
-    rgba: &mut [u8],
-    w: u32,
-    h: u32,
-    view: View,
-    tile: GameTile,
-    color: [u8; 4],
-    paint: &OverlayPaint<'_>,
-) {
-    let Some((x0, y0, x1, y1)) = tile_pixels(view, w, h, tile.x, tile.z, tile.x + 1, tile.z + 1)
-    else {
+/// Flood-set tint for `wt`, or `None` when the flood layer is off or misses.
+fn flood_color(wt: WorldTile, paint: &OverlayPaint<'_>) -> Option<[u8; 4]> {
+    if !paint.layers.flood {
+        return None;
+    }
+    let id = paint.floods.iter().position(|set| set.contains(&wt))? as u32;
+    Some(if id == 0 {
+        paint.colors.flood_a
+    } else {
+        paint.colors.flood_b
+    })
+}
+
+/// Unreached tint for standable tiles outside the reach bitset, or `None`.
+fn unreached_color(wt: WorldTile, world: &NavWorld, paint: &OverlayPaint<'_>) -> Option<[u8; 4]> {
+    if !paint.layers.reach {
+        return None;
+    }
+    let bits = paint.reach?;
+    if !reached(bits, &world.collision, wt) && world.collision.standable(wt) {
+        Some(paint.colors.unreached)
+    } else {
+        None
+    }
+}
+
+fn fill_tile(raster: Raster<'_>, tile: GameTile, color: [u8; 4]) {
+    let Raster {
+        rgba,
+        w,
+        h,
+        view,
+        paint,
+    } = raster;
+    let Some((x0, y0, x1, y1)) = tile_pixels(
+        PixelMap { view, w, h },
+        tile.x,
+        tile.z,
+        tile.x + 1,
+        tile.z + 1,
+    ) else {
         return;
     };
     if paint.layers.grid && color == paint.colors.grid {
@@ -219,17 +283,18 @@ fn fill_tile(
     fill_rect(rgba, w, h, [x0, y0, x1, y1], color);
 }
 
-fn stroke_faces(
-    rgba: &mut [u8],
-    w: u32,
-    h: u32,
-    view: View,
-    wt: WorldTile,
-    world: &NavWorld,
-    color: [u8; 4],
-) {
-    let faces = collision_at(&world.collision, wt);
-    let Some((x0, y0, x1, y1)) = tile_pixels(view, w, h, wt.x, wt.z, wt.x + 1, wt.z + 1) else {
+fn stroke_faces(raster: Raster<'_>, wt: WorldTile, color: [u8; 4]) {
+    let Raster {
+        rgba,
+        w,
+        h,
+        view,
+        paint,
+    } = raster;
+    let faces = collision_at(&paint.world.collision, wt);
+    let Some((x0, y0, x1, y1)) =
+        tile_pixels(PixelMap { view, w, h }, wt.x, wt.z, wt.x + 1, wt.z + 1)
+    else {
         return;
     };
     if faces.n {
@@ -246,15 +311,15 @@ fn stroke_faces(
     }
 }
 
-fn tile_pixels(
+/// World-to-overlay-pixel mapping parameters (grouped within the argument budget).
+struct PixelMap {
     view: View,
     w: u32,
     h: u32,
-    x0: i32,
-    z0: i32,
-    x1: i32,
-    z1: i32,
-) -> Option<(i32, i32, i32, i32)> {
+}
+
+fn tile_pixels(map: PixelMap, x0: i32, z0: i32, x1: i32, z1: i32) -> Option<(i32, i32, i32, i32)> {
+    let PixelMap { view, w, h } = map;
     let world_w = view.east - view.west;
     let world_h = view.north - view.south;
     if world_w <= 0.0 || world_h <= 0.0 {

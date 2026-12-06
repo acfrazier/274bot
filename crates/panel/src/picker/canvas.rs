@@ -13,8 +13,8 @@ use super::view::{self, click_requested_tile, pan_by, zoom_toward, ZOOMS};
 use crate::game_view::FrameGpu;
 use crate::session::Session;
 use crate::walk_map::{
-    overlay_colors, view_from_canvas, MapCanvas, OverlayColors, OverlayLayers, OverlayPaint,
-    PoiMarkers, WalkMapRenderer, NSEW_PPT,
+    overlay_colors, view_from_canvas, CanvasViewArgs, MapCanvas, OverlayColors, OverlayLayers,
+    OverlayPaint, PoiMarkers, WalkMapRenderer, NSEW_PPT,
 };
 
 /// The canvas child's height, and whether the town list lies over it (then
@@ -135,15 +135,15 @@ fn canvas_child(
     }
     hit.rect = Some((min, max));
     let fb_scale = ui.io().display_framebuffer_scale()[0].max(0.01);
-    let view = view_from_canvas(
-        view::centre(),
-        view::rem(),
-        view::zoom_scale(),
+    let view = view_from_canvas(CanvasViewArgs {
+        centre: view::centre(),
+        rem: view::rem(),
+        scale: view::zoom_scale(),
         size,
-        view::level().clamp(0, 3) as u8,
-        draw.map.max_lod(),
+        plane: view::level().clamp(0, 3) as u8,
+        max_lod: draw.map.max_lod(),
         fb_scale,
-    );
+    });
     let layers_nav = draw.session.effective_nav();
     let layers = map_layers(draw.map, view);
     let colors = overlay_colors(&layers_nav);
