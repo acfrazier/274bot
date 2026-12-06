@@ -7,6 +7,8 @@
 //! inside arithmetic ([`Expr::Other`]), string interpolations (`"<~proc>"`)
 //! and starred commands (`queue*(…)(…)`). Parsing never guesses: an
 //! unbalanced or unexpected token makes the whole block unparsed.
+mod lexer;
+pub(super) use lexer::{lex, strip_block_comments};
 
 /// One lexical token. Words keep their sigil (`~proc`, `$local`, `%varp`,
 /// `^const`, `@label`, `.secondary`); coord literals (`0_50_50_10_10`)
@@ -102,6 +104,16 @@ impl Stmt {
     /// Every call name and `@label` jump in the statement, recursively.
     pub(super) fn calls(&self, out: &mut Vec<String>) {
         match self {
+            Stmt::If(..) | Stmt::Block(_) | Stmt::While(..) | Stmt::Switch(..) => {
+                self.nested_calls(out);
+            }
+            _ => self.leaf_calls(out),
+        }
+    }
+
+    /// Calls under a statement that holds further statements.
+    fn nested_calls(&self, out: &mut Vec<String>) {
+        match self {
             Stmt::If(arms, other) => {
                 for (cond, body) in arms {
                     expr_calls(cond, out);
@@ -110,18 +122,6 @@ impl Stmt {
                 other.iter().flatten().for_each(|s| s.calls(out));
             }
             Stmt::Block(body) => body.iter().for_each(|s| s.calls(out)),
-            Stmt::Return(calls) => out.extend(calls.iter().cloned()),
-            Stmt::ReturnValue(value) => expr_calls(value, out),
-            Stmt::Jump(name, args) => {
-                out.push(format!("@{name}"));
-                args.iter().for_each(|a| expr_calls(a, out));
-            }
-            Stmt::Def(_, value) => value.iter().for_each(|v| expr_calls(v, out)),
-            Stmt::Assign(_, value) => expr_calls(value, out),
-            Stmt::Call(name, args) => {
-                out.push(name.clone());
-                args.iter().for_each(|a| expr_calls(a, out));
-            }
             Stmt::While(cond, body) => {
                 expr_calls(cond, out);
                 body.iter().for_each(|s| s.calls(out));
@@ -133,7 +133,25 @@ impl Stmt {
                     body.iter().for_each(|s| s.calls(out));
                 }
             }
-            Stmt::Other(calls) => out.extend(calls.iter().cloned()),
+            _ => {}
+        }
+    }
+
+    /// Calls under a statement with no nested statements.
+    fn leaf_calls(&self, out: &mut Vec<String>) {
+        match self {
+            Stmt::Return(calls) | Stmt::Other(calls) => out.extend(calls.iter().cloned()),
+            Stmt::ReturnValue(value) | Stmt::Assign(_, value) => expr_calls(value, out),
+            Stmt::Jump(name, args) => {
+                out.push(format!("@{name}"));
+                args.iter().for_each(|a| expr_calls(a, out));
+            }
+            Stmt::Def(_, value) => value.iter().for_each(|v| expr_calls(v, out)),
+            Stmt::Call(name, args) => {
+                out.push(name.clone());
+                args.iter().for_each(|a| expr_calls(a, out));
+            }
+            _ => {}
         }
     }
 }
@@ -153,153 +171,6 @@ fn expr_calls(expr: &Expr, out: &mut Vec<String>) {
         Expr::Str(calls) | Expr::Other(calls) => out.extend(calls.iter().cloned()),
         Expr::Word(_) | Expr::Num(_) => {}
     }
-}
-
-/// The comment starting at `text[i]`: `None` when none starts there,
-/// `Some(None)` for a `/* */` comment that never closes, otherwise the index
-/// just past it (a `//` comment stops before its newline).
-fn comment_at(text: &str, i: usize) -> Option<Option<usize>> {
-    let rest = text.get(i..)?;
-    if rest.starts_with("//") {
-        Some(Some(rest.find('\n').map_or(text.len(), |n| i + n)))
-    } else {
-        let body = rest.strip_prefix("/*")?;
-        Some(body.find("*/").map(|n| i + 2 + n + 2))
-    }
-}
-
-/// `text` with every `/* … */` comment removed. Strings and `//` comments
-/// are skipped as in [`lex`], so a `/*` inside either is not a comment;
-/// `//` comments stay for the callers' own line readers. A removed comment
-/// leaves one space and its newlines, so the line structure holds. An
-/// unterminated comment removes the rest of the text.
-pub(super) fn strip_block_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let b = text.as_bytes();
-    let (mut i, mut copied) = (0, 0);
-    while i < b.len() {
-        if let Some(end) = comment_at(text, i) {
-            let end = end.unwrap_or(b.len());
-            if b[i + 1] == b'*' {
-                out.push_str(&text[copied..i]);
-                out.push(' ');
-                out.extend(text[i..end].matches('\n'));
-                copied = end;
-            }
-            i = end;
-        } else if b[i] == b'"' {
-            // A string that never closes is left to its line's end.
-            i = scan_string(text, i)
-                .map_or_else(|| text[i..].find('\n').map_or(b.len(), |n| i + n), |s| s.0);
-        } else {
-            i += 1;
-        }
-    }
-    out.push_str(&text[copied..]);
-    out
-}
-
-/// Tokens of a script body: `//` and `/* */` comments dropped, strings
-/// (with `<…>` interpolations that may nest strings) one [`Tok::Str`]
-/// carrying the calls of its interpolations. `None` for an unterminated
-/// string, comment or interpolation.
-pub(super) fn lex(text: &str) -> Option<Vec<Tok>> {
-    let b = text.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c.is_ascii_whitespace() {
-            i += 1;
-        } else if let Some(end) = comment_at(text, i) {
-            i = end?;
-        } else if c == b'"' {
-            let (end, calls) = scan_string(text, i)?;
-            i = end;
-            out.push(Tok::Str(calls));
-        } else if c.is_ascii_alphanumeric()
-            || matches!(c, b'_' | b'~' | b'$' | b'%' | b'^' | b'@' | b'.')
-        {
-            let start = i;
-            i += 1;
-            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                i += 1;
-            }
-            let word = &text[start..i];
-            match word.parse::<i32>() {
-                Ok(n) => out.push(Tok::Num(n)),
-                Err(_) => out.push(Tok::Word(word.to_string())),
-            }
-        } else {
-            let two = if i + 1 < b.len() {
-                &b[i..i + 2]
-            } else {
-                &b[i..i + 1]
-            };
-            let (p, n): (&'static str, usize) = match two {
-                b">=" => (">=", 2),
-                b"<=" => ("<=", 2),
-                _ => match c {
-                    b'(' => ("(", 1),
-                    b')' => (")", 1),
-                    b'{' => ("{", 1),
-                    b'}' => ("}", 1),
-                    b',' => (",", 1),
-                    b';' => (";", 1),
-                    b'=' => ("=", 1),
-                    b'!' => ("!", 1),
-                    b'<' => ("<", 1),
-                    b'>' => (">", 1),
-                    b'&' => ("&", 1),
-                    b'|' => ("|", 1),
-                    b'+' => ("+", 1),
-                    b'-' => ("-", 1),
-                    b'*' => ("*", 1),
-                    b'/' => ("/", 1),
-                    b':' => (":", 1),
-                    _ => ("?", 1),
-                },
-            };
-            out.push(Tok::Punct(p));
-            i += n;
-        }
-    }
-    Some(out)
-}
-
-/// Index just past the string opening at `text[start]`, and the calls its
-/// `<…>` segments make. RuneScript text writes a literal `<` as `<lt>`, so
-/// every `<` opens a tag or interpolation (`<p,neutral>`, `<$name>`,
-/// `<~proc>`, `<text_gender("Sir", "Madam")>` with nested strings) that
-/// runs to its `>`; its inside is lexed as script and its calls kept. A
-/// segment or string that never closes leaves the text unlexed (`None`).
-fn scan_string(text: &str, start: usize) -> Option<(usize, Vec<String>)> {
-    let b = text.as_bytes();
-    let mut calls = Vec::new();
-    let mut i = start + 1;
-    while i < b.len() {
-        match b[i] {
-            b'\\' => i += 2,
-            b'"' => return Some((i + 1, calls)),
-            b'<' => {
-                let mut j = i + 1;
-                while *b.get(j)? != b'>' {
-                    j = if b[j] == b'"' {
-                        scan_string(text, j)?.0
-                    } else {
-                        j + 1
-                    };
-                }
-                match lex(&text[i + 1..j]) {
-                    Some(toks) => calls.extend(calls_in(&toks)),
-                    None => calls.push(UNPARSED.to_string()),
-                }
-                i = j + 1;
-            }
-            _ => i += 1,
-        }
-    }
-    None
 }
 
 /// The call name recorded for script text that could not be lexed; it is
@@ -382,75 +253,92 @@ impl Parser<'_> {
         };
         match word.as_str() {
             "if" => self.if_stmt(),
-            "return" => {
-                self.i += 1;
-                let stmt = if self.is_punct("(") {
-                    let (start, end) = self.balanced_group()?;
-                    Stmt::ReturnValue(parse_expr(&self.toks[start..end])?)
-                } else {
-                    Stmt::Return(vec![])
-                };
-                self.eat_punct(";")?;
-                Some(stmt)
-            }
-            "while" => {
-                self.i += 1;
-                let cond = self.paren_expr()?;
-                let body = self.body()?;
-                Some(Stmt::While(cond, body))
-            }
-            w if w.starts_with("switch_") => {
-                self.i += 1;
-                let on = self.paren_expr()?;
-                self.eat_punct("{")?;
-                let mut arms = Vec::new();
-                while !self.is_punct("}") {
-                    if !self.is_word("case") {
-                        return None;
-                    }
-                    self.i += 1;
-                    let start = self.i;
-                    while !self.is_punct(":") {
-                        self.peek()?;
-                        self.i += 1;
-                    }
-                    let keys = split_args(&self.toks[start..self.i])?;
-                    self.i += 1;
-                    let mut body = Vec::new();
-                    while !self.is_word("case") && !self.is_punct("}") {
-                        self.peek()?;
-                        body.push(self.stmt()?);
-                    }
-                    arms.push((keys, body));
-                }
-                self.i += 1;
-                Some(Stmt::Switch(on, arms))
-            }
-            w if w.starts_with('@') => {
-                self.i += 1;
-                let args = if self.is_punct("(") {
-                    self.args()?
-                } else {
-                    vec![]
-                };
-                self.eat_punct(";")?;
-                Some(Stmt::Jump(w[1..].to_string(), args))
-            }
-            w if w.starts_with("def_") => {
-                self.i += 1;
-                let Some(Tok::Word(var)) = self.peek().cloned() else {
-                    return None;
-                };
-                self.i += 1;
-                if self.eat_punct(";").is_some() {
-                    return Some(Stmt::Def(var, None));
-                }
-                self.eat_punct("=")?;
-                let value = self.expr_until_semicolon()?;
-                Some(Stmt::Def(var, Some(value)))
-            }
+            "return" => self.return_stmt(),
+            "while" => self.while_stmt(),
+            w if w.starts_with("switch_") => self.switch_stmt(),
+            w if w.starts_with('@') => self.jump_stmt(&w[1..]),
+            w if w.starts_with("def_") => self.def_stmt(),
             _ => self.simple(),
         }
+    }
+
+    fn return_stmt(&mut self) -> Option<Stmt> {
+        self.i += 1;
+        let stmt = if self.is_punct("(") {
+            let (start, end) = self.balanced_group()?;
+            Stmt::ReturnValue(parse_expr(&self.toks[start..end])?)
+        } else {
+            Stmt::Return(vec![])
+        };
+        self.eat_punct(";")?;
+        Some(stmt)
+    }
+
+    fn while_stmt(&mut self) -> Option<Stmt> {
+        self.i += 1;
+        let cond = self.paren_expr()?;
+        let body = self.body()?;
+        Some(Stmt::While(cond, body))
+    }
+
+    fn switch_stmt(&mut self) -> Option<Stmt> {
+        self.i += 1;
+        let on = self.paren_expr()?;
+        self.eat_punct("{")?;
+        let mut arms = Vec::new();
+        while !self.is_punct("}") {
+            arms.push(self.switch_arm()?);
+        }
+        self.i += 1;
+        Some(Stmt::Switch(on, arms))
+    }
+
+    /// One `case <keys> : <stmts>` arm of a `switch_*`.
+    fn switch_arm(&mut self) -> Option<(Vec<Expr>, Vec<Stmt>)> {
+        if !self.is_word("case") {
+            return None;
+        }
+        self.i += 1;
+        let start = self.i;
+        while !self.is_punct(":") {
+            self.peek()?;
+            self.i += 1;
+        }
+        let keys = split_args(&self.toks[start..self.i])?;
+        self.i += 1;
+        let mut body = Vec::new();
+        while !self.is_word("case") && !self.is_punct("}") {
+            self.peek()?;
+            body.push(self.stmt()?);
+        }
+        Some((keys, body))
+    }
+
+    /// `@label` or `@label(args);`, with the label already read by [`Self::stmt`].
+    fn jump_stmt(&mut self, label: &str) -> Option<Stmt> {
+        self.i += 1;
+        let args = if self.is_punct("(") {
+            self.args()?
+        } else {
+            vec![]
+        };
+        self.eat_punct(";")?;
+        Some(Stmt::Jump(label.to_string(), args))
+    }
+
+    /// `def_<type> <var>;` or `def_<type> <var> = <expr>;`.
+    fn def_stmt(&mut self) -> Option<Stmt> {
+        self.i += 1;
+        let Some(Tok::Word(var)) = self.peek().cloned() else {
+            return None;
+        };
+        self.i += 1;
+        if self.eat_punct(";").is_some() {
+            return Some(Stmt::Def(var, None));
+        }
+        self.eat_punct("=")?;
+        let value = self.expr_until_semicolon()?;
+        Some(Stmt::Def(var, Some(value)))
     }
 
     fn if_stmt(&mut self) -> Option<Stmt> {
@@ -478,41 +366,48 @@ impl Parser<'_> {
     /// A statement ending at a depth-0 `;`: an assignment (`lhs = expr`,
     /// `$x, $z = …`), a bare call, or anything else ([`Stmt::Other`]).
     fn simple(&mut self) -> Option<Stmt> {
+        let all = self.toks;
         let start = self.i;
-        let mut depth = 0i32;
-        let mut eq_at = None;
-        loop {
-            match self.peek()? {
-                Tok::Punct("(") | Tok::Punct("{") => depth += 1,
-                Tok::Punct(")") | Tok::Punct("}") => depth -= 1,
-                Tok::Punct("=") if depth == 0 && eq_at.is_none() => eq_at = Some(self.i),
-                Tok::Punct(";") if depth == 0 => break,
-                _ => {}
-            }
-            if depth < 0 {
-                return None;
-            }
-            self.i += 1;
-        }
-        let end = self.i;
-        self.i += 1;
-        let toks = &self.toks[start..end];
+        let (end, eq_at) = self.scan_statement_end()?;
+        self.i = end + 1;
         if let Some(eq) = eq_at {
-            let lhs: Vec<String> = self.toks[start..eq]
+            let lhs: Vec<String> = all[start..eq]
                 .iter()
                 .filter_map(|t| match t {
                     Tok::Word(w) => Some(w.clone()),
                     _ => None,
                 })
                 .collect();
-            let value = parse_expr(&self.toks[eq + 1..end])?;
+            let value = parse_expr(&all[eq + 1..end])?;
             return Some(Stmt::Assign(lhs, value));
         }
+        let toks = &all[start..end];
         match parse_expr(toks) {
             Some(Expr::Call(name, args)) => Some(Stmt::Call(name, args)),
             // An argument-less command (`p_arrivedelay;`, `if_close;`).
             Some(Expr::Word(name)) => Some(Stmt::Call(name, vec![])),
             _ => Some(Stmt::Other(calls_in(toks))),
+        }
+    }
+
+    /// The depth-0 `;` ending the statement at the cursor, and the first
+    /// depth-0 `=` before it.
+    fn scan_statement_end(&self) -> Option<(usize, Option<usize>)> {
+        let mut depth = 0i32;
+        let mut eq_at = None;
+        let mut i = self.i;
+        loop {
+            match self.toks.get(i)? {
+                Tok::Punct("(") | Tok::Punct("{") => depth += 1,
+                Tok::Punct(")") | Tok::Punct("}") => depth -= 1,
+                Tok::Punct("=") if depth == 0 && eq_at.is_none() => eq_at = Some(i),
+                Tok::Punct(";") if depth == 0 => return Some((i, eq_at)),
+                _ => {}
+            }
+            if depth < 0 {
+                return None;
+            }
+            i += 1;
         }
     }
 
@@ -603,55 +498,61 @@ fn split_args(toks: &[Tok]) -> Option<Vec<Expr>> {
     Some(out)
 }
 
-/// An expression: `|` binds loosest, then `&`, then one comparison.
+/// Arithmetic precedence levels, loosest first.
+const ARITHMETIC_LEVELS: [&[&str]; 2] = [&["+", "-"], &["*", "/", "%"]];
+
+/// An expression: `|` binds loosest, then `&`, then one comparison, then
+/// arithmetic by level.
 pub(super) fn parse_expr(toks: &[Tok]) -> Option<Expr> {
     if toks.is_empty() {
         return None;
     }
     if let Some(k) = split_at_depth0(toks, &["|"]) {
-        return Some(Expr::Or(
-            Box::new(parse_expr(&toks[..k])?),
-            Box::new(parse_expr(&toks[k + 1..])?),
-        ));
+        return binary(toks, k, Expr::Or);
     }
     if let Some(k) = split_at_depth0(toks, &["&"]) {
-        return Some(Expr::And(
-            Box::new(parse_expr(&toks[..k])?),
-            Box::new(parse_expr(&toks[k + 1..])?),
-        ));
+        return binary(toks, k, Expr::And);
     }
     if let Some(k) = split_at_depth0(toks, &["=", "!", "<", ">", "<=", ">="]) {
-        let op = match toks[k] {
-            Tok::Punct("=") => CmpOp::Eq,
-            Tok::Punct("!") => CmpOp::Ne,
-            Tok::Punct("<") => CmpOp::Lt,
-            Tok::Punct(">") => CmpOp::Gt,
-            Tok::Punct("<=") => CmpOp::Le,
-            _ => CmpOp::Ge,
-        };
-        return Some(Expr::Cmp(
-            op,
-            Box::new(parse_expr(&toks[..k])?),
-            Box::new(parse_expr(&toks[k + 1..])?),
-        ));
+        let op = cmp_op(&toks[k]);
+        return binary(toks, k, |a, b| Expr::Cmp(op, a, b));
     }
-    for ops in [&["+", "-"][..], &["*", "/", "%"][..]] {
+    for ops in ARITHMETIC_LEVELS {
         if let Some(k) = arithmetic_split(toks, ops) {
-            let op = match toks[k] {
-                Tok::Punct("+") => ArithmeticOp::Add,
-                Tok::Punct("-") => ArithmeticOp::Subtract,
-                Tok::Punct("*") => ArithmeticOp::Multiply,
-                Tok::Punct("/") => ArithmeticOp::Divide,
-                _ => ArithmeticOp::Modulo,
-            };
-            return Some(Expr::Arithmetic(
-                op,
-                Box::new(parse_expr(&toks[..k])?),
-                Box::new(parse_expr(&toks[k + 1..])?),
-            ));
+            let op = arithmetic_op(&toks[k]);
+            return binary(toks, k, |a, b| Expr::Arithmetic(op, a, b));
         }
     }
     primary(toks)
+}
+
+/// The expression built from the operands on either side of token `k`.
+fn binary(toks: &[Tok], k: usize, make: impl Fn(Box<Expr>, Box<Expr>) -> Expr) -> Option<Expr> {
+    Some(make(
+        Box::new(parse_expr(&toks[..k])?),
+        Box::new(parse_expr(&toks[k + 1..])?),
+    ))
+}
+
+fn cmp_op(tok: &Tok) -> CmpOp {
+    match tok {
+        Tok::Punct("=") => CmpOp::Eq,
+        Tok::Punct("!") => CmpOp::Ne,
+        Tok::Punct("<") => CmpOp::Lt,
+        Tok::Punct(">") => CmpOp::Gt,
+        Tok::Punct("<=") => CmpOp::Le,
+        _ => CmpOp::Ge,
+    }
+}
+
+fn arithmetic_op(tok: &Tok) -> ArithmeticOp {
+    match tok {
+        Tok::Punct("+") => ArithmeticOp::Add,
+        Tok::Punct("-") => ArithmeticOp::Subtract,
+        Tok::Punct("*") => ArithmeticOp::Multiply,
+        Tok::Punct("/") => ArithmeticOp::Divide,
+        _ => ArithmeticOp::Modulo,
+    }
 }
 
 /// The first depth-0 token in `ops` (left to right).
