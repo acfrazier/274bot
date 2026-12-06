@@ -1,5 +1,10 @@
 use super::*;
 
+enum HopPoll {
+    Keep(Poll),
+    Drop(Poll),
+}
+
 impl FollowRun {
     /// One transport-hop settle step: match the positional `arrived(edge.to)`
     /// arm (level + proximity, so a level-changing transport completes only
@@ -16,11 +21,15 @@ impl FollowRun {
         essence: &mut Option<EssenceSession>,
     ) -> Poll {
         let mut hop = self.transport.take().expect("transport hop present");
-        let poll = self.dispatch_transport_hop(d, snapshot, &mut hop, options, essence);
-        if matches!(poll, Poll::Watching) {
-            self.transport = Some(hop);
+        match self.dispatch_transport_hop(d, snapshot, &mut hop, options, essence) {
+            HopPoll::Keep(poll) => {
+                if matches!(poll, Poll::Watching) {
+                    self.transport = Some(hop);
+                }
+                poll
+            }
+            HopPoll::Drop(poll) => poll,
         }
-        poll
     }
 
     fn dispatch_transport_hop<D: Driver>(
@@ -30,14 +39,14 @@ impl FollowRun {
         hop: &mut TransportHop,
         options: &mut TravelOptions<'_>,
         essence: &mut Option<EssenceSession>,
-    ) -> Poll {
+    ) -> HopPoll {
         let here = here(snapshot);
         if let Some(poll) = self.poll_pre_send(d, snapshot, hop, options, essence) {
-            return poll;
+            return HopPoll::Keep(poll);
         }
         self.emit_transport_state(snapshot, hop, here, options);
         if let Some(poll) = self.poll_post_send(d, snapshot, hop, options) {
-            return poll;
+            return HopPoll::Keep(poll);
         }
         self.settle_transport(d, snapshot, hop, options, essence)
     }
@@ -275,7 +284,7 @@ impl FollowRun {
         hop: &mut TransportHop,
         options: &mut TravelOptions<'_>,
         essence: &mut Option<EssenceSession>,
-    ) -> Poll {
+    ) -> HopPoll {
         let here = here(snapshot);
         let edge = match &hop.leg {
             Leg::Transport { edge } => edge.clone(),
@@ -296,7 +305,7 @@ impl FollowRun {
             );
         }
         if let Some(outcome) = self.drive_hop_dialogue(d, snapshot, hop, &edge, options) {
-            return Poll::Terminal(outcome);
+            return HopPoll::Keep(Poll::Terminal(outcome));
         }
         self.settle_wait(d, snapshot, hop, options, essence)
     }
@@ -308,7 +317,7 @@ impl FollowRun {
         hop: &mut TransportHop,
         options: &mut TravelOptions<'_>,
         essence: &mut Option<EssenceSession>,
-    ) -> Poll {
+    ) -> HopPoll {
         let here = here(snapshot);
         let npc_hop = matches!(&hop.leg, Leg::Transport { edge } if npc_backed(edge));
         let edge = Box::new(transport_edge_of(hop).clone());
@@ -341,21 +350,21 @@ impl FollowRun {
         match settle.poll(ReadContext::new(snapshot)) {
             Some(Outcome::Matched {
                 arm: "unreachable", ..
-            }) => self.handle_hop_unreachable(d, snapshot, hop, options),
+            }) => HopPoll::Keep(self.handle_hop_unreachable(d, snapshot, hop, options)),
             Some(Outcome::Matched { .. }) => {
-                self.handle_hop_arrived(snapshot, hop, options, essence)
+                HopPoll::Keep(self.handle_hop_arrived(snapshot, hop, options, essence))
             }
             Some(Outcome::Expired { .. }) => {
                 log_prereq_hop_timeout(snapshot, hop, self.budget);
                 fire_leg(options, &hop.leg, LegPhase::Failed);
-                Poll::Terminal(hop_stalled(here, hop))
+                HopPoll::Keep(Poll::Terminal(hop_stalled(here, hop)))
             }
-            Some(Outcome::Refused { .. }) => Poll::Watching,
+            Some(Outcome::Refused { .. }) => HopPoll::Keep(Poll::Watching),
             None => {
                 if let Some(poll) = self.click_again_after_dialogue(snapshot, hop, options) {
-                    return poll;
+                    return HopPoll::Drop(poll);
                 }
-                self.handle_hop_still_watching(snapshot, hop, here, npc_hop, options)
+                HopPoll::Keep(self.handle_hop_still_watching(snapshot, hop, here, npc_hop, options))
             }
         }
     }
