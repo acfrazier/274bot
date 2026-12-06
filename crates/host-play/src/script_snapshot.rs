@@ -1,8 +1,9 @@
 //! Live-frame snapshot packing and posting short circuit. Split into domain
 //! modules: `reach` (reach packing), `inventory` (item/entity action rows),
-//! `stores` (owned backing stores and scene builders) and `shorts` (the
-//! posting short circuit). The root keeps the `PackedReach` handle the runtime
-//! reads and re-exports the runtime's entry points.
+//! `stores` (owned backing stores and scene builders), `facts` (precomputed
+//! scalar and native facts) and `shorts` (the posting short circuit). The
+//! root keeps the `PackedReach` handle the runtime reads and re-exports the
+//! runtime's entry points.
 
 use std::sync::Arc;
 
@@ -12,6 +13,9 @@ use super::route_inspect;
 use super::PostedWalkOutcome;
 use super::{script_slot, ScriptWall};
 
+#[path = "script_snapshot_facts.rs"]
+#[cfg(any(feature = "js", feature = "luau"))]
+mod facts;
 #[path = "script_snapshot_inventory.rs"]
 mod inventory;
 #[path = "script_snapshot_reach.rs"]

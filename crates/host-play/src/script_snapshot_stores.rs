@@ -82,6 +82,7 @@ fn empty_stores() -> SnapshotOwnedStores {
 /// Collect the owned action/op vectors for one present snapshot.
 #[cfg(any(feature = "js", feature = "luau"))]
 fn owned_action_stores(s: &GameSnapshot) -> SnapshotOwnedStores {
+    let (npc_actions, loc_actions, player_actions, ground_actions) = owned_entity_actions(s);
     SnapshotOwnedStores {
         inv_ops: if s.inventory().is_empty() {
             Vec::new()
@@ -90,26 +91,10 @@ fn owned_action_stores(s: &GameSnapshot) -> SnapshotOwnedStores {
         },
         bank_ops: collect_item_ops(s.bank(), ItemOpsMode::Positional),
         bank_side_ops: collect_item_ops(s.bank_side(), ItemOpsMode::Positional),
-        npc_actions: collect_entity_actions(
-            s.npcs(),
-            |npc| &npc.actions,
-            EntityActionsMode::Filtered,
-        ),
-        loc_actions: collect_entity_actions(
-            s.locs(),
-            |loc| &loc.actions,
-            EntityActionsMode::Filtered,
-        ),
-        player_actions: collect_entity_actions(
-            s.players(),
-            |player| &player.actor.actions,
-            EntityActionsMode::KeepHoles,
-        ),
-        ground_actions: collect_entity_actions(
-            s.ground_items(),
-            |item| &item.actions,
-            EntityActionsMode::Filtered,
-        ),
+        npc_actions,
+        loc_actions,
+        player_actions,
+        ground_actions,
         equip_ops: collect_item_ops(s.equipment(), ItemOpsMode::Filtered),
         trade_mine_ops: collect_item_ops(&s.trade().my_offer, ItemOpsMode::Filtered),
         trade_theirs_ops: collect_item_ops(&s.trade().their_offer, ItemOpsMode::Filtered),
@@ -125,6 +110,36 @@ fn owned_action_stores(s: &GameSnapshot) -> SnapshotOwnedStores {
         widget_item_ops: Vec::new(),
         bank_approaches: Vec::new(),
     }
+}
+
+/// The four owned scene-entity action vectors returned by
+/// [`owned_entity_actions`]: npcs, locs, players and ground items.
+#[cfg(any(feature = "js", feature = "luau"))]
+type EntityActionPacks = (
+    Vec<Vec<String>>,
+    Vec<Vec<String>>,
+    Vec<Vec<String>>,
+    Vec<Vec<String>>,
+);
+
+/// The four owned scene-entity action vectors: npcs, locs, players and ground
+/// items, each collected with the same mode the inline builder used.
+#[cfg(any(feature = "js", feature = "luau"))]
+fn owned_entity_actions(s: &GameSnapshot) -> EntityActionPacks {
+    (
+        collect_entity_actions(s.npcs(), |npc| &npc.actions, EntityActionsMode::Filtered),
+        collect_entity_actions(s.locs(), |loc| &loc.actions, EntityActionsMode::Filtered),
+        collect_entity_actions(
+            s.players(),
+            |player| &player.actor.actions,
+            EntityActionsMode::KeepHoles,
+        ),
+        collect_entity_actions(
+            s.ground_items(),
+            |item| &item.actions,
+            EntityActionsMode::Filtered,
+        ),
+    )
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -308,7 +323,7 @@ pub(super) fn build_npcs<'a>(
             let (target_kind, target_index) = actor_target_wire(npc.target.as_ref());
             SceneEntityInput {
                 index: npc.index as i32,
-                id: npc.r#type.map(|t| t as i32).unwrap_or(-1),
+                id: npc_type_wire(npc.r#type),
                 name: npc.name.as_deref(),
                 x: npc.tile.x,
                 z: npc.tile.z,
@@ -333,6 +348,15 @@ pub(super) fn build_npcs<'a>(
             }
         })
         .collect()
+}
+
+/// The npc type id on the wire: `-1` when the snapshot carries none.
+#[cfg(any(feature = "js", feature = "luau"))]
+fn npc_type_wire(t: Option<usize>) -> i32 {
+    match t {
+        Some(t) => t as i32,
+        None => -1,
+    }
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
