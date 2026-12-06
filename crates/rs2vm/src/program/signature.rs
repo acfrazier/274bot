@@ -62,7 +62,29 @@ fn parse_declaration(
         ));
     }
     position = skip_whitespace(bytes, position + 1);
-    let name_start = position;
+    let (name, position) = scan_command_name(path, bytes, source, position)?;
+    let (int_in, string_in, position) = type_list(path, source, position, true)?;
+    let position = skip_whitespace(bytes, position);
+    let (int_out, string_out, position) = type_list(path, source, position, false)?;
+    Ok((
+        name.into(),
+        Signature {
+            int_in,
+            string_in,
+            int_out,
+            string_out,
+        },
+        position,
+    ))
+}
+
+fn scan_command_name<'a>(
+    path: &Path,
+    bytes: &[u8],
+    source: &'a str,
+    name_start: usize,
+) -> Result<(&'a str, usize), LoadError> {
+    let mut position = name_start;
     while let Some(byte) = bytes.get(position) {
         if *byte == b']' {
             break;
@@ -80,34 +102,22 @@ fn parse_declaration(
     if !is_command_name(name) {
         return Err(LoadError::invalid(path, name_start, "invalid command name"));
     }
-    position = skip_whitespace(bytes, position + 1);
+    Ok((name, skip_whitespace(bytes, position + 1)))
+}
 
-    let (int_in, string_in) = if bytes.get(position) == Some(&b'(') {
-        let (arguments, end) = parenthesized(path, source, position)?;
-        position = end;
-        type_counts(path, arguments, end - arguments.len() - 1, true)?
-    } else {
-        (0, 0)
-    };
-    position = skip_whitespace(bytes, position);
-    let (int_out, string_out) = if bytes.get(position) == Some(&b'(') {
-        let (returns, end) = parenthesized(path, source, position)?;
-        position = end;
-        type_counts(path, returns, end - returns.len() - 1, false)?
-    } else {
-        (0, 0)
-    };
-
-    Ok((
-        name.into(),
-        Signature {
-            int_in,
-            string_in,
-            int_out,
-            string_out,
-        },
-        position,
-    ))
+fn type_list(
+    path: &Path,
+    source: &str,
+    position: usize,
+    arguments: bool,
+) -> Result<(usize, usize, usize), LoadError> {
+    if source.as_bytes().get(position) != Some(&b'(') {
+        return Ok((0, 0, position));
+    }
+    let (list, end) = parenthesized(path, source, position)?;
+    let list_offset = end - list.len() - 1;
+    let (int_count, string_count) = type_counts(path, list, list_offset, arguments)?;
+    Ok((int_count, string_count, end))
 }
 
 fn expect_word(
@@ -179,7 +189,6 @@ fn type_counts(
     if list.trim().is_empty() {
         return Ok((0, 0));
     }
-
     let mut item_offset = list_offset;
     for item in list.split(',') {
         let trimmed = item.trim();
@@ -196,29 +205,7 @@ fn type_counts(
                 "invalid command parameter type",
             ));
         }
-        if arguments {
-            let Some(name) = words.next() else {
-                return Err(LoadError::invalid(
-                    path,
-                    offset,
-                    "command argument has no parameter name",
-                ));
-            };
-            if !is_parameter_name(name) || words.next().is_some() {
-                return Err(LoadError::invalid(
-                    path,
-                    offset,
-                    "invalid command argument declaration",
-                ));
-            }
-        } else if words.next().is_some() {
-            return Err(LoadError::invalid(
-                path,
-                offset,
-                "command return must contain only a type",
-            ));
-        }
-
+        check_words(path, offset, arguments, &mut words)?;
         if kind == "string" {
             string_count += 1;
         } else {
@@ -227,6 +214,39 @@ fn type_counts(
         item_offset += item.len() + 1;
     }
     Ok((int_count, string_count))
+}
+
+fn check_words(
+    path: &Path,
+    offset: usize,
+    arguments: bool,
+    words: &mut dyn Iterator<Item = &str>,
+) -> Result<(), LoadError> {
+    if !arguments {
+        if words.next().is_some() {
+            return Err(LoadError::invalid(
+                path,
+                offset,
+                "command return must contain only a type",
+            ));
+        }
+        return Ok(());
+    }
+    let Some(name) = words.next() else {
+        return Err(LoadError::invalid(
+            path,
+            offset,
+            "command argument has no parameter name",
+        ));
+    };
+    if !is_parameter_name(name) || words.next().is_some() {
+        return Err(LoadError::invalid(
+            path,
+            offset,
+            "invalid command argument declaration",
+        ));
+    }
+    Ok(())
 }
 
 fn is_command_name(name: &str) -> bool {

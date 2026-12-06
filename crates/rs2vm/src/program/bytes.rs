@@ -20,62 +20,102 @@ pub(super) fn read_utf8(path: &Path) -> Result<String, LoadError> {
 
 /// Replace comments with spaces while preserving byte offsets and line boundaries.
 pub(super) fn mask_comments(path: &Path, source: &str) -> Result<Vec<u8>, LoadError> {
-    let mut bytes = source.as_bytes().to_vec();
-    let mut index = 0;
-    let mut block_start = None;
-    let mut quote = None;
-    let mut escaped = false;
-
-    while index < bytes.len() {
-        if block_start.is_some() {
-            if bytes.get(index..index + 2) == Some(b"*/") {
-                bytes[index] = b' ';
-                bytes[index + 1] = b' ';
-                index += 2;
-                block_start = None;
-            } else {
-                if bytes[index] != b'\n' && bytes[index] != b'\r' {
-                    bytes[index] = b' ';
-                }
-                index += 1;
-            }
-        } else if let Some(delimiter) = quote {
-            if escaped {
-                escaped = false;
-            } else if bytes[index] == b'\\' {
-                escaped = true;
-            } else if bytes[index] == delimiter {
-                quote = None;
-            }
-            index += 1;
-        } else if matches!(bytes[index], b'\'' | b'"' | b'`') {
-            quote = Some(bytes[index]);
-            index += 1;
-        } else if bytes.get(index..index + 2) == Some(b"//") {
-            while index < bytes.len() && bytes[index] != b'\n' {
-                if bytes[index] != b'\r' {
-                    bytes[index] = b' ';
-                }
-                index += 1;
-            }
-        } else if bytes.get(index..index + 2) == Some(b"/*") {
-            block_start = Some(index);
-            bytes[index] = b' ';
-            bytes[index + 1] = b' ';
-            index += 2;
-        } else {
-            index += 1;
-        }
-    }
-
-    if let Some(offset) = block_start {
+    let mut scan = CommentScan::new(source.as_bytes().to_vec());
+    scan.run();
+    if let Some(offset) = scan.block_start {
         return Err(LoadError::invalid(
             path,
             offset,
             "unterminated block comment",
         ));
     }
-    Ok(bytes)
+    Ok(scan.bytes)
+}
+
+struct CommentScan {
+    bytes: Vec<u8>,
+    index: usize,
+    block_start: Option<usize>,
+    quote: Option<u8>,
+    escaped: bool,
+}
+impl CommentScan {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            index: 0,
+            block_start: None,
+            quote: None,
+            escaped: false,
+        }
+    }
+    fn run(&mut self) {
+        while self.index < self.bytes.len() {
+            self.step();
+        }
+    }
+    fn step(&mut self) {
+        if self.block_start.is_some() {
+            self.scan_block();
+        } else if self.quote.is_some() {
+            self.scan_quote();
+        } else {
+            self.scan_plain();
+        }
+    }
+    fn scan_plain(&mut self) {
+        match self.bytes[self.index] {
+            b'\'' | b'"' | b'`' => self.open_quote(),
+            b'/' if self.bytes.get(self.index..self.index + 2) == Some(b"//") => {
+                self.mask_line();
+            }
+            b'/' if self.bytes.get(self.index..self.index + 2) == Some(b"/*") => {
+                self.open_block();
+            }
+            _ => self.index += 1,
+        }
+    }
+    fn open_quote(&mut self) {
+        self.quote = Some(self.bytes[self.index]);
+        self.index += 1;
+    }
+    fn open_block(&mut self) {
+        self.block_start = Some(self.index);
+        self.bytes[self.index] = b' ';
+        self.bytes[self.index + 1] = b' ';
+        self.index += 2;
+    }
+    fn scan_block(&mut self) {
+        if self.bytes.get(self.index..self.index + 2) == Some(b"*/") {
+            self.bytes[self.index] = b' ';
+            self.bytes[self.index + 1] = b' ';
+            self.index += 2;
+            self.block_start = None;
+        } else {
+            if self.bytes[self.index] != b'\n' && self.bytes[self.index] != b'\r' {
+                self.bytes[self.index] = b' ';
+            }
+            self.index += 1;
+        }
+    }
+    fn scan_quote(&mut self) {
+        if self.escaped {
+            self.escaped = false;
+        } else if self.bytes[self.index] == b'\\' {
+            self.escaped = true;
+        } else if Some(self.bytes[self.index]) == self.quote {
+            self.quote = None;
+        }
+        self.index += 1;
+    }
+    fn mask_line(&mut self) {
+        while self.index < self.bytes.len() && self.bytes[self.index] != b'\n' {
+            if self.bytes[self.index] != b'\r' {
+                self.bytes[self.index] = b' ';
+            }
+            self.index += 1;
+        }
+    }
 }
 
 pub(super) struct Cursor<'a> {
