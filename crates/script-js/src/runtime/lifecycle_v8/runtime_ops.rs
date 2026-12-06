@@ -120,7 +120,7 @@ fn run_status_op<'s>(
             } else {
                 RuntimeRunState::Stopped.as_str()
             };
-            Ok(cb::string(scope, run_state).into())
+            Ok(cb::string(scope, run_state))
         }
         "active" => {
             let active = facts.generation_matches && facts.is_live();
@@ -259,7 +259,7 @@ fn clean_stop_reason(facts: &RunFacts) -> Option<String> {
 /// The text as a string value, or `null` when there is none.
 fn text_or_null<'s>(scope: &mut v8::PinScope<'s, '_>, text: Option<String>) -> v8::Local<'s, v8::Value> {
     match text {
-        Some(text) => cb::string(scope, &text).into(),
+        Some(text) => cb::string(scope, &text),
         None => v8::null(scope).into(),
     }
 }
