@@ -1,0 +1,225 @@
+use super::*;
+
+/// Clear a closed barrier, or walk through an already-open passage.
+pub(super) struct Clear {
+    pub(super) toward: Tile,
+    phase: ClearPhase,
+}
+
+enum ClearPhase {
+    Start,
+    PassageWalk { walk: Box<Resilient> },
+    DoorWalk { door: Tile, walk: Box<Resilient> },
+    DoorOpen { door: Tile },
+    DoorWait { door: Tile },
+}
+
+impl Clear {
+    pub(super) fn new(toward: Tile) -> Self {
+        Self {
+            toward,
+            phase: ClearPhase::Start,
+        }
+    }
+
+    /// `Some(cleared)` once done; log lines go to `says`.
+    pub(super) fn step(&mut self, cx: &mut Cx<'_>, says: &mut VecDeque<String>) -> Option<bool> {
+        loop {
+            let phase = std::mem::replace(&mut self.phase, ClearPhase::Start);
+            if let Flow::Done(out) = self.run_phase(phase, cx, says) {
+                return out;
+            }
+        }
+    }
+
+    fn run_phase(
+        &mut self,
+        phase: ClearPhase,
+        cx: &mut Cx<'_>,
+        says: &mut VecDeque<String>,
+    ) -> Flow {
+        match phase {
+            ClearPhase::Start => match self.find_door(cx) {
+                Some(done) => Flow::Done(done),
+                None => Flow::Again,
+            },
+            ClearPhase::PassageWalk { walk } => self.passage_step(walk, cx, says),
+            ClearPhase::DoorWalk { door, walk } => self.door_walk_step(door, walk, cx, says),
+            ClearPhase::DoorOpen { door } => self.open_door(door, cx, says),
+            ClearPhase::DoorWait { door } => self.wait_door(door, cx),
+        }
+    }
+
+    fn passage_step(
+        &mut self,
+        mut walk: Box<Resilient>,
+        cx: &mut Cx<'_>,
+        says: &mut VecDeque<String>,
+    ) -> Flow {
+        let result = walk.step(cx);
+        drain_into(&mut walk, says);
+        match result {
+            Some(ok) => Flow::Done(Some(ok)),
+            None => {
+                self.phase = ClearPhase::PassageWalk { walk };
+                Flow::Done(None)
+            }
+        }
+    }
+
+    fn door_walk_step(
+        &mut self,
+        door: Tile,
+        mut walk: Box<Resilient>,
+        cx: &mut Cx<'_>,
+        says: &mut VecDeque<String>,
+    ) -> Flow {
+        let out = walk.step(cx);
+        drain_into(&mut walk, says);
+        match out {
+            None => {
+                self.phase = ClearPhase::DoorWalk { door, walk };
+                Flow::Done(None)
+            }
+            Some(true) => {
+                self.phase = ClearPhase::DoorOpen { door };
+                Flow::Again
+            }
+            Some(false) => Flow::Done(Some(false)),
+        }
+    }
+
+    fn open_door(&mut self, door: Tile, cx: &mut Cx<'_>, says: &mut VecDeque<String>) -> Flow {
+        let Some(shut) = shut_at(door) else {
+            return Flow::Done(Some(true));
+        };
+        if door_walk(&shut).is_some() {
+            return Flow::Done(Some(false));
+        }
+        let Some(op) = op_starting(&shut, "open") else {
+            return Flow::Done(Some(false));
+        };
+        says.push_back(format!(
+            "reach: opening blocking '{}' at ({},{})",
+            shut.name_or_empty(),
+            door.x,
+            door.z
+        ));
+        if !interact(&shut, &op, cx) {
+            return Flow::Done(Some(false));
+        }
+        cx.clock().arm(DOOR_WAIT_MS);
+        self.phase = ClearPhase::DoorWait { door };
+        Flow::Done(None)
+    }
+
+    fn wait_door(&mut self, door: Tile, cx: &mut Cx<'_>) -> Flow {
+        if shut_at(door).is_none() {
+            return Flow::Done(Some(true));
+        }
+        if cx.clock().bound_reached() {
+            return Flow::Done(Some(false));
+        }
+        self.phase = ClearPhase::DoorWait { door };
+        Flow::Done(None)
+    }
+
+    /// The door-approach walk this clear has armed ([`Resilient::release`]).
+    pub(super) fn release(&self) -> Option<InteractReq> {
+        match &self.phase {
+            ClearPhase::DoorWalk { walk, .. } | ClearPhase::PassageWalk { walk } => walk.release(),
+            _ => None,
+        }
+    }
+
+    /// Frozen `openBlockingDoor` up to its walk. `Some` is the step's
+    /// answer (no door: `Some(Some(false))`; walking: `Some(None)`); `None`
+    /// goes straight on to the open click.
+    fn find_door(&mut self, cx: &mut Cx<'_>) -> Option<Option<bool>> {
+        let Some(here) = here() else {
+            return Some(Some(false));
+        };
+        let toward = self.toward;
+        let Some(door) = nearest(|loc| {
+            openable_barrier(loc)
+                && loc.distance <= 6
+                && toward_dest(loc_tile(loc), here, toward)
+                && door_approachable(loc)
+        }) else {
+            return self.passage_walk(here, toward, cx);
+        };
+        self.approach_door(door, cx)
+    }
+
+    /// No door to open: walk the open passage toward `toward`, or stop
+    /// (`Some(Some(false))`) when no open leaf lies that way.
+    fn passage_walk(&mut self, here: Tile, toward: Tile, cx: &mut Cx<'_>) -> Option<Option<bool>> {
+        if nearest(|loc| {
+            open_leaf(loc) && loc.distance <= 6 && toward_dest(loc_tile(loc), here, toward)
+        })
+        .is_none()
+        {
+            return Some(Some(false));
+        }
+        let walk = Resilient::new(
+            toward.world(),
+            1,
+            DOOR_WALK_MS,
+            Some(DOOR_WALK_ATTEMPTS),
+            false,
+        );
+        match walk.start(cx) {
+            Ok(walk) => {
+                self.phase = ClearPhase::PassageWalk {
+                    walk: Box::new(walk),
+                };
+                Some(None)
+            }
+            Err(_) => Some(Some(false)),
+        }
+    }
+
+    /// The shared capability's approach: its tile and radius, and no walk
+    /// when the player already operates the door from where it stands.
+    fn approach_door(&mut self, door: SceneRow, cx: &mut Cx<'_>) -> Option<Option<bool>> {
+        let walk_goal = door_walk(&door);
+        let door = loc_tile(&door);
+        let Some((stand, radius)) = walk_goal else {
+            self.phase = ClearPhase::DoorOpen { door };
+            return None;
+        };
+        match Resilient::new(stand, radius, DOOR_WALK_MS, Some(DOOR_WALK_ATTEMPTS), false).start(cx)
+        {
+            Ok(walk) => {
+                self.phase = ClearPhase::DoorWalk {
+                    door,
+                    walk: Box::new(walk),
+                };
+                Some(None)
+            }
+            Err(false) => Some(Some(false)),
+            Err(true) => {
+                self.phase = ClearPhase::DoorOpen { door };
+                None
+            }
+        }
+    }
+}
+
+/// One phase's outcome: keep looping, or return the step's answer.
+enum Flow {
+    Again,
+    Done(Option<bool>),
+}
+
+/// Moves a walk's buffered log lines into `says`.
+fn drain_into(walk: &mut Resilient, says: &mut VecDeque<String>) {
+    while let Some(line) = walk.pop_log() {
+        says.push_back(line);
+    }
+}
+
+/// The shut barrier on `door`'s x/z (frozen compares x and z only).
+fn shut_at(door: Tile) -> Option<SceneRow> {
+    nearest(|loc| loc.x == door.x && loc.z == door.z && openable_barrier(loc))
+}
