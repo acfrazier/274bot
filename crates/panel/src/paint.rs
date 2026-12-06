@@ -14,11 +14,13 @@
 //! so no text is scaled twice on a scaled display.
 
 use dear_imgui_rs::{DrawListMut, MouseButton, Ui};
-use dear_imgui_wgpu::ExternalTextureId;
+
+mod canvas;
+
+use canvas::CanvasGpu;
 use frontend_core::scripts::paint_style as style;
 use frontend_core::scripts::{
-    clipped_prefix, map_applet_rect, CanvasCache, CanvasOps, CanvasRaster, PaintLayout, PaintRect,
-    PaintView,
+    clipped_prefix, CanvasCache, ChromeBandView, PaintLayout, PaintRect, PaintView, TabItem,
 };
 
 use crate::game_view::{FrameGpu, APPLET_H, APPLET_W};
@@ -192,11 +194,26 @@ enum ChromeHit {
     Rail(usize),
 }
 
-struct CanvasGpu {
-    texture: wgpu::Texture,
-    tex_id: ExternalTextureId,
-    w: u32,
-    h: u32,
+/// The shared per-frame drawing state the chrome sections use: the UI,
+/// the applet→screen mapping, the accent colour and whether the mouse
+/// button is down this frame.
+struct ChromeCtx<'a> {
+    ui: &'a Ui,
+    min: [f32; 2],
+    s: f32,
+    accent: [f32; 4],
+    clicked: bool,
+}
+
+/// Whether a paint view has anything structured to draw.
+fn has_structured_paint(paint: &PaintView<'_>) -> bool {
+    paint.title().is_some()
+        || !paint.lines().is_empty()
+        || paint.buttons().len() != 0
+        || paint.strip().is_some()
+        || paint.rail().is_some_and(|rail| !rail.names().is_empty())
+        || paint.footer().is_some()
+        || paint.tabs().len() != 0
 }
 
 /// Cached script-paint overlay for the focused slot.
@@ -305,17 +322,6 @@ impl PaintOverlay {
         self.button_labels.truncate(self.button_labels_len);
     }
 
-    /// Unregister the cached canvas texture (Stop / owner teardown).
-    pub fn release_canvas(&mut self, gpu: &mut dyn FrameGpu) {
-        if let Some(cached) = self.canvas_gpu.take() {
-            gpu.unregister_texture(cached.tex_id);
-        }
-        self.last_ops.clear();
-        self.last_dirty = None;
-        self.canvas_dest = None;
-        self.canvas_dirty = None;
-    }
-
     #[cfg(test)]
     pub fn canvas_gpu_alive(&self) -> bool {
         self.canvas_gpu.is_some()
@@ -364,15 +370,7 @@ impl PaintOverlay {
         self.canvas_dirty = None;
         self.pointer_inside_panel = false;
 
-        let structured = paint.filter(|p| {
-            p.title().is_some()
-                || !p.lines().is_empty()
-                || p.buttons().len() != 0
-                || p.strip().is_some()
-                || p.rail().is_some_and(|r| !r.names().is_empty())
-                || p.footer().is_some()
-                || p.tabs().len() != 0
-        });
+        let structured = paint.filter(has_structured_paint);
         let canvas_ops = paint.map(|p| p.canvas()).filter(|ops| !ops.is_empty());
 
         if structured.is_none() && canvas_ops.is_none() {
@@ -387,78 +385,39 @@ impl PaintOverlay {
             return None;
         }
 
-        if let Some(canvas_ops) = canvas_ops {
-            let ops_unchanged = self.last_ops.same_as(canvas_ops);
-            let dirty = if ops_unchanged {
-                self.last_dirty
-            } else {
-                canvas_ops.dirty_bounds().inspect(|arr| {
-                    self.last_dirty = Some(*arr);
-                })
-            };
-            if let Some([dx, dy, dw, dh]) = dirty {
-                self.canvas_dirty = Some([dx, dy, dw, dh]);
-                let dest = map_applet_rect(min, size, dx, dy, dw, dh);
-                self.canvas_dest = Some(dest);
-                if let Some(gpu) = gpu {
-                    let reuse_tex = ops_unchanged && self.canvas_gpu.is_some();
-                    if !reuse_tex {
-                        if let Some(raster) = canvas_ops.rasterize() {
-                            #[cfg(test)]
-                            {
-                                self.rasterize_calls = self.rasterize_calls.saturating_add(1);
-                            }
-                            self.sync_canvas_texture(gpu, &raster, canvas_ops);
-                        }
-                    }
-                    if let Some(cached) = &self.canvas_gpu {
-                        let dl = ui.get_window_draw_list();
-                        dl.add_image(
-                            cached.tex_id.texture_id(),
-                            [dest[0], dest[1]],
-                            [dest[0] + dest[2], dest[1] + dest[3]],
-                            [0.0, 0.0],
-                            [1.0, 1.0],
-                            [1.0, 1.0, 1.0, 1.0],
-                        );
-                    }
-                } else if !ops_unchanged {
-                    self.last_ops.store(canvas_ops);
-                }
-            } else if let Some(gpu) = gpu {
-                self.release_canvas(gpu);
-            } else {
-                self.last_ops.clear();
-                self.last_dirty = None;
-            }
-        } else {
-            if let Some(gpu) = gpu {
-                self.release_canvas(gpu);
-            } else {
-                self.last_ops.clear();
-                self.last_dirty = None;
-            }
-        }
+        self.draw_canvas(ui, gpu, canvas_ops, min, size);
 
         let Some(paint) = structured else {
             #[cfg(test)]
             self.finish_mirrors();
             return None;
         };
+        let (chrome_click, button_click) = self.draw_structured(ui, paint, min, size);
+        #[cfg(test)]
+        self.finish_mirrors();
+        if let Some(hit) = chrome_click {
+            Some((hit, paint.generation()))
+        } else {
+            button_click.map(|index| (PaintFrameHit::Button(index), paint.generation()))
+        }
+    }
+
+    /// The structured paint panel: scale, layout, the panel background and
+    /// title chrome, and the collapsed body. Returns the selection and
+    /// button clicks recorded this frame.
+    fn draw_structured(
+        &mut self,
+        ui: &Ui,
+        paint: PaintView<'_>,
+        min: [f32; 2],
+        size: [f32; 2],
+    ) -> (Option<PaintFrameHit>, Option<usize>) {
         let s = paint_uniform_scale(size);
         let font_sz = (PANEL_FONT_SIZE * s).max(1.0);
         let cell_w = cell_width(ui);
         let cell_screen = cell_w * s;
         let accent = rgb(paint.accent_rgb().unwrap_or(style::DEFAULT_ACCENT));
-        self.layout.compute(paint, self.collapsed, cell_w);
-        // Collapse acts on mouse down, only inside the toggle square.
-        // A click flips the state and this same frame draws the result.
-        let toggle_rect = screen_rect(self.layout.toggle(), min, s);
-        let toggle_hovered = hovered(ui, toggle_rect);
-        if toggle_hovered && ui.is_mouse_clicked(MouseButton::Left) {
-            self.collapsed = !self.collapsed;
-            self.layout.compute(paint, self.collapsed, cell_w);
-        }
+        let toggle_hovered = self.compute_layout(ui, paint, min, s, cell_w);
         let clicked = ui.is_mouse_clicked(MouseButton::Left);
         let dl = ui.get_window_draw_list();
         let painter = Painter {
@@ -466,6 +425,13 @@ impl PaintOverlay {
             dl: &dl,
             font_sz,
             cell_screen,
+        };
+        let ctx = ChromeCtx {
+            ui,
+            min,
+            s,
+            accent,
+            clicked,
         };
         let panel_rect = screen_rect(self.layout.panel(), min, s);
         self.pointer_inside_panel = hovered(ui, panel_rect);
@@ -482,66 +448,64 @@ impl PaintOverlay {
         let title_text_y = self.layout.title_bar().y() + style::TITLE_TEXT_DY;
         let mut chrome_click: Option<PaintFrameHit> = None;
         let mut button_click: Option<usize> = None;
+        if let Some(hit) =
+            self.draw_title_chrome(&ctx, &painter, paint, title_text_y, toggle_hovered)
+        {
+            chrome_click = Some(hit);
+        }
+        if !self.collapsed {
+            self.draw_body(&ctx, &painter, paint, &mut chrome_click, &mut button_click);
+        }
+        (chrome_click, button_click)
+    }
 
+    /// Compute the layout for the current collapse state and handle the
+    /// collapse toggle click. Returns whether the toggle is hovered.
+    ///
+    /// Collapse acts on mouse down, only inside the toggle square.
+    /// A click flips the state and this same frame draws the result.
+    fn compute_layout(
+        &mut self,
+        ui: &Ui,
+        paint: PaintView<'_>,
+        min: [f32; 2],
+        s: f32,
+        cell_w: f32,
+    ) -> bool {
+        self.layout.compute(paint, self.collapsed, cell_w);
+        let toggle_rect = screen_rect(self.layout.toggle(), min, s);
+        let toggle_hovered = hovered(ui, toggle_rect);
+        if toggle_hovered && ui.is_mouse_clicked(MouseButton::Left) {
+            self.collapsed = !self.collapsed;
+            self.layout.compute(paint, self.collapsed, cell_w);
+        }
+        toggle_hovered
+    }
+
+    /// The title-bar chrome: the strip tabs and status/brand, or the plain
+    /// title, plus the collapse toggle glyph. Returns the selection click.
+    fn draw_title_chrome(
+        &mut self,
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        paint: PaintView<'_>,
+        title_text_y: f32,
+        toggle_hovered: bool,
+    ) -> Option<PaintFrameHit> {
+        let mut click = None;
         if let Some(strip) = paint.strip() {
-            for at in 0..self.layout.strip_tabs().len() {
-                let item = self.layout.strip_tabs()[at];
-                let name = &strip.names()[item.name_index()];
-                let rect = screen_rect(item.rect(), min, s);
-                let active = strip.selected() == name.as_str();
-                let over = hovered(ui, rect);
-                if active {
-                    fill_rect(&dl, rect, rgba(style::WIDGET_HOT));
-                } else if over {
-                    fill_rect(&dl, rect, rgba(style::WIDGET));
-                }
-                let origin = item.text_origin();
-                painter.text(
-                    screen_point(origin[0], origin[1], min, s),
-                    if active { accent } else { rgba(style::FG_DIM) },
-                    name,
-                    item.cells(),
-                    true,
-                );
-                #[cfg(test)]
-                self.chrome_hits
-                    .push((ChromeHit::Strip(item.name_index()), rect));
-                if over && clicked {
-                    chrome_click = Some(PaintFrameHit::Select {
-                        key: format!("strip:{}", strip.id()),
-                        name: name.clone(),
-                    });
-                }
-            }
-            if let (Some(status), Some(slot)) = (strip.status(), self.layout.strip_status()) {
-                let pos = screen_point(slot.rect().x(), title_text_y, min, s);
-                let _drawn = painter.text(pos, rgba(style::STATUS), status, slot.cells(), false);
-                #[cfg(test)]
-                if _drawn > 0.0 {
-                    self.strip_status_label_rect =
-                        Some([pos[0], pos[1], pos[0] + _drawn, pos[1] + font_sz]);
-                }
-            }
+            click = self.draw_strip_tabs(ctx, painter, strip);
             let brand = strip.brand().or_else(|| paint.title()).unwrap_or("");
-            if let Some(slot) = self.layout.strip_brand() {
-                let pos = screen_point(slot.rect().x(), title_text_y, min, s);
-                let _drawn = painter.text(pos, accent, brand, slot.cells(), true);
-                #[cfg(test)]
-                {
-                    mirror_text(&mut self.lines, &mut self.lines_len, brand);
-                    self.strip_brand_label_rect =
-                        Some([pos[0], pos[1], pos[0] + _drawn, pos[1] + font_sz]);
-                }
-            }
+            self.draw_strip_extra(ctx, painter, strip, brand);
         } else if let Some(title) = paint.title() {
             painter.text(
                 screen_point(
                     self.layout.title_bar().x() + style::PAD,
                     title_text_y,
-                    min,
-                    s,
+                    ctx.min,
+                    ctx.s,
                 ),
-                accent,
+                ctx.accent,
                 title,
                 self.layout.title_cells(),
                 true,
@@ -551,8 +515,8 @@ impl PaintOverlay {
             screen_point(
                 self.layout.toggle().x() + style::TOGGLE_TEXT_DX,
                 title_text_y,
-                min,
-                s,
+                ctx.min,
+                ctx.s,
             ),
             if toggle_hovered {
                 rgba(style::FG)
@@ -563,265 +527,320 @@ impl PaintOverlay {
             usize::MAX,
             false,
         );
+        click
+    }
 
-        if !self.collapsed {
-            #[cfg(test)]
-            {
-                if paint.strip().is_none() {
-                    if let Some(title) = paint.title() {
-                        mirror_text(&mut self.lines, &mut self.lines_len, title);
-                    }
-                }
-                for row in paint.lines() {
-                    mirror_text(&mut self.lines, &mut self.lines_len, row);
-                }
-                for button in paint.buttons() {
-                    mirror_text(
-                        &mut self.button_labels,
-                        &mut self.button_labels_len,
-                        button.label(),
-                    );
+    /// The expanded body: the text mirrors, the tab and rail bands, the
+    /// text rows, the buttons and the footer.
+    fn draw_body(
+        &mut self,
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        paint: PaintView<'_>,
+        chrome_click: &mut Option<PaintFrameHit>,
+        button_click: &mut Option<usize>,
+    ) {
+        #[cfg(test)]
+        {
+            if paint.strip().is_none() {
+                if let Some(title) = paint.title() {
+                    mirror_text(&mut self.lines, &mut self.lines_len, title);
                 }
             }
-            for at in 0..self.layout.tabs().len() {
-                let item = self.layout.tabs()[at];
-                let Some(band) = paint.tabs().nth(item.band_index()) else {
-                    continue;
-                };
-                let name = &band.names()[item.name_index()];
-                let rect = screen_rect(item.rect(), min, s);
-                let active = band.selected() == name.as_str();
-                let over = hovered(ui, rect);
-                if active {
-                    fill_rect(&dl, rect, rgba(style::WIDGET_HOT));
-                    fill_rect(
-                        &dl,
-                        [
-                            rect[0],
-                            rect[3] - style::TAB_UNDERLINE_H * s,
-                            rect[2],
-                            rect[3],
-                        ],
-                        accent,
-                    );
-                } else if over {
-                    fill_rect(&dl, rect, rgba(style::WIDGET));
-                }
-                let origin = item.text_origin();
-                painter.text(
-                    screen_point(origin[0], origin[1], min, s),
-                    if active {
-                        rgba(style::WHITE)
-                    } else {
-                        rgba(style::FG_DIM)
-                    },
-                    name,
-                    item.cells(),
-                    false,
-                );
-                #[cfg(test)]
-                self.chrome_hits.push((
-                    ChromeHit::Tabs {
-                        band: item.band_index(),
-                        name: item.name_index(),
-                    },
-                    rect,
-                ));
-                if over && clicked {
-                    chrome_click = Some(PaintFrameHit::Select {
-                        key: format!("tabs:{}", band.id()),
-                        name: name.clone(),
-                    });
-                }
+            for row in paint.lines() {
+                mirror_text(&mut self.lines, &mut self.lines_len, row);
             }
-            if let Some(rail) = paint.rail() {
-                for at in 0..self.layout.rail().len() {
-                    let item = self.layout.rail()[at];
-                    let name = &rail.names()[item.name_index()];
-                    let rect = screen_rect(item.rect(), min, s);
-                    let active = rail.selected() == name.as_str();
-                    let over = hovered(ui, rect);
-                    if active {
-                        fill_rect(&dl, rect, rgba(style::WIDGET_HOT));
-                        fill_rect(
-                            &dl,
-                            [
-                                rect[0],
-                                rect[1],
-                                rect[0] + style::RAIL_MARKER_W * s,
-                                rect[3],
-                            ],
-                            accent,
-                        );
-                    } else if over {
-                        fill_rect(&dl, rect, rgba(style::WIDGET));
-                    }
-                    let origin = item.text_origin();
-                    painter.text(
-                        screen_point(origin[0], origin[1], min, s),
-                        if active {
-                            rgba(style::WHITE)
-                        } else {
-                            rgba(style::FG_DIM)
-                        },
-                        name,
-                        item.cells(),
-                        false,
-                    );
-                    #[cfg(test)]
-                    self.chrome_hits
-                        .push((ChromeHit::Rail(item.name_index()), rect));
-                    if over && clicked {
-                        chrome_click = Some(PaintFrameHit::Select {
-                            key: format!("rail:{}", rail.id()),
-                            name: name.clone(),
-                        });
-                    }
-                }
-            }
-            for at in 0..self.layout.rows().len() {
-                let item = self.layout.rows()[at];
-                painter.text(
-                    screen_point(item.rect().x(), item.rect().y() + style::TEXT_DY, min, s),
-                    rgba(style::FG),
-                    &paint.lines()[item.index()],
-                    item.cells(),
-                    false,
-                );
-            }
-            // Buttons act on mouse down only, inside their rect. A host
-            // control the run does not take now draws with a dim label
-            // and reports no click.
-            for at in 0..self.layout.buttons().len() {
-                let item = self.layout.buttons()[at];
-                let Some(button) = paint.buttons().nth(item.index()) else {
-                    continue;
-                };
-                let rect = screen_rect(item.rect(), min, s);
-                let over = hovered(ui, rect);
-                fill_rect(
-                    &dl,
-                    rect,
-                    if button.enabled() && over {
-                        rgba(style::WIDGET_HOT)
-                    } else {
-                        rgba(style::WIDGET)
-                    },
-                );
-                border_rect(&dl, rect, rgba(style::BORDER), s);
-                painter.text(
-                    screen_point(
-                        item.rect().x() + style::BUTTON_TEXT_DX,
-                        item.rect().y() + style::BUTTON_TEXT_DY,
-                        min,
-                        s,
-                    ),
-                    if button.enabled() {
-                        rgba(style::FG)
-                    } else {
-                        rgba(style::FG_DIM)
-                    },
+            for button in paint.buttons() {
+                mirror_text(
+                    &mut self.button_labels,
+                    &mut self.button_labels_len,
                     button.label(),
-                    item.label_cells(),
-                    false,
-                );
-                #[cfg(test)]
-                self.button_hits.push(rect);
-                if button.enabled() && over && clicked {
-                    button_click = Some(item.index());
-                }
-            }
-            if let (Some(footer), Some(place)) = (paint.footer(), self.layout.footer()) {
-                let origin = place.origin();
-                painter.text(
-                    screen_point(origin[0], origin[1], min, s),
-                    rgba(style::FG_DIM),
-                    footer,
-                    place.cells(),
-                    false,
                 );
             }
         }
-        #[cfg(test)]
-        self.finish_mirrors();
-        if let Some(hit) = chrome_click {
-            Some((hit, paint.generation()))
-        } else {
-            button_click.map(|index| (PaintFrameHit::Button(index), paint.generation()))
+        for at in 0..self.layout.tabs().len() {
+            let item = self.layout.tabs()[at];
+            let Some(band) = paint.tabs().nth(item.band_index()) else {
+                continue;
+            };
+            if let Some(hit) = self.draw_tab(ctx, painter, item, band) {
+                *chrome_click = Some(hit);
+            }
+        }
+        if let Some(rail) = paint.rail() {
+            if let Some(hit) = self.draw_rail(ctx, painter, rail) {
+                *chrome_click = Some(hit);
+            }
+        }
+        self.draw_rows(ctx, painter, paint);
+        self.draw_buttons(ctx, painter, paint, button_click);
+        self.draw_footer(ctx, painter, paint);
+    }
+
+    /// The strip's tabs: hot/over fill, bold name and the selection click.
+    fn draw_strip_tabs(
+        &mut self,
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        strip: ChromeBandView<'_>,
+    ) -> Option<PaintFrameHit> {
+        let mut click = None;
+        for at in 0..self.layout.strip_tabs().len() {
+            let item = self.layout.strip_tabs()[at];
+            let name = &strip.names()[item.name_index()];
+            let rect = screen_rect(item.rect(), ctx.min, ctx.s);
+            let active = strip.selected() == name.as_str();
+            let over = hovered(ctx.ui, rect);
+            if active {
+                fill_rect(painter.dl, rect, rgba(style::WIDGET_HOT));
+            } else if over {
+                fill_rect(painter.dl, rect, rgba(style::WIDGET));
+            }
+            let origin = item.text_origin();
+            painter.text(
+                screen_point(origin[0], origin[1], ctx.min, ctx.s),
+                if active {
+                    ctx.accent
+                } else {
+                    rgba(style::FG_DIM)
+                },
+                name,
+                item.cells(),
+                true,
+            );
+            #[cfg(test)]
+            self.chrome_hits
+                .push((ChromeHit::Strip(item.name_index()), rect));
+            if over && ctx.clicked {
+                click = Some(PaintFrameHit::Select {
+                    key: format!("strip:{}", strip.id()),
+                    name: name.clone(),
+                });
+            }
+        }
+        click
+    }
+
+    /// The strip's status and brand labels in the title bar.
+    fn draw_strip_extra(
+        &mut self,
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        strip: ChromeBandView<'_>,
+        brand: &str,
+    ) {
+        let title_text_y = self.layout.title_bar().y() + style::TITLE_TEXT_DY;
+
+        if let (Some(status), Some(slot)) = (strip.status(), self.layout.strip_status()) {
+            let pos = screen_point(slot.rect().x(), title_text_y, ctx.min, ctx.s);
+            let _drawn = painter.text(pos, rgba(style::STATUS), status, slot.cells(), false);
+            #[cfg(test)]
+            if _drawn > 0.0 {
+                self.strip_status_label_rect =
+                    Some([pos[0], pos[1], pos[0] + _drawn, pos[1] + painter.font_sz]);
+            }
+        }
+        if let Some(slot) = self.layout.strip_brand() {
+            let pos = screen_point(slot.rect().x(), title_text_y, ctx.min, ctx.s);
+            let _drawn = painter.text(pos, ctx.accent, brand, slot.cells(), true);
+            #[cfg(test)]
+            {
+                mirror_text(&mut self.lines, &mut self.lines_len, brand);
+                self.strip_brand_label_rect =
+                    Some([pos[0], pos[1], pos[0] + _drawn, pos[1] + painter.font_sz]);
+            }
         }
     }
 
-    fn sync_canvas_texture(
+    /// One tab of a band: hot/over fill, underline and the selection click.
+    fn draw_tab(
         &mut self,
-        gpu: &mut dyn FrameGpu,
-        raster: &CanvasRaster,
-        ops: CanvasOps<'_>,
-    ) {
-        let reuse = self.last_ops.same_as(ops)
-            && self
-                .canvas_gpu
-                .as_ref()
-                .is_some_and(|c| c.w == raster.width() && c.h == raster.height());
-        if reuse {
-            return;
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        item: TabItem,
+        band: ChromeBandView<'_>,
+    ) -> Option<PaintFrameHit> {
+        let name = &band.names()[item.name_index()];
+        let rect = screen_rect(item.rect(), ctx.min, ctx.s);
+        let active = band.selected() == name.as_str();
+        let over = hovered(ctx.ui, rect);
+        if active {
+            fill_rect(painter.dl, rect, rgba(style::WIDGET_HOT));
+            fill_rect(
+                painter.dl,
+                [
+                    rect[0],
+                    rect[3] - style::TAB_UNDERLINE_H * ctx.s,
+                    rect[2],
+                    rect[3],
+                ],
+                ctx.accent,
+            );
+        } else if over {
+            fill_rect(painter.dl, rect, rgba(style::WIDGET));
         }
-        self.last_ops.store(ops);
-        if self
-            .canvas_gpu
-            .as_ref()
-            .is_some_and(|c| c.w != raster.width() || c.h != raster.height())
-        {
-            if let Some(old) = self.canvas_gpu.take() {
-                gpu.unregister_texture(old.tex_id);
-            }
-        }
-        if self.canvas_gpu.is_none() {
-            let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-                label: Some("274 script canvas"),
-                size: wgpu::Extent3d {
-                    width: raster.width().max(1),
-                    height: raster.height().max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let tex_id = gpu.register_texture(&view);
-            self.canvas_gpu = Some(CanvasGpu {
-                texture,
-                tex_id,
-                w: raster.width().max(1),
-                h: raster.height().max(1),
-            });
-        }
-        let cached = self.canvas_gpu.as_ref().expect("canvas texture");
-        gpu.queue().write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &cached.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+        let origin = item.text_origin();
+        painter.text(
+            screen_point(origin[0], origin[1], ctx.min, ctx.s),
+            if active {
+                rgba(style::WHITE)
+            } else {
+                rgba(style::FG_DIM)
             },
-            raster.rgba(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * raster.width().max(1)),
-                rows_per_image: Some(raster.height().max(1)),
-            },
-            wgpu::Extent3d {
-                width: raster.width().max(1),
-                height: raster.height().max(1),
-                depth_or_array_layers: 1,
-            },
+            name,
+            item.cells(),
+            false,
         );
         #[cfg(test)]
-        {
-            self.upload_calls = self.upload_calls.saturating_add(1);
+        self.chrome_hits.push((
+            ChromeHit::Tabs {
+                band: item.band_index(),
+                name: item.name_index(),
+            },
+            rect,
+        ));
+        if over && ctx.clicked {
+            return Some(PaintFrameHit::Select {
+                key: format!("tabs:{}", band.id()),
+                name: name.clone(),
+            });
+        }
+        None
+    }
+
+    /// The rail's entries: hot/over fill, marker and the selection click.
+    fn draw_rail(
+        &mut self,
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        rail: ChromeBandView<'_>,
+    ) -> Option<PaintFrameHit> {
+        let mut click = None;
+        for at in 0..self.layout.rail().len() {
+            let item = self.layout.rail()[at];
+            let name = &rail.names()[item.name_index()];
+            let rect = screen_rect(item.rect(), ctx.min, ctx.s);
+            let active = rail.selected() == name.as_str();
+            let over = hovered(ctx.ui, rect);
+            if active {
+                fill_rect(painter.dl, rect, rgba(style::WIDGET_HOT));
+                fill_rect(
+                    painter.dl,
+                    [
+                        rect[0],
+                        rect[1],
+                        rect[0] + style::RAIL_MARKER_W * ctx.s,
+                        rect[3],
+                    ],
+                    ctx.accent,
+                );
+            } else if over {
+                fill_rect(painter.dl, rect, rgba(style::WIDGET));
+            }
+            let origin = item.text_origin();
+            painter.text(
+                screen_point(origin[0], origin[1], ctx.min, ctx.s),
+                if active {
+                    rgba(style::WHITE)
+                } else {
+                    rgba(style::FG_DIM)
+                },
+                name,
+                item.cells(),
+                false,
+            );
+            #[cfg(test)]
+            self.chrome_hits
+                .push((ChromeHit::Rail(item.name_index()), rect));
+            if over && ctx.clicked {
+                click = Some(PaintFrameHit::Select {
+                    key: format!("rail:{}", rail.id()),
+                    name: name.clone(),
+                });
+            }
+        }
+        click
+    }
+
+    /// The paint's text rows.
+    fn draw_rows(&self, ctx: &ChromeCtx<'_>, painter: &Painter<'_>, paint: PaintView<'_>) {
+        for at in 0..self.layout.rows().len() {
+            let item = self.layout.rows()[at];
+            painter.text(
+                screen_point(
+                    item.rect().x(),
+                    item.rect().y() + style::TEXT_DY,
+                    ctx.min,
+                    ctx.s,
+                ),
+                rgba(style::FG),
+                &paint.lines()[item.index()],
+                item.cells(),
+                false,
+            );
+        }
+    }
+
+    /// The advertised paint buttons and their clicks.
+    fn draw_buttons(
+        &mut self,
+        ctx: &ChromeCtx<'_>,
+        painter: &Painter<'_>,
+        paint: PaintView<'_>,
+        button_click: &mut Option<usize>,
+    ) {
+        for at in 0..self.layout.buttons().len() {
+            let item = self.layout.buttons()[at];
+            let Some(button) = paint.buttons().nth(item.index()) else {
+                continue;
+            };
+            let rect = screen_rect(item.rect(), ctx.min, ctx.s);
+            let over = hovered(ctx.ui, rect);
+            fill_rect(
+                painter.dl,
+                rect,
+                if button.enabled() && over {
+                    rgba(style::WIDGET_HOT)
+                } else {
+                    rgba(style::WIDGET)
+                },
+            );
+            border_rect(painter.dl, rect, rgba(style::BORDER), ctx.s);
+            painter.text(
+                screen_point(
+                    item.rect().x() + style::BUTTON_TEXT_DX,
+                    item.rect().y() + style::BUTTON_TEXT_DY,
+                    ctx.min,
+                    ctx.s,
+                ),
+                if button.enabled() {
+                    rgba(style::FG)
+                } else {
+                    rgba(style::FG_DIM)
+                },
+                button.label(),
+                item.label_cells(),
+                false,
+            );
+            #[cfg(test)]
+            self.button_hits.push(rect);
+            if button.enabled() && over && ctx.clicked {
+                *button_click = Some(item.index());
+            }
+        }
+    }
+
+    /// The footer line.
+    fn draw_footer(&self, ctx: &ChromeCtx<'_>, painter: &Painter<'_>, paint: PaintView<'_>) {
+        if let (Some(footer), Some(place)) = (paint.footer(), self.layout.footer()) {
+            let origin = place.origin();
+            painter.text(
+                screen_point(origin[0], origin[1], ctx.min, ctx.s),
+                rgba(style::FG_DIM),
+                footer,
+                place.cells(),
+                false,
+            );
         }
     }
 }

@@ -165,7 +165,13 @@ pub(super) fn ensure_window_fits(
         .dock_layout
         .as_ref()
         .is_some_and(|applied| applied.layout == DockLayout::Rail);
-    let need = next_os_window_size(current, rail_was_open, rail_open);
+    let need = next_os_window_size(
+        current,
+        RailOpenState {
+            rail_was_open,
+            rail_open,
+        },
+    );
     if take_fit_need(&mut state.last_fit_need, need, current) {
         window.fit_to_work_area((f64::from(need.0), f64::from(need.1)));
     }

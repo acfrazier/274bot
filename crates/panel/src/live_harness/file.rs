@@ -109,7 +109,12 @@ fn file_purpose_gate(live: &mut LiveFile, session: &Session) -> Option<String> {
             let slot = focused_slot(session, &session.statuses);
             let ingame = slot.as_ref().is_some_and(|status| status.ingame());
             let scene = slot.map_or(0, |status| status.scene_state());
-            match crate::qualify::tick_gated(ingame, scene, live.receipt_verified) {
+            let gate = if live.receipt_verified {
+                crate::qualify::PassGate::Permitted
+            } else {
+                crate::qualify::PassGate::Held
+            };
+            match crate::qualify::tick_gated(ingame, scene, gate) {
                 crate::qualify::Outcome::Pending => {}
                 crate::qualify::Outcome::Passed => live.passed = true,
                 crate::qualify::Outcome::Failed(reason) => {

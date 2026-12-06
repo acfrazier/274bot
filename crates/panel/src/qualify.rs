@@ -17,6 +17,12 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+mod live;
+pub use live::{
+    arm, fail, has_verdict, note_adapter, note_frame_presented, note_game_frame, note_scene2_png,
+    note_shot_dir, scene_settled, tick, tick_gated,
+};
+
 /// Receipt JSON schema version.
 pub const RECEIPT_SCHEMA: u32 = 1;
 /// `--qualify-hold` default, in seconds.
@@ -160,6 +166,15 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// Whether a tick may seal the passing verdict, or must wait for the
+/// run's receipt to verify first.
+pub enum PassGate {
+    /// The passing verdict may seal when the hold and image gates complete.
+    Permitted,
+    /// The passing verdict stays sealed until the run's receipt verifies.
+    Held,
+}
+
 fn ms(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -300,7 +315,7 @@ impl QualifyRun {
     /// slot's status. The ordinary caller permits a verdict when the hold
     /// and image gates are complete.
     pub fn tick(&mut self, ingame: bool, scene_state: i32, now: Instant) -> Outcome {
-        self.tick_gated(ingame, scene_state, now, true)
+        self.tick_gated(ingame, scene_state, now, PassGate::Permitted)
     }
 
     /// Track scene readiness while allowing a separate run receipt to gate
@@ -310,7 +325,7 @@ impl QualifyRun {
         ingame: bool,
         scene_state: i32,
         now: Instant,
-        allow_pass: bool,
+        gate: PassGate,
     ) -> Outcome {
         if self.sealed {
             return Outcome::Pending;
@@ -351,7 +366,10 @@ impl QualifyRun {
         if let Some(ready) = self.scene_ready_at {
             let held = now.saturating_duration_since(ready);
             let shot_done = self.scene2_png.is_some() || held >= self.timing.shot_drain;
-            if allow_pass && held >= Duration::from_secs(self.config.hold_s) && shot_done {
+            if matches!(gate, PassGate::Permitted)
+                && held >= Duration::from_secs(self.config.hold_s)
+                && shot_done
+            {
                 self.held_ms = Some(ms(held));
                 let elapsed = self.since_start(now);
                 self.mark(
@@ -383,10 +401,10 @@ impl QualifyRun {
     /// Where the receipt goes: the explicit path, else inside the run's
     /// shot directory. `None` when neither exists (the caller falls back).
     pub fn receipt_path(&self) -> Option<PathBuf> {
-        self.config
-            .receipt
-            .clone()
-            .or_else(|| self.shot_dir.as_ref().map(|dir| dir.join(RECEIPT_FILE)))
+        if let Some(receipt) = &self.config.receipt {
+            return Some(receipt.clone());
+        }
+        self.shot_dir.as_ref().map(|dir| dir.join(RECEIPT_FILE))
     }
 
     /// Close the run: the receipt for `failure` (`None` is a pass) and, for
@@ -560,7 +578,14 @@ impl Recorder {
         out: &mut dyn Write,
         fallback_dir: impl FnOnce() -> PathBuf,
     ) -> Outcome {
-        self.tick_gated(ingame, scene_state, now, true, out, fallback_dir)
+        self.tick_gated(
+            ingame,
+            scene_state,
+            now,
+            PassGate::Permitted,
+            out,
+            fallback_dir,
+        )
     }
 
     /// Advance scene readiness while requiring an external receipt gate
@@ -570,13 +595,13 @@ impl Recorder {
         ingame: bool,
         scene_state: i32,
         now: Instant,
-        allow_pass: bool,
+        gate: PassGate,
         out: &mut dyn Write,
         fallback_dir: impl FnOnce() -> PathBuf,
     ) -> Outcome {
-        let Some(outcome) = self.with_run(out, |run| {
-            run.tick_gated(ingame, scene_state, now, allow_pass)
-        }) else {
+        let Some(outcome) =
+            self.with_run(out, |run| run.tick_gated(ingame, scene_state, now, gate))
+        else {
             return Outcome::Pending;
         };
         match outcome {
@@ -604,8 +629,8 @@ impl Recorder {
     ) -> Result<(), String> {
         let Some((receipt, target)) = self
             .with_run(out, |run| {
-                run.seal(failure, now)
-                    .map(|receipt| (receipt, run.receipt_path()))
+                let receipt = run.seal(failure, now)?;
+                Some((receipt, run.receipt_path()))
             })
             .flatten()
         else {
@@ -636,88 +661,3 @@ impl Default for Recorder {
 }
 
 static RECORDER: Recorder = Recorder::new();
-
-/// Where an early failure's receipt goes when neither `--qualify-receipt`
-/// nor a shot directory exists: a fresh run directory, else the working
-/// directory.
-fn fallback_receipt_dir() -> PathBuf {
-    frontend_core::live::create_shot_run_dir().unwrap_or_else(|error| {
-        eprintln!(
-            "[panel] shot dir: {error}; writing the qualify receipt to the working directory"
-        );
-        PathBuf::new()
-    })
-}
-
-/// Arm the process-wide recorder for a `--qualify` run.
-pub fn arm(config: QualifyConfig, timing: Timing) {
-    RECORDER.arm(config, timing, Instant::now());
-}
-
-/// The panel window's adapter came up.
-pub fn note_adapter(adapter: &wgpu::Adapter) {
-    if RECORDER.is_active() {
-        RECORDER.note_adapter(&adapter.get_info(), &mut std::io::stdout());
-    }
-}
-
-/// The swapchain presented a frame.
-pub fn note_frame_presented() {
-    if RECORDER.wants_present() {
-        RECORDER.note_frame_presented(Instant::now(), &mut std::io::stdout());
-    }
-}
-
-/// A game frame was uploaded to the game image.
-pub fn note_game_frame(backend: GameBackend) {
-    if RECORDER.is_active() {
-        RECORDER.note_game_frame(backend, &mut std::io::stdout());
-    }
-}
-
-pub fn note_shot_dir(dir: &Path) {
-    RECORDER.note_shot_dir(dir, &mut std::io::stdout());
-}
-
-pub fn note_scene2_png(path: &Path) {
-    RECORDER.note_scene2_png(path, &mut std::io::stdout());
-}
-
-pub fn scene_settled(ingame: bool, now: Instant) -> bool {
-    RECORDER.scene_settled(ingame, now)
-}
-
-/// Whether the armed run already has its verdict (receipt written).
-pub fn has_verdict() -> bool {
-    RECORDER.has_verdict()
-}
-
-/// One live-harness tick of the armed run.
-pub fn tick(ingame: bool, scene_state: i32) -> Outcome {
-    tick_gated(ingame, scene_state, true)
-}
-
-/// Advance the qualification run but keep passing sealed until `allow_pass`.
-pub fn tick_gated(ingame: bool, scene_state: i32, allow_pass: bool) -> Outcome {
-    RECORDER.tick_gated(
-        ingame,
-        scene_state,
-        Instant::now(),
-        allow_pass,
-        &mut std::io::stdout(),
-        fallback_receipt_dir,
-    )
-}
-
-/// Record a failure the live tick did not see (boot, GPU, window error, or
-/// a window closed early). No-op when the run already has its verdict.
-pub fn fail(reason: &str) {
-    if let Err(error) = RECORDER.finish(
-        Some(reason.to_owned()),
-        Instant::now(),
-        &mut std::io::stdout(),
-        fallback_receipt_dir,
-    ) {
-        eprintln!("[panel] qualify: {error}");
-    }
-}

@@ -227,56 +227,95 @@ fn hex_rgba(hex: &str, fallback: [f32; 4]) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
 }
 
+/// The amber palette's resolved RGBA values, built once per apply.
+struct AmberPalette {
+    accent: [f32; 4],
+    accent_hover: [f32; 4],
+    bg: [f32; 4],
+    bg_deep: [f32; 4],
+    text: [f32; 4],
+    text_dim: [f32; 4],
+    frame: [f32; 4],
+    hover_fill: [f32; 4],
+    active_fill: [f32; 4],
+    border: [f32; 4],
+}
+
+impl AmberPalette {
+    fn from_chrome(chrome: &ChromeColors) -> Self {
+        Self {
+            accent: chrome.accent_rgba(),
+            accent_hover: chrome.accent_hover_rgba(),
+            bg: chrome.bg_rgba(),
+            bg_deep: chrome.bg_deep_rgba(),
+            text: chrome.text_rgba(),
+            text_dim: chrome.text_dim_rgba(),
+            frame: chrome.frame_rgba(),
+            hover_fill: chrome.hover_fill_rgba(),
+            active_fill: chrome.active_fill_rgba(),
+            border: chrome.border_rgba(),
+        }
+    }
+}
+
 /// Amber CRT palette. Replaces the default ImGui blue title/tab chrome.
 /// Named colours come from [`ChromeColors`]; unnamed mixes (title-active,
 /// tab, scrollbar grab) stay as literals.
 pub fn apply_amber(style: &mut Style, chrome: &ChromeColors) {
-    let accent = chrome.accent_rgba();
-    let accent_hover = chrome.accent_hover_rgba();
-    let bg = chrome.bg_rgba();
-    let bg_deep = chrome.bg_deep_rgba();
-    let text = chrome.text_rgba();
-    let text_dim = chrome.text_dim_rgba();
-    let frame = chrome.frame_rgba();
-    let hover_fill = chrome.hover_fill_rgba();
-    let active_fill = chrome.active_fill_rgba();
-    let border = chrome.border_rgba();
-    style.set_color(StyleColor::Text, text);
-    style.set_color(StyleColor::TextDisabled, text_dim);
-    style.set_color(StyleColor::WindowBg, bg);
-    style.set_color(StyleColor::ChildBg, bg_deep);
-    style.set_color(StyleColor::PopupBg, bg);
-    style.set_color(StyleColor::Border, border);
+    let palette = AmberPalette::from_chrome(chrome);
+    apply_amber_surfaces(style, &palette);
+    apply_amber_controls(style, &palette);
+    apply_amber_tabs(style, &palette);
+}
+
+/// Window surfaces: text, backgrounds, borders, frames and title chrome.
+fn apply_amber_surfaces(style: &mut Style, palette: &AmberPalette) {
+    style.set_color(StyleColor::Text, palette.text);
+    style.set_color(StyleColor::TextDisabled, palette.text_dim);
+    style.set_color(StyleColor::WindowBg, palette.bg);
+    style.set_color(StyleColor::ChildBg, palette.bg_deep);
+    style.set_color(StyleColor::PopupBg, palette.bg);
+    style.set_color(StyleColor::Border, palette.border);
     style.set_color(StyleColor::BorderShadow, [0.0, 0.0, 0.0, 0.0]);
-    style.set_color(StyleColor::FrameBg, frame);
-    style.set_color(StyleColor::FrameBgHovered, hover_fill);
-    style.set_color(StyleColor::FrameBgActive, active_fill);
-    style.set_color(StyleColor::TitleBg, bg_deep);
+    style.set_color(StyleColor::FrameBg, palette.frame);
+    style.set_color(StyleColor::FrameBgHovered, palette.hover_fill);
+    style.set_color(StyleColor::FrameBgActive, palette.active_fill);
+    style.set_color(StyleColor::TitleBg, palette.bg_deep);
     style.set_color(StyleColor::TitleBgActive, [0.12, 0.09, 0.02, 1.0]);
-    style.set_color(StyleColor::TitleBgCollapsed, bg_deep);
-    style.set_color(StyleColor::MenuBarBg, bg_deep);
+    style.set_color(StyleColor::TitleBgCollapsed, palette.bg_deep);
+    style.set_color(StyleColor::MenuBarBg, palette.bg_deep);
     // Sizes belong to the init-only amber_style; this live palette must not
     // overwrite the monitor-scaled scrollbar width or rounding.
-    style.set_color(StyleColor::ScrollbarBg, bg_deep);
+    style.set_color(StyleColor::ScrollbarBg, palette.bg_deep);
+}
+
+/// Controls: scrollbar grab, check, sliders, buttons, headers, separators
+/// and resize grips.
+fn apply_amber_controls(style: &mut Style, palette: &AmberPalette) {
     style.set_color(StyleColor::ScrollbarGrab, [0.35, 0.25, 0.05, 1.0]);
-    style.set_color(StyleColor::ScrollbarGrabHovered, accent_hover);
-    style.set_color(StyleColor::ScrollbarGrabActive, accent);
-    style.set_color(StyleColor::CheckMark, accent);
-    style.set_color(StyleColor::CheckboxSelectedBg, hover_fill);
-    style.set_color(StyleColor::SliderGrab, accent);
-    style.set_color(StyleColor::SliderGrabActive, accent);
-    style.set_color(StyleColor::Button, frame);
-    style.set_color(StyleColor::ButtonHovered, hover_fill);
-    style.set_color(StyleColor::ButtonActive, active_fill);
-    style.set_color(StyleColor::Header, hover_fill);
-    style.set_color(StyleColor::HeaderHovered, hover_fill);
-    style.set_color(StyleColor::HeaderActive, active_fill);
-    style.set_color(StyleColor::Separator, border);
-    style.set_color(StyleColor::SeparatorHovered, accent);
-    style.set_color(StyleColor::SeparatorActive, accent);
-    style.set_color(StyleColor::ResizeGrip, frame);
-    style.set_color(StyleColor::ResizeGripHovered, hover_fill);
-    style.set_color(StyleColor::ResizeGripActive, active_fill);
+    style.set_color(StyleColor::ScrollbarGrabHovered, palette.accent_hover);
+    style.set_color(StyleColor::ScrollbarGrabActive, palette.accent);
+    style.set_color(StyleColor::CheckMark, palette.accent);
+    style.set_color(StyleColor::CheckboxSelectedBg, palette.hover_fill);
+    style.set_color(StyleColor::SliderGrab, palette.accent);
+    style.set_color(StyleColor::SliderGrabActive, palette.accent);
+    style.set_color(StyleColor::Button, palette.frame);
+    style.set_color(StyleColor::ButtonHovered, palette.hover_fill);
+    style.set_color(StyleColor::ButtonActive, palette.active_fill);
+    style.set_color(StyleColor::Header, palette.hover_fill);
+    style.set_color(StyleColor::HeaderHovered, palette.hover_fill);
+    style.set_color(StyleColor::HeaderActive, palette.active_fill);
+    style.set_color(StyleColor::Separator, palette.border);
+    style.set_color(StyleColor::SeparatorHovered, palette.accent);
+    style.set_color(StyleColor::SeparatorActive, palette.accent);
+    style.set_color(StyleColor::ResizeGrip, palette.frame);
+    style.set_color(StyleColor::ResizeGripHovered, palette.hover_fill);
+    style.set_color(StyleColor::ResizeGripActive, palette.active_fill);
+}
+
+/// Tab bar and dock: the window-menu button off, tab colours, docking
+/// previews and selection colours.
+fn apply_amber_tabs(style: &mut Style, palette: &AmberPalette) {
     // Top-left orange "flag" is the dock tab-bar window-menu button, not
     // a resize grip. Off. Game AUTO_HIDEs its tab strip; the rail keeps a
     // tab so its window X can close the strip. Node X stays off so a
@@ -284,21 +323,31 @@ pub fn apply_amber(style: &mut Style, chrome: &ChromeColors) {
     style.set_window_menu_button_position(Direction::None);
     style.set_docking_node_has_close_button(false);
     style.set_color(StyleColor::Tab, [0.14, 0.10, 0.02, 1.0]);
-    style.set_color(StyleColor::TabHovered, hover_fill);
-    style.set_color(StyleColor::TabSelected, active_fill);
-    style.set_color(StyleColor::TabSelectedOverline, accent);
-    style.set_color(StyleColor::TabDimmed, bg_deep);
+    style.set_color(StyleColor::TabHovered, palette.hover_fill);
+    style.set_color(StyleColor::TabSelected, palette.active_fill);
+    style.set_color(StyleColor::TabSelectedOverline, palette.accent);
+    style.set_color(StyleColor::TabDimmed, palette.bg_deep);
     style.set_color(StyleColor::TabDimmedSelected, [0.16, 0.11, 0.02, 1.0]);
     style.set_color(
         StyleColor::DockingPreview,
-        [accent[0], accent[1], accent[2], 0.45],
+        [
+            palette.accent[0],
+            palette.accent[1],
+            palette.accent[2],
+            0.45,
+        ],
     );
-    style.set_color(StyleColor::DockingEmptyBg, bg_deep);
+    style.set_color(StyleColor::DockingEmptyBg, palette.bg_deep);
     style.set_color(
         StyleColor::TextSelectedBg,
-        [accent[0], accent[1], accent[2], 0.35],
+        [
+            palette.accent[0],
+            palette.accent[1],
+            palette.accent[2],
+            0.35,
+        ],
     );
-    style.set_color(StyleColor::NavCursor, accent);
+    style.set_color(StyleColor::NavCursor, palette.accent);
 }
 
 /// Re-apply the CRT palette onto the current ImGui context (live chrome

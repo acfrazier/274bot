@@ -276,7 +276,13 @@ fn dialog_table(
             }
             ui.table_next_column();
             ui.text_colored(
-                dialog_date_color(selected, i % 2 == 1),
+                dialog_date_color(if selected {
+                    DateRowState::Selected
+                } else if i % 2 == 1 {
+                    DateRowState::AltStripe
+                } else {
+                    DateRowState::Plain
+                }),
                 format_mtime(row.mtime),
             );
         }

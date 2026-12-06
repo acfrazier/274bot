@@ -221,11 +221,11 @@ fn browse_script_card(
         .build(ui, || card_body(ui, session, card, flags));
     let min = ui.item_rect_min();
     let max = ui.item_rect_max();
-    card_rect_activated(
-        ui.is_mouse_hovering_rect(min, max),
-        ui.is_mouse_released(MouseButton::Left),
-        ui.is_mouse_dragging_with_threshold(MouseButton::Left, scale_px(ui, 5.0)),
-    )
+    card_rect_activated(CardMouse {
+        hovering: ui.is_mouse_hovering_rect(min, max),
+        released: ui.is_mouse_released(MouseButton::Left),
+        dragging: ui.is_mouse_dragging_with_threshold(MouseButton::Left, scale_px(ui, 5.0)),
+    })
     .then_some(selection)
 }
 

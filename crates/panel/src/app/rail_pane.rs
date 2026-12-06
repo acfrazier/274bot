@@ -228,9 +228,11 @@ fn rail_tile(ctx: &mut RailTileCtx, index: usize, row: &FleetRow, clicked: &mut 
     let avail = ctx.ui.content_region_avail()[0];
     let preview = rail_preview_open(
         name,
-        is_focused,
-        ctx.only_selected,
-        false,
+        PreviewFocus {
+            is_focused,
+            only_selected: ctx.only_selected,
+        },
+        PreviewSurface::Rail,
         &ctx.state.session.ui.rail_preview,
     );
     let mut marked = ctx.model.is_marked(index);

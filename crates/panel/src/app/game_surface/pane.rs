@@ -418,9 +418,11 @@ fn grid_cell_frame<'a>(
     ctx.ui.set_cursor_pos([cx, cy]);
     let preview = rail_preview_open(
         name,
-        is_focused,
-        ctx.only_selected,
-        true,
+        PreviewFocus {
+            is_focused,
+            only_selected: ctx.only_selected,
+        },
+        PreviewSurface::Grid,
         &state.session.ui.rail_preview,
     );
     let mut marked = model.is_marked(index);
