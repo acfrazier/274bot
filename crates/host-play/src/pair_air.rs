@@ -557,12 +557,25 @@ pub struct AirPairWitness {
 impl AirPairWitness {
     pub fn qualify_supported(&self) -> Result<AirClaim, String> {
         self.qualify_common()?;
+        self.qualify_offers_and_transfers()?;
+        self.qualify_conservation()?;
+        self.qualify_seed_and_work()?;
+        Ok(AirClaim::FirstTransferCraft)
+    }
+
+    /// Both actors saw the offer and confirm phases with the partner.
+    fn qualify_offers_and_transfers(&self) -> Result<(), String> {
         if !self.master.saw_offer_with_partner || !self.runner.saw_offer_with_partner {
             return Err("one-sided confirmation: both actors never observed the offer phase with the partner".into());
         }
         if !self.master.saw_confirm_with_partner || !self.runner.saw_confirm_with_partner {
             return Err("one-sided confirmation: both actors never observed the confirm phase with the partner".into());
         }
+        Ok(())
+    }
+
+    /// Unnoted essence 1436 left the runner's pack and reached the master.
+    fn qualify_conservation(&self) -> Result<(), String> {
         if self.master.partner_transfer_events == 0 || self.runner.partner_transfer_events == 0 {
             return Err(
                 "missing conservation: no inventory transfer immediately followed a confirmed counterpart trade"
@@ -583,6 +596,12 @@ impl AirPairWitness {
                 self.runner.transferred_out, self.master.transferred_in
             ));
         }
+        Ok(())
+    }
+
+    /// The master's Air and Runecraft gains came from fresh work after Start,
+    /// not from the seeded baseline, and no stale trade is left open.
+    fn qualify_seed_and_work(&self) -> Result<(), String> {
         if self.master.air_from_script <= 0 {
             return Err(
                 "seed-only inventory/XP: master Air 556 did not increase after Start".into(),
@@ -610,11 +629,25 @@ impl AirPairWitness {
                 );
             }
         }
-        Ok(AirClaim::FirstTransferCraft)
+        Ok(())
     }
 
     pub fn qualify_full_cycle(&self) -> Result<AirClaim, String> {
         self.qualify_supported()?;
+        self.qualify_restock()?;
+        self.qualify_second_transfer()?;
+        if self.master.post_transfer_craft_events < 2 {
+            return Err(
+                "no further work for full-cycle claims: no second master craft after restock"
+                    .into(),
+            );
+        }
+        Ok(AirClaim::BankReturnSecondCycle)
+    }
+
+    /// The runner opened a loaded Falador East bank, restocked, and returned
+    /// to the Air ruins before any second transfer.
+    fn qualify_restock(&self) -> Result<(), String> {
         if !self.runner.saw_bank_open_loaded || !self.runner.saw_bank_at_falador {
             return Err("no actual bank restock: runner never opened a loaded Falador East bank after the first transfer".into());
         }
@@ -624,6 +657,11 @@ impl AirPairWitness {
         if !self.runner.returned_to_ruins {
             return Err("no further work for full-cycle claims: runner did not return to the Air ruins after restock".into());
         }
+        Ok(())
+    }
+
+    /// A second transfer happened after the bank return and a fresh counterpart confirm.
+    fn qualify_second_transfer(&self) -> Result<(), String> {
         if self.runner.second_transfer_before_bank_return {
             return Err("no further work for full-cycle claims: second transfer occurred before the runner bank restock/return".into());
         }
@@ -636,16 +674,20 @@ impl AirPairWitness {
         if self.runner.transferred_out <= self.runner.baseline.essence_unnoted {
             return Err("no further work for full-cycle claims: only the seeded first load left the runner; no second transfer".into());
         }
-        if self.master.post_transfer_craft_events < 2 {
-            return Err(
-                "no further work for full-cycle claims: no second master craft after restock"
-                    .into(),
-            );
-        }
-        Ok(AirClaim::BankReturnSecondCycle)
+        Ok(())
     }
 
     fn qualify_common(&self) -> Result<(), String> {
+        self.qualify_identities()?;
+        self.qualify_partners()?;
+        if self.master.baseline.essence_noted > 0 || self.runner.baseline.essence_noted > 0 {
+            return Err("seed-only inventory/XP: noted essence 1437 is not accepted on Air".into());
+        }
+        Ok(())
+    }
+
+    /// The two slots are distinct accounts whose published players match the minted slots.
+    fn qualify_identities(&self) -> Result<(), String> {
         if account_identity_eq(&self.master.account, &self.runner.account) {
             return Err("mixed identities: master and runner share one account".into());
         }
@@ -655,6 +697,11 @@ impl AirPairWitness {
         if self.master.post_start == 0 || self.runner.post_start == 0 {
             return Err("queued-only success: no post-Start observations".into());
         }
+        Ok(())
+    }
+
+    /// Each slot's trade header names the minted counterpart.
+    fn qualify_partners(&self) -> Result<(), String> {
         if self.master.saw_wrong_partner || self.runner.saw_wrong_partner {
             return Err("wrong partner: trade header was not the minted counterpart".into());
         }
@@ -662,9 +709,6 @@ impl AirPairWitness {
             || !account_identity_eq(&self.runner.partner, &self.master.expected_player)
         {
             return Err("wrong partner: configured partner is not the minted counterpart".into());
-        }
-        if self.master.baseline.essence_noted > 0 || self.runner.baseline.essence_noted > 0 {
-            return Err("seed-only inventory/XP: noted essence 1437 is not accepted on Air".into());
         }
         Ok(())
     }
