@@ -97,65 +97,98 @@ pub fn tier_candidates(
     if slot.eq_ignore_ascii_case("righthand")
         && crate::melee_weapons::is_melee_weapon(melee_family, wanted)
     {
-        let mut result = Vec::new();
-        while let Some(candidate) = crate::melee_weapons::best_melee_weapon_by_where(
-            melee_family,
-            f64::from(facts.attack),
-            false,
-            &result,
-            |candidate| {
-                crate::melee_weapons::same_or_lower_melee_weapon(candidate, wanted)
-                    || (wanted.eq_ignore_ascii_case("dragon longsword")
-                        && candidate.eq_ignore_ascii_case("rune sword"))
-                    || (wanted.eq_ignore_ascii_case("rune platebody")
-                        && candidate.eq_ignore_ascii_case("rune chainbody"))
-            },
-            |candidate| held_and_usable(available, candidate, facts),
-        ) {
-            result.push(candidate.to_string());
-        }
-        return result;
+        return melee_tier_candidates(wanted, available, facts, melee_family);
     }
 
-    let exact = || {
-        available
+    let Some(wanted_rank) = crate::melee_weapons::metal_tier_rank(wanted) else {
+        return available
             .iter()
             .find(|name| name.eq_ignore_ascii_case(wanted))
             .cloned()
-    };
-    let Some(wanted_rank) = crate::melee_weapons::metal_tier_rank(wanted) else {
-        return exact().into_iter().collect();
+            .into_iter()
+            .collect();
     };
     let skill = if slot.eq_ignore_ascii_case("righthand") {
         facts.attack
     } else {
         facts.defence
     };
+    metal_tier_candidates(wanted, wanted_rank, skill, available, facts)
+}
+
+/// Whether `candidate` is the special upgrade of `wanted` (a dragon longsword
+/// may be a rune sword, rune platebody a rune chainbody).
+fn special_upgrade(wanted: &str, candidate: &str) -> bool {
+    (wanted.eq_ignore_ascii_case("dragon longsword")
+        && candidate.eq_ignore_ascii_case("rune sword"))
+        || (wanted.eq_ignore_ascii_case("rune platebody")
+            && candidate.eq_ignore_ascii_case("rune chainbody"))
+}
+
+fn melee_tier_candidates(
+    wanted: &str,
+    available: &[String],
+    facts: TierFacts,
+    melee_family: &[api::game_data::EquipmentNameEntry],
+) -> Vec<String> {
+    let mut result = Vec::new();
+    while let Some(candidate) = crate::melee_weapons::best_melee_weapon_by_where(
+        melee_family,
+        f64::from(facts.attack),
+        false,
+        &result,
+        |candidate| {
+            crate::melee_weapons::same_or_lower_melee_weapon(candidate, wanted)
+                || special_upgrade(wanted, candidate)
+        },
+        |candidate| held_and_usable(available, candidate, facts),
+    ) {
+        result.push(candidate.to_string());
+    }
+    result
+}
+
+fn metal_tier_candidates(
+    wanted: &str,
+    wanted_rank: usize,
+    skill: i32,
+    available: &[String],
+    facts: TierFacts,
+) -> Vec<String> {
     let mut candidates = available
         .iter()
-        .filter_map(|candidate| {
-            let exact = candidate.eq_ignore_ascii_case(wanted);
-            let ranked = crate::melee_weapons::same_or_lower_metal_item(candidate, wanted)
-                .then(|| crate::melee_weapons::metal_tier_rank(candidate))
-                .flatten();
-            let special = ((wanted.eq_ignore_ascii_case("dragon longsword")
-                && candidate.eq_ignore_ascii_case("rune sword"))
-                || (wanted.eq_ignore_ascii_case("rune platebody")
-                    && candidate.eq_ignore_ascii_case("rune chainbody")))
-            .then_some(6);
-            let rank = ranked.or(special)?;
-            (exact || rank <= wanted_rank)
-                .then_some(())
-                .filter(|_| {
-                    crate::melee_weapons::metal_level(candidate).unwrap_or(1) <= skill
-                        && quest_usable(candidate, facts)
-                })
-                .map(|_| (rank, exact, candidate.clone()))
-        })
+        .filter_map(|candidate| metal_candidate(candidate, wanted, wanted_rank, skill, facts))
         .collect::<Vec<_>>();
     candidates.sort_by_key(|candidate| std::cmp::Reverse((candidate.0, candidate.1)));
     candidates.dedup_by(|a, b| a.2.eq_ignore_ascii_case(&b.2));
     candidates.into_iter().map(|(_, _, name)| name).collect()
+}
+
+/// One available piece as a metal-tier candidate: its rank, whether it is the
+/// wanted name, and its name. `None` when it is not permissible.
+fn metal_candidate(
+    candidate: &str,
+    wanted: &str,
+    wanted_rank: usize,
+    skill: i32,
+    facts: TierFacts,
+) -> Option<(usize, bool, String)> {
+    let exact = candidate.eq_ignore_ascii_case(wanted);
+    let ranked = crate::melee_weapons::same_or_lower_metal_item(candidate, wanted)
+        .then(|| crate::melee_weapons::metal_tier_rank(candidate))
+        .flatten();
+    let special = special_upgrade(wanted, candidate).then_some(6);
+    let rank = ranked.or(special)?;
+    if !(exact || rank <= wanted_rank) {
+        return None;
+    }
+    let usable = crate::melee_weapons::metal_level(candidate).unwrap_or(1) <= skill
+        && quest_usable(candidate, facts);
+    if usable {
+        Some((rank, exact, candidate.to_string()))
+    } else {
+        None
+    }
 }
 
 /// Fill missing or unusable named worn pieces, never carry rows. A substitute

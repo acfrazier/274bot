@@ -307,51 +307,84 @@ impl NativeMachine for StandStill {
     }
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<WorldTile, ActionError>> {
+        let now = cx.evidence().tick;
+        let settle_from = match self.settle_from {
+            Some(from) => from,
+            None => match self.dispatch_settle_from(cx, now) {
+                Ok(from) => from,
+                Err(done) => return done,
+            },
+        };
+        if let Some(here) = self.observe_arrival(cx, now, settle_from) {
+            return Poll::Ready(Ok(here));
+        }
+        if now >= self.deadline {
+            return Poll::Ready(Err(self.not_moved_failure()));
+        }
+        Poll::Pending
+    }
+}
+
+impl StandStill {
+    /// Reads the stand click's dispatch. `Ok` is the tick the settle window opens
+    /// at; `Err` ends the poll with that result.
+    fn dispatch_settle_from(
+        &mut self,
+        cx: &ActionContext<'_>,
+        now: u64,
+    ) -> Result<u64, Poll<Result<WorldTile, ActionError>>> {
         static REFUSED: LazyLock<Arc<str>> =
             LazyLock::new(|| Arc::from("the client refused the stand click"));
         static DROPPED: LazyLock<Arc<str>> =
             LazyLock::new(|| Arc::from("the host did not send the stand click"));
-        let now = cx.evidence().tick;
-        let settle_from = match self.settle_from {
-            Some(from) => from,
-            None => match cx.interaction_dispatch(self.request_id) {
-                InteractionDispatch::Settled(receipt) if !receipt.accepted => {
-                    return Poll::Ready(Err(ActionError::Failed(Arc::clone(&REFUSED))));
-                }
-                InteractionDispatch::Settled(receipt) => {
-                    let from = receipt.evidence.tick.saturating_add(STAND_SETTLE_TICKS);
-                    self.settle_from = Some(from);
-                    self.deadline = from.saturating_add(STAND_WINDOW_TICKS);
-                    from
-                }
-                InteractionDispatch::Queued if now < self.deadline => return Poll::Pending,
-                InteractionDispatch::Queued | InteractionDispatch::Unsent => {
-                    return Poll::Ready(Err(ActionError::Failed(Arc::clone(&DROPPED))));
-                }
-            },
-        };
-        if now >= settle_from {
-            if let Some(here) = cx.snapshot().here().map(|here| here.value) {
-                match self.last {
-                    Some((tick, tile)) if tick < now && tile == here => {
-                        return Poll::Ready(Ok(here));
-                    }
-                    Some((tick, _)) if tick == now => {}
-                    _ => self.last = Some((now, here)),
-                }
+        match cx.interaction_dispatch(self.request_id) {
+            InteractionDispatch::Settled(receipt) if !receipt.accepted => {
+                Err(Poll::Ready(Err(ActionError::Failed(Arc::clone(&REFUSED)))))
+            }
+            InteractionDispatch::Settled(receipt) => {
+                let from = receipt.evidence.tick.saturating_add(STAND_SETTLE_TICKS);
+                self.settle_from = Some(from);
+                self.deadline = from.saturating_add(STAND_WINDOW_TICKS);
+                Ok(from)
+            }
+            InteractionDispatch::Queued if now < self.deadline => Err(Poll::Pending),
+            InteractionDispatch::Queued | InteractionDispatch::Unsent => {
+                Err(Poll::Ready(Err(ActionError::Failed(Arc::clone(&DROPPED)))))
             }
         }
-        if now >= self.deadline {
-            let detail = match self.last {
-                Some((_, tile)) => format!(
-                    "the player still moved after the stand click (last at {},{},{})",
-                    tile.x, tile.z, tile.level
-                ),
-                None => "the player's tile was not observed after the stand click".to_owned(),
-            };
-            return Poll::Ready(Err(ActionError::Failed(Arc::from(detail))));
+    }
+
+    /// Records the player's tile once the settle window is open. `Some` when the
+    /// tile has held since the last observation, so the stand is done.
+    fn observe_arrival(
+        &mut self,
+        cx: &ActionContext<'_>,
+        now: u64,
+        settle_from: u64,
+    ) -> Option<WorldTile> {
+        if now < settle_from {
+            return None;
         }
-        Poll::Pending
+        let here = cx.snapshot().here().map(|here| here.value)?;
+        match self.last {
+            Some((tick, tile)) if tick < now && tile == here => Some(here),
+            Some((tick, _)) if tick == now => None,
+            _ => {
+                self.last = Some((now, here));
+                None
+            }
+        }
+    }
+
+    fn not_moved_failure(&self) -> ActionError {
+        let detail = match self.last {
+            Some((_, tile)) => format!(
+                "the player still moved after the stand click (last at {},{},{})",
+                tile.x, tile.z, tile.level
+            ),
+            None => "the player's tile was not observed after the stand click".to_owned(),
+        };
+        ActionError::Failed(Arc::from(detail))
     }
 }
 

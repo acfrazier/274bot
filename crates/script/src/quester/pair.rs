@@ -149,7 +149,16 @@ pub enum PairError {
 }
 impl PairError {
     pub fn action(self) -> ActionError {
-        let remedy = match &self {
+        let remedy: &str = match &self {
+            Self::Failed(reason) => reason,
+            other => other.fixed_remedy(),
+        };
+        ActionError::Blocked(Arc::from(remedy))
+    }
+
+    /// The remedy for an error whose text is fixed.
+    fn fixed_remedy(&self) -> &'static str {
+        match self {
             Self::MissingPartner => "select a configured partner account",
             Self::UnknownAccount => "fix the saved partner selection",
             Self::PartnerNotInPlay => {
@@ -160,14 +169,19 @@ impl PairError {
             Self::NotReady => "both partners must be active and ready",
             Self::DifferentWorld => "load both partners in the same world",
             Self::WrongPin => "both partners must use the same selected content",
+            other => other.later_fixed_remedy(),
+        }
+    }
+
+    fn later_fixed_remedy(&self) -> &'static str {
+        match self {
             Self::WrongGang => "choose opposite gangs matching the owned Arrav journals",
             Self::UnknownGang => "read the Arrav journal before choosing a role",
             Self::MissingRequirements => "satisfy both roles' handoff requirements",
             Self::BarrierExpired => "pair barrier expired; Stop and retry both accounts",
             Self::Stale | Self::Cancelled => "pair cancelled; Stop and freshly Start both accounts",
-            Self::Failed(reason) => reason,
-        };
-        ActionError::Blocked(Arc::from(remedy))
+            _ => unreachable!("every fixed remedy is matched before this tier"),
+        }
     }
 }
 #[derive(Debug, Clone)]

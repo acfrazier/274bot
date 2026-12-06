@@ -96,88 +96,13 @@ impl NativeMachine for BuyMachine {
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
         loop {
-            match &mut self.phase {
-                Phase::Buy => {
-                    let item_id = self.request.item_id;
-                    let snapshot = cx.snapshot();
-                    let held = snapshot.stock().held(item_id).unwrap_or(0);
-                    let bought = f64::from(held.saturating_sub(self.baseline_held));
-                    if bought >= self.request.quantity {
-                        self.phase = Phase::Done;
-                        continue;
-                    }
-                    let Some(shop) = snapshot.shop() else {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    };
-                    if !shop.value.open
-                        || shop.value.server_closes != self.server_closes
-                        || !shop.value.player_available
-                    {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    }
-                    // Only the first exact-id row counts: later duplicate
-                    // stock does not replace a depleted first row.
-                    let Some(row) = shop
-                        .value
-                        .stock
-                        .iter()
-                        .find(|row| row.def.id == item_id)
-                        .filter(|row| row.count > 0)
-                    else {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    };
-                    let chunk = buy_chunk(self.request.quantity - bought, row.count);
-                    let (id, slot, component) = (row.def.id, row.slot, row.component_id);
-                    let name = row.def.name.clone().unwrap_or_default();
-                    let Some(before) = Self::purchase_facts(cx, item_id) else {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    };
-                    std::task::ready!(crate::native::defer_budget(cx.emit(
-                        InteractReq::ShopButton {
-                            kind: "buy".into(),
-                            name,
-                            id,
-                            slot,
-                            component,
-                            chunk,
-                        },
-                    )))?;
-                    self.phase = Phase::AwaitBatch {
-                        before,
-                        sent_tick: cx.evidence().tick,
-                    };
-                    return Poll::Pending;
-                }
-                Phase::AwaitBatch { before, sent_tick } => {
-                    let snapshot = cx.snapshot();
-                    let Some(shop) = snapshot.shop() else {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    };
-                    if !shop.value.open
-                        || !shop.value.player_available
-                        || shop.value.server_closes != self.server_closes
-                    {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    }
-                    if let Some(after) = Self::purchase_facts(cx, self.request.item_id) {
-                        let item_delta = after.held.saturating_sub(before.held);
-                        let side_delta = after.side.saturating_sub(before.side);
-                        let stock_delta = before.stock.saturating_sub(after.stock);
-                        if item_delta > 0
-                            && item_delta == side_delta
-                            && item_delta == stock_delta
-                            && after.coins <= before.coins
-                        {
-                            self.phase = Phase::Buy;
-                            continue;
-                        }
-                    }
-                    if cx.evidence().tick.saturating_sub(*sent_tick) >= BUY_BY_ID_SETTLE_TICKS {
-                        return Poll::Ready(Ok(self.receipt(cx)));
-                    }
-                    return Poll::Pending;
-                }
+            let outcome = match self.phase {
+                Phase::Buy => self.buy_step(cx),
+                Phase::AwaitBatch { before, sent_tick } => self.await_batch(before, sent_tick, cx),
                 Phase::Done => return Poll::Ready(Ok(self.receipt(cx))),
+            };
+            if let Some(poll) = outcome {
+                return poll;
             }
         }
     }
@@ -186,6 +111,107 @@ impl NativeMachine for BuyMachine {
 }
 
 impl BuyMachine {
+    /// Presses Buy for the next batch. `None` re-enters the phase loop.
+    fn buy_step(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<BuyReceipt, ActionError>>> {
+        let item_id = self.request.item_id;
+        let snapshot = cx.snapshot();
+        let held = snapshot.stock().held(item_id).unwrap_or(0);
+        let bought = f64::from(held.saturating_sub(self.baseline_held));
+        if bought >= self.request.quantity {
+            self.phase = Phase::Done;
+            return None;
+        }
+        let Some((press, before)) = self.buy_press(cx, bought) else {
+            return Some(Poll::Ready(Ok(self.receipt(cx))));
+        };
+        let sent = match crate::native::defer_budget(cx.emit(press)) {
+            Poll::Pending => return Some(Poll::Pending),
+            Poll::Ready(sent) => sent,
+        };
+        if let Err(error) = sent {
+            return Some(Poll::Ready(Err(error)));
+        }
+        self.phase = Phase::AwaitBatch {
+            before,
+            sent_tick: cx.evidence().tick,
+        };
+        Some(Poll::Pending)
+    }
+
+    /// The Buy press for the open shop's first exact-id row, and the batch facts
+    /// it is measured against. `None` when the page cannot take the press.
+    fn buy_press(&self, cx: &ActionContext<'_>, bought: f64) -> Option<(InteractReq, BatchFacts)> {
+        let item_id = self.request.item_id;
+        let snapshot = cx.snapshot();
+        let shop = snapshot.shop()?;
+        if !shop.value.open
+            || shop.value.server_closes != self.server_closes
+            || !shop.value.player_available
+        {
+            return None;
+        }
+        // Only the first exact-id row counts: later duplicate
+        // stock does not replace a depleted first row.
+        let row = shop
+            .value
+            .stock
+            .iter()
+            .find(|row| row.def.id == item_id)
+            .filter(|row| row.count > 0)?;
+        let chunk = buy_chunk(self.request.quantity - bought, row.count);
+        let (id, slot, component) = (row.def.id, row.slot, row.component_id);
+        let name = row.def.name.clone().unwrap_or_default();
+        let before = Self::purchase_facts(cx, item_id)?;
+        let press = InteractReq::ShopButton {
+            kind: "buy".into(),
+            name,
+            id,
+            slot,
+            component,
+            chunk,
+        };
+        Some((press, before))
+    }
+
+    /// Settles the sent batch against the observed facts. `None` returns to Buy.
+    fn await_batch(
+        &mut self,
+        before: BatchFacts,
+        sent_tick: u64,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<BuyReceipt, ActionError>>> {
+        let snapshot = cx.snapshot();
+        let Some(shop) = snapshot.shop() else {
+            return Some(Poll::Ready(Ok(self.receipt(cx))));
+        };
+        if !shop.value.open
+            || !shop.value.player_available
+            || shop.value.server_closes != self.server_closes
+        {
+            return Some(Poll::Ready(Ok(self.receipt(cx))));
+        }
+        if let Some(after) = Self::purchase_facts(cx, self.request.item_id) {
+            let item_delta = after.held.saturating_sub(before.held);
+            let side_delta = after.side.saturating_sub(before.side);
+            let stock_delta = before.stock.saturating_sub(after.stock);
+            if item_delta > 0
+                && item_delta == side_delta
+                && item_delta == stock_delta
+                && after.coins <= before.coins
+            {
+                self.phase = Phase::Buy;
+                return None;
+            }
+        }
+        if cx.evidence().tick.saturating_sub(sent_tick) >= BUY_BY_ID_SETTLE_TICKS {
+            return Some(Poll::Ready(Ok(self.receipt(cx))));
+        }
+        Some(Poll::Pending)
+    }
+
     fn receipt(&self, cx: &ActionContext<'_>) -> BuyReceipt {
         let held = cx
             .snapshot()

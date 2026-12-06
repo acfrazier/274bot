@@ -9,7 +9,7 @@
 //! for nothing and sends nothing.
 
 use crate::gather_locations::{js_max, js_min};
-use api::fishing_gear::{self, FishingShop, FishingVendor};
+use api::fishing_gear::{self, FishingShop, FishingTables, FishingVendor};
 use api::selected::FactError;
 
 /// Which caller count function a read goes through.
@@ -163,55 +163,71 @@ pub fn buy_plans<H: GearHost>(host: &mut H, bait_qty: f64) -> Result<Vec<BuyPlan
     let mut coins_left =
         host.count(Count::Inv, Item::Coins)? + host.count(Count::Bank, Item::Coins)?;
     for (piece, &flagged) in bait_flags.iter().enumerate() {
-        let have = host.count(Count::Held, Item::Piece(piece))?
-            + host.count(Count::Bank, Item::Piece(piece))?;
-        // The frozen loop reads the copied piece: a bait piece carries the target as its restock, and
-        // `isFishingBaitPiece` is asked again on that copy.
-        let restock = if flagged {
-            target
-        } else {
-            host.restock(piece)?
-        };
-        let is_bait = fishing_gear::is_bait_piece(restock, || host.lowered(piece))?;
-        let need_at_least = if is_bait { restock } else { host.min(piece)? };
-        if at_least(have, need_at_least) {
-            continue;
-        }
-        let lowered = host.lowered(piece)?;
-        let Some(unit) = fishing_gear::shop_cost(&lowered).map_err(|error| host.facts(error))?
+        let Some(plan) = buy_plan_for_piece(host, &tables, target, piece, flagged, coins_left)?
         else {
             continue;
         };
-        let unit = f64::from(unit);
-        let need_qty = js_max(
-            1.0,
-            need_at_least - host.count(Count::Held, Item::Piece(piece))?,
-        );
-        let mut qty = if is_bait {
-            js_max(host.min(piece)?, need_qty)
-        } else {
-            1.0
-        };
-        let mut cost = unit * qty;
-        if coins_left < cost {
-            if qty > 1.0 && coins_left >= unit {
-                qty = (coins_left / unit).floor();
-                cost = unit * qty;
-            } else {
-                continue;
-            }
-        }
-        let lowered = host.lowered(piece)?;
-        let shop = tables.vendor_for(&lowered, |harry, gerrant| host.near(harry, gerrant))?;
-        out.push(BuyPlan {
-            piece,
-            cost,
-            qty,
-            shop,
-        });
-        coins_left -= cost;
+        coins_left -= plan.cost;
+        out.push(plan);
     }
     Ok(out)
+}
+
+/// One piece's buy line from `planFishingGearBuys`, or `None` when the piece is
+/// already stocked, has no shop price, or the coins left cannot pay for it.
+fn buy_plan_for_piece<H: GearHost>(
+    host: &mut H,
+    tables: &FishingTables,
+    target: f64,
+    piece: usize,
+    flagged: bool,
+    coins_left: f64,
+) -> Result<Option<BuyPlan>, H::Error> {
+    let have = host.count(Count::Held, Item::Piece(piece))?
+        + host.count(Count::Bank, Item::Piece(piece))?;
+    // The frozen loop reads the copied piece: a bait piece carries the target as its restock, and
+    // `isFishingBaitPiece` is asked again on that copy.
+    let restock = if flagged {
+        target
+    } else {
+        host.restock(piece)?
+    };
+    let is_bait = fishing_gear::is_bait_piece(restock, || host.lowered(piece))?;
+    let need_at_least = if is_bait { restock } else { host.min(piece)? };
+    if at_least(have, need_at_least) {
+        return Ok(None);
+    }
+    let lowered = host.lowered(piece)?;
+    let Some(unit) = fishing_gear::shop_cost(&lowered).map_err(|error| host.facts(error))? else {
+        return Ok(None);
+    };
+    let unit = f64::from(unit);
+    let need_qty = js_max(
+        1.0,
+        need_at_least - host.count(Count::Held, Item::Piece(piece))?,
+    );
+    let mut qty = if is_bait {
+        js_max(host.min(piece)?, need_qty)
+    } else {
+        1.0
+    };
+    let mut cost = unit * qty;
+    if coins_left < cost {
+        if qty > 1.0 && coins_left >= unit {
+            qty = (coins_left / unit).floor();
+            cost = unit * qty;
+        } else {
+            return Ok(None);
+        }
+    }
+    let lowered = host.lowered(piece)?;
+    let shop = tables.vendor_for(&lowered, |harry, gerrant| host.near(harry, gerrant))?;
+    Ok(Some(BuyPlan {
+        piece,
+        cost,
+        qty,
+        shop,
+    }))
 }
 
 /// Frozen `fishingGearShopCart` filter (`ToolAcquire.ts:550-561`): keep only the plans for the first plan's

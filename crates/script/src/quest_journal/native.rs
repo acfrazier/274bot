@@ -133,20 +133,116 @@ fn foreign_modal_failure(root: i32, texts: &[String]) -> Option<ActionError> {
         ActionError::Failed(Arc::from(format!("journal blocked by modal text ({text})")))
     })
 }
+
+/// The main modal as one poll observed it.
+#[derive(Clone, Copy)]
+struct MainModal<'a> {
+    root: i32,
+    texts: &'a [String],
+    stamp: EvidenceStamp,
+}
+
+/// One phase step's outcome: `None` re-enters the phase loop, `Some` ends the poll.
+type Step = Option<Poll<Result<JournalRead, ActionError>>>;
+
+/// The chat modal holds a message or continue prompt, so the journal may not act.
+fn chat_occupied(snapshot: api::snapshot::SnapshotView<'_>) -> bool {
+    snapshot
+        .chat_modal()
+        .is_none_or(|chat| chat.value.root != -1 || !chat.value.texts.is_empty())
+}
+
+/// The chat modal or a count dialog blocks a close click.
+fn close_guard_blocks(snapshot: api::snapshot::SnapshotView<'_>) -> bool {
+    snapshot.chat_modal().is_none_or(|chat| {
+        chat.value.root != -1
+            || !chat.value.texts.is_empty()
+            || chat.value.continue_component_id >= 0
+    }) || snapshot
+        .count_dialog_open()
+        .is_none_or(|dialog| dialog.value)
+}
+
+fn layout_for(revision: ClientRevision) -> Result<Layout, ActionError> {
+    match revision {
+        ClientRevision::R289 => Ok(Layout::R289),
+        ClientRevision::R377 => Ok(Layout::R377),
+        _ => Err(ActionError::Unavailable(Arc::from(
+            "journal interface unavailable for selected revision",
+        ))),
+    }
+}
+
+/// The phase a click starts from, given the modals the snapshot shows.
+fn initial_phase(
+    snapshot: api::snapshot::SnapshotView<'_>,
+    layout: Layout,
+    modal_close: &ModalCloseCapability,
+    title: &str,
+) -> Result<Phase, ActionError> {
+    let pair = snapshot.main_modal().ok_or(ActionError::Busy)?;
+    let chat = snapshot.chat_modal().ok_or(ActionError::Busy)?;
+    if chat.value.root != -1
+        || !chat.value.texts.is_empty()
+        || chat.value.continue_component_id >= 0
+    {
+        return Err(ActionError::Busy);
+    }
+    if pair.value.root == layout.root() {
+        return match snapshot.journal_widgets(layout.root(), layout.title()) {
+            Some(page) if title_matches(page.value.title, title) => {
+                Ok(Phase::Adopt { before: page.stamp })
+            }
+            Some(page) => Err(ActionError::Failed(Arc::from(format!(
+                "journal blocked by quest journal '{}'",
+                display_title(page.value.title)
+            )))),
+            None => Err(ActionError::Busy),
+        };
+    }
+    if modal_close.allows(pair.value.root) {
+        if snapshot
+            .count_dialog_open()
+            .is_none_or(|dialog| dialog.value)
+        {
+            return Err(ActionError::Busy);
+        }
+        return Ok(Phase::CloseAllowedModal);
+    }
+    if pair.value.root != -1 || !pair.value.texts.is_empty() {
+        return Err(
+            foreign_modal_failure(pair.value.root, pair.value.texts).unwrap_or(ActionError::Busy)
+        );
+    }
+    Ok(Phase::Click)
+}
+
+/// The quest's tab row: its component and colour, checked against the 377 admit.
+fn quest_row(
+    snapshot: api::snapshot::SnapshotView<'_>,
+    display: &str,
+    expected_component: Option<i32>,
+) -> Result<(i32, i32), ActionError> {
+    let rows = snapshot
+        .quest_statuses()
+        .ok_or_else(|| failure("quest tab unavailable"))?;
+    let row = rows
+        .value
+        .iter()
+        .find(|row| row.name.eq_ignore_ascii_case(display))
+        .filter(|row| row.component_id >= 0)
+        .ok_or_else(|| failure("quest row unavailable"))?;
+    if expected_component.is_some_and(|expected| row.component_id != expected) {
+        return Err(failure("selected 377 journal quest row component mismatch"));
+    }
+    Ok((row.component_id, row.colour))
+}
 impl NativeMachine for JournalMachine {
     type Args = JournalRequest;
     type Output = JournalRead;
 
     fn begin(args: JournalRequest, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
-        let layout = match cx.revision() {
-            ClientRevision::R289 => Layout::R289,
-            ClientRevision::R377 => Layout::R377,
-            _ => {
-                return Err(ActionError::Unavailable(Arc::from(
-                    "journal interface unavailable for selected revision",
-                )));
-            }
-        };
+        let layout = layout_for(cx.revision())?;
         let facts = args
             .facts
             .quest(args.quest.0.as_ref())
@@ -163,54 +259,8 @@ impl NativeMachine for JournalMachine {
         let modal_close = args.modal_close;
 
         let snapshot = cx.snapshot();
-        let pair = snapshot.main_modal().ok_or(ActionError::Busy)?;
-        let chat = snapshot.chat_modal().ok_or(ActionError::Busy)?;
-        let phase = if chat.value.root != -1
-            || !chat.value.texts.is_empty()
-            || chat.value.continue_component_id >= 0
-        {
-            return Err(ActionError::Busy);
-        } else if pair.value.root == layout.root() {
-            match snapshot.journal_widgets(layout.root(), layout.title()) {
-                Some(page) if title_matches(page.value.title, title) => {
-                    Phase::Adopt { before: page.stamp }
-                }
-                Some(page) => {
-                    return Err(ActionError::Failed(Arc::from(format!(
-                        "journal blocked by quest journal '{}'",
-                        display_title(page.value.title)
-                    ))));
-                }
-                None => return Err(ActionError::Busy),
-            }
-        } else if modal_close.allows(pair.value.root) {
-            if snapshot
-                .count_dialog_open()
-                .is_none_or(|dialog| dialog.value)
-            {
-                return Err(ActionError::Busy);
-            }
-            Phase::CloseAllowedModal
-        } else if pair.value.root != -1 || !pair.value.texts.is_empty() {
-            return Err(foreign_modal_failure(pair.value.root, pair.value.texts)
-                .unwrap_or(ActionError::Busy));
-        } else {
-            Phase::Click
-        };
-        let rows = snapshot
-            .quest_statuses()
-            .ok_or_else(|| failure("quest tab unavailable"))?;
-        let row = rows
-            .value
-            .iter()
-            .find(|row| row.name.eq_ignore_ascii_case(&facts.display))
-            .filter(|row| row.component_id >= 0)
-            .ok_or_else(|| failure("quest row unavailable"))?;
-        if expected_component.is_some_and(|expected| row.component_id != expected) {
-            return Err(failure("selected 377 journal quest row component mismatch"));
-        }
-        let component = row.component_id;
-        let colour = row.colour;
+        let phase = initial_phase(snapshot, layout, &modal_close, title)?;
+        let (component, colour) = quest_row(snapshot, &facts.display, expected_component)?;
         let title = Arc::clone(title);
         // The lease carries this machine's own window (`poll`: `tick >=
         // deadline_tick` fails the read); each new window renews it.
@@ -233,260 +283,37 @@ impl NativeMachine for JournalMachine {
     }
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<JournalRead, ActionError>> {
-        if cx.active_now() >= self.overall_deadline {
-            return Poll::Ready(Err(failure("journal transaction timeout")));
-        }
-        if !self.lease.as_ref().is_some_and(QuietReadLease::live) {
-            return Poll::Ready(Err(failure("journal quiet lease expired")));
-        }
-        if cx.evidence().tick >= self.deadline_tick {
-            return Poll::Ready(Err(failure("journal modal timeout")));
+        if let Some(error) = self.timeout_failure(cx) {
+            return Poll::Ready(Err(error));
         }
         let snapshot = cx.snapshot();
         let Some(pair) = snapshot.main_modal() else {
             return Poll::Pending;
         };
+        let modal = MainModal {
+            root: pair.value.root,
+            texts: pair.value.texts,
+            stamp: pair.stamp,
+        };
         // A capture falls through to the Close arm on the same poll: the
         // click that produced the page spent an earlier tick's event, so the
         // CloseModal goes out on the capture tick (TICK-FIX #6, E-Q6).
         loop {
-            match self.phase {
-                Phase::CloseAllowedModal => {
-                    if snapshot.chat_modal().is_none_or(|chat| {
-                        chat.value.root != -1
-                            || !chat.value.texts.is_empty()
-                            || chat.value.continue_component_id >= 0
-                    }) || snapshot
-                        .count_dialog_open()
-                        .is_none_or(|dialog| dialog.value)
-                    {
-                        return Poll::Ready(Err(ActionError::Busy));
-                    }
-                    if pair.value.root == -1 && pair.value.texts.is_empty() {
-                        self.phase = Phase::Click;
-                        self.arm_window(cx);
-                        continue;
-                    }
-                    if !self.modal_close.allows(pair.value.root) {
-                        return Poll::Ready(Err(foreign_modal_failure(
-                            pair.value.root,
-                            pair.value.texts,
-                        )
-                        .unwrap_or(ActionError::Busy)));
-                    }
-                    match cx.emit(InteractReq::CloseModal) {
-                        Ok(request) => {
-                            self.phase = Phase::ClosingAllowedModal {
-                                request,
-                                target_root: pair.value.root,
-                            };
-                            self.arm_window(cx);
-                        }
-                        Err(ActionError::BudgetExhausted) => return Poll::Pending,
-                        Err(error) => return Poll::Ready(Err(error)),
-                    }
-                }
+            let step = match self.phase {
+                Phase::CloseAllowedModal => self.step_close_allowed(snapshot, modal, cx),
                 Phase::ClosingAllowedModal {
                     request,
                     target_root,
-                } => {
-                    let Some(receipt) = cx.interaction_receipt(request) else {
-                        return Poll::Pending;
-                    };
-                    if !receipt.accepted {
-                        return Poll::Ready(Err(failure("path modal close refused")));
-                    }
-                    if !pair.stamp.meets(receipt.evidence) || pair.stamp == receipt.evidence {
-                        return Poll::Pending;
-                    }
-                    if snapshot.chat_modal().is_none_or(|chat| {
-                        chat.value.root != -1
-                            || !chat.value.texts.is_empty()
-                            || chat.value.continue_component_id >= 0
-                    }) || snapshot
-                        .count_dialog_open()
-                        .is_none_or(|dialog| dialog.value)
-                    {
-                        return Poll::Ready(Err(ActionError::Busy));
-                    }
-                    if self.modal_close.target_closed(target_root, pair.value.root) {
-                        if pair.value.root == -1 && pair.value.texts.is_empty() {
-                            self.phase = Phase::Click;
-                            self.arm_window(cx);
-                            continue;
-                        }
-                        if self.modal_close.allows(pair.value.root) {
-                            self.phase = Phase::CloseAllowedModal;
-                            self.arm_window(cx);
-                            continue;
-                        }
-                        return Poll::Ready(Err(foreign_modal_failure(
-                            pair.value.root,
-                            pair.value.texts,
-                        )
-                        .unwrap_or(ActionError::Busy)));
-                    }
-                    return Poll::Pending;
-                }
-                Phase::Click => {
-                    if pair.value.root != -1
-                        || !pair.value.texts.is_empty()
-                        || snapshot.chat_modal().is_none_or(|chat| {
-                            chat.value.root != -1 || chat.value.continue_component_id >= 0
-                        })
-                    {
-                        return Poll::Ready(Err(ActionError::Busy));
-                    }
-                    match cx.emit(InteractReq::IfButton {
-                        component_id: self.component,
-                    }) {
-                        Ok(request) => {
-                            self.phase = Phase::Acquire { request };
-                            self.arm_window(cx);
-                        }
-                        Err(ActionError::BudgetExhausted) => {}
-                        Err(error) => return Poll::Ready(Err(error)),
-                    }
-                }
-                Phase::Acquire { request } => {
-                    let Some(receipt) = cx.interaction_receipt(request) else {
-                        return Poll::Pending;
-                    };
-                    if !receipt.accepted {
-                        return Poll::Ready(Err(failure("journal click refused")));
-                    }
-                    if !pair.stamp.meets(receipt.evidence) || pair.stamp == receipt.evidence {
-                        return Poll::Pending;
-                    }
-                    if pair.value.root == -1 && pair.value.texts.is_empty() {
-                        return Poll::Pending;
-                    }
-                    if self.modal_close.allows(pair.value.root) {
-                        self.phase = Phase::CloseAllowedModal;
-                        self.arm_window(cx);
-                        continue;
-                    }
-                    if pair.value.root != self.layout.root() {
-                        return Poll::Ready(Err(foreign_modal_failure(
-                            pair.value.root,
-                            pair.value.texts,
-                        )
-                        .unwrap_or(failure("journal root changed"))));
-                    }
-                    let Some(page) =
-                        snapshot.journal_widgets(self.layout.root(), self.layout.title())
-                    else {
-                        return Poll::Pending;
-                    };
-                    if !title_matches(page.value.title, &self.title) {
-                        return Poll::Ready(Err(failure("journal title changed")));
-                    }
-                    self.lines = match self.layout.capture(snapshot, page.value.lines()) {
-                        Ok(lines) => lines,
-                        Err(error) => return Poll::Ready(Err(error)),
-                    };
-                    self.acquired = Some(page.stamp);
-                    self.phase = Phase::Close;
-                    self.arm_window(cx);
-                    continue;
-                }
-                Phase::Adopt { before } => {
-                    if snapshot
-                        .chat_modal()
-                        .is_none_or(|chat| chat.value.root != -1 || !chat.value.texts.is_empty())
-                    {
-                        return Poll::Ready(Err(failure("journal ownership lost before close")));
-                    }
-                    let Some(page) =
-                        snapshot.journal_widgets(self.layout.root(), self.layout.title())
-                    else {
-                        return Poll::Ready(Err(failure("journal ownership lost before close")));
-                    };
-                    if !strictly_later(page.stamp, before)
-                        || !title_matches(page.value.title, &self.title)
-                    {
-                        if !strictly_later(page.stamp, before) {
-                            return Poll::Pending;
-                        }
-                        return Poll::Ready(Err(failure("journal ownership lost before close")));
-                    }
-                    self.lines = match self.layout.capture(snapshot, page.value.lines()) {
-                        Ok(lines) => lines,
-                        Err(error) => return Poll::Ready(Err(error)),
-                    };
-                    self.acquired = Some(page.stamp);
-                    self.phase = Phase::Close;
-                    self.arm_window(cx);
-                    continue;
-                }
-                Phase::Close => {
-                    if snapshot
-                        .chat_modal()
-                        .is_none_or(|chat| chat.value.root != -1 || !chat.value.texts.is_empty())
-                    {
-                        return Poll::Ready(Err(failure("journal ownership lost before close")));
-                    }
-                    let Some(page) =
-                        snapshot.journal_widgets(self.layout.root(), self.layout.title())
-                    else {
-                        return Poll::Ready(Err(failure("journal ownership lost before close")));
-                    };
-                    if !title_matches(page.value.title, &self.title)
-                        || !match self
-                            .layout
-                            .unchanged(snapshot, page.value.lines(), &self.lines)
-                        {
-                            Ok(unchanged) => unchanged,
-                            Err(error) => return Poll::Ready(Err(error)),
-                        }
-                    {
-                        return Poll::Ready(Err(failure("journal ownership lost before close")));
-                    }
-                    match cx.emit(InteractReq::CloseModal) {
-                        Ok(request) => {
-                            self.phase = Phase::Closing { request };
-                            self.arm_window(cx);
-                        }
-                        Err(ActionError::BudgetExhausted) => {}
-                        Err(error) => return Poll::Ready(Err(error)),
-                    }
-                }
-                Phase::Closing { request } => {
-                    let Some(receipt) = cx.interaction_receipt(request) else {
-                        return Poll::Pending;
-                    };
-                    if !receipt.accepted {
-                        return Poll::Ready(Err(failure("journal close refused")));
-                    }
-                    if !pair.stamp.meets(receipt.evidence) || pair.stamp == receipt.evidence {
-                        return Poll::Pending;
-                    }
-                    if snapshot
-                        .chat_modal()
-                        .is_none_or(|chat| chat.value.root != -1 || !chat.value.texts.is_empty())
-                    {
-                        return Poll::Ready(Err(failure("journal ownership lost while closing")));
-                    }
-                    if pair.value.root == -1 && pair.value.texts.is_empty() {
-                        let closed = pair.stamp;
-                        if let Some(lease) = self.lease.take() {
-                            cx.end_quiet_read(lease);
-                        }
-                        return Poll::Ready(Ok(JournalRead {
-                            quest: self.quest.clone(),
-                            root: self.layout.root(),
-                            lines: Arc::clone(&self.lines),
-                            colour: Some(self.colour),
-                            acquired: self.acquired.expect("captured before close"),
-                            closed,
-                        }));
-                    }
-                    if pair.value.root != self.layout.root() {
-                        return Poll::Ready(Err(failure("journal ownership lost while closing")));
-                    }
-                }
+                } => self.step_closing_allowed(snapshot, modal, request, target_root, cx),
+                Phase::Click => self.step_click(snapshot, modal, cx),
+                Phase::Acquire { request } => self.step_acquire(snapshot, modal, request, cx),
+                Phase::Adopt { before } => self.step_adopt(snapshot, before, cx),
+                Phase::Close => self.step_close(snapshot, cx),
+                Phase::Closing { request } => self.step_closing(snapshot, modal, request, cx),
+            };
+            if let Some(done) = step {
+                return done;
             }
-            return Poll::Pending;
         }
     }
 
@@ -504,5 +331,319 @@ impl JournalMachine {
         if let Some(lease) = &self.lease {
             cx.renew_quiet_read(lease, WaitDeadline::Tick(self.deadline_tick));
         }
+    }
+}
+
+/// The phase step functions below return `None` to re-enter the phase loop
+/// (the original `continue`) and `Some` to end this poll with that result.
+impl JournalMachine {
+    fn step_close_allowed(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        if close_guard_blocks(snapshot) {
+            return Some(Poll::Ready(Err(ActionError::Busy)));
+        }
+        if modal.root == -1 && modal.texts.is_empty() {
+            self.phase = Phase::Click;
+            self.arm_window(cx);
+            return None;
+        }
+        if !self.modal_close.allows(modal.root) {
+            return Some(Poll::Ready(Err(foreign_modal_failure(
+                modal.root,
+                modal.texts,
+            )
+            .unwrap_or(ActionError::Busy))));
+        }
+        match cx.emit(InteractReq::CloseModal) {
+            Ok(request) => {
+                self.phase = Phase::ClosingAllowedModal {
+                    request,
+                    target_root: modal.root,
+                };
+                self.arm_window(cx);
+                Some(Poll::Pending)
+            }
+            Err(ActionError::BudgetExhausted) => Some(Poll::Pending),
+            Err(error) => Some(Poll::Ready(Err(error))),
+        }
+    }
+
+    /// The timeout, quiet-lease or modal window that has run out, if any.
+    fn timeout_failure(&self, cx: &ActionContext<'_>) -> Option<ActionError> {
+        if cx.active_now() >= self.overall_deadline {
+            return Some(failure("journal transaction timeout"));
+        }
+        if !self.lease.as_ref().is_some_and(QuietReadLease::live) {
+            return Some(failure("journal quiet lease expired"));
+        }
+        if cx.evidence().tick >= self.deadline_tick {
+            return Some(failure("journal modal timeout"));
+        }
+        None
+    }
+
+    fn step_closing_allowed(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        request: u64,
+        target_root: i32,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        let Some(receipt) = cx.interaction_receipt(request) else {
+            return Some(Poll::Pending);
+        };
+        if !receipt.accepted {
+            return Some(Poll::Ready(Err(failure("path modal close refused"))));
+        }
+        if !modal.stamp.meets(receipt.evidence) || modal.stamp == receipt.evidence {
+            return Some(Poll::Pending);
+        }
+        if close_guard_blocks(snapshot) {
+            return Some(Poll::Ready(Err(ActionError::Busy)));
+        }
+        if !self.modal_close.target_closed(target_root, modal.root) {
+            return Some(Poll::Pending);
+        }
+        self.after_target_closed(modal, cx)
+    }
+
+    /// The allowed modal closed: the journal's own click follows once the main
+    /// modal is clear, or the next allowed modal is closed.
+    fn after_target_closed(&mut self, modal: MainModal<'_>, cx: &mut ActionContext<'_>) -> Step {
+        if modal.root == -1 && modal.texts.is_empty() {
+            self.phase = Phase::Click;
+            self.arm_window(cx);
+            return None;
+        }
+        if self.modal_close.allows(modal.root) {
+            self.phase = Phase::CloseAllowedModal;
+            self.arm_window(cx);
+            return None;
+        }
+        Some(Poll::Ready(Err(foreign_modal_failure(
+            modal.root,
+            modal.texts,
+        )
+        .unwrap_or(ActionError::Busy))))
+    }
+
+    fn step_click(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        if modal.root != -1
+            || !modal.texts.is_empty()
+            || snapshot
+                .chat_modal()
+                .is_none_or(|chat| chat.value.root != -1 || chat.value.continue_component_id >= 0)
+        {
+            return Some(Poll::Ready(Err(ActionError::Busy)));
+        }
+        match cx.emit(InteractReq::IfButton {
+            component_id: self.component,
+        }) {
+            Ok(request) => {
+                self.phase = Phase::Acquire { request };
+                self.arm_window(cx);
+            }
+            Err(ActionError::BudgetExhausted) => {}
+            Err(error) => return Some(Poll::Ready(Err(error))),
+        }
+        Some(Poll::Pending)
+    }
+
+    fn step_acquire(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        request: u64,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        let Some(receipt) = cx.interaction_receipt(request) else {
+            return Some(Poll::Pending);
+        };
+        if !receipt.accepted {
+            return Some(Poll::Ready(Err(failure("journal click refused"))));
+        }
+        if !modal.stamp.meets(receipt.evidence) || modal.stamp == receipt.evidence {
+            return Some(Poll::Pending);
+        }
+        if modal.root == -1 && modal.texts.is_empty() {
+            return Some(Poll::Pending);
+        }
+        self.after_click(snapshot, modal, cx)
+    }
+
+    /// The journal page a click produced, once the modal the click opened is read.
+    fn after_click(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        if self.modal_close.allows(modal.root) {
+            self.phase = Phase::CloseAllowedModal;
+            self.arm_window(cx);
+            return None;
+        }
+        if modal.root != self.layout.root() {
+            return Some(Poll::Ready(Err(foreign_modal_failure(
+                modal.root,
+                modal.texts,
+            )
+            .unwrap_or(failure("journal root changed")))));
+        }
+        let Some(page) = snapshot.journal_widgets(self.layout.root(), self.layout.title()) else {
+            return Some(Poll::Pending);
+        };
+        if !title_matches(page.value.title, &self.title) {
+            return Some(Poll::Ready(Err(failure("journal title changed"))));
+        }
+        self.enter_close_phase(snapshot, page.stamp, page.value.lines(), cx)
+    }
+
+    fn step_adopt(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        before: EvidenceStamp,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        if chat_occupied(snapshot) {
+            return Some(Poll::Ready(Err(failure(
+                "journal ownership lost before close",
+            ))));
+        }
+        let Some(page) = snapshot.journal_widgets(self.layout.root(), self.layout.title()) else {
+            return Some(Poll::Ready(Err(failure(
+                "journal ownership lost before close",
+            ))));
+        };
+        if !strictly_later(page.stamp, before) || !title_matches(page.value.title, &self.title) {
+            if !strictly_later(page.stamp, before) {
+                return Some(Poll::Pending);
+            }
+            return Some(Poll::Ready(Err(failure(
+                "journal ownership lost before close",
+            ))));
+        }
+        self.enter_close_phase(snapshot, page.stamp, page.value.lines(), cx)
+    }
+
+    fn step_close(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        if let Err(error) = self.ownership_intact(snapshot) {
+            return Some(Poll::Ready(Err(error)));
+        }
+        match cx.emit(InteractReq::CloseModal) {
+            Ok(request) => {
+                self.phase = Phase::Closing { request };
+                self.arm_window(cx);
+            }
+            Err(ActionError::BudgetExhausted) => {}
+            Err(error) => return Some(Poll::Ready(Err(error))),
+        }
+        Some(Poll::Pending)
+    }
+
+    /// The captured page is still the journal this close was started for, and it
+    /// is unchanged since the capture.
+    fn ownership_intact(
+        &self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+    ) -> Result<(), ActionError> {
+        let lost = || failure("journal ownership lost before close");
+        if chat_occupied(snapshot) {
+            return Err(lost());
+        }
+        let Some(page) = snapshot.journal_widgets(self.layout.root(), self.layout.title()) else {
+            return Err(lost());
+        };
+        if !title_matches(page.value.title, &self.title) {
+            return Err(lost());
+        }
+        let unchanged = self
+            .layout
+            .unchanged(snapshot, page.value.lines(), &self.lines)?;
+        if unchanged {
+            Ok(())
+        } else {
+            Err(lost())
+        }
+    }
+
+    fn step_closing(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        request: u64,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        let Some(receipt) = cx.interaction_receipt(request) else {
+            return Some(Poll::Pending);
+        };
+        if !receipt.accepted {
+            return Some(Poll::Ready(Err(failure("journal close refused"))));
+        }
+        if !modal.stamp.meets(receipt.evidence) || modal.stamp == receipt.evidence {
+            return Some(Poll::Pending);
+        }
+        if chat_occupied(snapshot) {
+            return Some(Poll::Ready(Err(failure(
+                "journal ownership lost while closing",
+            ))));
+        }
+        if modal.root == -1 && modal.texts.is_empty() {
+            Some(Poll::Ready(Ok(self.finish_read(modal.stamp, cx))))
+        } else if modal.root != self.layout.root() {
+            Some(Poll::Ready(Err(failure(
+                "journal ownership lost while closing",
+            ))))
+        } else {
+            Some(Poll::Pending)
+        }
+    }
+
+    /// Ends the quiet read and returns the closed journal's read.
+    fn finish_read(&mut self, closed: EvidenceStamp, cx: &mut ActionContext<'_>) -> JournalRead {
+        if let Some(lease) = self.lease.take() {
+            cx.end_quiet_read(lease);
+        }
+        JournalRead {
+            quest: self.quest.clone(),
+            root: self.layout.root(),
+            lines: Arc::clone(&self.lines),
+            colour: Some(self.colour),
+            acquired: self.acquired.expect("captured before close"),
+            closed,
+        }
+    }
+
+    /// Captures the page and enters the Close phase, the same as a click that
+    /// observed the journal page.
+    fn enter_close_phase<'a>(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        stamp: EvidenceStamp,
+        page_lines: impl Iterator<Item = &'a str>,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
+        self.lines = match self.layout.capture(snapshot, page_lines) {
+            Ok(lines) => lines,
+            Err(error) => return Some(Poll::Ready(Err(error))),
+        };
+        self.acquired = Some(stamp);
+        self.phase = Phase::Close;
+        self.arm_window(cx);
+        None
     }
 }

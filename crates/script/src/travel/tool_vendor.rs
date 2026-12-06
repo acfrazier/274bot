@@ -10,7 +10,7 @@
 use super::hook::LOG;
 use super::walk::{here, set_last_outcome, WalkExecutorOutcome, WalkResilient};
 use super::{Host, Poll, TileArg};
-use crate::hunt::scene::{with_scene, LocRef};
+use crate::hunt::scene::{with_scene, LocRef, Scene};
 use crate::interact::InteractReq;
 use api::snapshot::WorldTile;
 use serde::Deserialize;
@@ -125,27 +125,30 @@ fn is_climb_op(op: &str) -> bool {
 fn find_hop(hop: &Hop) -> Option<Trap> {
     let name = hop.loc.trim().to_lowercase();
     let op = hop.action.to_lowercase();
-    with_scene(|scene| {
-        let mut offering: Option<(i32, Trap)> = None;
-        let mut named: Option<(i32, Trap)> = None;
-        scene.since_login().for_each_loc(&mut |loc| {
-            let named_here = match &loc.name {
-                Some(have) => have.trim().to_lowercase() == name,
-                None => false,
-            };
-            if !named_here {
-                return ControlFlow::Continue(());
-            }
-            if offers_op(loc.actions, &op) && closer(&offering, loc.distance) {
-                offering = Some((loc.distance, Trap::of(&loc)));
-            }
-            if closer(&named, loc.distance) {
-                named = Some((loc.distance, Trap::of(&loc)));
-            }
-            ControlFlow::Continue(())
-        });
-        offering.or(named).map(|(_, trap)| trap)
-    })
+    with_scene(|scene| nearest_hop(scene, &name, &op))
+}
+
+/// The nearest loc named `name` that offers `op`, else the nearest loc named `name`.
+fn nearest_hop(scene: &dyn Scene, name: &str, op: &str) -> Option<Trap> {
+    let mut offering: Option<(i32, Trap)> = None;
+    let mut named: Option<(i32, Trap)> = None;
+    scene.since_login().for_each_loc(&mut |loc| {
+        let named_here = match &loc.name {
+            Some(have) => have.trim().to_lowercase() == name,
+            None => false,
+        };
+        if !named_here {
+            return ControlFlow::Continue(());
+        }
+        if offers_op(loc.actions, op) && closer(&offering, loc.distance) {
+            offering = Some((loc.distance, Trap::of(&loc)));
+        }
+        if closer(&named, loc.distance) {
+            named = Some((loc.distance, Trap::of(&loc)));
+        }
+        ControlFlow::Continue(())
+    });
+    offering.or(named).map(|(_, trap)| trap)
 }
 
 /// Whether a loc's present actions include `op` (lower-cased), skipping empty
@@ -300,67 +303,85 @@ impl ToolVendorWalk {
             return Poll::Fail;
         }
         loop {
-            if let Some(line) = self.logs.pop_front() {
-                if host.has(LOG) {
-                    return Poll::Log(line);
-                }
-                continue;
-            }
-            if let Some(call) = self.call.take() {
-                return match call {
-                    HookCall::Log(line) => Poll::Log(line),
-                    HookCall::Sustain => Poll::Sustain,
-                };
-            }
-            if let Some(result) = self.result {
-                return Poll::Done(result);
-            }
-            if std::mem::take(&mut self.waiting) {
-                return Poll::Wait;
-            }
-            match self.advance(host) {
-                Advance::Wait => self.waiting = true,
-                Advance::Call(call) => self.call = Some(call),
-                Advance::Done(result) => self.result = Some(result),
+            if let Some(poll) = self.next_step(host) {
+                return poll;
             }
         }
+    }
+
+    /// One pass of the poll loop: `Some` ends this poll with that result, `None`
+    /// runs the loop again.
+    fn next_step(&mut self, host: &mut dyn Host) -> Option<Poll<bool>> {
+        if let Some(line) = self.logs.pop_front() {
+            return host.has(LOG).then_some(Poll::Log(line));
+        }
+        if let Some(call) = self.call.take() {
+            return Some(match call {
+                HookCall::Log(line) => Poll::Log(line),
+                HookCall::Sustain => Poll::Sustain,
+            });
+        }
+        if let Some(result) = self.result {
+            return Some(Poll::Done(result));
+        }
+        if std::mem::take(&mut self.waiting) {
+            return Some(Poll::Wait);
+        }
+        match self.advance(host) {
+            Advance::Wait => self.waiting = true,
+            Advance::Call(call) => self.call = Some(call),
+            Advance::Done(result) => self.result = Some(result),
+        }
+        None
     }
 
     /// Run decisions and legs until one needs a tick, asks for a hook call or the walk ends.
     fn advance(&mut self, host: &mut dyn Host) -> Advance {
         loop {
-            let next = match std::mem::replace(&mut self.phase, Phase::Over) {
-                Phase::Start => self.start(host),
-                Phase::HopWalk(walk) => match drive(walk, host) {
-                    Leg::Wait(walk) => return self.keep(Phase::HopWalk(walk), Advance::Wait),
-                    Leg::Call(walk, call) => {
-                        return self.keep(Phase::HopWalk(walk), Advance::Call(call))
-                    }
-                    // `if (!(await walkResilient(hopFrom, ...))) return false;`
-                    Leg::Done(false) => return Advance::Done(false),
-                    Leg::Done(true) => self.after_hop_walk(host),
-                },
-                Phase::CloseIn(walk) => match drive(walk, host) {
-                    Leg::Wait(walk) => return self.keep(Phase::CloseIn(walk), Advance::Wait),
-                    Leg::Call(walk, call) => {
-                        return self.keep(Phase::CloseIn(walk), Advance::Call(call))
-                    }
-                    Leg::Done(_) => self.after_close_in(host),
-                },
-                Phase::Entering { ticks_left } => self.entering(ticks_left, host),
-                Phase::Stand(walk) => match drive(walk, host) {
-                    Leg::Wait(walk) => return self.keep(Phase::Stand(walk), Advance::Wait),
-                    Leg::Call(walk, call) => {
-                        return self.keep(Phase::Stand(walk), Advance::Call(call))
-                    }
-                    Leg::Done(result) => return Advance::Done(result),
-                },
-                Phase::Over => return Advance::Done(false),
-            };
-            match next {
-                Transition::Continue => {}
-                Transition::Wait => return Advance::Wait,
+            let phase = std::mem::replace(&mut self.phase, Phase::Over);
+            match self.step_phase(phase, host) {
+                Ok(Transition::Continue) => {}
+                Ok(Transition::Wait) => return Advance::Wait,
+                Err(advance) => return advance,
             }
+        }
+    }
+
+    /// Runs one phase. `Err` ends `advance` with that result; `Ok` is what the
+    /// loop does next.
+    fn step_phase(&mut self, phase: Phase, host: &mut dyn Host) -> Result<Transition, Advance> {
+        match phase {
+            Phase::Start => Ok(self.start(host)),
+            Phase::HopWalk(walk) => match self.drive_leg(Phase::HopWalk, walk, host)? {
+                // `if (!(await walkResilient(hopFrom, ...))) return false;`
+                false => Err(Advance::Done(false)),
+                true => Ok(self.after_hop_walk(host)),
+            },
+            Phase::CloseIn(walk) => {
+                self.drive_leg(Phase::CloseIn, walk, host)?;
+                Ok(self.after_close_in(host))
+            }
+            Phase::Entering { ticks_left } => Ok(self.entering(ticks_left, host)),
+            Phase::Stand(walk) => match self.drive_leg(Phase::Stand, walk, host) {
+                Ok(result) => Err(Advance::Done(result)),
+                Err(advance) => Err(advance),
+            },
+            Phase::Over => Err(Advance::Done(false)),
+        }
+    }
+
+    /// Drives one walk leg. `Err` ends `advance` with the leg's pending outcome,
+    /// after the leg is put back in its phase; `Ok` is the leg's result.
+    fn drive_leg(
+        &mut self,
+        wrap: fn(Walk) -> Phase,
+        walk: Walk,
+        host: &mut dyn Host,
+    ) -> Result<bool, Advance> {
+        match drive(walk, host) {
+            Leg::Wait(walk) => Err(self.keep(wrap(walk), Advance::Wait)),
+            Leg::Call(walk, call) => Err(self.keep(wrap(walk), Advance::Call(call))),
+            Leg::Done(result) => Ok(result),
         }
     }
 

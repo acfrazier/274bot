@@ -106,12 +106,8 @@ pub fn validate_saved_setting_value(
     options: &[String],
     loadouts: &[api::loadout::Loadout],
 ) -> Result<(), SavedSettingValueError> {
-    let error = |kind| SavedSettingValueError {
-        setting: def.id.clone(),
-        kind,
-    };
     if def.id == "loadout" && def.ty != "string" {
-        return Err(error(SavedSettingValueErrorKind::WrongType));
+        return Err(saved_error(def, SavedSettingValueErrorKind::WrongType));
     }
 
     let choices = if def.options_from.is_some() {
@@ -123,86 +119,123 @@ pub fn validate_saved_setting_value(
     };
 
     match def.ty.as_str() {
-        "boolean" if !value.is_boolean() => {
-            return Err(error(SavedSettingValueErrorKind::WrongType));
-        }
-        "boolean" => {}
-        "number" => {
-            let Some(number) = value.as_f64().filter(|number| number.is_finite()) else {
-                return Err(error(SavedSettingValueErrorKind::WrongType));
-            };
-            let parse_bound = |bound: Option<&str>| {
-                bound
-                    .map(|raw| {
-                        raw.parse::<f64>()
-                            .ok()
-                            .filter(|number| number.is_finite())
-                            .ok_or(SavedSettingValueErrorKind::InvalidRange)
-                    })
-                    .transpose()
-            };
-            let min = parse_bound(def.min.as_deref()).map_err(error)?;
-            let max = parse_bound(def.max.as_deref()).map_err(error)?;
-            if min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max) {
-                return Err(error(SavedSettingValueErrorKind::OutsideRange));
-            }
-        }
-        "string" => {
-            let Some(text) = value.as_str() else {
-                return Err(error(SavedSettingValueErrorKind::WrongType));
-            };
-            if def.options_from.as_deref() == Some("named-banks") && text.is_empty() {
-                return Err(error(SavedSettingValueErrorKind::InvalidOption));
-            }
-            if let Some(choices) = choices {
-                let is_loadout = def.id == "loadout";
-                let blank_loadouts =
-                    def.options_from.as_deref() == Some("loadouts") && text.is_empty();
-                if !blank_loadouts && !is_loadout && !choices.iter().any(|choice| choice == text) {
-                    return Err(error(SavedSettingValueErrorKind::InvalidOption));
-                }
-            }
-            if def.id == "loadout" && !text.trim().is_empty() {
-                crate::loadouts_store::resolve_script_loadout(loadouts, text)
-                    .map_err(|kind| error(SavedSettingValueErrorKind::Loadout(kind)))?;
-            }
-        }
-        "string[]" | "list" => {
-            let Some(values) = value.as_array() else {
-                return Err(error(SavedSettingValueErrorKind::WrongType));
-            };
-            for value in values {
-                let Some(text) = value.as_str() else {
-                    return Err(error(SavedSettingValueErrorKind::WrongType));
-                };
-                if choices.is_some_and(|choices| !choices.iter().any(|choice| choice == text)) {
-                    return Err(error(SavedSettingValueErrorKind::InvalidListOption));
-                }
-            }
-        }
-        "tile" => {
-            let Some(tile) = value.as_object() else {
-                return Err(error(SavedSettingValueErrorKind::WrongType));
-            };
-            let valid_integer = |value: Option<&Value>| {
-                value
-                    .and_then(Value::as_i64)
-                    .is_some_and(|number| i32::try_from(number).is_ok())
-            };
-            if tile.len() != 3
-                || !valid_integer(tile.get("x"))
-                || !valid_integer(tile.get("z"))
-                || !tile
-                    .get("level")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|level| (0..=3).contains(&level))
-            {
-                return Err(error(SavedSettingValueErrorKind::InvalidTile));
-            }
-        }
-        _ => return Err(error(SavedSettingValueErrorKind::WrongType)),
+        "boolean" => validate_boolean(def, value),
+        "number" => validate_number(def, value),
+        "string" => validate_string(def, value, choices, loadouts),
+        "string[]" | "list" => validate_list(def, value, choices),
+        "tile" => validate_tile(def, value),
+        _ => Err(saved_error(def, SavedSettingValueErrorKind::WrongType)),
+    }
+}
+
+fn saved_error(def: &SettingDef, kind: SavedSettingValueErrorKind) -> SavedSettingValueError {
+    SavedSettingValueError {
+        setting: def.id.clone(),
+        kind,
+    }
+}
+
+fn validate_boolean(def: &SettingDef, value: &Value) -> Result<(), SavedSettingValueError> {
+    if value.is_boolean() {
+        Ok(())
+    } else {
+        Err(saved_error(def, SavedSettingValueErrorKind::WrongType))
+    }
+}
+
+fn validate_number(def: &SettingDef, value: &Value) -> Result<(), SavedSettingValueError> {
+    let Some(number) = value.as_f64().filter(|number| number.is_finite()) else {
+        return Err(saved_error(def, SavedSettingValueErrorKind::WrongType));
+    };
+    let min = parse_bound(def.min.as_deref()).map_err(|kind| saved_error(def, kind))?;
+    let max = parse_bound(def.max.as_deref()).map_err(|kind| saved_error(def, kind))?;
+    if min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max) {
+        return Err(saved_error(def, SavedSettingValueErrorKind::OutsideRange));
     }
     Ok(())
+}
+
+fn parse_bound(bound: Option<&str>) -> Result<Option<f64>, SavedSettingValueErrorKind> {
+    match bound {
+        None => Ok(None),
+        Some(raw) => match raw.parse::<f64>() {
+            Ok(number) if number.is_finite() => Ok(Some(number)),
+            _ => Err(SavedSettingValueErrorKind::InvalidRange),
+        },
+    }
+}
+
+fn validate_string(
+    def: &SettingDef,
+    value: &Value,
+    choices: Option<&[String]>,
+    loadouts: &[api::loadout::Loadout],
+) -> Result<(), SavedSettingValueError> {
+    let Some(text) = value.as_str() else {
+        return Err(saved_error(def, SavedSettingValueErrorKind::WrongType));
+    };
+    if def.options_from.as_deref() == Some("named-banks") && text.is_empty() {
+        return Err(saved_error(def, SavedSettingValueErrorKind::InvalidOption));
+    }
+    if let Some(choices) = choices {
+        let is_loadout = def.id == "loadout";
+        let blank_loadouts = def.options_from.as_deref() == Some("loadouts") && text.is_empty();
+        if !blank_loadouts && !is_loadout && !choices.iter().any(|choice| choice == text) {
+            return Err(saved_error(def, SavedSettingValueErrorKind::InvalidOption));
+        }
+    }
+    if def.id == "loadout" && !text.trim().is_empty() {
+        crate::loadouts_store::resolve_script_loadout(loadouts, text)
+            .map_err(|kind| saved_error(def, SavedSettingValueErrorKind::Loadout(kind)))?;
+    }
+    Ok(())
+}
+
+fn validate_list(
+    def: &SettingDef,
+    value: &Value,
+    choices: Option<&[String]>,
+) -> Result<(), SavedSettingValueError> {
+    let Some(values) = value.as_array() else {
+        return Err(saved_error(def, SavedSettingValueErrorKind::WrongType));
+    };
+    for value in values {
+        let Some(text) = value.as_str() else {
+            return Err(saved_error(def, SavedSettingValueErrorKind::WrongType));
+        };
+        if let Some(choices) = choices {
+            if !choices.iter().any(|choice| choice == text) {
+                return Err(saved_error(
+                    def,
+                    SavedSettingValueErrorKind::InvalidListOption,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_tile(def: &SettingDef, value: &Value) -> Result<(), SavedSettingValueError> {
+    let Some(tile) = value.as_object() else {
+        return Err(saved_error(def, SavedSettingValueErrorKind::WrongType));
+    };
+    if tile.len() != 3
+        || !valid_tile_integer(tile.get("x"))
+        || !valid_tile_integer(tile.get("z"))
+        || !tile
+            .get("level")
+            .and_then(Value::as_i64)
+            .is_some_and(|level| (0..=3).contains(&level))
+    {
+        return Err(saved_error(def, SavedSettingValueErrorKind::InvalidTile));
+    }
+    Ok(())
+}
+
+fn valid_tile_integer(value: Option<&Value>) -> bool {
+    value
+        .and_then(Value::as_i64)
+        .is_some_and(|number| i32::try_from(number).is_ok())
 }
 
 /// Serde rejects `12.0` for integer settings even though it is an exact

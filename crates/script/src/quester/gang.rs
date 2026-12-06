@@ -155,7 +155,6 @@ impl GangRead {
         facts: &Arc<api::quest_facts::QuestCatalog>,
     ) -> std::task::Poll<Result<Knowledge<Option<Gang>>, crate::native::ActionError>> {
         use crate::native::ActionError;
-        use crate::quest_journal::{JournalMachine, JournalRequest};
         use std::task::Poll;
         let Some(port) = tick.pairs else {
             return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
@@ -170,27 +169,8 @@ impl GangRead {
             ))));
         }
         if self.handle.is_none() {
-            if tick.cx.snapshot().main_modal().is_some_and(|modal| {
-                modal.value.root != crate::quest_journal::ROOT_289
-                    && (modal.value.root != -1 || !modal.value.texts.is_empty())
-            }) {
-                // Let a foreign MAIN owner close before JournalMachine begins.
-                // The existing deadline still bounds this read.
-                return Poll::Pending;
-            }
-            match tick.actions.begin::<JournalMachine>(
-                JournalRequest {
-                    quest: FactKey::new(super::pair::PairQuest::Arrav.path()),
-                    facts: Arc::clone(facts),
-                    modal_close: crate::interact::ModalCloseCapability::none(),
-                },
-                &mut tick.cx,
-            ) {
-                Ok(handle) => self.handle = Some(handle),
-                Err(ActionError::Busy | ActionError::Held | ActionError::BudgetExhausted) => {
-                    return Poll::Pending
-                }
-                Err(error) => return Poll::Ready(Err(error)),
+            if let Some(pending) = self.begin_journal(tick, facts) {
+                return pending;
             }
         }
         match tick.actions.poll(
@@ -211,6 +191,43 @@ impl GangRead {
                         .map_err(super::pair::PairError::action),
                 )
             }
+        }
+    }
+
+    /// Begins the owned Arrav journal read. `Some` ends the poll: `Pending` while
+    /// a foreign main modal owner closes first, or the begin failure.
+    fn begin_journal(
+        &mut self,
+        tick: &mut crate::native::NativeTick<'_>,
+        facts: &Arc<api::quest_facts::QuestCatalog>,
+    ) -> Option<std::task::Poll<Result<Knowledge<Option<Gang>>, crate::native::ActionError>>> {
+        use crate::native::ActionError;
+        use crate::quest_journal::{JournalMachine, JournalRequest};
+        use std::task::Poll;
+        if tick.cx.snapshot().main_modal().is_some_and(|modal| {
+            modal.value.root != crate::quest_journal::ROOT_289
+                && (modal.value.root != -1 || !modal.value.texts.is_empty())
+        }) {
+            // Let a foreign MAIN owner close before JournalMachine begins.
+            // The existing deadline still bounds this read.
+            return Some(Poll::Pending);
+        }
+        match tick.actions.begin::<JournalMachine>(
+            JournalRequest {
+                quest: FactKey::new(super::pair::PairQuest::Arrav.path()),
+                facts: Arc::clone(facts),
+                modal_close: crate::interact::ModalCloseCapability::none(),
+            },
+            &mut tick.cx,
+        ) {
+            Ok(handle) => {
+                self.handle = Some(handle);
+                None
+            }
+            Err(ActionError::Busy | ActionError::Held | ActionError::BudgetExhausted) => {
+                Some(Poll::Pending)
+            }
+            Err(error) => Some(Poll::Ready(Err(error))),
         }
     }
 }

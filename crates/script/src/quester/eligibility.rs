@@ -112,67 +112,10 @@ fn evaluate_path(
         );
     }
 
-    let stats = view.stats().map(|observed| observed.value);
-    for requirement in header.requirements.iter() {
-        if !requirement.at_start {
-            continue;
-        }
-        match &requirement.kind {
-            RequirementKind::Skill(minimum) => {
-                check_skill(requirement, *minimum, stats, &mut skills, &mut reasons);
-            }
-            RequirementKind::Item(item) if !started => {
-                check_item(
-                    requirement,
-                    item.item,
-                    item.count,
-                    &view.stock(),
-                    &mut reasons,
-                );
-            }
-            RequirementKind::Item(_) => {}
-            RequirementKind::Quest(gate) => {
-                let id = match gate {
-                    QuestGate::Complete(id) => id.0.as_ref(),
-                    QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
-                        window.quest.0.as_ref()
-                    }
-                };
-                check_quest(requirement, id, view, quests, &mut reasons);
-            }
-            RequirementKind::QuestPoints(required) => {
-                check_quest_points(requirement, *required, view, &mut reasons);
-            }
-            RequirementKind::MembersWorld => check_membership(
-                view,
-                requirement.id.0.as_ref(),
-                "a members world is required",
-                Some(requirement.source.as_ref()),
-                &mut reasons,
-            ),
-        }
-    }
+    check_requirements(header, view, quests, started, &mut skills, &mut reasons);
 
     if !started {
-        let stock = view.stock();
-        for item in header
-            .items
-            .iter()
-            .filter(|item| item.kind == CompiledItemKind::MustHave)
-        {
-            check_item(
-                &CompiledRequirement {
-                    id: api::selected::FactKey::new(&item.name),
-                    at_start: true,
-                    source: Arc::from(""),
-                    kind: RequirementKind::MembersWorld,
-                },
-                item.id,
-                item.qty,
-                &stock,
-                &mut reasons,
-            );
-        }
+        check_must_have_items(header, view, &mut reasons);
     }
 
     if reasons.is_empty() {
@@ -182,6 +125,79 @@ fn evaluate_path(
         }
     } else {
         blocked(reasons, skills)
+    }
+}
+
+/// Checks the header's requirements that gate the path's start. Item requirements
+/// apply only before the quest is started.
+fn check_requirements(
+    header: &CompiledEligibility,
+    view: &SnapshotView<'_>,
+    quests: &QuestCatalog,
+    started: bool,
+    skills: &mut Vec<SkillGate>,
+    reasons: &mut Vec<BlockReason>,
+) {
+    let stats = view.stats().map(|observed| observed.value);
+    for requirement in header.requirements.iter() {
+        if !requirement.at_start {
+            continue;
+        }
+        match &requirement.kind {
+            RequirementKind::Skill(minimum) => {
+                check_skill(requirement, *minimum, stats, skills, reasons);
+            }
+            RequirementKind::Item(item) if !started => {
+                check_item(requirement, item.item, item.count, &view.stock(), reasons);
+            }
+            RequirementKind::Item(_) => {}
+            RequirementKind::Quest(gate) => {
+                let id = match gate {
+                    QuestGate::Complete(id) => id.0.as_ref(),
+                    QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
+                        window.quest.0.as_ref()
+                    }
+                };
+                check_quest(requirement, id, view, quests, reasons);
+            }
+            RequirementKind::QuestPoints(required) => {
+                check_quest_points(requirement, *required, view, reasons);
+            }
+            RequirementKind::MembersWorld => check_membership(
+                view,
+                requirement.id.0.as_ref(),
+                "a members world is required",
+                Some(requirement.source.as_ref()),
+                reasons,
+            ),
+        }
+    }
+}
+
+/// Checks the must-have items the header names before the quest starts.
+fn check_must_have_items(
+    header: &CompiledEligibility,
+    view: &SnapshotView<'_>,
+    reasons: &mut Vec<BlockReason>,
+) {
+    let stock = view.stock();
+    for item in header
+        .items
+        .iter()
+        .filter(|item| item.kind == CompiledItemKind::MustHave)
+    {
+        check_item(
+            &CompiledRequirement {
+                id: api::selected::FactKey::new(&item.name),
+                at_start: true,
+                source: Arc::from(""),
+                kind: RequirementKind::MembersWorld,
+            },
+            item.id,
+            item.qty,
+            &stock,
+            reasons,
+        );
     }
 }
 
