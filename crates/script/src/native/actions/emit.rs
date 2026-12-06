@@ -161,13 +161,8 @@ impl ActionContext<'_> {
     pub fn emit_batch(&mut self, mut rows: [Option<InteractReq>; 5]) -> Result<u64, ActionError> {
         let owner = self.owner()?;
         let len = validate_batch(&rows, self.revision)?;
+        self.check_batch_room(&owner, len)?;
         let ledger = self.ledger.as_ref().expect("owner checked");
-        if self.budget.events != 0
-            || ledger.outbox.capacity().saturating_sub(ledger.outbox.len()) < len
-            || owner.batch_free() < len
-        {
-            return Err(ActionError::BudgetExhausted);
-        }
         let first_id = ledger.id_range(len)?;
         if !owner.acquire_batch(first_id, len) {
             return Err(ActionError::BudgetExhausted);
@@ -198,6 +193,18 @@ impl ActionContext<'_> {
         }
         owner.set_latest_batch(first_id);
         Ok(first_id.get())
+    }
+
+    /// The budget, outbox and owner batch room a batch of `len` rows needs before its ids are taken.
+    fn check_batch_room(&self, owner: &Owner, len: usize) -> Result<(), ActionError> {
+        let ledger = self.ledger.as_ref().expect("owner checked");
+        if self.budget.events != 0
+            || ledger.outbox.capacity().saturating_sub(ledger.outbox.len()) < len
+            || owner.batch_free() < len
+        {
+            return Err(ActionError::BudgetExhausted);
+        }
+        Ok(())
     }
 
     /// Queue a slot-exact drop without superseding another disposal request.

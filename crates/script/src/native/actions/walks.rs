@@ -6,40 +6,11 @@ impl ActionContext<'_> {
     /// Queue a compute-only walk assessment. It shares the owner's outbox but
     /// neither spends a game-event allowance nor claims movement authority.
     pub fn assess_walk(&mut self, mut request: WalkRequest) -> Result<u64, ActionError> {
-        if !self.eligible {
-            return Err(ActionError::Held);
-        }
+        self.check_assess_admission(&request)?;
+        self.stage_assess(&mut request);
         let run = self.run();
-        if request.required_after.run != run {
-            return Err(ActionError::Stale);
-        }
-        if request.candidate_goals.is_some()
-            && (request.arrival != nav_planner::contract::ArrivalKind::Area
-                || request.loc_id.is_some()
-                || request.radius != 0)
-        {
-            return Err(ActionError::WalkGoals(
-                super::WalkGoalsError::IncompatibleArrival,
-            ));
-        }
-        if request.evidence.is_none() {
-            request.evidence = self.stage_progress.as_ref().map(|progress| {
-                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
-            });
-        }
-        apply_stage_cross(&mut request, self.stage_cross.as_deref());
         let ledger = self.ledger.get_or_insert_with(Default::default);
-        let owner = match ledger.assess_owner.as_ref() {
-            Some(owner) if owner.run == run && owner.live() => Arc::clone(owner),
-            _ => {
-                if let Some(owner) = ledger.assess_owner.take() {
-                    owner.revoke();
-                }
-                let owner = Owner::new(run, ledger.next_id()?);
-                ledger.assess_owner = Some(Arc::clone(&owner));
-                owner
-            }
-        };
+        let owner = assess_owner(ledger, run)?;
         let request_id = ledger.next_id()?;
         owner.set_interaction(request_id);
         ledger.assess_receipt = None;
@@ -56,6 +27,37 @@ impl ActionContext<'_> {
             protected_items: self.protected_items.as_ref().map(Arc::clone),
         });
         Ok(request_id.get())
+    }
+
+    /// Refuse an assessment that is not eligible now, is for another run, or names goals no
+    /// Area arrival can use.
+    fn check_assess_admission(&self, request: &WalkRequest) -> Result<(), ActionError> {
+        if !self.eligible {
+            return Err(ActionError::Held);
+        }
+        if request.required_after.run != self.run() {
+            return Err(ActionError::Stale);
+        }
+        if request.candidate_goals.is_some()
+            && (request.arrival != nav_planner::contract::ArrivalKind::Area
+                || request.loc_id.is_some()
+                || request.radius != 0)
+        {
+            return Err(ActionError::WalkGoals(
+                super::WalkGoalsError::IncompatibleArrival,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Stage the progress evidence and the stage cross-check onto an admitted assessment.
+    fn stage_assess(&self, request: &mut WalkRequest) {
+        if request.evidence.is_none() {
+            request.evidence = self.stage_progress.as_ref().map(|progress| {
+                Arc::clone(progress) as Arc<dyn api::quest_progress::EvidenceProvider>
+            });
+        }
+        apply_stage_cross(request, self.stage_cross.as_deref());
     }
 
     pub fn assess_receipt(&self, request_id: u64) -> Option<&AssessReceipt> {
@@ -175,4 +177,22 @@ impl ActionContext<'_> {
             .map(|progress| (progress.seq, progress.baseline, progress.clock))
     }
 
+}
+
+/// The owner of the current assessment on this ledger, replacing a stale or revoked one.
+fn assess_owner(
+    ledger: &mut crate::native::ledger::Ledger,
+    run: RunKey,
+) -> Result<Arc<Owner>, ActionError> {
+    match ledger.assess_owner.as_ref() {
+        Some(owner) if owner.run == run && owner.live() => Ok(Arc::clone(owner)),
+        _ => {
+            if let Some(owner) = ledger.assess_owner.take() {
+                owner.revoke();
+            }
+            let owner = Owner::new(run, ledger.next_id()?);
+            ledger.assess_owner = Some(Arc::clone(&owner));
+            Ok(owner)
+        }
+    }
 }
