@@ -127,6 +127,27 @@ def check_script_js_closure() -> None:
         print(json.dumps({"package": "script-js", "dependency": dependency, "inverse_paths": paths}), flush=True)
 
 
+def check_product(composition: str, product: str, features: tuple[str, ...],
+                  surfaces: frozenset[str], workspace: set[str]) -> None:
+    """One composition/product pair: required crates present, forbidden absent."""
+    required, forbidden = rules(product, surfaces)
+    normal = cargo("tree", "--locked", "-p", product, *features, "-e", "normal,build", "--prefix", "none", "--color", "never")
+    if not normal.strip():
+        raise ValueError(f"{composition} {product}: empty dependency tree")
+    counts = {name: count_package(name, normal) for name in (*required, *forbidden)}
+    for name in required:
+        if not counts[name]:
+            raise ValueError(f"{composition} {product}: {name} is missing from the dependency tree")
+    origins: dict[str, list[tuple[str, ...]]] = {}
+    for dependency in forbidden:
+        inverted = cargo("tree", "--locked", "-p", product, *features, "-e", "normal,build", "--prefix", "depth", "--no-dedupe", "--color", "never", "-i", dependency, absent_ok=True)
+        paths = check_origin(product, dependency, inverted, workspace)
+        if bool(counts[dependency]) != bool(paths):
+            raise ValueError(f"{composition} {product}: normal/inverse tree presence differs for {dependency}")
+        origins[dependency] = paths
+    print(json.dumps({"composition": composition, "product": product, "dependency_counts": counts, "allowed_inverse_paths": origins}), flush=True)
+
+
 def main(compositions: list[str]) -> int:
     # These names come from Cargo, so a future workspace crate is covered too.
     metadata = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))
@@ -138,22 +159,7 @@ def main(compositions: list[str]) -> int:
     for composition in compositions:
         features, surfaces = COMPOSITIONS[composition]
         for product in PRODUCTS:
-            required, forbidden = rules(product, surfaces)
-            normal = cargo("tree", "--locked", "-p", product, *features, "-e", "normal,build", "--prefix", "none", "--color", "never")
-            if not normal.strip():
-                raise ValueError(f"{composition} {product}: empty dependency tree")
-            counts = {name: count_package(name, normal) for name in (*required, *forbidden)}
-            for name in required:
-                if not counts[name]:
-                    raise ValueError(f"{composition} {product}: {name} is missing from the dependency tree")
-            origins: dict[str, list[tuple[str, ...]]] = {}
-            for dependency in forbidden:
-                inverted = cargo("tree", "--locked", "-p", product, *features, "-e", "normal,build", "--prefix", "depth", "--no-dedupe", "--color", "never", "-i", dependency, absent_ok=True)
-                paths = check_origin(product, dependency, inverted, workspace)
-                if bool(counts[dependency]) != bool(paths):
-                    raise ValueError(f"{composition} {product}: normal/inverse tree presence differs for {dependency}")
-                origins[dependency] = paths
-            print(json.dumps({"composition": composition, "product": product, "dependency_counts": counts, "allowed_inverse_paths": origins}), flush=True)
+            check_product(composition, product, features, surfaces, workspace)
     return 0
 
 
