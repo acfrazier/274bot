@@ -33,6 +33,14 @@ impl FoodRule {
     }
 }
 
+/// Player and food facts shared by every guard fixture snapshot.
+struct Fixture<'a> {
+    npc: &'a NpcNameRow,
+    food: &'a api::game_data::GameItem,
+    hp: u8,
+    hp_max: u8,
+}
+
 pub fn build(
     tables: &Arc<CombatTables>,
     npc: &NpcNameRow,
@@ -74,39 +82,79 @@ pub fn build(
         .name
         .clone()
         .ok_or_else(|| "food has no selected display name".to_string())?;
-    let mut choices = vec![vec![false; usize::from(eat_delay) + 1]; usize::from(hp_max) + 1];
-    for hp in 1..=hp_max {
-        for cooldown in 0..=eat_delay {
-            let tick = 20 + u16::from(cooldown);
-            let current = snapshot(tables.selected(), npc, food, hp, hp_max, 1, tick);
-            let current_view = view(&current, tick);
-            let request = request(tick);
-            let mut guard =
-                WalkGuard::begin_food_only_with(&request, &current_view, Arc::clone(tables))
-                    .map_err(|error| {
-                        format!("product food guard refused its fixture: {error:?}")
-                    })?;
-            if cooldown != 0 {
-                let age = eat_delay - cooldown;
-                let previous_tick = tick.wrapping_sub(u16::from(age));
-                let previous = snapshot(tables.selected(), npc, food, hp, hp_max, 2, previous_tick);
-                let previous_view = view(&previous, previous_tick);
-                let admitted = GuardOp::Eat {
-                    name: Arc::from(name.as_str()),
-                };
-                guard.admitted(&admitted, &previous_view);
-            }
-            let choice = guard.tick(&current_view, None, CurePoison::Never);
-            choices[usize::from(hp)][usize::from(cooldown)] =
-                matches!(choice, Some(GuardOp::Eat { .. }));
-        }
-    }
+    let choices = build_choices(tables, npc, food, &name, hp_max, eat_delay)?;
     Ok(FoodRule {
         heal,
         eat_delay,
         skill_delay,
         choices,
     })
+}
+
+/// Build the HP × cooldown decision grid by asking the product food guard itself.
+fn build_choices(
+    tables: &Arc<CombatTables>,
+    npc: &NpcNameRow,
+    food: &api::game_data::GameItem,
+    name: &str,
+    hp_max: u8,
+    eat_delay: u8,
+) -> Result<Vec<Vec<bool>>, String> {
+    let mut choices = vec![vec![false; usize::from(eat_delay) + 1]; usize::from(hp_max) + 1];
+    for hp in 1..=hp_max {
+        for cooldown in 0..=eat_delay {
+            let fixture = Fixture {
+                npc,
+                food,
+                hp,
+                hp_max,
+            };
+            let choice = food_guard_choice(tables, &fixture, eat_delay, cooldown, name)?;
+            choices[usize::from(hp)][usize::from(cooldown)] = choice;
+        }
+    }
+    Ok(choices)
+}
+
+/// Ask the product guard whether the food is eaten at this HP and cooldown.
+fn food_guard_choice(
+    tables: &Arc<CombatTables>,
+    fixture: &Fixture<'_>,
+    eat_delay: u8,
+    cooldown: u8,
+    name: &str,
+) -> Result<bool, String> {
+    let tick = 20 + u16::from(cooldown);
+    let current = snapshot(tables.selected(), fixture, 1, tick);
+    let current_view = view(&current, tick);
+    let request = request(tick);
+    let mut guard = WalkGuard::begin_food_only_with(&request, &current_view, Arc::clone(tables))
+        .map_err(|error| format!("product food guard refused its fixture: {error:?}"))?;
+    if cooldown != 0 {
+        admit_previous_eat(&mut guard, tables, fixture, eat_delay, cooldown, name)?;
+    }
+    let choice = guard.tick(&current_view, None, CurePoison::Never);
+    Ok(matches!(choice, Some(GuardOp::Eat { .. })))
+}
+
+/// Admit the earlier single-eat action that put the guard on this cooldown.
+fn admit_previous_eat(
+    guard: &mut WalkGuard,
+    tables: &Arc<CombatTables>,
+    fixture: &Fixture<'_>,
+    eat_delay: u8,
+    cooldown: u8,
+    name: &str,
+) -> Result<(), String> {
+    let tick = 20 + u16::from(cooldown);
+    let previous_tick = tick.wrapping_sub(u16::from(eat_delay - cooldown));
+    let previous = snapshot(tables.selected(), fixture, 2, previous_tick);
+    let previous_view = view(&previous, previous_tick);
+    let admitted = GuardOp::Eat {
+        name: Arc::from(name),
+    };
+    guard.admitted(&admitted, &previous_view);
+    Ok(())
 }
 
 fn request(tick: u16) -> WalkRequest {
@@ -139,10 +187,7 @@ fn request(tick: u16) -> WalkRequest {
 
 fn snapshot(
     selected: &SelectedGameData,
-    npc: &NpcNameRow,
-    food: &api::game_data::GameItem,
-    hp: u8,
-    hp_max: u8,
+    fixture: &Fixture<'_>,
     food_count: i32,
     tick: u16,
 ) -> GameSnapshot {
@@ -159,31 +204,51 @@ fn snapshot(
         members: true,
         ..WorldStateView::default()
     });
-    snapshot.seed_stats(
-        (0..25)
-            .map(|index| StatView {
-                index,
-                name: api::snapshot::stat_name(index as usize).to_owned(),
-                effective: if index == 3 {
-                    i32::from(hp)
-                } else if index == 5 {
-                    1
-                } else {
-                    40
-                },
-                base: if index == 3 {
-                    i32::from(hp_max)
-                } else if index == 5 {
-                    1
-                } else {
-                    40
-                },
-                xp: 0,
-                used: api::snapshot::stat_used(index as usize),
-            })
-            .collect(),
-    );
-    let inventory = selected
+    snapshot.seed_stats(stat_fixture(fixture.hp, fixture.hp_max));
+    let inventory = fixture_inventory(selected, fixture.food, food_count);
+    snapshot.seed_inventory(inventory, 28);
+    snapshot.seed_equipment(Vec::new());
+    snapshot.seed_npcs(vec![attacking_npc(fixture.npc, tile)]);
+    snapshot.seed_players(Vec::new());
+    snapshot.seed_projectiles(Vec::new());
+    snapshot.seed_local_player(local_player_fixture(tile, fixture.hp, fixture.hp_max));
+    snapshot.seed_hitmarks(hitmarks_fixture(tick));
+    snapshot
+}
+
+/// Stats fixture: queried HP at index 3, prayer at index 5, everything else 40.
+fn stat_fixture(hp: u8, hp_max: u8) -> Vec<StatView> {
+    (0..25)
+        .map(|index| StatView {
+            index,
+            name: api::snapshot::stat_name(index as usize).to_owned(),
+            effective: if index == 3 {
+                i32::from(hp)
+            } else if index == 5 {
+                1
+            } else {
+                40
+            },
+            base: if index == 3 {
+                i32::from(hp_max)
+            } else if index == 5 {
+                1
+            } else {
+                40
+            },
+            xp: 0,
+            used: api::snapshot::stat_used(index as usize),
+        })
+        .collect()
+}
+
+/// Inventory holding exactly the selected food item at the fixture count.
+fn fixture_inventory(
+    selected: &SelectedGameData,
+    food: &api::game_data::GameItem,
+    food_count: i32,
+) -> Vec<ItemView> {
+    selected
         .items()
         .iter()
         .find(|item| item.id == food.id)
@@ -206,10 +271,12 @@ fn snapshot(
             component_id: 0,
         })
         .into_iter()
-        .collect();
-    snapshot.seed_inventory(inventory, 28);
-    snapshot.seed_equipment(Vec::new());
-    snapshot.seed_npcs(vec![NpcView {
+        .collect()
+}
+
+/// One NPC standing adjacent to the player and attacking it.
+fn attacking_npc(npc: &NpcNameRow, tile: WorldTile) -> NpcView {
+    NpcView {
         index: 7,
         r#type: Some(npc.id as usize),
         name: npc.display.clone(),
@@ -248,10 +315,12 @@ fn snapshot(
         x: 0,
         z: 0,
         yaw: 0,
-    }]);
-    snapshot.seed_players(Vec::new());
-    snapshot.seed_projectiles(Vec::new());
-    snapshot.seed_local_player(LocalPlayerView {
+    }
+}
+
+/// Local player fixture standing on the tile with the queried HP.
+fn local_player_fixture(tile: WorldTile, hp: u8, hp_max: u8) -> LocalPlayerView {
+    LocalPlayerView {
         player: PlayerView {
             index: 1,
             network: tile,
@@ -284,16 +353,18 @@ fn snapshot(
         energy: 100,
         weight: 0,
         animation_update: None,
-    });
-    snapshot.seed_hitmarks(HitmarksView {
+    }
+}
+
+fn hitmarks_fixture(tick: u16) -> HitmarksView {
+    HitmarksView {
         marks: [HitmarkView {
             value: 0,
             kind: 0,
             cycle: 0,
         }; 4],
         loop_cycle: i32::from(tick),
-    });
-    snapshot
+    }
 }
 
 fn view(snapshot: &GameSnapshot, tick: u16) -> api::snapshot::SnapshotView<'_> {
