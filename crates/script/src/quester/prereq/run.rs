@@ -1696,17 +1696,18 @@ struct PendingPage {
     terminal: bool,
     effect_written: bool,
 }
+
+/// The two independent flags [`PendingPage::new`] branches on, bundled to keep
+/// its parameter list within the positional-argument budget.
+struct PageFlags {
+    effect: bool,
+    terminal: bool,
+}
 impl PendingPage {
-    fn new(
-        send: DialogueSend,
-        cx: &ActionContext<'_>,
-        row: &PrereqStep,
-        effect: bool,
-        terminal: bool,
-    ) -> Self {
+    fn new(send: DialogueSend, cx: &ActionContext<'_>, row: &PrereqStep, flags: PageFlags) -> Self {
         let name = if send.kind == DialogueSendKind::Talk {
             PrereqWaitName::W5
-        } else if terminal {
+        } else if flags.terminal {
             PrereqWaitName::W4
         } else {
             PrereqWaitName::W3
@@ -1728,8 +1729,8 @@ impl PendingPage {
             }
             .started(name),
             name,
-            effect,
-            terminal,
+            effect: flags.effect,
+            terminal: flags.terminal,
             effect_written: false,
         }
     }
@@ -1868,7 +1869,15 @@ impl ChatDrive {
         self.attempt_since = cx.evidence().tick;
         if let Some(send) = handle.inspect(Dialogue::last_send).flatten() {
             self.last_send = send.request_id;
-            self.pending = Some(PendingPage::new(send, cx, row, false, false));
+            self.pending = Some(PendingPage::new(
+                send,
+                cx,
+                row,
+                PageFlags {
+                    effect: false,
+                    terminal: false,
+                },
+            ));
         }
         self.handle = Some(handle);
         Ok(())
@@ -2140,7 +2149,15 @@ impl ChatDrive {
                         .filter(|send| send.request_id != self.last_send)
                     {
                         self.last_send = send.request_id;
-                        self.pending = Some(PendingPage::new(send, cx, row, false, false));
+                        self.pending = Some(PendingPage::new(
+                            send,
+                            cx,
+                            row,
+                            PageFlags {
+                                effect: false,
+                                terminal: false,
+                            },
+                        ));
                     }
                     match result {
                         Poll::Ready(Err(error)) => return Poll::Ready(Err(action_failure(error))),
@@ -2217,7 +2234,12 @@ impl ChatDrive {
             .filter(|send| send.request_id != self.last_send)
         {
             self.last_send = send.request_id;
-            self.pending = Some(PendingPage::new(send, cx, row, effect, terminal));
+            self.pending = Some(PendingPage::new(
+                send,
+                cx,
+                row,
+                PageFlags { effect, terminal },
+            ));
         }
         match result {
             Poll::Pending => Poll::Pending,
