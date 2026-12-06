@@ -22,14 +22,17 @@ pub(crate) mod tree_bot;
 static CLOCK_START: OnceLock<Instant> = OnceLock::new();
 
 fn json_i32(value: Option<&serde_json::Value>) -> Option<i32> {
-    value.and_then(|v| {
-        v.as_i64()
-            .or_else(|| {
-                v.as_f64()
-                    .and_then(|n| (n.is_finite() && n.fract() == 0.0).then_some(n as i64))
-            })
-            .and_then(|n| i32::try_from(n).ok())
-    })
+    value
+        .and_then(json_integer)
+        .and_then(|n| i32::try_from(n).ok())
+}
+
+fn json_integer(value: &serde_json::Value) -> Option<i64> {
+    value.as_i64().or_else(|| integral_f64(value.as_f64()?))
+}
+
+fn integral_f64(n: f64) -> Option<i64> {
+    (n.is_finite() && n.fract() == 0.0).then_some(n as i64)
 }
 
 /// A posted combat-tab label as the frozen `parseInterfaceCombatStyle` reads
@@ -118,20 +121,25 @@ fn pick_combat_mode<'a, M: Copy + PartialEq>(
 
 fn resolve_combat_style(style: &str) -> serde_json::Value {
     let requested = style_token(style);
-    crate::scene::observed::with(|scene| {
-        let latest = scene.latest();
-        let Some(rows) = latest.combat_styles() else {
-            return serde_json::Value::Null;
-        };
-        let modes = rows.iter().map(|row| (row.mode, row.label.as_ref()));
-        let levels = latest.stats().and_then(|stats| stats.melee_levels());
-        match pick_combat_mode(modes, &requested, levels) {
-            Some((mode, label, effective)) => serde_json::json!({
-                "mode": mode, "label": label, "effective": effective,
-            }),
-            None => serde_json::Value::Null,
-        }
-    })
+    crate::scene::observed::with(|scene| combat_style_choice(scene.latest(), &requested))
+}
+
+/// The combat mode the engine offers for `requested`, read from the latest scene.
+fn combat_style_choice(
+    latest: crate::scene::observed::Lens<'_>,
+    requested: &str,
+) -> serde_json::Value {
+    let Some(rows) = latest.combat_styles() else {
+        return serde_json::Value::Null;
+    };
+    let modes = rows.iter().map(|row| (row.mode, row.label.as_ref()));
+    let levels = latest.stats().and_then(|stats| stats.melee_levels());
+    match pick_combat_mode(modes, requested, levels) {
+        Some((mode, label, effective)) => serde_json::json!({
+            "mode": mode, "label": label, "effective": effective,
+        }),
+        None => serde_json::Value::Null,
+    }
 }
 
 pub(crate) fn resolve_combat_style_modes(
@@ -142,13 +150,7 @@ pub(crate) fn resolve_combat_style_modes(
     let Some(rows) = offered_modes.as_array() else {
         return serde_json::Value::Null;
     };
-    let modes = rows.iter().filter_map(|row| {
-        let mode = row
-            .get("mode")
-            .and_then(serde_json::Value::as_f64)
-            .filter(|mode| mode.is_finite() && mode.fract() == 0.0)?;
-        Some((mode, row.get("label")?.as_str()?))
-    });
+    let modes = rows.iter().filter_map(offered_mode);
     let levels = if style == "minimum" && levels.is_none() {
         crate::scene::observed::with(|scene| scene.latest().stats()?.melee_levels())
     } else {
@@ -158,6 +160,15 @@ pub(crate) fn resolve_combat_style_modes(
         return serde_json::Value::Null;
     };
     serde_json::json!({"requested": style, "effective": effective, "mode": mode})
+}
+
+/// One offered combat-mode row: its whole-number `mode` and its `label`.
+fn offered_mode(row: &serde_json::Value) -> Option<(f64, &str)> {
+    let mode = row.get("mode").and_then(serde_json::Value::as_f64)?;
+    if !(mode.is_finite() && mode.fract() == 0.0) {
+        return None;
+    }
+    Some((mode, row.get("label")?.as_str()?))
 }
 
 /// What `__rs2b0t_spell_button_row` answers when the shared spell core proves
@@ -176,27 +187,33 @@ pub(crate) fn posted_spell_button_com(
     if wanted.is_empty() {
         return -1;
     }
-    let component = crate::scene::observed::with(|scene| {
-        scene
-            .latest()
-            .spell_buttons()
-            .and_then(|rows| {
-                rows.iter()
-                    .find(|row| row.label.trim().to_ascii_lowercase() == wanted)
-            })
-            .map_or(-1, |row| row.component_id)
-    });
-    let unmet = selected
-        .and_then(|data| {
-            let cast = data.cast_spell_by_component(component)?;
-            Some(crate::compat::spell_check::proved_unmet(&cast.need(), data))
-        })
-        .unwrap_or(false);
-    if unmet {
+    let component =
+        crate::scene::observed::with(|scene| posted_spell_component(scene.latest(), &wanted));
+    if spell_proved_unmet(selected, component) {
         SPELL_UNMET
     } else {
         component
     }
+}
+
+/// The component id of the posted magic-tab button whose label is `wanted`, else `-1`.
+fn posted_spell_component(latest: crate::scene::observed::Lens<'_>, wanted: &str) -> i32 {
+    let Some(rows) = latest.spell_buttons() else {
+        return -1;
+    };
+    rows.iter()
+        .find(|row| row.label.trim().to_ascii_lowercase() == wanted)
+        .map_or(-1, |row| row.component_id)
+}
+
+/// Whether the shared spell-requirement core proves the cast of `component` unmet.
+fn spell_proved_unmet(selected: Option<&api::game_data::SelectedGameData>, component: i32) -> bool {
+    selected
+        .and_then(|data| {
+            let cast = data.cast_spell_by_component(component)?;
+            Some(crate::compat::spell_check::proved_unmet(&cast.need(), data))
+        })
+        .unwrap_or(false)
 }
 
 fn json_tile(value: Option<&serde_json::Value>) -> Option<api::WorldTile> {
@@ -251,9 +268,36 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         card_name,
     } = inputs;
     let source = crate::shim::remap_catalog_imports(source);
+    install_host_surface(runtime, game_data.clone(), wilderness_rules, frame_interest)?;
+    install_run_surfaces(runtime, loc_projection_interest)?;
+    install_geometry_and_paint(runtime)?;
+    install_hunt_and_catalog(runtime)?;
+    install_gathering_and_inventory(runtime)?;
+    install_combat_targets(runtime)?;
+    install_bank_and_dialog(runtime, named_banks)?;
+    install_lifecycle(runtime, local_state)?;
+    load_bot_modules(
+        runtime,
+        game_data.as_deref(),
+        checked,
+        siblings,
+        source,
+        card_name,
+    )
+}
+
+/// Configures the process-wide selections, then installs the host functions,
+/// the event callbacks, the TreeBot sequencer, the shim prelude, and the
+/// interact capture.
+fn install_host_surface(
+    runtime: &mut Runtime,
+    game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
+    wilderness_rules: std::sync::Arc<dyn script::surface::WildernessLevels>,
+    frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> Result<(), String> {
     crate::scene::selected_data::configure(game_data.clone());
     crate::compat::bank_teleport::configure(std::sync::Arc::clone(&wilderness_rules));
-    host_functions::install(runtime, game_data.clone(), wilderness_rules)
+    host_functions::install(runtime, game_data, wilderness_rules)
         .map_err(|e| format!("host functions: {e}"))?;
     crate::materialize::step_off_candidates_v8::install(runtime)?;
     event_callbacks::install(runtime, frame_interest)
@@ -263,6 +307,13 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         .map_err(|e| format!("shim: {e}"))?;
     crate::materialize::lineage_v8::eval::<()>(runtime, INTERACT_CAPTURE_SCRIPT)
         .map_err(|e| format!("interact capture: {e}"))?;
+    Ok(())
+}
+
+fn install_run_surfaces(
+    runtime: &mut Runtime,
+    loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), String> {
     crate::materialize::run_policy_v8::install(runtime)
         .map_err(|e| format!("run-policy v8: {e}"))?;
     super::recovery_hints_v8::install(runtime).map_err(|e| format!("recovery hints v8: {e}"))?;
@@ -276,6 +327,10 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         .map_err(|e| format!("quest records v8: {e}"))?;
     crate::materialize::clue_logic_v8::install(runtime)
         .map_err(|e| format!("clue logic v8: {e}"))?;
+    Ok(())
+}
+
+fn install_geometry_and_paint(runtime: &mut Runtime) -> Result<(), String> {
     crate::materialize::line_of_sight::install(runtime)
         .map_err(|e| format!("line of sight: {e}"))?;
     crate::materialize::area::install(runtime).map_err(|e| format!("area: {e}"))?;
@@ -288,6 +343,10 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
     crate::materialize::canvas_tape::install(runtime).map_err(|e| format!("canvas tape: {e}"))?;
     crate::materialize::paint_chrome::install(runtime).map_err(|e| format!("paint chrome: {e}"))?;
     crate::materialize::paint_jive::install(runtime).map_err(|e| format!("paint jive: {e}"))?;
+    Ok(())
+}
+
+fn install_hunt_and_catalog(runtime: &mut Runtime) -> Result<(), String> {
     crate::materialize::hunt_shell_v8::install(runtime)
         .map_err(|e| format!("hunt shell v8: {e}"))?;
     crate::materialize::herblore_secondary_sources_v8::install(runtime)
@@ -304,6 +363,10 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         .map_err(|e| format!("item catalog v8: {e}"))?;
     crate::materialize::entities_v8::install(runtime).map_err(|e| format!("entities v8: {e}"))?;
     crate::materialize::chatbox_v8::install(runtime).map_err(|e| format!("chatbox v8: {e}"))?;
+    Ok(())
+}
+
+fn install_gathering_and_inventory(runtime: &mut Runtime) -> Result<(), String> {
     crate::materialize::gathering_v8::install(runtime)
         .map_err(|e| format!("gathering locations v8: {e}"))?;
     crate::materialize::gather_catalog_v8::install(runtime)
@@ -318,6 +381,10 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         .map_err(|e| format!("tool acquire v8: {e}"))?;
     crate::materialize::boost_potions_v8::install(runtime)
         .map_err(|e| format!("boost potions v8: {e}"))?;
+    Ok(())
+}
+
+fn install_combat_targets(runtime: &mut Runtime) -> Result<(), String> {
     crate::materialize::cake_stall_v8::install(runtime)
         .map_err(|e| format!("cake stall v8: {e}"))?;
     crate::materialize::targets_v8::install(runtime).map_err(|e| format!("targets v8: {e}"))?;
@@ -327,6 +394,13 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
     crate::materialize::combat_style_v8::install(runtime)
         .map_err(|e| format!("combat style v8: {e}"))?;
     crate::materialize::machine_v8::install(runtime).map_err(|e| format!("machine v8: {e}"))?;
+    Ok(())
+}
+
+fn install_bank_and_dialog(
+    runtime: &mut Runtime,
+    named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
+) -> Result<(), String> {
     crate::scene::bank_select::install(std::sync::Arc::clone(&named_banks));
     crate::materialize::bank_locations_v8::install(runtime)?;
     crate::materialize::bank_tasks_v8::install(runtime)
@@ -339,17 +413,53 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
         .map_err(|e| format!("bank quest junk v8: {e}"))?;
     crate::materialize::hunt_v8::install(runtime).map_err(|e| format!("hunt v8: {e}"))?;
     crate::materialize::dialog_v8::install(runtime).map_err(|e| format!("dialog v8: {e}"))?;
+    Ok(())
+}
+
+fn install_lifecycle(
+    runtime: &mut Runtime,
+    local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
+) -> Result<(), String> {
     crate::runtime::lifecycle_v8::install(runtime, local_state)
         .map_err(|e| format!("runtime lifecycle v8: {e}"))?;
     crate::runtime::activity_v8::install(runtime).map_err(|e| format!("activity v8: {e}"))?;
+    Ok(())
+}
+
+/// Writes the `content` global, assembles the side modules and the main
+/// module, and loads them. A missing export or unresolvable import fails here.
+fn load_bot_modules(
+    runtime: &mut Runtime,
+    game_data: Option<&api::game_data::SelectedGameData>,
+    checked: crate::library::prepare::CheckedLoad,
+    siblings: &[(String, String)],
+    source: String,
+    card_name: &str,
+) -> Result<(), String> {
     let content_json =
-        crate::shim::content_json(game_data.as_deref()).map_err(|e| format!("content: {e:?}"))?;
+        crate::shim::content_json(game_data).map_err(|e| format!("content: {e:?}"))?;
     let content = format!("globalThis.__rs2b0t_host.content = {content_json};");
     crate::materialize::lineage_v8::eval::<()>(runtime, content.as_str())
         .map_err(|e| format!("content: {e}"))?;
     let main = main_module(checked.shape());
-    // Side modules load in order, so the shim modules (which the bot imports)
-    // must precede the bot's own module.
+    let (side, main) = gated_modules(siblings, source, main, card_name)?;
+    // Loading evaluates the modules, so a missing `tick`/default
+    // export, an unresolvable import, or a syntax error surfaces
+    // here, before any tick runs.
+    crate::materialize::lineage_v8::load_modules(runtime, &side, &main)
+        .map_err(|e| format!("load: {e}"))?;
+    Ok(())
+}
+
+/// The side modules to load before `main`, gated to the modules this card
+/// imports, and the main module that loads last. Side modules load in order,
+/// so the shim modules (which the bot imports) precede the bot's own module.
+fn gated_modules(
+    siblings: &[(String, String)],
+    source: String,
+    main: ModuleSource,
+    card_name: &str,
+) -> Result<(Vec<ModuleSource>, ModuleSource), String> {
     let mut side = crate::shim::shim_modules();
     side.extend(siblings.iter().map(|(url, source)| {
         ModuleSource::new(url.clone(), crate::shim::remap_catalog_imports(source))
@@ -371,12 +481,7 @@ pub(super) fn wire_runtime(runtime: &mut Runtime, inputs: WireInputs<'_>) -> Res
     let Some(main) = side.pop() else {
         return Err("load: the import gate dropped the main module".into());
     };
-    // Loading evaluates the modules, so a missing `tick`/default
-    // export, an unresolvable import, or a syntax error surfaces
-    // here, before any tick runs.
-    crate::materialize::lineage_v8::load_modules(runtime, &side, &main)
-        .map_err(|e| format!("load: {e}"))?;
-    Ok(())
+    Ok((side, main))
 }
 
 /// Bind one bounded append-only host queue before any user module runs.

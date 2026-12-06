@@ -556,52 +556,60 @@ impl Supervisor {
         let mut expired = Vec::new();
         let mut pass = Pass::new();
         loop {
-            let mut registry = self
-                .state
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            let now = Instant::now();
-            registry.reap();
-            // Both deadline and retirement work leave the process registry
-            // before taking isolate locks or dropping an isolate.
-            expired.clear();
-            registry.take_expired(now, &mut expired);
-            drop(registry);
-            for entry in expired.drain(..) {
-                run_deadline(&entry.teardown, entry.kind, &entry.handle);
-            }
-            let mut registry = self
-                .state
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            pass.begin(&mut registry);
-            drop(registry);
-            let now = Instant::now();
-            while pass.settle_next(now) {}
-            let mut registry = self
-                .state
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            pass.finish(&mut registry);
-            drop(registry);
-            pass.send_receipts();
-            let registry = self
-                .state
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            if let Some(duration) = registry.wait_budget() {
-                drop(
-                    self.changed
-                        .wait_timeout(registry, duration)
-                        .unwrap_or_else(|poison| poison.into_inner()),
-                );
-            } else {
-                drop(
-                    self.changed
-                        .wait(registry)
-                        .unwrap_or_else(|poison| poison.into_inner()),
-                );
-            }
+            self.run_expired(&mut expired);
+            self.run_pass(&mut pass);
+            self.wait_for_work();
+        }
+    }
+
+    fn lock_registry(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Runs the deadlines that have expired, after they leave the registry.
+    fn run_expired(&self, expired: &mut Vec<Deadline>) {
+        let mut registry = self.lock_registry();
+        let now = Instant::now();
+        registry.reap();
+        // Both deadline and retirement work leave the process registry
+        // before taking isolate locks or dropping an isolate.
+        expired.clear();
+        registry.take_expired(now, expired);
+        drop(registry);
+        for entry in expired.drain(..) {
+            run_deadline(&entry.teardown, entry.kind, &entry.handle);
+        }
+    }
+
+    /// Begins, settles, and finishes one retirement pass, then sends its receipts.
+    fn run_pass(&self, pass: &mut Pass<LoadIsolate>) {
+        let mut registry = self.lock_registry();
+        pass.begin(&mut registry);
+        drop(registry);
+        let now = Instant::now();
+        while pass.settle_next(now) {}
+        let mut registry = self.lock_registry();
+        pass.finish(&mut registry);
+        drop(registry);
+        pass.send_receipts();
+    }
+
+    fn wait_for_work(&self) {
+        let registry = self.lock_registry();
+        if let Some(duration) = registry.wait_budget() {
+            drop(
+                self.changed
+                    .wait_timeout(registry, duration)
+                    .unwrap_or_else(|poison| poison.into_inner()),
+            );
+        } else {
+            drop(
+                self.changed
+                    .wait(registry)
+                    .unwrap_or_else(|poison| poison.into_inner()),
+            );
         }
     }
 }

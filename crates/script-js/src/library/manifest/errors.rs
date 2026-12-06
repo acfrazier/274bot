@@ -70,42 +70,47 @@ pub enum ExpressionKind {
 impl ExpressionKind {
     /// Stable spelling used by declaration diagnostics.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Identifier => "identifier",
-            Self::PropertyAccess => "property access",
-            Self::Call => "call",
-            Self::NewExpression => "new expression",
-            Self::Function => "function",
-            Self::ArrowFunction => "arrow function",
-            Self::Class => "class",
-            Self::Spread => "spread",
-            Self::ShorthandProperty => "shorthand property",
-            Self::Getter => "getter",
-            Self::Setter => "setter",
-            Self::Method => "method",
-            Self::Template => "template",
-            Self::Null => "null",
-            Self::Undefined => "undefined",
-            Self::NaN => "NaN",
-            Self::Infinity => "Infinity",
-            Self::BigInt => "BigInt",
-            Self::UnaryExpression => "unary expression",
-            Self::BinaryExpression => "binary expression",
-            Self::ConditionalExpression => "conditional expression",
-            Self::Assignment => "assignment",
-            Self::Sequence => "sequence",
-            Self::Await => "await",
-            Self::Yield => "yield",
-            Self::Update => "update",
-            Self::This => "this",
-            Self::Super => "super",
-            Self::Import => "import",
-            Self::RegularExpression => "regular expression",
-            Self::Jsx => "JSX",
-            Self::OtherExpression => "other expression",
-        }
+        EXPRESSION_KIND_SPELLINGS[self as usize]
     }
 }
+
+/// Spellings of [`ExpressionKind`] in declaration order, indexed by discriminant.
+const EXPRESSION_KIND_SPELLINGS: [&str; 32] = [
+    "identifier",
+    "property access",
+    "call",
+    "new expression",
+    "function",
+    "arrow function",
+    "class",
+    "spread",
+    "shorthand property",
+    "getter",
+    "setter",
+    "method",
+    "template",
+    "null",
+    "undefined",
+    "NaN",
+    "Infinity",
+    "BigInt",
+    "unary expression",
+    "binary expression",
+    "conditional expression",
+    "assignment",
+    "sequence",
+    "await",
+    "yield",
+    "update",
+    "this",
+    "super",
+    "import",
+    "regular expression",
+    "JSX",
+    "other expression",
+];
+const _: () =
+    assert!(EXPRESSION_KIND_SPELLINGS.len() == ExpressionKind::OtherExpression as usize + 1);
 
 /// TypeScript wrappers that cannot appear in a compile-time declaration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,50 +209,11 @@ impl ScriptDeclarationError {
     pub fn code(&self) -> &'static str {
         match self.reason.as_ref() {
             DeclarationReason::Syntax => "script-source-syntax",
-            DeclarationReason::Export(ExportReason::Duplicate) => "script-declaration-duplicate",
-            DeclarationReason::Export(ExportReason::NotDirectConst) => "script-declaration-form",
-            DeclarationReason::Export(ExportReason::MissingInitializer) => {
-                "script-declaration-initializer"
-            }
-            DeclarationReason::Export(ExportReason::RuntimeReference) => {
-                "script-declaration-runtime-reference"
-            }
-            DeclarationReason::Literal(LiteralReason::Expression(_)) => {
-                "script-declaration-nonliteral"
-            }
-            DeclarationReason::Literal(LiteralReason::UnsupportedWrapper(_)) => {
-                "script-declaration-wrapper"
-            }
-            DeclarationReason::Literal(LiteralReason::ComputedKey) => {
-                "script-declaration-computed-key"
-            }
-            DeclarationReason::Literal(LiteralReason::KeyKind(_)) => "script-declaration-key-kind",
-            DeclarationReason::Literal(LiteralReason::PrototypeKey) => {
-                "script-declaration-prototype-key"
-            }
-            DeclarationReason::Literal(LiteralReason::DuplicateKey(_)) => {
-                "script-declaration-duplicate-key"
-            }
-            DeclarationReason::Literal(LiteralReason::SparseArray) => {
-                "script-declaration-sparse-array"
-            }
-            DeclarationReason::Literal(LiteralReason::NonFinite) => {
-                "script-declaration-number-nonfinite"
-            }
-            DeclarationReason::Literal(LiteralReason::LoneSurrogate) => {
-                "script-declaration-lone-surrogate"
-            }
+            DeclarationReason::Export(reason) => export_code(reason),
+            DeclarationReason::Literal(reason) => literal_code(reason),
             DeclarationReason::Manifest(ManifestReason::UnsupportedNativeJs) => "js-v2-unsupported",
             DeclarationReason::Manifest(ManifestReason::WrongType(_)) => "manifest-field-type",
-            DeclarationReason::Capability(CapabilityReason::WrongFamily) => {
-                "host-capabilities-api-conflict"
-            }
-            DeclarationReason::Capability(CapabilityReason::Unknown(_)) => {
-                "host-capability-unknown"
-            }
-            DeclarationReason::Capability(CapabilityReason::Duplicate(_)) => {
-                "host-capability-duplicate"
-            }
+            DeclarationReason::Capability(reason) => capability_code(reason),
         }
     }
 
@@ -257,47 +223,8 @@ impl ScriptDeclarationError {
             DeclarationReason::Syntax => {
                 "source is not a valid JavaScript or TypeScript module".into()
             }
-            DeclarationReason::Export(ExportReason::Duplicate) => {
-                "declaration must occur exactly once".into()
-            }
-            DeclarationReason::Export(ExportReason::NotDirectConst) => {
-                "declaration must be a direct export const".into()
-            }
-            DeclarationReason::Export(ExportReason::MissingInitializer) => {
-                "declaration has no initializer".into()
-            }
-            DeclarationReason::Export(ExportReason::RuntimeReference) => {
-                "declaration is host metadata and cannot be used at runtime".into()
-            }
-            DeclarationReason::Literal(LiteralReason::Expression(kind)) => {
-                format!("expected a literal value, found {}", kind.as_str())
-            }
-            DeclarationReason::Literal(LiteralReason::UnsupportedWrapper(
-                UnsupportedWrapper::TsNonNull,
-            )) => "non-null assertion is not allowed".into(),
-            DeclarationReason::Literal(LiteralReason::ComputedKey) => {
-                "computed property names are not allowed".into()
-            }
-            DeclarationReason::Literal(LiteralReason::KeyKind(kind)) => {
-                let kind = match kind {
-                    KeyKind::Numeric => "numeric",
-                    KeyKind::BigInt => "BigInt",
-                };
-                format!("{kind} property names are not allowed")
-            }
-            DeclarationReason::Literal(LiteralReason::PrototypeKey) => {
-                "__proto__ property is not allowed".into()
-            }
-            DeclarationReason::Literal(LiteralReason::DuplicateKey(key)) => {
-                format!("duplicate property {}", quote(key))
-            }
-            DeclarationReason::Literal(LiteralReason::SparseArray) => {
-                "array holes are not allowed".into()
-            }
-            DeclarationReason::Literal(LiteralReason::NonFinite) => "number must be finite".into(),
-            DeclarationReason::Literal(LiteralReason::LoneSurrogate) => {
-                "unpaired surrogate escape is not allowed".into()
-            }
+            DeclarationReason::Export(reason) => export_text(reason).into(),
+            DeclarationReason::Literal(reason) => literal_text(reason),
             DeclarationReason::Manifest(ManifestReason::UnsupportedNativeJs) => {
                 "JS v2 native scripts are no longer supported; write native scripts in Luau (.luau) or use a compat v1 export"
                     .into()
@@ -305,16 +232,85 @@ impl ScriptDeclarationError {
             DeclarationReason::Manifest(ManifestReason::WrongType(expected)) => {
                 format!("expected {expected}")
             }
-            DeclarationReason::Capability(CapabilityReason::WrongFamily) => {
-                "hostCapabilities is a compat v1 extension only".into()
-            }
-            DeclarationReason::Capability(CapabilityReason::Unknown(name)) => {
-                format!("unknown host capability {}", quote(name))
-            }
-            DeclarationReason::Capability(CapabilityReason::Duplicate(name)) => {
-                format!("duplicate host capability {}", quote(name))
-            }
+            DeclarationReason::Capability(reason) => capability_text(reason),
         }
+    }
+}
+
+fn export_code(reason: &ExportReason) -> &'static str {
+    match reason {
+        ExportReason::Duplicate => "script-declaration-duplicate",
+        ExportReason::NotDirectConst => "script-declaration-form",
+        ExportReason::MissingInitializer => "script-declaration-initializer",
+        ExportReason::RuntimeReference => "script-declaration-runtime-reference",
+    }
+}
+
+fn literal_code(reason: &LiteralReason) -> &'static str {
+    match reason {
+        LiteralReason::Expression(_) => "script-declaration-nonliteral",
+        LiteralReason::UnsupportedWrapper(_) => "script-declaration-wrapper",
+        LiteralReason::ComputedKey => "script-declaration-computed-key",
+        LiteralReason::KeyKind(_) => "script-declaration-key-kind",
+        LiteralReason::PrototypeKey => "script-declaration-prototype-key",
+        LiteralReason::DuplicateKey(_) => "script-declaration-duplicate-key",
+        LiteralReason::SparseArray => "script-declaration-sparse-array",
+        LiteralReason::NonFinite => "script-declaration-number-nonfinite",
+        LiteralReason::LoneSurrogate => "script-declaration-lone-surrogate",
+    }
+}
+
+fn capability_code(reason: &CapabilityReason) -> &'static str {
+    match reason {
+        CapabilityReason::WrongFamily => "host-capabilities-api-conflict",
+        CapabilityReason::Unknown(_) => "host-capability-unknown",
+        CapabilityReason::Duplicate(_) => "host-capability-duplicate",
+    }
+}
+
+fn export_text(reason: &ExportReason) -> &'static str {
+    match reason {
+        ExportReason::Duplicate => "declaration must occur exactly once",
+        ExportReason::NotDirectConst => "declaration must be a direct export const",
+        ExportReason::MissingInitializer => "declaration has no initializer",
+        ExportReason::RuntimeReference => {
+            "declaration is host metadata and cannot be used at runtime"
+        }
+    }
+}
+
+fn literal_text(reason: &LiteralReason) -> String {
+    match reason {
+        LiteralReason::Expression(kind) => {
+            format!("expected a literal value, found {}", kind.as_str())
+        }
+        LiteralReason::UnsupportedWrapper(UnsupportedWrapper::TsNonNull) => {
+            "non-null assertion is not allowed".into()
+        }
+        LiteralReason::ComputedKey => "computed property names are not allowed".into(),
+        LiteralReason::KeyKind(kind) => {
+            format!("{} property names are not allowed", key_kind_text(kind))
+        }
+        LiteralReason::PrototypeKey => "__proto__ property is not allowed".into(),
+        LiteralReason::DuplicateKey(key) => format!("duplicate property {}", quote(key)),
+        LiteralReason::SparseArray => "array holes are not allowed".into(),
+        LiteralReason::NonFinite => "number must be finite".into(),
+        LiteralReason::LoneSurrogate => "unpaired surrogate escape is not allowed".into(),
+    }
+}
+
+fn key_kind_text(kind: &KeyKind) -> &'static str {
+    match kind {
+        KeyKind::Numeric => "numeric",
+        KeyKind::BigInt => "BigInt",
+    }
+}
+
+fn capability_text(reason: &CapabilityReason) -> String {
+    match reason {
+        CapabilityReason::WrongFamily => "hostCapabilities is a compat v1 extension only".into(),
+        CapabilityReason::Unknown(name) => format!("unknown host capability {}", quote(name)),
+        CapabilityReason::Duplicate(name) => format!("duplicate host capability {}", quote(name)),
     }
 }
 
