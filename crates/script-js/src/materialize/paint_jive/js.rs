@@ -3,16 +3,7 @@
 
 use crate::materialize::js_values::{js_string, js_string_arg, js_string_array};
 
-pub(super) fn js_opt_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>, default: i32) -> i32 {
-    if value.is_null_or_undefined() {
-        return default;
-    }
-    value
-        .number_value(scope)
-        .filter(|n| n.is_finite())
-        .map(|n| n.trunc() as i32)
-        .unwrap_or(default)
-}
+pub(super) use crate::materialize::paint_chrome::js::js_opt_i32;
 
 /// A formatter argument: JS `Number(v)` — `null` reads 0, `undefined` reads
 /// `NaN`, and a non-finite number is preserved so the frozen formats' NaN and

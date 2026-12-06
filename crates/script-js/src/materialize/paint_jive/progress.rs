@@ -9,7 +9,7 @@ use super::js::{js_f64, js_i32_array, js_obj_i32, js_obj_string, js_opt_i32, set
 use super::ops::{js_paint_ops, PaintOp};
 use super::text::paint_skill_short;
 use super::{DEFAULT_EMPTY, MAX_LEVEL, STATE};
-use crate::materialize::js_values::{js_string, js_string_array, js_string_arg};
+use crate::materialize::js_values::{js_string, js_string_arg, js_string_array};
 
 #[derive(Clone)]
 struct SkillGain {
@@ -293,13 +293,13 @@ fn eta_hours(remaining: f64, xp_per_hour: f64) -> Option<f64> {
 }
 
 static XP_TABLE: LazyLock<[i32; 100]> = LazyLock::new(|| {
-        let mut out = [0; 100];
-        let mut points = 0.0;
-        for level in 1..MAX_LEVEL {
-            points += (f64::from(level) + 300.0 * 2.0_f64.powf(f64::from(level) / 7.0)).floor();
-            out[(level + 1) as usize] = (points / 4.0).floor() as i32;
-        }
-        out
+    let mut out = [0; 100];
+    let mut points = 0.0;
+    for level in 1..MAX_LEVEL {
+        points += (f64::from(level) + 300.0 * 2.0_f64.powf(f64::from(level) / 7.0)).floor();
+        out[(level + 1) as usize] = (points / 4.0).floor() as i32;
+    }
+    out
 });
 
 fn xp_table() -> &'static [i32; 100] {

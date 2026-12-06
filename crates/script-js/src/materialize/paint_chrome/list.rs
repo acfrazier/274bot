@@ -2,7 +2,10 @@
 //! scroll offset in the singleton store and reports a `from to of total`
 //! counter when it cannot show every row.
 
-use super::js::{as_array, js_cell_rows, js_number, js_opt_i32, js_property, js_string_array_value, js_string_arg, js_truthy, push_line, push_units, record_lines};
+use super::js::{
+    as_array, js_cell_rows, js_number, js_opt_i32, js_property, js_string_arg,
+    js_string_array_value, js_truthy, push_line, push_units, record_lines,
+};
 use super::state::{chrome_get, chrome_set, ChromeState, STATE};
 use super::text::{append_paint_line, clipped_units};
 use super::{DEFAULT_STAT_COLUMNS, LINE, PAD};

@@ -133,11 +133,19 @@ fn richest_first(a: &AlchItem<'_>, b: &AlchItem<'_>) -> Ordering {
         .then_with(|| a.label.bytes().map(lower).cmp(b.label.bytes().map(lower)))
 }
 
+fn stock_row<'a>(
+    data: &'a SelectedGameData,
+    key: &str,
+    label: Option<&'static str>,
+) -> Option<AlchItem<'a>> {
+    data.item_by_alias(key)
+        .and_then(|item| AlchItem::new(item, label))
+}
+
 fn stock(data: &SelectedGameData) -> impl Iterator<Item = AlchItem<'_>> {
-    FODDER.iter().filter_map(move |&(key, label)| {
-        data.item_by_alias(key)
-            .and_then(|item| AlchItem::new(item, label))
-    })
+    FODDER
+        .iter()
+        .filter_map(move |&(key, label)| stock_row(data, key, label))
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -145,31 +153,49 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
+fn phrase_matches(text: &str, value: &str) -> bool {
+    let mut wanted = words(text);
+    for word in words(value) {
+        if !wanted.next().is_some_and(|w| w.eq_ignore_ascii_case(word)) {
+            return false;
+        }
+    }
+    wanted.next().is_none()
+}
+
+fn alias_matches(item: &GameItem, text: &str) -> bool {
+    item.alias
+        .as_deref()
+        .is_some_and(|alias| phrase_matches(text, alias))
+}
+
+fn name_matches(item: &GameItem, text: &str) -> bool {
+    item.name
+        .as_deref()
+        .is_some_and(|name| phrase_matches(text, name))
+}
+
+fn fodder_label(item: &GameItem) -> Option<&'static str> {
+    FODDER
+        .iter()
+        .find(|(key, _)| Some(*key) == item.alias.as_deref())
+        .and_then(|(_, label)| *label)
+}
+
+fn catalog_item<'a>(data: &'a SelectedGameData, text: &str) -> Option<AlchItem<'a>> {
+    let items = data.items();
+    let item = match items.iter().find(|item| alias_matches(item, text)) {
+        Some(item) => item,
+        None => items.iter().find(|item| name_matches(item, text))?,
+    };
+    AlchItem::new(item, fodder_label(item))
+}
+
 fn custom_item<'a>(data: &'a SelectedGameData, text: &str) -> Option<AlchItem<'a>> {
     words(text).next()?;
-    let matches = |value: &str| {
-        let mut wanted = words(text);
-        words(value).all(|word| wanted.next().is_some_and(|w| w.eq_ignore_ascii_case(word)))
-            && wanted.next().is_none()
-    };
     stock(data)
-        .find(|item| matches(item.key) || matches(item.label))
-        .or_else(|| {
-            let items = data.items();
-            let item = items
-                .iter()
-                .find(|item| item.alias.as_deref().is_some_and(matches))
-                .or_else(|| {
-                    items
-                        .iter()
-                        .find(|item| item.name.as_deref().is_some_and(matches))
-                })?;
-            let label = FODDER
-                .iter()
-                .find(|(key, _)| Some(*key) == item.alias.as_deref())
-                .and_then(|(_, label)| *label);
-            AlchItem::new(item, label)
-        })
+        .find(|item| phrase_matches(text, item.key) || phrase_matches(text, item.label))
+        .or_else(|| catalog_item(data, text))
 }
 
 #[derive(Serialize)]
@@ -205,18 +231,21 @@ fn array<'s>(
     v8::Local::try_from(value).map_err(|_| cb::type_error(scope, "expected alchemy items array"))
 }
 
+fn is_wanted(keys: &[String], value: &str) -> bool {
+    keys.iter()
+        .any(|key| key.trim().eq_ignore_ascii_case(value))
+}
+
 fn selected_items<'a>(
     data: &'a SelectedGameData,
     keys: &[String],
     custom: &str,
     rate: f64,
 ) -> Vec<AlchItem<'a>> {
-    let wanted = |value: &str| {
-        keys.iter()
-            .any(|key| key.trim().eq_ignore_ascii_case(value))
-    };
-    let mut rows: Vec<_> = stock(data).filter(|item| wanted(item.key)).collect();
-    if wanted(CUSTOM) {
+    let mut rows: Vec<_> = stock(data)
+        .filter(|item| is_wanted(keys, item.key))
+        .collect();
+    if is_wanted(keys, CUSTOM) {
         if let Some(item) = custom_item(data, custom) {
             if !rows.iter().any(|row| row.id == item.id) {
                 rows.push(item);
@@ -232,100 +261,146 @@ fn selected_items<'a>(
     rows
 }
 
+fn constants<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>> {
+    let data = selected_data::selected_data();
+    let mut rows: Vec<_> = data.as_deref().into_iter().flat_map(stock).collect();
+    rows.sort_by(richest_first);
+    materialize(
+        scope,
+        &Constants {
+            high_alch_rate: HIGH.rate,
+            low_alch_rate: LOW.rate,
+            high_alch_level: HIGH.level,
+            low_alch_level: LOW.level,
+            high_alch_fires: HIGH.fire_runes,
+            low_alch_fires: LOW.fire_runes,
+            high_alch_spell: HIGH.name,
+            low_alch_spell: LOW.name,
+            spell_high: HIGH.key,
+            spell_low: LOW.key,
+            alch_fodder_objs: FODDER.iter().map(|(key, _)| *key).collect(),
+            custom_alch_key: CUSTOM,
+            default_alch_items: DEFAULT,
+            alch_items: rows,
+        },
+    )
+}
+
+fn spell_by_name<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    name: Value<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let wanted = cb::to_string(scope, name)?.trim().to_ascii_lowercase();
+    let spell = if matches!(wanted.as_str(), "low" | "low level alchemy" | "lowalch") {
+        &LOW
+    } else {
+        &HIGH
+    };
+    materialize(scope, spell)
+}
+
+fn custom_op<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+    data: &SelectedGameData,
+) -> cb::JsResult<'s, Value<'s>> {
+    let text = cb::to_string(scope, args.get(1))?;
+    let rate = cb::number(scope, args.get(2))?;
+    let item = custom_item(data, &text).map(|mut item| {
+        item.revalue(rate);
+        item
+    });
+    materialize(scope, &item)
+}
+
+fn key_lookup<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+    data: &SelectedGameData,
+) -> cb::JsResult<'s, Value<'s>> {
+    let key = cb::to_string(scope, args.get(1))?;
+    let item = stock(data).find(|row| row.key.eq_ignore_ascii_case(key.trim()));
+    materialize(scope, &item)
+}
+
+fn read_keys<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    list: Value<'s>,
+) -> cb::JsResult<'s, Vec<String>> {
+    let keys = array(scope, list)?;
+    let mut wanted = Vec::with_capacity(keys.length() as usize);
+    for index in 0..keys.length() {
+        let key = cb::get_index(scope, keys.into(), index)?;
+        wanted.push(cb::to_string(scope, key)?);
+    }
+    Ok(wanted)
+}
+
+fn selected_op<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+    data: &SelectedGameData,
+) -> cb::JsResult<'s, Value<'s>> {
+    let wanted = read_keys(scope, args.get(1))?;
+    let text = cb::to_string(scope, args.get(2))?;
+    let rate = cb::number(scope, args.get(3))?;
+    materialize(scope, &selected_items(data, &wanted, &text, rate))
+}
+
+fn stock_op<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+    operation: i32,
+) -> cb::JsResult<'s, Value<'s>> {
+    let data =
+        selected_data::selected_data().ok_or_else(|| cb::not_impl(scope, GAME_DATA_UNAVAILABLE))?;
+    match operation {
+        3 => custom_op(scope, args, &data),
+        4 => key_lookup(scope, args, &data),
+        _ => selected_op(scope, args, &data),
+    }
+}
+
+fn first_missing<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let items = array(scope, args.get(1))?;
+    let empty = args.get(2);
+    for index in 0..items.length() {
+        let item = cb::get_index(scope, items.into(), index)?;
+        let key = cb::get(scope, item, "key")?;
+        let has = cb::call_method(scope, empty, "has", &[key], "empty.has")?;
+        if !cb::truthy(scope, has) {
+            return Ok(item);
+        }
+    }
+    Ok(v8::null(scope).into())
+}
+
+fn alchemy_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let operation = args.get(0);
+    if !operation.is_int32() {
+        return Err(cb::not_impl(scope, "alchemy operation"));
+    }
+    match operation.int32_value(scope) {
+        Some(0) => constants(scope),
+        Some(1) => spell_by_name(scope, args.get(1)),
+        Some(2) => {
+            let cost = cb::number(scope, args.get(1))?;
+            let rate = cb::number(scope, args.get(2))?;
+            Ok(cb::num(scope, value(cost, rate)))
+        }
+        Some(operation @ 3..=5) => stock_op(scope, args, operation),
+        Some(6) => first_missing(scope, args),
+        _ => Err(cb::not_impl(scope, "alchemy operation")),
+    }
+}
+
 pub(crate) fn alchemy<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
-    let result = (|| {
-        let operation = args.get(0);
-        if !operation.is_int32() {
-            return Err(cb::not_impl(scope, "alchemy operation"));
-        }
-        match operation.int32_value(scope) {
-            Some(0) => {
-                let data = selected_data::selected_data();
-                let mut rows: Vec<_> = data.as_deref().into_iter().flat_map(stock).collect();
-                rows.sort_by(richest_first);
-                materialize(
-                    scope,
-                    &Constants {
-                        high_alch_rate: HIGH.rate,
-                        low_alch_rate: LOW.rate,
-                        high_alch_level: HIGH.level,
-                        low_alch_level: LOW.level,
-                        high_alch_fires: HIGH.fire_runes,
-                        low_alch_fires: LOW.fire_runes,
-                        high_alch_spell: HIGH.name,
-                        low_alch_spell: LOW.name,
-                        spell_high: HIGH.key,
-                        spell_low: LOW.key,
-                        alch_fodder_objs: FODDER.iter().map(|(key, _)| *key).collect(),
-                        custom_alch_key: CUSTOM,
-                        default_alch_items: DEFAULT,
-                        alch_items: rows,
-                    },
-                )
-            }
-            Some(1) => {
-                let wanted = cb::to_string(scope, args.get(1))?
-                    .trim()
-                    .to_ascii_lowercase();
-                let spell = if matches!(wanted.as_str(), "low" | "low level alchemy" | "lowalch") {
-                    &LOW
-                } else {
-                    &HIGH
-                };
-                materialize(scope, spell)
-            }
-            Some(2) => {
-                let cost = cb::number(scope, args.get(1))?;
-                let rate = cb::number(scope, args.get(2))?;
-                Ok(cb::num(scope, value(cost, rate)))
-            }
-            Some(operation @ 3..=5) => {
-                let data = selected_data::selected_data()
-                    .ok_or_else(|| cb::not_impl(scope, GAME_DATA_UNAVAILABLE))?;
-                match operation {
-                    3 => {
-                        let text = cb::to_string(scope, args.get(1))?;
-                        let rate = cb::number(scope, args.get(2))?;
-                        let item = custom_item(&data, &text).map(|mut item| {
-                            item.revalue(rate);
-                            item
-                        });
-                        materialize(scope, &item)
-                    }
-                    4 => {
-                        let key = cb::to_string(scope, args.get(1))?;
-                        let item =
-                            stock(&data).find(|row| row.key.eq_ignore_ascii_case(key.trim()));
-                        materialize(scope, &item)
-                    }
-                    _ => {
-                        let keys = array(scope, args.get(1))?;
-                        let mut wanted = Vec::with_capacity(keys.length() as usize);
-                        for index in 0..keys.length() {
-                            let key = cb::get_index(scope, keys.into(), index)?;
-                            wanted.push(cb::to_string(scope, key)?);
-                        }
-                        let text = cb::to_string(scope, args.get(2))?;
-                        let rate = cb::number(scope, args.get(3))?;
-                        materialize(scope, &selected_items(&data, &wanted, &text, rate))
-                    }
-                }
-            }
-            Some(6) => {
-                let items = array(scope, args.get(1))?;
-                let empty = args.get(2);
-                for index in 0..items.length() {
-                    let item = cb::get_index(scope, items.into(), index)?;
-                    let key = cb::get(scope, item, "key")?;
-                    let has = cb::call_method(scope, empty, "has", &[key], "empty.has")?;
-                    if !cb::truthy(scope, has) {
-                        return Ok(item);
-                    }
-                }
-                Ok(v8::null(scope).into())
-            }
-            _ => Err(cb::not_impl(scope, "alchemy operation")),
-        }
-    })();
+    let result = alchemy_result(scope, &args);
     cb::finish(scope, rv, result);
 }

@@ -1,7 +1,9 @@
 //! Dock layout ops: `begin` opens a frame, and the title, body rows, gaps,
 //! button rows, `rowsLeft` and `cols` spend or report the dock's rows.
 
-use super::js::{consume_paint_click, js_opt_i32, js_string, measure_char_width, panel_rect, set_property};
+use super::js::{
+    consume_paint_click, js_opt_i32, js_string, measure_char_width, panel_rect, set_property,
+};
 use super::state::{chrome_set, STATE};
 use super::{BUTTON_H, BUTTON_TRAIL, DEFAULT_GAP, TITLE_H};
 

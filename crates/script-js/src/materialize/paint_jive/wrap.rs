@@ -60,7 +60,12 @@ impl Wrap {
     }
 
     fn flush(&mut self) {
-        flush_wrap_line(&mut self.lines, &mut self.line, &mut self.line_len, &self.pad);
+        flush_wrap_line(
+            &mut self.lines,
+            &mut self.line,
+            &mut self.line_len,
+            &self.pad,
+        );
     }
 
     fn add_word(&mut self, mut word: &str) {

@@ -7,7 +7,7 @@
 
 use crate::runtime::v8_runtime::Runtime;
 
-mod js;
+pub(super) mod js;
 mod layout;
 mod list;
 mod select;
@@ -68,10 +68,7 @@ pub(super) fn rail_select(
     id: &str,
     names: &[String],
 ) -> Result<String, String> {
-    state::STATE.with(|s| {
-        s.borrow()
-            .resolve_rail(scope, &format!("rail:{id}"), names)
-    })
+    state::STATE.with(|s| s.borrow().resolve_rail(scope, &format!("rail:{id}"), names))
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {

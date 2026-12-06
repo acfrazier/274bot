@@ -1,7 +1,9 @@
 //! The paint stepper: a `◀ label: value ▶` row. A click on an arrow moves the
 //! current value through the option list; the middle button only displays it.
 
-use super::js::{clear_paint_click, js_property, js_string, js_string_arg, record_buttons, set_property};
+use super::js::{
+    clear_paint_click, js_property, js_string, js_string_arg, record_buttons, set_property,
+};
 use super::list::pending_rows;
 use super::state::{shape_cache, PaintChromeShapes, STATE};
 use super::{BUTTON_H, BUTTON_TRAIL};

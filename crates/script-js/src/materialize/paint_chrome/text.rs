@@ -2,7 +2,10 @@
 //! whitespace trimming, word wrapping, and the `wrap`, `clipText`,
 //! `paintClip` and `gatherPaintAccent` ops.
 
-use super::js::{js_number, js_opt_i32, js_property, js_string, js_string_arg, js_string_units, push_units, record_lines, string_from_units};
+use super::js::{
+    js_number, js_opt_i32, js_property, js_string, js_string_arg, js_string_units, push_units,
+    record_lines, string_from_units,
+};
 use super::list::pending_rows;
 use super::state::STATE;
 use std::borrow::Cow;

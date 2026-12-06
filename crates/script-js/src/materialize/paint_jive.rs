@@ -89,10 +89,8 @@ fn run<'s>(
         "scriptFrame" => frame::frame_cfg(scope, args.get(1), false),
         "jiveFrame" => frame::frame_cfg(scope, args.get(1), true),
         "frame" => frame::frame_plan(scope, args.get(1)),
-        "construct" | "begin" | "progress" | "gains" | "levelRow" | "paintLevels"
-        | "xpAtLevel" | "levelProgress" | "etaHours" => {
-            progress::run(scope, args, op.as_str())
-        }
+        "construct" | "begin" | "progress" | "gains" | "levelRow" | "paintLevels" | "xpAtLevel"
+        | "levelProgress" | "etaHours" => progress::run(scope, args, op.as_str()),
         other => text::run(scope, args, other),
     }
 }

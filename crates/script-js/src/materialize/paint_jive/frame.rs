@@ -1,7 +1,9 @@
 //! The `scriptFrame` / `jiveFrame` configuration and the `frame` plan the
 //! caller applies: the strip, the rail on the first page, and the footer.
 
-use super::js::{js_obj_opt_string, js_obj_string, js_obj_string_array, js_string_array_value, set};
+use super::js::{
+    js_obj_opt_string, js_obj_string, js_obj_string_array, js_string_array_value, set,
+};
 use super::{DEFAULT_DOCK, JIVE_ACCENT, JIVE_BYLINE};
 use crate::materialize::js_values::js_string;
 use crate::materialize::paint_chrome::{rail_select, strip_select};
@@ -169,7 +171,11 @@ fn plan_ops<'s>(
     if rail_on {
         let sections_value = js_string_array_value(
             scope,
-            &inputs.sections.iter().map(String::as_str).collect::<Vec<_>>(),
+            &inputs
+                .sections
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
         )?;
         let selected = js_string(scope, section)?;
         let key_value = js_string(scope, &inputs.key)?;

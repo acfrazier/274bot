@@ -201,7 +201,7 @@ pub(super) fn js_truthy(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -
     value.boolean_value(scope)
 }
 
-pub(super) fn js_opt_i32(
+pub(crate) fn js_opt_i32(
     scope: &mut v8::PinScope,
     value: v8::Local<v8::Value>,
     default: i32,
@@ -251,7 +251,10 @@ pub(super) fn js_cell_rows(
     Ok(out)
 }
 
-fn js_cell_row(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Vec<String>, String> {
+fn js_cell_row(
+    scope: &mut v8::PinScope,
+    value: v8::Local<v8::Value>,
+) -> Result<Vec<String>, String> {
     if value.is_null_or_undefined() {
         return Ok(Vec::new());
     }

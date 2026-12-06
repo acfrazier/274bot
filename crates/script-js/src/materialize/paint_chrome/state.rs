@@ -239,7 +239,11 @@ pub(super) fn build_shapes(runtime: &mut Runtime) -> Result<Rc<PaintChromeShapes
     let lowercase_method_key =
         v8::String::new_from_utf8(scope, b"toLowerCase", v8::NewStringType::Internalized)
             .ok_or_else(|| "paint stepper lowercase key".to_string())?;
-    let (weak_map_ctor, state_store_get, state_store_set) = weak_map_functions(scope, global)?;
+    let WeakMapFns {
+        ctor: weak_map_ctor,
+        get: state_store_get,
+        set: state_store_set,
+    } = weak_map_functions(scope, global)?;
     let state_stores = new_state_store_weak_map(scope, weak_map_ctor)?;
     let chrome_store = v8::Map::new(scope);
     Ok(Rc::new(PaintChromeShapes {
@@ -255,36 +259,34 @@ pub(super) fn build_shapes(runtime: &mut Runtime) -> Result<Rc<PaintChromeShapes
 }
 
 /// The `WeakMap` constructor and its `get`/`set` methods from the global.
+/// The `WeakMap` constructor and its `get` and `set` methods.
+struct WeakMapFns<'s> {
+    ctor: v8::Local<'s, v8::Function>,
+    get: v8::Local<'s, v8::Function>,
+    set: v8::Local<'s, v8::Function>,
+}
+
 fn weak_map_functions<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     global: v8::Local<'s, v8::Object>,
-) -> Result<
-    (
-        v8::Local<'s, v8::Function>,
-        v8::Local<'s, v8::Function>,
-        v8::Local<'s, v8::Function>,
-    ),
-    String,
-> {
+) -> Result<WeakMapFns<'s>, String> {
     let weak_map_ctor =
         v8::Local::<v8::Function>::try_from(js_property(scope, global.into(), "WeakMap")?)
             .map_err(|_| "paint state weak map constructor".to_string())?;
     let weak_map_prototype = js_property(scope, weak_map_ctor.into(), "prototype")?
         .to_object(scope)
         .ok_or_else(|| "paint state weak map prototype".to_string())?;
-    let state_store_get = v8::Local::<v8::Function>::try_from(js_property(
-        scope,
-        weak_map_prototype.into(),
-        "get",
-    )?)
-    .map_err(|_| "paint state weak map get method".to_string())?;
-    let state_store_set = v8::Local::<v8::Function>::try_from(js_property(
-        scope,
-        weak_map_prototype.into(),
-        "set",
-    )?)
-    .map_err(|_| "paint state weak map set method".to_string())?;
-    Ok((weak_map_ctor, state_store_get, state_store_set))
+    let state_store_get =
+        v8::Local::<v8::Function>::try_from(js_property(scope, weak_map_prototype.into(), "get")?)
+            .map_err(|_| "paint state weak map get method".to_string())?;
+    let state_store_set =
+        v8::Local::<v8::Function>::try_from(js_property(scope, weak_map_prototype.into(), "set")?)
+            .map_err(|_| "paint state weak map set method".to_string())?;
+    Ok(WeakMapFns {
+        ctor: weak_map_ctor,
+        get: state_store_get,
+        set: state_store_set,
+    })
 }
 
 fn new_state_store_weak_map<'s>(
