@@ -4,6 +4,7 @@
 use super::collision::{collision_object, reach_object, unavailable_collision, unavailable_reach};
 use super::fields::*;
 use super::rows::row_array;
+use crate::materialize::js_values::js_string;
 
 /// The camera's scene state and its orientation.
 pub(super) fn fill_camera<'s>(

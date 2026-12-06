@@ -1,4 +1,25 @@
-//! JS value readers and writers shared by the materialize paint modules.
+//! JS value readers, writers and materializers shared by the materialize modules.
+
+use super::{callback_v8 as cb, value_v8};
+use serde::Serialize;
+
+pub(crate) fn materialize<'s, T: Serialize + ?Sized>(
+    scope: &mut v8::PinScope<'s, '_>,
+    value: &T,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    value_v8::to_v8(scope, value).map_err(|err| cb::type_error(scope, &err.to_string()))
+}
+
+pub(crate) fn set_key(
+    scope: &mut v8::PinScope,
+    obj: v8::Local<v8::Object>,
+    key: &str,
+    value: v8::Local<v8::Value>,
+) {
+    if let Some(key) = v8::String::new(scope, key) {
+        let _ = obj.set(scope, key.into(), value);
+    }
+}
 
 pub(crate) fn js_string_arg(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
     if value.is_null_or_undefined() {

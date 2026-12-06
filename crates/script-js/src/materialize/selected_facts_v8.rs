@@ -1,6 +1,7 @@
 //! Typed local V8 marshalling for selected compatibility facts.
 //! This is isolate-local calculation, not an isolate-to-host transport.
 
+use crate::materialize::js_values::set_key;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
 use api::snapshot::WorldTile;

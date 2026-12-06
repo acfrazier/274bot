@@ -2,6 +2,7 @@
 //! the compat runner's per-tick flush.
 
 use super::fields::*;
+use crate::materialize::js_values::js_string;
 use crate::runtime::v8_runtime::Runtime;
 
 fn native_event_object<'s>(

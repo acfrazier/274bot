@@ -1,6 +1,7 @@
 //! The V8 property writers the snapshot materializers share: the key and value
 //! helpers every field uses, and the one rule for a field a post omits.
 
+use crate::materialize::js_values::js_string;
 use flatbuffers::{ForwardsUOffset, Vector};
 
 pub(super) type TableVector<'a, T> = Option<Vector<'a, ForwardsUOffset<T>>>;
@@ -51,15 +52,6 @@ pub(super) fn put<'s>(
         }
     };
     set(scope, fill.obj, key, value)
-}
-
-pub(super) fn js_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    s: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    v8::String::new(scope, s)
-        .map(|v| v.into())
-        .ok_or_else(|| "v8 string alloc failed".to_string())
 }
 
 pub(super) fn num<'s>(scope: &mut v8::PinScope<'s, '_>, n: f64) -> v8::Local<'s, v8::Value> {

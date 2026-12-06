@@ -3,6 +3,7 @@
 
 use super::fields::*;
 use super::rows::tile_values_object;
+use crate::materialize::js_values::js_string;
 use crate::scene::scene_query::EntityCategory;
 
 pub(super) fn scene_entity_array<'s, 'a>(

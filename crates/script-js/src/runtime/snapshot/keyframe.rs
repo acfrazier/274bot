@@ -14,6 +14,7 @@ use super::rows::{
 };
 use super::walk::{fill_bank_results, fill_bank_selection, fill_route_inspect, fill_walk_outcome};
 use crate::materialize::entity_pages::StagedEntityPages;
+use crate::materialize::js_values::js_string;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::scene_query::EntityCategory;
 

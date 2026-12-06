@@ -8,7 +8,8 @@
 //! 2150`). Shop NPC names are the 289 `.npc` display names (Betty, Wydin,
 //! Jatix), each placed on the upstream stand tile in `npc_placements`.
 
-use super::{callback_v8 as cb, value_v8};
+use super::callback_v8 as cb;
+use crate::materialize::js_values::materialize;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
 use api::game_data::SelectedGameData;
@@ -252,13 +253,6 @@ impl<'a> Source<'a> {
             grind_from: optional(data, p.grind_from)?,
         })
     }
-}
-
-fn materialize<'s, T: Serialize + ?Sized>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: &T,
-) -> cb::JsResult<'s, Value<'s>> {
-    value_v8::to_v8(scope, value).map_err(|err| cb::type_error(scope, &err.to_string()))
 }
 
 fn plain_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> cb::Throw<'s> {

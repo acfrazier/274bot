@@ -8,7 +8,8 @@
 //! with the upstream `CLUE_DB`/`TALK_ANCHORS` verdict on every upstream row
 //! against the 289 content (no wilderness dig differs).
 
-use super::{callback_v8 as cb, value_v8};
+use super::callback_v8 as cb;
+use crate::materialize::js_values::materialize;
 use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
 use api::game_data::SelectedGameData;
 use api::WorldTile;
@@ -95,13 +96,6 @@ fn clue_id(value: Value<'_>) -> Option<i32> {
     let number = v8::Local::<v8::Number>::try_from(value).ok()?.value();
     (number.fract() == 0.0 && number >= f64::from(i32::MIN) && number <= f64::from(i32::MAX))
         .then_some(number as i32)
-}
-
-fn materialize<'s, T: Serialize + ?Sized>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: &T,
-) -> cb::JsResult<'s, Value<'s>> {
-    value_v8::to_v8(scope, value).map_err(|err| cb::type_error(scope, &err.to_string()))
 }
 
 /// `clueRequirements(id)` and `missingClueRequirements(id, state)`.

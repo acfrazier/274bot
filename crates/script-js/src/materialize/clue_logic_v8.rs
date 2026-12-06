@@ -1,6 +1,7 @@
 //! Typed local V8 marshalling for the held-step identify helper.
 //! Not a clue machine.
 
+use crate::materialize::js_values::set_key;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
 use serde_json::Value;
@@ -244,15 +245,4 @@ fn v8_str<'s>(
     v8::String::new(scope, text)
         .map(|value| value.into())
         .ok_or_else(|| "string".to_string())
-}
-
-fn set_key(
-    scope: &mut v8::PinScope,
-    obj: v8::Local<v8::Object>,
-    key: &str,
-    value: v8::Local<v8::Value>,
-) {
-    if let Some(key) = v8::String::new(scope, key) {
-        let _ = obj.set(scope, key.into(), value);
-    }
 }

@@ -395,6 +395,7 @@ globs = [
   "crates/host-play/Cargo.toml",
   "crates/host/Cargo.toml",
   "crates/script-js/src/tooling/compat_dts.rs",
+  "crates/script-js/src/tooling/compat_dts/**",
   # Developer inventory emitter: reads a local rs2b0t tree and prints JSON for
   # comparison; it opens no session and ships no runtime path.
   "crates/script-js/examples/catalog_inventory.rs",

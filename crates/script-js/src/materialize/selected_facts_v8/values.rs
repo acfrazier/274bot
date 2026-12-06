@@ -177,17 +177,6 @@ pub(super) fn v8_str<'s>(
         .ok_or_else(|| "selected facts string".to_string())
 }
 
-pub(super) fn set_key(
-    scope: &mut v8::PinScope,
-    obj: v8::Local<v8::Object>,
-    key: &str,
-    value: v8::Local<v8::Value>,
-) {
-    if let Some(key) = v8::String::new(scope, key) {
-        let _ = obj.set(scope, key.into(), value);
-    }
-}
-
 pub(super) fn throw_error(scope: &mut v8::PinScope, message: &str) {
     let error = if message.starts_with("not impl: ") {
         crate::materialize::callback_v8::not_implemented_error(scope, message)

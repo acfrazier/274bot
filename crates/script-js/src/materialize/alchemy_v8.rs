@@ -1,6 +1,7 @@
 //! Alchemy settings and inventory selection over the selected cache object table.
 
-use super::{callback_v8 as cb, value_v8};
+use super::callback_v8 as cb;
+use crate::materialize::js_values::materialize;
 use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
 use api::game_data::{GameItem, SelectedGameData};
 use serde::Serialize;
@@ -215,13 +216,6 @@ struct Constants<'a> {
     custom_alch_key: &'static str,
     default_alch_items: &'static [&'static str],
     alch_items: Vec<AlchItem<'a>>,
-}
-
-fn materialize<'s, T: Serialize + ?Sized>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: &T,
-) -> cb::JsResult<'s, Value<'s>> {
-    value_v8::to_v8(scope, value).map_err(|err| cb::type_error(scope, &err.to_string()))
 }
 
 fn array<'s>(

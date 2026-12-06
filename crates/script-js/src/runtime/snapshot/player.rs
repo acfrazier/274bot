@@ -8,6 +8,7 @@ use super::rows::{
     chat_line_array, chat_option_array, combat_style_array, make_product_array, npc_box_array,
     quest_status_array, row_array, side_tab_iface_array, varp_array, widget_text_array,
 };
+use crate::materialize::js_values::js_string;
 
 /// The self target (kind and index) and the widget text rows.
 pub(super) fn fill_self_target_widgets<'s>(

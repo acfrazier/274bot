@@ -2,6 +2,7 @@
 //! NPC boxes, make products, bank stands and approaches, inspect hops, and chat and varp lists.
 
 use super::fields::*;
+use crate::materialize::js_values::js_string;
 
 /// One `{id, name, ops, count, noted, cert, component_id, slot}` row from ItemView.
 fn row_object<'s>(

@@ -3,6 +3,7 @@
 
 use super::fields::*;
 use super::rows::{carry_array, inspect_hop_array};
+use crate::materialize::js_values::js_string;
 
 /// The walk outcome: a carried walk writes every field; a keyframe without one writes the
 /// closed outcome. A delta without one keeps the last outcome.

@@ -10,10 +10,10 @@ pub use catalog::{
 
 pub use catalog::{CatalogSnapshotError, CatalogWorkerError};
 
+mod card_commit;
+mod card_loading;
 mod card_prepare;
 mod card_task;
-mod library_a;
-mod library_b;
 pub use card_prepare::*;
 pub(crate) use card_task::*;
 

@@ -3,6 +3,7 @@
 
 use super::fields::*;
 use super::rows::{row_array, tile_object};
+use crate::materialize::js_values::js_string;
 use crate::materialize::selected_facts_v8::client_adapter_v8::{
     new_object, ClientAdapterObjectShape,
 };
