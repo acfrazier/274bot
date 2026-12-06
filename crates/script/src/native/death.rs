@@ -257,7 +257,7 @@ impl DeathRecovery {
             let settled = match self.phase {
                 RecoveryPhase::Respawn => self.respawn(host),
                 RecoveryPhase::Ticks(due) => self.wait_ticks(host, due),
-                RecoveryPhase::WalkBack { asked: false } => self.ask_walk_back(),
+                RecoveryPhase::WalkBack { asked: false } => self.ask_walk_back::<H>(),
                 RecoveryPhase::WalkBack { asked: true } => self.validate_walk_back(host),
                 RecoveryPhase::Walk => self.start_walk(host, &arrived),
                 RecoveryPhase::Walking => self.settle_walk(host, &arrived),

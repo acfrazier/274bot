@@ -181,7 +181,7 @@ impl<'a> ActionContext<'a> {
         let sighting = self
             .snapshot
             .npcs()
-            .and_then(|npcs| npcs.value.iter().find(|npc| npc.index == index))
+            .and_then(|npcs| npc_at_index(npcs.value, index))
             .and_then(crate::quester::npc_pin::NpcSighting::of);
         self.retained
             .quester
@@ -201,3 +201,7 @@ impl<'a> ActionContext<'a> {
     }
 }
 
+
+fn npc_at_index(npcs: &[api::snapshot::NpcView], index: usize) -> Option<&api::snapshot::NpcView> {
+    npcs.iter().find(|npc| npc.index == index)
+}

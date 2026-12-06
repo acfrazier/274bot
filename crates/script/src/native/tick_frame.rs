@@ -137,8 +137,7 @@ impl<'a> HostFrame<'a> {
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn with_test_tick<R>(
     frame: HostFrame<'_>,
-    evidence: EvidenceStamp,
-    revision: ClientRevision,
+    (evidence, revision): (EvidenceStamp, ClientRevision),
     clock: (Duration, Instant),
     ledger: &mut Option<Box<ledger::Ledger>>,
     output: &mut dyn NativeOutput,

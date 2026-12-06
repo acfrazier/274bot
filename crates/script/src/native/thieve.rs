@@ -70,6 +70,25 @@ pub(crate) struct Thieve {
     anchor_spawn_attempt: bool,
 }
 
+/// The chat-dialog and approach-walk facts one poll gates on before it observes the tick.
+struct WalkChatGate {
+    walk_pending: bool,
+    chat_dialog_open: bool,
+    chat_dialog_fingerprint: Option<u64>,
+}
+
+/// One poll's observation, its core decision, and the facts the decision acts on.
+struct Approach {
+    observation: Observation,
+    decision: Decision,
+    dispatch: Option<(i32, Arc<str>, Arc<str>)>,
+    here: Option<WorldTile>,
+    walk_pending: bool,
+    chat_dialog_open: bool,
+    recovering_walk: bool,
+    entered_waiting: bool,
+}
+
 /// Named terminal failure for the empty-anchor wait.
 const NO_TARGET_FAILURE: &str = "no thieving target appeared at the anchor";
 // Selected game data maps the content's `hero` NPC to id 21 in supported revisions.
@@ -99,7 +118,7 @@ impl NativeMachine for Thieve {
         let now = cx.active_now();
         let area_anchor = args
             .anchor
-            .or_else(|| snapshot.here().map(|here| here.value));
+            .or(snapshot.here().map(|here| here.value));
         let core = ThieveCore::new(
             now,
             args.deadline,
@@ -129,58 +148,163 @@ impl NativeMachine for Thieve {
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
         let now = cx.active_now();
+        self.apply_receipt(cx);
+        let snapshot = cx.snapshot();
+        let core_polled_for_modal = match self.poll_open_modal(now, cx) {
+            Ok(polled) => polled,
+            Err(done) => return done,
+        };
+        if let Some(done) = self.begin_stray_modal(now, cx, snapshot, core_polled_for_modal) {
+            return done;
+        }
+        let gate = match self.poll_chat_and_walk(cx, snapshot) {
+            Ok(gate) => gate,
+            Err(done) => return done,
+        };
+        let approach = self.observe_approach(cx, snapshot, gate, now);
+        if let Some(done) = self.walk_retry_if_due(cx, &approach) {
+            return done;
+        }
+        self.act_on_decision(cx, now, approach)
+    }
+
+    fn cancel(&mut self) {
+        if let Some(reach) = self.reach.as_mut() {
+            reach.cancel();
+        }
+        if let Some(modal) = self.modal.as_mut() {
+            modal.cancel();
+        }
+    }
+
+    const RESUMES_AFTER_HOLD: bool = true;
+
+    /// The core already holds the right rule for an attempt the server took:
+    /// it does not dispatch again while the attempt is pending, resolves it
+    /// from the experience, item or chat it caused, or times it out and only
+    /// then retries (`thieving_core.rs`, `ThieveCore::poll`), and it checks the
+    /// item count against the goal before any dispatch. A guardian hold adds
+    /// one case: the host dropped the attempt's request unsent, so no receipt
+    /// will come and the core would end the action at its receipt deadline.
+    /// That attempt did not happen: forget it, so the poll after this dispatches
+    /// once, unless the goal count is already held.
+    fn after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
+        if let Some(walk) = self.walk.as_mut() {
+            return walk.after_hold(cx);
+        }
+        let Some(request_id) = self.core.pending_request_id() else {
+            return Ok(HoldResume::Kept("no attempt is pending"));
+        };
+        let (unsent, queued) = match cx.interaction_dispatch(request_id) {
+            InteractionDispatch::Unsent => (true, false),
+            InteractionDispatch::Queued => (false, true),
+            InteractionDispatch::Settled(_) => (false, false),
+        };
+        if unsent {
+            cx.cancel_request(request_id);
+            self.discard_reach();
+            self.core.abandon_attempt(cx.active_now());
+            self.clear_pending_target();
+            self.last_attempt_stun_ticks = None;
+        }
+        let goal_met = cx
+            .snapshot()
+            .stock()
+            .held(self.args.item_id)
+            .is_some_and(|held| held >= self.args.goal_qty);
+        Ok(if goal_met {
+            HoldResume::Kept("the item count already meets the goal")
+        } else if unsent {
+            HoldResume::Reissued("thieving attempt")
+        } else if queued {
+            HoldResume::Kept("the host still holds the attempt's request")
+        } else {
+            HoldResume::Kept(
+                "the server took the attempt; its own window resolves or times it out before any retry",
+            )
+        })
+    }
+}
+
+impl Thieve {
+    fn apply_receipt(&mut self, cx: &mut ActionContext<'_>) {
         if let Some(request_id) = self.core.pending_request_id() {
             if let Some(receipt) = cx.interaction_receipt(request_id).copied() {
                 self.core
                     .receipt(receipt.request_id, receipt.accepted, receipt.chat_since);
             }
         }
+    }
 
-        let snapshot = cx.snapshot();
+    /// Poll an open modal first; `Ok(true)` means the core was already polled for it this tick.
+    fn poll_open_modal(
+        &mut self,
+        now: Duration,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<bool, Poll<Result<i32, ActionError>>> {
         let mut core_polled_for_modal = false;
         if self.modal.is_some() {
             if let Err(error) = self.poll_core_during_modal(now, cx.evidence().tick) {
                 self.cancel_walk(cx);
                 self.discard_reach();
                 self.modal = None;
-                return Poll::Ready(Err(error));
+                return Err(Poll::Ready(Err(error)));
             }
             core_polled_for_modal = true;
         }
 
         if let Some(result) = self.modal.as_mut().map(|modal| modal.poll(cx)) {
             match result {
-                Poll::Pending => return Poll::Pending,
+                Poll::Pending => return Err(Poll::Pending),
                 Poll::Ready(Err(error)) => {
                     self.modal = None;
-                    return Poll::Ready(Err(error));
+                    return Err(Poll::Ready(Err(error)));
                 }
                 Poll::Ready(Ok(true)) => self.modal = None,
                 Poll::Ready(Ok(false)) => {
                     self.modal = None;
-                    return Poll::Pending;
+                    return Err(Poll::Pending);
                 }
             }
         }
-        if let Some(args) = OneOpArgs::stray_modal(snapshot) {
-            self.cancel_walk(cx);
-            if !core_polled_for_modal {
-                if let Err(error) = self.poll_core_during_modal(now, cx.evidence().tick) {
-                    self.discard_reach();
-                    return Poll::Ready(Err(error));
-                }
-            }
-            if self.reach.is_some() {
-                // Reach::WaitWalk can click again on arrival. Discard it
-                // immediately rather than polling it while a modal is pending.
-                self.discard_reach();
-            }
-            self.modal = Some(std::task::ready!(super::defer_budget(OneOp::begin(
-                args, cx
-            )))?);
-            return Poll::Pending;
-        }
+        Ok(core_polled_for_modal)
+    }
 
+    /// A modal that appeared outside this machine's own prompt takes over the action.
+    fn begin_stray_modal(
+        &mut self,
+        now: Duration,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+        core_polled_for_modal: bool,
+    ) -> Option<Poll<Result<i32, ActionError>>> {
+        let args = OneOpArgs::stray_modal(snapshot)?;
+        self.cancel_walk(cx);
+        if !core_polled_for_modal {
+            if let Err(error) = self.poll_core_during_modal(now, cx.evidence().tick) {
+                self.discard_reach();
+                return Some(Poll::Ready(Err(error)));
+            }
+        }
+        if self.reach.is_some() {
+            // Reach::WaitWalk can click again on arrival. Discard it
+            // immediately rather than polling it while a modal is pending.
+            self.discard_reach();
+        }
+        let modal = match super::defer_budget(OneOp::begin(args, cx)) {
+            Poll::Pending => return Some(Poll::Pending),
+            Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
+            Poll::Ready(Ok(modal)) => modal,
+        };
+        self.modal = Some(modal);
+        Some(Poll::Pending)
+    }
+
+    fn poll_chat_and_walk(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+    ) -> Result<WalkChatGate, Poll<Result<i32, ActionError>>> {
         let (chat_dialog_open, chat_dialog_fingerprint) = chat_dialog(snapshot);
         if chat_dialog_open {
             self.cancel_walk(cx);
@@ -190,10 +314,24 @@ impl NativeMachine for Thieve {
         } else {
             match self.poll_walk(cx) {
                 Ok(pending) => pending,
-                Err(error) => return Poll::Ready(Err(error)),
+                Err(error) => return Err(Poll::Ready(Err(error))),
             }
         };
+        Ok(WalkChatGate {
+            walk_pending,
+            chat_dialog_open,
+            chat_dialog_fingerprint,
+        })
+    }
 
+    /// Observe the tick's stats, target and chat, then let the core decide the attempt.
+    fn observe_approach(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+        gate: WalkChatGate,
+        now: Duration,
+    ) -> Approach {
         let skills = snapshot.stats();
         let skill = skills.and_then(|stats| thieving_stat(stats.value));
         let inventory = snapshot.inventory();
@@ -260,13 +398,15 @@ impl NativeMachine for Thieve {
             target_count,
             inventory_ready: inventory.is_some(),
             chat,
-            chat_dialog_open,
-            chat_dialog_fingerprint,
+            chat_dialog_open: gate.chat_dialog_open,
+            chat_dialog_fingerprint: gate.chat_dialog_fingerprint,
         };
         let recovering_walk = self.walk_retry.recovering();
         let mut core_observation = observation;
-        core_observation.inventory_ready &=
-            !walk_pending && !recovering_walk && self.reach.is_none() && !chat_dialog_open;
+        core_observation.inventory_ready &= !gate.walk_pending
+            && !recovering_walk
+            && self.reach.is_none()
+            && !gate.chat_dialog_open;
         let suspend_deadline =
             entered_waiting || (self.anchor_spawn_attempt && self.core.has_pending_attempt());
         let decision = if suspend_deadline {
@@ -277,60 +417,60 @@ impl NativeMachine for Thieve {
         if self.anchor_spawn_attempt && !self.core.has_pending_attempt() {
             self.anchor_spawn_attempt = false;
         }
-
-        if !walk_pending
-            && self.reach.is_none()
-            && ((recovering_walk && !matches!(decision, Decision::Failed(_)))
-                || (decision == Decision::Dispatch
-                    && self.area_anchor.is_some_and(|center| {
-                        here.is_none_or(|here| {
-                            !reach::within(here, center, i32::from(self.args.radius))
-                        })
-                    })))
-        {
-            let center = self.area_anchor.expect("approach anchor was checked");
-            let attempt =
-                std::task::ready!(self.walk_retry.next(super::WalkRecoveryFrame::new(cx)))
-                    .map_err(super::WalkRecoveryFailure::into_action_error)?;
-            std::task::ready!(super::defer_budget(self.begin_walk(
-                center,
-                u16::from(self.args.radius),
-                cx
-            )))?;
-            self.walk_retry
-                .submitted(attempt, super::WalkRecoveryFrame::new(cx), None);
-            return Poll::Pending;
+        Approach {
+            observation,
+            decision,
+            dispatch,
+            here,
+            walk_pending: gate.walk_pending,
+            chat_dialog_open: gate.chat_dialog_open,
+            recovering_walk,
+            entered_waiting,
         }
+    }
 
-        match decision {
-            Decision::Wait => {
-                if !chat_dialog_open && !self.core.stun_active(observation.tick) {
-                    if let Err(error) = self.poll_reach(cx, now, Some(&observation)) {
-                        return Poll::Ready(Err(error));
-                    }
-                }
-                Poll::Pending
+    /// The approach walk runs when the player is outside the anchor or a retry is due.
+    fn walk_retry_if_due(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        approach: &Approach,
+    ) -> Option<Poll<Result<i32, ActionError>>> {
+        let walk_needed = !approach.walk_pending
+            && self.reach.is_none()
+            && ((approach.recovering_walk && !matches!(approach.decision, Decision::Failed(_)))
+                || (approach.decision == Decision::Dispatch && self.outside_anchor(approach.here)));
+        if !walk_needed {
+            return None;
+        }
+        let center = self.area_anchor.expect("approach anchor was checked");
+        let attempt = match self.walk_retry.next(super::WalkRecoveryFrame::new(cx)) {
+            Poll::Pending => return Some(Poll::Pending),
+            Poll::Ready(Err(failure)) => {
+                return Some(Poll::Ready(Err(failure.into_action_error())))
             }
-            Decision::AttemptResolved
-            | Decision::AttemptFailed
-            | Decision::AttemptTimedOut
-            | Decision::Dialogue => {
-                if decision == Decision::AttemptFailed
-                    && self.pending_target_id.is_some_and(is_troll_guard)
-                {
-                    self.clear_pending_target();
-                    self.cancel_walk(cx);
-                    return Poll::Ready(Err(failed(
-                        "troll prison guard attacked after failed pickpocket",
-                    )));
-                }
-                self.clear_pending_target();
-                if !chat_dialog_open && !self.core.stun_active(observation.tick) {
-                    if let Err(error) = self.poll_reach(cx, now, Some(&observation)) {
-                        return Poll::Ready(Err(error));
-                    }
-                }
-                Poll::Pending
+            Poll::Ready(Ok(attempt)) => attempt,
+        };
+        match super::defer_budget(self.begin_walk(center, u16::from(self.args.radius), cx)) {
+            Poll::Pending => return Some(Poll::Pending),
+            Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
+            Poll::Ready(Ok(_)) => {}
+        }
+        self.walk_retry
+            .submitted(attempt, super::WalkRecoveryFrame::new(cx), None);
+        Some(Poll::Pending)
+    }
+
+    fn act_on_decision(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now: Duration,
+        approach: Approach,
+    ) -> Poll<Result<i32, ActionError>> {
+        match approach.decision {
+            Decision::Wait => self.reach_while_idle(cx, now, &approach),
+            Decision::AttemptFailed => self.after_attempt(cx, now, &approach, true),
+            Decision::AttemptResolved | Decision::AttemptTimedOut | Decision::Dialogue => {
+                self.after_attempt(cx, now, &approach, false)
             }
             Decision::Stunned => {
                 self.clear_pending_target();
@@ -341,67 +481,7 @@ impl NativeMachine for Thieve {
                 self.cancel_walk(cx);
                 Poll::Ready(Ok(held))
             }
-            Decision::Dispatch => {
-                if walk_pending || chat_dialog_open || self.reach.is_some() {
-                    return Poll::Pending;
-                }
-                let Some((target_id, display, op)) = dispatch else {
-                    // The approach walk ran above whenever the player was
-                    // outside the anchor. Inside it, wait one full content
-                    // respawn window for a spawn before failing by name.
-                    let inside = self.area_anchor.is_some_and(|center| {
-                        here.is_some_and(|here| {
-                            reach::within(here, center, i32::from(self.args.radius))
-                        })
-                    });
-                    if !inside {
-                        self.no_target_since = None;
-                        return Poll::Pending;
-                    }
-                    let since = *self.no_target_since.get_or_insert(cx.evidence().tick);
-                    if cx.evidence().tick.saturating_sub(since) >= self.args.no_target_wait_ticks {
-                        return Poll::Ready(Err(failed(NO_TARGET_FAILURE)));
-                    }
-                    return Poll::Pending;
-                };
-                // The attempt this wait produced began after the action's
-                // deadline may have elapsed; keep it alive to its resolution.
-                self.anchor_spawn_attempt = entered_waiting;
-                let action = action_name(&op);
-                let reach = std::task::ready!(super::defer_budget(Reach::begin(
-                    ReachArgs {
-                        kind: ReachKind::Npc {
-                            id: target_id,
-                            name: display,
-                        },
-                        op,
-                        anchor: self.area_anchor,
-                        radius: i32::from(self.args.radius),
-                        wait_if_missing: true,
-                        target_tile: None,
-                        reachable_only: false,
-                        approach: Default::default(),
-                    },
-                    cx,
-                )))?;
-                self.reach_target = Some((target_id, action));
-                self.reach_request_id = None;
-                let request_id = reach.interaction_request_id();
-                self.reach = Some(reach);
-                if let Some(request_id) = request_id {
-                    if let Err(error) = self.track_reach_request(request_id, now, &observation) {
-                        cx.cancel_request(request_id);
-                        if let Some(reach) = self.reach.as_mut() {
-                            reach.cancel();
-                        }
-                        self.reach = None;
-                        self.reach_target = None;
-                        self.reach_request_id = None;
-                        return Poll::Ready(Err(error));
-                    }
-                }
-                Poll::Pending
-            }
+            Decision::Dispatch => self.dispatch_attempt(cx, now, approach),
             Decision::Failed(reason) => {
                 self.cancel_walk(cx);
                 Poll::Ready(Err(action_failure(reason)))
@@ -409,84 +489,161 @@ impl NativeMachine for Thieve {
         }
     }
 
-    fn cancel(&mut self) {
-        if let Some(reach) = self.reach.as_mut() {
-            reach.cancel();
+    fn reach_while_idle(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now: Duration,
+        approach: &Approach,
+    ) -> Poll<Result<i32, ActionError>> {
+        if !approach.chat_dialog_open && !self.core.stun_active(approach.observation.tick) {
+            if let Err(error) = self.poll_reach(cx, now, Some(&approach.observation)) {
+                return Poll::Ready(Err(error));
+            }
         }
-        if let Some(modal) = self.modal.as_mut() {
-            modal.cancel();
-        }
+        Poll::Pending
     }
 
-    const RESUMES_AFTER_HOLD: bool = true;
-
-    /// The core already holds the right rule for an attempt the server took:
-    /// it does not dispatch again while the attempt is pending, resolves it
-    /// from the experience, item or chat it caused, or times it out and only
-    /// then retries (`thieving_core.rs`, `ThieveCore::poll`), and it checks the
-    /// item count against the goal before any dispatch. A guardian hold adds
-    /// one case: the host dropped the attempt's request unsent, so no receipt
-    /// will come and the core would end the action at its receipt deadline.
-    /// That attempt did not happen: forget it, so the poll after this dispatches
-    /// once, unless the goal count is already held.
-    fn after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
-        if let Some(walk) = self.walk.as_mut() {
-            return walk.after_hold(cx);
-        }
-        let Some(request_id) = self.core.pending_request_id() else {
-            return Ok(HoldResume::Kept("no attempt is pending"));
-        };
-        let (unsent, queued) = match cx.interaction_dispatch(request_id) {
-            InteractionDispatch::Unsent => (true, false),
-            InteractionDispatch::Queued => (false, true),
-            InteractionDispatch::Settled(_) => (false, false),
-        };
-        if unsent {
-            cx.cancel_request(request_id);
-            self.discard_reach();
-            self.core.abandon_attempt(cx.active_now());
+    fn after_attempt(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now: Duration,
+        approach: &Approach,
+        attempt_failed: bool,
+    ) -> Poll<Result<i32, ActionError>> {
+        if attempt_failed && self.pending_target_id.is_some_and(is_troll_guard) {
             self.clear_pending_target();
-            self.last_attempt_stun_ticks = None;
+            self.cancel_walk(cx);
+            return Poll::Ready(Err(failed(
+                "troll prison guard attacked after failed pickpocket",
+            )));
         }
-        let goal_met = cx
-            .snapshot()
-            .stock()
-            .held(self.args.item_id)
-            .is_some_and(|held| held >= self.args.goal_qty);
-        Ok(if goal_met {
-            HoldResume::Kept("the item count already meets the goal")
-        } else if unsent {
-            HoldResume::Reissued("thieving attempt")
-        } else if queued {
-            HoldResume::Kept("the host still holds the attempt's request")
-        } else {
-            HoldResume::Kept(
-                "the server took the attempt; its own window resolves or times it out before any retry",
-            )
-        })
+        self.clear_pending_target();
+        self.reach_while_idle(cx, now, approach)
     }
-}
 
-impl Thieve {
+    fn dispatch_attempt(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now: Duration,
+        approach: Approach,
+    ) -> Poll<Result<i32, ActionError>> {
+        if approach.walk_pending || approach.chat_dialog_open || self.reach.is_some() {
+            return Poll::Pending;
+        }
+        let Some((target_id, display, op)) = approach.dispatch else {
+            return self.wait_for_anchor_spawn(cx, approach.here);
+        };
+        // The attempt this wait produced began after the action's
+        // deadline may have elapsed; keep it alive to its resolution.
+        self.anchor_spawn_attempt = approach.entered_waiting;
+        self.start_reach(cx, now, &approach.observation, (target_id, display, op))
+    }
+
+    /// Inside the anchor with no target, wait one full content respawn window for a spawn
+    /// before failing by name. The approach walk ran above whenever the player was outside.
+    fn wait_for_anchor_spawn(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        here: Option<WorldTile>,
+    ) -> Poll<Result<i32, ActionError>> {
+        if !self.inside_anchor(here) {
+            self.no_target_since = None;
+            return Poll::Pending;
+        }
+        let since = *self.no_target_since.get_or_insert(cx.evidence().tick);
+        if cx.evidence().tick.saturating_sub(since) >= self.args.no_target_wait_ticks {
+            return Poll::Ready(Err(failed(NO_TARGET_FAILURE)));
+        }
+        Poll::Pending
+    }
+
+    fn start_reach(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now: Duration,
+        observation: &Observation,
+        (target_id, display, op): (i32, Arc<str>, Arc<str>),
+    ) -> Poll<Result<i32, ActionError>> {
+        let action = action_name(&op);
+        let reach = match super::defer_budget(Reach::begin(
+            ReachArgs {
+                kind: ReachKind::Npc {
+                    id: target_id,
+                    name: display,
+                },
+                op,
+                anchor: self.area_anchor,
+                radius: i32::from(self.args.radius),
+                wait_if_missing: true,
+                target_tile: None,
+                reachable_only: false,
+                approach: Default::default(),
+            },
+            cx,
+        )) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+            Poll::Ready(Ok(reach)) => reach,
+        };
+        self.reach_target = Some((target_id, action));
+        self.reach_request_id = None;
+        let request_id = reach.interaction_request_id();
+        self.reach = Some(reach);
+        if let Some(request_id) = request_id {
+            if let Err(error) = self.track_reach_request(request_id, now, observation) {
+                cx.cancel_request(request_id);
+                if let Some(reach) = self.reach.as_mut() {
+                    reach.cancel();
+                }
+                self.reach = None;
+                self.reach_target = None;
+                self.reach_request_id = None;
+                return Poll::Ready(Err(error));
+            }
+        }
+        Poll::Pending
+    }
+
+    /// The approach walk's target area: the player is outside the anchor.
+    fn outside_anchor(&self, here: Option<WorldTile>) -> bool {
+        let Some(center) = self.area_anchor else {
+            return false;
+        };
+        here.is_none_or(|here| !reach::within(here, center, i32::from(self.args.radius)))
+    }
+
+    fn inside_anchor(&self, here: Option<WorldTile>) -> bool {
+        let Some(center) = self.area_anchor else {
+            return false;
+        };
+        here.is_some_and(|here| reach::within(here, center, i32::from(self.args.radius)))
+    }
     fn clear_pending_target(&mut self) {
         self.pending_action = None;
         self.pending_target_id = None;
     }
 
     fn observed_stun_ticks(&self, picked: Option<&Target>) -> u64 {
-        let pending = self.pending_target_id.and_then(|target_id| {
-            self.args.targets.iter().find(|target| {
-                target.id == target_id
-                    && self
-                        .pending_action
-                        .is_some_and(|action| target.action.eq_ignore_ascii_case(action))
-            })
-        });
+        let pending = self
+            .pending_target_id
+            .and_then(|target_id| self.pending_target(target_id));
         pending
             .map(Target::stun_ticks)
             .or(self.last_attempt_stun_ticks)
             .or_else(|| picked.map(Target::stun_ticks))
             .unwrap_or(STANDARD_STUN_TICKS)
+    }
+
+    fn pending_target(&self, target_id: i32) -> Option<&Target> {
+        self.args
+            .targets
+            .iter()
+            .find(|target| target.id == target_id && self.pending_action_matches(target))
+    }
+
+    fn pending_action_matches(&self, target: &Target) -> bool {
+        self.pending_action
+            .is_some_and(|action| target.action.eq_ignore_ascii_case(action))
     }
 
     fn poll_core_during_modal(&mut self, now: Duration, tick: u64) -> Result<(), ActionError> {
@@ -768,10 +925,7 @@ fn select_target<'a>(
     // same anchor area. Fall back to any match so a level refusal still
     // surfaces through the core's required-level gate.
     if let Some(npc) = reach::choose_npc_matching(cx, area, &avoid, |npc| {
-        targets.iter().any(|target| {
-            matches_target(npc, target)
-                && level_ready(effective_level, target.required_level) == Some(true)
-        })
+        ready_target_matches(npc, targets, effective_level)
     })
     .any()
     {
@@ -785,4 +939,12 @@ fn select_target<'a>(
     })
     .any()?;
     targets.iter().find(|target| matches_target(npc, target))
+}
+
+/// Whether a configured target matches this NPC and the account's level clears its gate.
+fn ready_target_matches(npc: &NpcView, targets: &[Target], effective_level: Option<i32>) -> bool {
+    targets.iter().any(|target| {
+        matches_target(npc, target)
+            && level_ready(effective_level, target.required_level) == Some(true)
+    })
 }
