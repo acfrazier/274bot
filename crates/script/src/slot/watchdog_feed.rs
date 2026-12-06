@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The isolate's frozen and running state, as one watchdog feed reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IsolateRun {
+    pub frozen: bool,
+    pub running: bool,
+}
+
 impl SlotScript {
     pub fn request_recovery_anchor(&self) {
         if let Some(isolate) = &self.surface {
@@ -83,8 +90,7 @@ impl SlotScript {
         now: Instant,
         here: Option<(i32, i32, i32)>,
         xp: &[i32],
-        frozen: bool,
-        running: bool,
+        IsolateRun { frozen, running }: IsolateRun,
         lifecycle: &[crate::interact::InteractReq],
     ) -> WatchdogAction {
         if !self.surface_active() && self.compiled.is_none() {

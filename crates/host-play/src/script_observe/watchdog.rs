@@ -313,7 +313,13 @@ pub(super) fn step_slot_watchdog(
     note_edge_tick_health(frame, slot, snapshot, tick.now);
     tend_recovery_walk(frame, snapshot, slot, interact, tick);
     let running = slot.state() == script::RunState::Running;
-    let action = slot.feed_watchdog(tick.now, frame.here, xp, frozen, running, &lifecycle);
+    let action = slot.feed_watchdog(
+        tick.now,
+        frame.here,
+        xp,
+        script::slot::IsolateRun { frozen, running },
+        &lifecycle,
+    );
     trace_watchdog_action(slot, frame.name, frame.tick, action);
     apply_watchdog_action(frame, snapshot, slot, interact, tick, action);
     slot.sync_native_input_gate();

@@ -57,7 +57,7 @@ impl RetreatRuntime {
     }
 
     pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
-        self.clock.set_freeze(freeze.paused, freeze.held);
+        self.clock.set_freeze(freeze);
     }
 
     fn emit(&self, mut v: Value) -> Value {

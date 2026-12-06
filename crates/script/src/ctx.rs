@@ -260,17 +260,8 @@ pub mod test_support {
         }
         fn try_move(
             &mut self,
-            _src_x: i32,
-            _src_z: i32,
-            _dx: i32,
-            _dz: i32,
-            _try_nearest: bool,
-            _loc_width: i32,
-            _loc_length: i32,
-            _loc_angle: i32,
-            _loc_shape: i32,
-            _forceapproach: i32,
-            _type: i32,
+            _step: api::interact::MoveStep,
+            _target: api::interact::MoveTarget,
         ) -> bool {
             true
         }

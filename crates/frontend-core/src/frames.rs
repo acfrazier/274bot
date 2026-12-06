@@ -517,15 +517,7 @@ impl<H, P, T, S> ClientOps<H, P, T, S, NoLiveFrame> {
     where
         H: Fn(&C) -> Option<(i32, i32, i32)>,
         P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication,
-        S: Fn(
-            &mut C,
-            &GameSnapshot,
-            &mut host_play::WalkArm,
-            Option<&NavWorld>,
-            (i32, i32, i32),
-            bool,
-            Option<&str>,
-        ) -> bool,
+        S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool,
         T: Fn(&C) -> u64,
     {
         Self {
@@ -572,15 +564,7 @@ where
     H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
     P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
     T: Fn(&C) -> u64 + Send + Sync + 'static,
-    S: Fn(
-            &mut C,
-            &GameSnapshot,
-            &mut host_play::WalkArm,
-            Option<&NavWorld>,
-            (i32, i32, i32),
-            bool,
-            Option<&str>,
-        ) -> bool
+    S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool
         + Send
         + Sync
         + 'static,
@@ -611,15 +595,7 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
     H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
     P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
     T: Fn(&C) -> u64 + Send + Sync + 'static,
-    S: Fn(
-            &mut C,
-            &GameSnapshot,
-            &mut host_play::WalkArm,
-            Option<&NavWorld>,
-            (i32, i32, i32),
-            bool,
-            Option<&str>,
-        ) -> bool
+    S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool
         + Send
         + Sync
         + 'static,
@@ -665,7 +641,17 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
         host_move_owned,
     };
     shared.follow_walk(name, facts, |snapshot, arm, world, members| {
-        (ops.step)(client, snapshot, arm, world, here, members, Some(name))
+        (ops.step)(
+            client,
+            arm,
+            host_play::FollowFrame {
+                snapshot,
+                world,
+                here,
+                map_members: members,
+                slot: Some(name),
+            },
+        )
     });
 }
 
@@ -687,15 +673,7 @@ pub fn run_frame_for_test<C, G, H, P, T, S>(
     H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
     P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
     T: Fn(&C) -> u64 + Send + Sync + 'static,
-    S: Fn(
-            &mut C,
-            &GameSnapshot,
-            &mut host_play::WalkArm,
-            Option<&NavWorld>,
-            (i32, i32, i32),
-            bool,
-            Option<&str>,
-        ) -> bool
+    S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool
         + Send
         + Sync
         + 'static,

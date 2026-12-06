@@ -25,8 +25,9 @@ mod tick;
 mod watchdog_feed;
 use self::seat_helpers::*;
 use crate::native::{Interrupt, RetainedMemory, ScriptFailure, ScriptFlow, StopReason};
-pub use compiled::{prepare_config, CompiledDelivery};
+pub use compiled::{prepare_config, CompiledDelivery, CompiledStartInputs, PrepareRequest};
 use compiled::{CompiledRun, Preparation};
+pub use watchdog_feed::IsolateRun;
 
 use execution::AfterStop;
 pub use execution::{

@@ -246,9 +246,11 @@ impl ScriptWalkArm {
         let bot = navs.get(&self.name);
         let input = crate::admission::capture_excluding(
             snapshot,
-            self.state.as_deref().is_some_and(|state| state.map_members),
+            crate::admission::CaptureFlags {
+                map_members: self.state.as_deref().is_some_and(|state| state.map_members),
+                off_debt: bot.is_some_and(|bot| bot.walk_guard_off.is_some()),
+            },
             bot.and_then(|bot| bot.condition.current()),
-            bot.is_some_and(|bot| bot.walk_guard_off.is_some()),
             Some(world),
             authority.protected_items().unwrap_or(&[]),
         );

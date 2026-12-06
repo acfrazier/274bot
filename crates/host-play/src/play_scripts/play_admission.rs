@@ -192,12 +192,14 @@ impl PrepareRun {
         script::preparation::CooperativePreparationStep::Complete {
             output: script::slot::prepare_config(
                 worker,
-                self.id,
-                self.revision,
-                bag,
-                Arc::clone(&self.selected),
-                Arc::clone(&self.banks),
-                ready,
+                script::slot::PrepareRequest {
+                    id: self.id,
+                    revision: self.revision,
+                    bag,
+                    selected: Arc::clone(&self.selected),
+                    banks: Arc::clone(&self.banks),
+                    quester: ready,
+                },
             )
             .map(|config| PreparedScriptConfig::new(config, self.prepared_registry.take())),
             completed: if self.quester {

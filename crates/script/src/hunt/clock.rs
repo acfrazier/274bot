@@ -7,6 +7,14 @@
 
 use std::time::{Duration, Instant};
 
+/// The pause/hold pair a host freeze carries, bundled so the clock and its
+/// callers pass one named value instead of two loose bools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Freeze {
+    pub paused: bool,
+    pub held: bool,
+}
+
 pub struct InstantTaskClock {
     pub paused: bool,
     pub held: bool,
@@ -38,7 +46,8 @@ impl InstantTaskClock {
         self.frozen_at.unwrap_or_else(Instant::now)
     }
 
-    pub fn set_freeze(&mut self, paused: bool, held: bool) {
+    pub fn set_freeze(&mut self, freeze: Freeze) {
+        let Freeze { paused, held } = freeze;
         let was_frozen = self.frozen();
         self.paused = paused;
         self.held = held;

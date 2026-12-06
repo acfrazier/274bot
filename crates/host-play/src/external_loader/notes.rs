@@ -12,6 +12,44 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// The facts one production load or select reports to the loader watch.
+pub struct LoadedFile<'a> {
+    pub registration_count: usize,
+    pub name: &'a str,
+    pub path: &'a Path,
+    pub identity_key: &'a str,
+    pub compiled_sha: &'a str,
+    pub selected_file: bool,
+    pub running: bool,
+}
+
+/// The facts one changed reload reports to the loader watch.
+pub struct ReloadedFile<'a> {
+    pub registration_count: usize,
+    pub applied: bool,
+    pub nothing_changed: bool,
+    pub path: &'a Path,
+    pub identity_key: &'a str,
+    pub source_sha_before: &'a str,
+    pub source_sha_after: &'a str,
+    pub compiled_sha_before: &'a str,
+    pub compiled_sha_after: &'a str,
+    pub selected_file: bool,
+    pub running: bool,
+}
+
+/// The facts a Stop note observes.
+pub struct StopObservation {
+    pub idle: bool,
+    pub paint_present: bool,
+}
+
+/// The facts a cleanup-progress note observes.
+pub struct CleanupObservation {
+    pub idle: bool,
+    pub stop_invoked: bool,
+}
+
 /// The observed facts a changed-reload validation checks, bundled so the
 /// rejection helper stays within the positional-argument budget.
 struct ReloadObservation<'a> {
@@ -146,20 +184,16 @@ impl ExternalWatch {
     }
 
     /// Record production load/select without Start.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "loader note packs registration/path/identity/sha fields"
-    )]
-    pub fn note_load(
-        &self,
-        registration_count: usize,
-        name: &str,
-        path: &Path,
-        identity_key: &str,
-        compiled_sha: &str,
-        selected_file: bool,
-        running: bool,
-    ) {
+    pub fn note_load(&self, loaded: LoadedFile<'_>) {
+        let LoadedFile {
+            registration_count,
+            name,
+            path,
+            identity_key,
+            compiled_sha,
+            selected_file,
+            running,
+        } = loaded;
         let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
@@ -190,7 +224,11 @@ impl ExternalWatch {
         state.stage = Stage::Start;
     }
 
-    pub fn note_stop(&self, now: Instant, idle: bool, paint_present: bool) {
+    pub fn note_stop(&self, now: Instant, observed: StopObservation) {
+        let StopObservation {
+            idle,
+            paint_present,
+        } = observed;
         let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
@@ -249,24 +287,20 @@ impl ExternalWatch {
         state.stage = Stage::ReloadChanged;
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "reload note packs before/after sha and path fields"
-    )]
-    pub fn note_reload_changed(
-        &self,
-        registration_count: usize,
-        applied: bool,
-        nothing_changed: bool,
-        path: &Path,
-        identity_key: &str,
-        source_sha_before: &str,
-        source_sha_after: &str,
-        compiled_sha_before: &str,
-        compiled_sha_after: &str,
-        selected_file: bool,
-        running: bool,
-    ) {
+    pub fn note_reload_changed(&self, reload: ReloadedFile<'_>) {
+        let ReloadedFile {
+            registration_count,
+            applied,
+            nothing_changed,
+            path,
+            identity_key,
+            source_sha_before,
+            source_sha_after,
+            compiled_sha_before,
+            compiled_sha_after,
+            selected_file,
+            running,
+        } = reload;
         let mut state = self.inner.lock().expect("inner mutex poisoned");
         if matches!(
             state.stage,
@@ -334,7 +368,8 @@ impl ExternalWatch {
         }
     }
 
-    pub fn note_cleanup_progress(&self, now: Instant, idle: bool, stop_invoked: bool) {
+    pub fn note_cleanup_progress(&self, now: Instant, observed: CleanupObservation) {
+        let CleanupObservation { idle, stop_invoked } = observed;
         let mut state = self.inner.lock().expect("inner mutex poisoned");
         if state.stage != Stage::Failed || state.cleanup_outcome.is_some() {
             return;

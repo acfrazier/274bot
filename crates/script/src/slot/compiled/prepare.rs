@@ -2,17 +2,30 @@
 
 use super::*;
 
+/// The inputs one compiled card's preparation reads.
+pub struct PrepareRequest {
+    pub id: crate::CompiledId,
+    pub revision: u64,
+    pub bag: Arc<SettingsBag>,
+    pub selected: Arc<api::game_data::SelectedGameData>,
+    pub banks: Arc<api::named_banks::NamedBankFacts>,
+    pub quester: Option<crate::quester::card::QuesterRegistryReady>,
+}
+
 /// Prepare only; callers invoke this on a FamilyPreparation worker and never
 /// persist/apply a draft before this returns a validated card-owned payload.
 pub fn prepare_config(
     worker: &mut FamilyPreparation,
-    id: crate::CompiledId,
-    revision: u64,
-    bag: Arc<SettingsBag>,
-    selected: Arc<api::game_data::SelectedGameData>,
-    banks: Arc<api::named_banks::NamedBankFacts>,
-    quester: Option<crate::quester::card::QuesterRegistryReady>,
+    request: PrepareRequest,
 ) -> Result<Arc<PreparedConfig>, StartError> {
+    let PrepareRequest {
+        id,
+        revision,
+        bag,
+        selected,
+        banks,
+        quester,
+    } = request;
     let card = crate::compiled_card(id)
         .ok_or_else(|| StartError::Unavailable(format!("not ported: {}", id.0).into()))?;
     let client_revision = selected_revision(&selected)?;
@@ -276,12 +289,14 @@ impl Registration {
         );
         let config = prepare_config(
             worker,
-            self.card.id,
-            1,
-            state.bag.take().expect("Quester settings retained"),
-            Arc::clone(&self.selected),
-            state.banks.take().expect("Quester banks retained"),
-            Some(ready),
+            PrepareRequest {
+                id: self.card.id,
+                revision: 1,
+                bag: state.bag.take().expect("Quester settings retained"),
+                selected: Arc::clone(&self.selected),
+                banks: state.banks.take().expect("Quester banks retained"),
+                quester: Some(ready),
+            },
         )?;
         self.completed = state.actions + 1;
         self.stage = Stage::Construct {
@@ -313,12 +328,14 @@ impl Registration {
     ) -> Result<Option<CompiledRun>, StartError> {
         let config = prepare_config(
             worker,
-            self.card.id,
-            1,
-            bag,
-            Arc::clone(&self.selected),
-            banks,
-            None,
+            PrepareRequest {
+                id: self.card.id,
+                revision: 1,
+                bag,
+                selected: Arc::clone(&self.selected),
+                banks,
+                quester: None,
+            },
         )?;
         self.completed = self.regular_total() - 1;
         self.stage = Stage::Construct {

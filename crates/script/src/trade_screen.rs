@@ -71,6 +71,13 @@ impl Moment for Tick {
     }
 }
 
+/// The trade screen flags one observation read: the offer and confirm panels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenSignals {
+    pub offer: bool,
+    pub confirm: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenKind {
     Offer,
@@ -79,7 +86,8 @@ pub enum ScreenKind {
 }
 
 impl ScreenKind {
-    pub fn observed(offer: bool, confirm: bool) -> Self {
+    pub fn observed(signals: ScreenSignals) -> Self {
+        let ScreenSignals { offer, confirm } = signals;
         if offer {
             Self::Offer
         } else if confirm {

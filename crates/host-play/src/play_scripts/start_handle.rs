@@ -396,11 +396,13 @@ impl ScriptStartHandle {
                 let loadouts = state.start_loadouts(name, None, false).map_err(Refused)?;
                 slot.start_compiled_with_loadout_readback(
                     name,
-                    id,
-                    bag,
-                    selected,
-                    Arc::clone(&self.named_banks),
-                    nav,
+                    script::slot::CompiledStartInputs {
+                        id,
+                        bag,
+                        selected,
+                        banks: Arc::clone(&self.named_banks),
+                        nav,
+                    },
                     loadouts,
                 )
             }

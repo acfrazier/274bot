@@ -151,8 +151,10 @@ impl TuiSession {
         let live_core = self.core.resolve_live_core(
             &inputs.name,
             inputs.profile_count,
-            self.live_catalog_core,
-            self.live_pair_core,
+            frontend_core::live::CoreWitnesses {
+                catalog_enabled: self.live_catalog_core,
+                pair_enabled: self.live_pair_core,
+            },
         )?;
         let profiles = frontend_core::live::LiveProfiles::mint(inputs.profile_count);
         self.live_duel_arena_teardown =

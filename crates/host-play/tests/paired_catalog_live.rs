@@ -17,6 +17,7 @@ use api::loadout::WornSlot;
 use api::snapshot::{GameSnapshot, TradeView, WorldTile};
 use client::io::ClientRevision;
 use host::Pump;
+use host_play::paired_core::RelogObservation;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate};
 use serde_json::json;
 use vault::{Profile, ProfileSettings};
@@ -420,7 +421,12 @@ impl SlotLive {
                 } else {
                     return Ok(());
                 };
-                match relog_admission(self.saw_logout, ingame, scene_state, inventory_tab) {
+                match relog_admission(RelogObservation {
+                    saw_logout: self.saw_logout,
+                    ingame,
+                    scene_state,
+                    inventory_tab_available: inventory_tab,
+                }) {
                     RelogAdmission::WaitLogout | RelogAdmission::WaitLogin => {}
                     RelogAdmission::LoggedOut => {
                         self.saw_logout = true;
@@ -2333,28 +2339,61 @@ mod tests {
     #[test]
     fn stale_pre_logout_scene2_is_not_relog_admission() {
         assert_eq!(
-            relog_admission(false, true, 2, true),
+            relog_admission(RelogObservation {
+                saw_logout: false,
+                ingame: true,
+                scene_state: 2,
+                inventory_tab_available: true,
+            }),
             RelogAdmission::WaitLogout
         );
         assert_eq!(
-            relog_admission(false, false, 0, false),
+            relog_admission(RelogObservation {
+                saw_logout: false,
+                ingame: false,
+                scene_state: 0,
+                inventory_tab_available: false,
+            }),
             RelogAdmission::LoggedOut
         );
         assert_eq!(
-            relog_admission(true, false, 0, false),
+            relog_admission(RelogObservation {
+                saw_logout: true,
+                ingame: false,
+                scene_state: 0,
+                inventory_tab_available: false,
+            }),
             RelogAdmission::WaitLogin
         );
         assert_eq!(
-            relog_admission(true, true, 1, true),
+            relog_admission(RelogObservation {
+                saw_logout: true,
+                ingame: true,
+                scene_state: 1,
+                inventory_tab_available: true,
+            }),
             RelogAdmission::WaitLogin,
             "scene 1 after a logout is not Start-ready"
         );
         assert_eq!(
-            relog_admission(true, true, 2, false),
+            relog_admission(RelogObservation {
+                saw_logout: true,
+                ingame: true,
+                scene_state: 2,
+                inventory_tab_available: false,
+            }),
             RelogAdmission::WaitLogin,
             "scene 2 without the post-relog inventory tab is not Start-ready"
         );
-        assert_ne!(relog_admission(false, true, 2, true), RelogAdmission::Ready);
+        assert_ne!(
+            relog_admission(RelogObservation {
+                saw_logout: false,
+                ingame: true,
+                scene_state: 2,
+                inventory_tab_available: true,
+            }),
+            RelogAdmission::Ready
+        );
     }
 
     #[test]

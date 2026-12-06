@@ -92,7 +92,10 @@ impl Screen {
     }
 
     fn kind(self) -> ScreenKind {
-        ScreenKind::observed(self.offer, self.confirm)
+        ScreenKind::observed(crate::trade_screen::ScreenSignals {
+            offer: self.offer,
+            confirm: self.confirm,
+        })
     }
 
     /// Frozen `tradeScreen()`.

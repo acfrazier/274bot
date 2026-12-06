@@ -129,9 +129,12 @@ impl Probe {
             self.session,
             self.chat_seq,
             self.cant_reach_seq,
-            self.shop_open && self.has_stock && self.stocked,
-            self.tick
-                .is_some_and(|tick| trade_emitted_on(self.epoch, tick)),
+            crate::shop_open::ShopGate {
+                usable: self.shop_open && self.has_stock && self.stocked,
+                trade_taken: self
+                    .tick
+                    .is_some_and(|tick| trade_emitted_on(self.epoch, tick)),
+            },
         )
     }
 }

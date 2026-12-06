@@ -93,21 +93,9 @@ impl Play {
         snapshot: &GameSnapshot,
         facts: MapWalkFacts<'_>,
     ) -> Result<WalkActionOutcome, ActionError> {
-        self.map_walk_with_snapshot(
-            command,
-            current,
-            Some(snapshot),
-            facts.state,
-            facts.bank,
-            facts.input,
-            facts.arms,
-        )
+        self.map_walk_with_snapshot(command, current, Some(snapshot), facts)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Borrow the manual-arm owner registry without storing another registry or allocating a dispatch context."
-    )]
     /// Dispatch from a validated status origin even before a frame is present.
     /// A missing snapshot cannot create prerequisite context for a gated route.
     pub fn map_walk_with_snapshot(
@@ -115,11 +103,14 @@ impl Play {
         mut command: MapCommand,
         current: &MapContext,
         snapshot: Option<&GameSnapshot>,
-        state: &WorldState,
-        bank: &BankRows,
-        input: RiskInput,
-        arms: &WalkArms,
+        facts: MapWalkFacts<'_>,
     ) -> Result<WalkActionOutcome, ActionError> {
+        let MapWalkFacts {
+            state,
+            bank,
+            input,
+            arms,
+        } = facts;
         let walk = self.manual_walk_command(&mut command, current)?;
         self.register_manual_arm(&walk.name, arms);
         // Map walks and marked group walks both dispatch here; the manual
@@ -293,10 +284,12 @@ impl Play {
                     command,
                     &current,
                     req.snapshot,
-                    req.state,
-                    req.bank,
-                    req.risk_input,
-                    arms,
+                    MapWalkFacts {
+                        state: req.state,
+                        bank: req.bank,
+                        input: req.risk_input,
+                        arms,
+                    },
                 )
             });
             let kind = match (status, result) {

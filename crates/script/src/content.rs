@@ -165,16 +165,26 @@ pub fn is_cow_field_loot_tile(anchor: WorldTile, leash_radius: f64, tile: WorldT
     anchor.level == tile.level && xz_distance(anchor, tile) as f64 <= leash_radius
 }
 
-pub fn needs_cow_toll_coins(uses_al_kharid_toll: bool, enabled: bool) -> bool {
-    enabled && uses_al_kharid_toll
+/// The Al Kharid toll facts a Cow field route carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CowToll {
+    pub uses_al_kharid_toll: bool,
+    pub toll_enabled: bool,
+}
+
+pub fn needs_cow_toll_coins(toll: CowToll) -> bool {
+    let CowToll {
+        uses_al_kharid_toll,
+        toll_enabled,
+    } = toll;
+    toll_enabled && uses_al_kharid_toll
 }
 
 pub fn cow_bank_destination(
-    uses_al_kharid_toll: bool,
-    toll_enabled: bool,
+    toll: CowToll,
     bank_destination: Option<CowBankDestination>,
 ) -> Option<CowBankDestination> {
-    if needs_cow_toll_coins(uses_al_kharid_toll, toll_enabled) {
+    if needs_cow_toll_coins(toll) {
         Some(CowBankDestination {
             name: "Al Kharid",
             tile: AL_KHARID_BANK,
@@ -184,13 +194,8 @@ pub fn cow_bank_destination(
     }
 }
 
-pub fn should_bootstrap_cow_toll_coins(
-    uses_al_kharid_toll: bool,
-    start: WorldTile,
-    coins: f64,
-    enabled: bool,
-) -> bool {
-    needs_cow_toll_coins(uses_al_kharid_toll, enabled)
+pub fn should_bootstrap_cow_toll_coins(toll: CowToll, start: WorldTile, coins: f64) -> bool {
+    needs_cow_toll_coins(toll)
         && coins < f64::from(COW_TOLL_COIN_TARGET)
         && tile_distance(AL_KHARID_BANK, start) <= i64::from(COW_TOLL_BOOTSTRAP_RADIUS)
 }
@@ -488,12 +493,18 @@ fn spot_named(spots: &'static [PickpocketSpot], name: &str) -> Option<&'static P
 /// Frozen Fight/Flee attacker names. Exact display-name match only.
 pub const HOSTILE_ATTACKER_NAMES: &[&str] = &["Guard", "Knight of Ardougne", "Paladin", "Hero"];
 
+/// The attacker's combat state as the Fight/Flee scan reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttackerState {
+    pub in_combat: bool,
+    pub targets_another_player: bool,
+}
+
 /// Exact frozen `isHostileAttacker` facts: named hostile, in combat, not
 /// targeting another player, within `max_distance`, and offering Attack.
 pub fn is_hostile_attacker(
     name: Option<&str>,
-    in_combat: bool,
-    targets_another_player: bool,
+    state: AttackerState,
     distance: i32,
     actions: &[&str],
     max_distance: i32,
@@ -502,8 +513,8 @@ pub fn is_hostile_attacker(
         return false;
     };
     HOSTILE_ATTACKER_NAMES.contains(&name)
-        && in_combat
-        && !targets_another_player
+        && state.in_combat
+        && !state.targets_another_player
         && distance <= max_distance
         && actions.contains(&"Attack")
 }

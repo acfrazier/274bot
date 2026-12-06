@@ -119,6 +119,13 @@ struct WalkStats {
     prayer_base: i32,
 }
 
+/// The upkeep authority a slot observer inherits from its owning walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObserverUpkeep {
+    pub may_eat: bool,
+    pub may_protect: bool,
+}
+
 /// A bite a fight admitted and had not seen settle when it handed over to the
 /// upkeep guard: the item, the tick of its admission and the Hitpoints before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,10 +309,13 @@ impl WalkGuard {
     /// to be able to raise a protection prayer.
     pub fn observer(
         tables: Arc<CombatTables>,
-        may_eat: bool,
-        may_protect: bool,
+        upkeep: ObserverUpkeep,
         protected_items: Option<Arc<[super::FoodReserve]>>,
     ) -> Self {
+        let ObserverUpkeep {
+            may_eat,
+            may_protect,
+        } = upkeep;
         let scope = UpkeepScope {
             food_allowed: may_eat,
             food_only: !may_protect,

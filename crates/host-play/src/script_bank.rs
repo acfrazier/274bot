@@ -41,7 +41,7 @@ mod work_charge;
 mod worker;
 
 #[cfg(all(target_os = "linux", feature = "test-support"))]
-pub(crate) use candidates::bank_candidates;
+pub(crate) use candidates::{bank_candidates, BankSearch};
 pub(crate) use observed::{dispatch_observed_bank_op, dispatch_observed_withdraw_x};
 pub(crate) use open::open_bank_at_here;
 pub(crate) use poll::poll_bank_pick;

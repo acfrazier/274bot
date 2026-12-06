@@ -165,18 +165,29 @@ pub(crate) fn native_bank_access(
     ))
 }
 
-/// FROZEN SIGNATURE: the out-of-scope `script_bank_harness.rs` calls this
-/// function with seven positional arguments; bundling them would require
-/// editing that file.
+/// The world, bank facts, walk state and bank preferences one bank-candidate
+/// pick reads.
+pub(crate) struct BankSearch<'a> {
+    pub(crate) world: &'a NavWorld,
+    pub(crate) facts: &'a NamedBankFacts,
+    pub(crate) state: &'a WorldState,
+    pub(crate) preferences: api::named_banks::BankPreferences,
+}
+
+/// The bank candidates for one pick: the search, the origin tile, the fishing
+/// base and the native pick request, when a native pick drives the search.
 pub(crate) fn bank_candidates(
-    world: &NavWorld,
-    facts: &NamedBankFacts,
+    search: BankSearch<'_>,
     from: WorldTile,
-    state: &WorldState,
-    preferences: api::named_banks::BankPreferences,
     fishing_base: Option<i32>,
     native: Option<&NativeBankPickRequest>,
 ) -> BankCandidates {
+    let BankSearch {
+        world,
+        facts,
+        state,
+        preferences,
+    } = search;
     let mut target_count = 0usize;
     let mut order = Vec::new();
     if let Some(native) = native {

@@ -213,9 +213,11 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
             host_play::WalkGlobals::default().manual_decision(command.options().zones.is_all()),
             host_play::admission::capture(
                 &snapshot,
-                state.map_members,
+                host_play::admission::CaptureFlags {
+                    map_members: state.map_members,
+                    off_debt: false,
+                },
                 Default::default(),
-                false,
                 None,
             ),
             0,
@@ -325,12 +327,14 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
                     let mut arm = arm.lock().unwrap();
                     host_play::step_walk_arm_follow(
                         &mut client,
-                        &snapshot,
                         &mut arm,
-                        Some(&world),
-                        here,
-                        profile.map_members(),
-                        Some(account),
+                        host_play::FollowFrame {
+                            snapshot: &snapshot,
+                            world: Some(&world),
+                            here,
+                            map_members: profile.map_members(),
+                            slot: Some(account),
+                        },
                     );
                     if arm.route.is_none() {
                         break;
@@ -490,9 +494,11 @@ fn live_shilo_cart_ten_coins_to_zero() {
         host_play::WalkGlobals::default().manual_decision(command.options().zones.is_all()),
         host_play::admission::capture(
             &snapshot,
-            state.map_members,
+            host_play::admission::CaptureFlags {
+                map_members: state.map_members,
+                off_debt: false,
+            },
             Default::default(),
-            false,
             None,
         ),
         1,
@@ -553,12 +559,14 @@ fn live_shilo_cart_ten_coins_to_zero() {
                 let mut arm = arm.lock().unwrap();
                 host_play::step_walk_arm_follow(
                     &mut client,
-                    &snapshot,
                     &mut arm,
-                    Some(&world),
-                    here,
-                    profile.map_members(),
-                    Some(&account),
+                    host_play::FollowFrame {
+                        snapshot: &snapshot,
+                        world: Some(&world),
+                        here,
+                        map_members: profile.map_members(),
+                        slot: Some(&account),
+                    },
                 );
                 if arm.route.is_none() && snapshot.scene_state() == 2 {
                     break;

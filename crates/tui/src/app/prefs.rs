@@ -195,38 +195,38 @@ impl TuiApp {
                 nxt
             }
         };
-        frontend_core::WalkGlobals::new(
-            keep(
+        frontend_core::WalkGlobals {
+            allow_teleports: keep(
                 NavPreference::AllowTeleports,
                 self.nav.allow_teleports(),
                 next.allow_teleports(),
             ),
-            keep(
+            allow_wilderness: keep(
                 NavPreference::AllowWilderness,
                 self.nav.allow_wilderness(),
                 next.allow_wilderness(),
             ),
-            keep(
+            allow_bank_fetch: keep(
                 NavPreference::AllowBankFetch,
                 self.nav.allow_bank_fetch(),
                 next.allow_bank_fetch(),
             ),
-            keep(
+            allow_danger_zones: keep(
                 NavPreference::AllowDangerZones,
                 self.nav.allow_danger_zones(),
                 next.allow_danger_zones(),
             ),
-            keep(
+            allow_prereq_dialogue: keep(
                 NavPreference::AllowPrereqDialogue,
                 self.nav.allow_prereq_dialogue(),
                 next.allow_prereq_dialogue(),
             ),
-            keep(
+            allow_quest_start: keep(
                 NavPreference::AllowQuestStart,
                 self.nav.allow_quest_start(),
                 next.allow_quest_start(),
             ),
-        )
+        }
     }
 
     pub(crate) fn shared_preferences(&self) -> Option<&frontend_core::UiPreferences> {

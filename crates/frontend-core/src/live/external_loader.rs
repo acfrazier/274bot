@@ -231,7 +231,10 @@ fn note_failed_cleanup<Io>(
         core.stop_script(account);
         stop_invoked = true;
     }
-    watch.note_cleanup_progress(now, idle, stop_invoked);
+    watch.note_cleanup_progress(
+        now,
+        host_play::external_loader::CleanupObservation { idle, stop_invoked },
+    );
 }
 
 /// The LoadRawTs operation: load the source, await its transpile, and note
@@ -333,15 +336,15 @@ fn note_loaded_card<Io>(
     let selected =
         selection.as_ref() == Some(&choice) || scripts.pending_browse(account) == Some(&choice);
     let running = core.script_state(account) != crate::scripts::ScriptRunState::Idle;
-    watch.note_load(
-        count,
-        card.name(),
-        card.path(),
-        &card.identity_key(),
-        card.sha256(),
-        selected,
+    watch.note_load(host_play::external_loader::LoadedFile {
+        registration_count: count,
+        name: card.name(),
+        path: card.path(),
+        identity_key: &card.identity_key(),
+        compiled_sha: card.sha256(),
+        selected_file: selected,
         running,
-    );
+    });
 }
 
 /// The Start operation: begin the witness's Start window and start the
@@ -377,11 +380,29 @@ fn pump_stop<Io>(
         .get(account)
         .is_some_and(|slot| slot.has_script_paint());
     match script_state {
-        ScriptRunState::Idle => watch.note_stop(now, true, paint),
-        ScriptRunState::Stopping => watch.note_stop(now, false, paint),
+        ScriptRunState::Idle => watch.note_stop(
+            now,
+            host_play::external_loader::StopObservation {
+                idle: true,
+                paint_present: paint,
+            },
+        ),
+        ScriptRunState::Stopping => watch.note_stop(
+            now,
+            host_play::external_loader::StopObservation {
+                idle: false,
+                paint_present: paint,
+            },
+        ),
         _ => {
             core.stop_script(account);
-            watch.note_stop(now, false, paint);
+            watch.note_stop(
+                now,
+                host_play::external_loader::StopObservation {
+                    idle: false,
+                    paint_present: paint,
+                },
+            );
         }
     }
 }
@@ -590,17 +611,17 @@ fn note_reload_changed_card<Io>(
     let selected =
         selection.as_ref() == Some(&choice) || scripts.pending_browse(account) == Some(&choice);
     let running = core.script_state(account) != crate::scripts::ScriptRunState::Idle;
-    watch.note_reload_changed(
-        count,
-        note.applied,
-        note.nothing_changed,
-        card.path(),
-        &card.identity_key(),
-        note.source_before,
-        note.source_after,
-        note.compiled_before,
-        card.sha256(),
-        selected,
+    watch.note_reload_changed(host_play::external_loader::ReloadedFile {
+        registration_count: count,
+        applied: note.applied,
+        nothing_changed: note.nothing_changed,
+        path: card.path(),
+        identity_key: &card.identity_key(),
+        source_sha_before: note.source_before,
+        source_sha_after: note.source_after,
+        compiled_sha_before: note.compiled_before,
+        compiled_sha_after: card.sha256(),
+        selected_file: selected,
         running,
-    );
+    });
 }

@@ -131,10 +131,25 @@ pub struct DrawPolicy {
     persist: bool,
 }
 
+/// The draw switches a [`DrawPolicy`] starts from, and whether changes persist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawSettings {
+    pub capture: bool,
+    pub sidecar_50: bool,
+    pub focused_50: bool,
+    pub persist: bool,
+}
+
 impl DrawPolicy {
     /// A policy with these saved values. With `persist` false (a live
     /// harness run) changes are not written.
-    pub fn new(capture: bool, sidecar_50: bool, focused_50: bool, persist: bool) -> Self {
+    pub fn new(settings: DrawSettings) -> Self {
+        let DrawSettings {
+            capture,
+            sidecar_50,
+            focused_50,
+            persist,
+        } = settings;
         Self {
             capture,
             sidecar_50,
@@ -147,12 +162,12 @@ impl DrawPolicy {
     /// The saved policy in `preferences` (absent keys take their
     /// defaults: capture on, sidecar 50 fps off, focused 50 fps on).
     pub fn restore(preferences: &crate::UiPreferences, persist: bool) -> Self {
-        Self::new(
-            saved_bool(preferences, CAPTURE_KEY, true),
-            saved_bool(preferences, SIDECAR_50_KEY, false),
-            saved_bool(preferences, FOCUSED_50_KEY, true),
+        Self::new(DrawSettings {
+            capture: saved_bool(preferences, CAPTURE_KEY, true),
+            sidecar_50: saved_bool(preferences, SIDECAR_50_KEY, false),
+            focused_50: saved_bool(preferences, FOCUSED_50_KEY, true),
             persist,
-        )
+        })
     }
 
     /// Whether changes are written (off for a live harness run, whose

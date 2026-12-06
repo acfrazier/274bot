@@ -446,21 +446,28 @@ fn posted_sequence() -> Option<u64> {
 pub fn on_pause() {
     RUNTIME.with(|rt| {
         let held = rt.borrow().clock.held;
-        rt.borrow_mut().clock.set_freeze(true, held);
+        rt.borrow_mut()
+            .clock
+            .set_freeze(script::hunt::Freeze { paused: true, held });
     });
 }
 
 pub fn on_resume() {
     RUNTIME.with(|rt| {
         let held = rt.borrow().clock.held;
-        rt.borrow_mut().clock.set_freeze(false, held);
+        rt.borrow_mut().clock.set_freeze(script::hunt::Freeze {
+            paused: false,
+            held,
+        });
     });
 }
 
 pub fn on_hold(held: bool) {
     RUNTIME.with(|rt| {
         let paused = rt.borrow().clock.paused;
-        rt.borrow_mut().clock.set_freeze(paused, held);
+        rt.borrow_mut()
+            .clock
+            .set_freeze(script::hunt::Freeze { paused, held });
     });
 }
 

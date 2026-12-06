@@ -61,7 +61,10 @@ macro_rules! freeze_paused {
         $runtimes.with(|map| {
             for rt in map.borrow_mut().values_mut() {
                 let held = rt.clock.held;
-                rt.clock.set_freeze($paused, held);
+                rt.clock.set_freeze(crate::hunt::Freeze {
+                    paused: $paused,
+                    held,
+                });
             }
         });
     };
@@ -75,7 +78,10 @@ macro_rules! freeze_hold {
         $runtimes.with(|map| {
             for rt in map.borrow_mut().values_mut() {
                 let paused = rt.clock.paused;
-                rt.clock.set_freeze(paused, $held);
+                rt.clock.set_freeze(crate::hunt::Freeze {
+                    paused,
+                    held: $held,
+                });
             }
         });
     };

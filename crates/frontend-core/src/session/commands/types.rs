@@ -185,12 +185,8 @@ pub(super) enum GuardianEditKind {
 
 impl GuardianEdit {
     /// Incoming random events, the lamp skill and lamp auto-use.
-    pub fn fields(random_events: bool, lamp_skill: &str, lamp_auto: bool) -> Self {
-        Self(GuardianEditKind::Fields(GuardianRandom {
-            random_events,
-            lamp_skill: lamp_skill.to_string(),
-            lamp_auto,
-        }))
+    pub fn fields(random: GuardianRandom) -> Self {
+        Self(GuardianEditKind::Fields(random))
     }
 
     /// One hostile random's response (`event` a [`crate::GUARDIAN_EVENTS`]

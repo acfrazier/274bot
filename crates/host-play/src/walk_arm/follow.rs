@@ -16,12 +16,12 @@ use super::{
 };
 
 /// One frame's inputs to the follow pump, shared by its bank and manual steps.
-struct FollowFrame<'a> {
-    snapshot: &'a GameSnapshot,
-    world: Option<&'a NavWorld>,
-    here: (i32, i32, i32),
-    map_members: bool,
-    slot: Option<&'a str>,
+pub struct FollowFrame<'a> {
+    pub snapshot: &'a GameSnapshot,
+    pub world: Option<&'a NavWorld>,
+    pub here: (i32, i32, i32),
+    pub map_members: bool,
+    pub slot: Option<&'a str>,
 }
 
 /// Panel/TUI WalkTo pump: advance BankBudget work first, then the manual
@@ -30,25 +30,14 @@ struct FollowFrame<'a> {
 /// terminal WalkTo receipt; its final route remains the operator's request.
 pub fn step_walk_arm_follow<D: Driver>(
     driver: &mut D,
-    snapshot: &GameSnapshot,
     arm: &mut WalkArm,
-    world: Option<&NavWorld>,
-    here: (i32, i32, i32),
-    map_members: bool,
-    slot: Option<&str>,
+    frame: FollowFrame<'_>,
 ) -> bool {
-    if world
-        .is_some_and(|world| observe_walk_arm_admission(snapshot, arm, world, map_members, slot))
-    {
+    if frame.world.is_some_and(|world| {
+        observe_walk_arm_admission(frame.snapshot, arm, world, frame.map_members, frame.slot)
+    }) {
         return true;
     }
-    let frame = FollowFrame {
-        snapshot,
-        world,
-        here,
-        map_members,
-        slot,
-    };
     if arm.bank_fetch.is_some() {
         if let Some(ended) = pump_bank_fetch(driver, arm, &frame) {
             return ended;

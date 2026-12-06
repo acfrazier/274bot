@@ -202,12 +202,12 @@ pub struct SeatTickPorts<'a> {
 }
 
 /// The captured inputs of one compiled-card Start.
-struct CompiledStartInputs {
-    id: crate::CompiledId,
-    bag: Arc<SettingsBag>,
-    selected: Arc<api::game_data::SelectedGameData>,
-    banks: Arc<api::named_banks::NamedBankFacts>,
-    nav: Option<nav_planner::contract::NavLease>,
+pub struct CompiledStartInputs {
+    pub id: crate::CompiledId,
+    pub bag: Arc<SettingsBag>,
+    pub selected: Arc<api::game_data::SelectedGameData>,
+    pub banks: Arc<api::named_banks::NamedBankFacts>,
+    pub nav: Option<nav_planner::contract::NavLease>,
 }
 
 // `pub(crate)`: the process host-log sink installs once, so the slot

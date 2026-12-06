@@ -62,7 +62,10 @@ impl Host {
 
     pub(super) fn fresh_clock(&self) -> InstantTaskClock {
         let mut clock = InstantTaskClock::new();
-        clock.set_freeze(self.paused, self.held);
+        clock.set_freeze(script::hunt::Freeze {
+            paused: self.paused,
+            held: self.held,
+        });
         clock
     }
 
@@ -70,7 +73,10 @@ impl Host {
         self.paused = freeze.paused;
         self.held = freeze.held;
         for row in &mut self.rows {
-            row.clock.set_freeze(freeze.paused, freeze.held);
+            row.clock.set_freeze(script::hunt::Freeze {
+                paused: freeze.paused,
+                held: freeze.held,
+            });
         }
         self.publish_walking();
     }

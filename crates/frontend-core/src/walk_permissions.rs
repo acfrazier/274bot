@@ -12,12 +12,12 @@ use nav_planner::router::FindOptions;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct WalkGlobals {
-    allow_teleports: bool,
-    allow_wilderness: bool,
-    allow_bank_fetch: bool,
-    allow_danger_zones: bool,
-    allow_prereq_dialogue: bool,
-    allow_quest_start: bool,
+    pub allow_teleports: bool,
+    pub allow_wilderness: bool,
+    pub allow_bank_fetch: bool,
+    pub allow_danger_zones: bool,
+    pub allow_prereq_dialogue: bool,
+    pub allow_quest_start: bool,
 }
 
 impl Default for WalkGlobals {
@@ -27,33 +27,15 @@ impl Default for WalkGlobals {
 }
 
 impl WalkGlobals {
-    pub const fn new(
-        allow_teleports: bool,
-        allow_wilderness: bool,
-        allow_bank_fetch: bool,
-        allow_danger_zones: bool,
-        allow_prereq_dialogue: bool,
-        allow_quest_start: bool,
-    ) -> Self {
-        Self {
-            allow_teleports,
-            allow_wilderness,
-            allow_bank_fetch,
-            allow_danger_zones,
-            allow_prereq_dialogue,
-            allow_quest_start,
-        }
-    }
-
     pub(crate) fn from_host(globals: HostWalkGlobals) -> Self {
-        Self::new(
-            globals.allow_teleports,
-            globals.allow_wilderness,
-            globals.allow_bank_fetch,
-            globals.allow_danger_zones,
-            globals.allow_prereq_dialogue,
-            globals.allow_quest_start,
-        )
+        Self {
+            allow_teleports: globals.allow_teleports,
+            allow_wilderness: globals.allow_wilderness,
+            allow_bank_fetch: globals.allow_bank_fetch,
+            allow_danger_zones: globals.allow_danger_zones,
+            allow_prereq_dialogue: globals.allow_prereq_dialogue,
+            allow_quest_start: globals.allow_quest_start,
+        }
     }
 
     pub(crate) const fn to_host(self) -> HostWalkGlobals {

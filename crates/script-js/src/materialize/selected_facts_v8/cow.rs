@@ -137,6 +137,13 @@ pub(super) fn cow_loot_tile<'s>(
     Ok(v8::Boolean::new(scope, allowed).into())
 }
 
+fn cow_toll(uses_al_kharid_toll: bool) -> script::content::CowToll {
+    script::content::CowToll {
+        uses_al_kharid_toll,
+        toll_enabled: true,
+    }
+}
+
 pub(super) fn cow_needs_toll<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     location: v8::Local<'s, v8::Value>,
@@ -146,7 +153,7 @@ pub(super) fn cow_needs_toll<'s>(
         return Ok(enabled);
     }
     let uses_toll = cow_location_uses_al_kharid_toll(scope, location)?;
-    let needs = script::content::needs_cow_toll_coins(uses_toll, true);
+    let needs = script::content::needs_cow_toll_coins(cow_toll(uses_toll));
     Ok(v8::Boolean::new(scope, needs).into())
 }
 
@@ -158,7 +165,8 @@ pub(super) fn cow_bank_destination<'s>(
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     if crate::materialize::callback_v8::truthy(scope, toll_enabled) {
         let uses_toll = cow_location_uses_al_kharid_toll(scope, location)?;
-        if let Some(destination) = script::content::cow_bank_destination(uses_toll, true, None) {
+        if let Some(destination) = script::content::cow_bank_destination(cow_toll(uses_toll), None)
+        {
             let row = v8::Object::new(scope);
             let name = v8_str(scope, destination.name)?;
             set_key(scope, row, "name", name);
@@ -188,7 +196,7 @@ pub(super) fn cow_bootstrap_toll<'s>(
         return Ok(enabled);
     }
     let uses_toll = cow_location_uses_al_kharid_toll(scope, location)?;
-    if !script::content::needs_cow_toll_coins(uses_toll, true) {
+    if !script::content::needs_cow_toll_coins(cow_toll(uses_toll)) {
         return Ok(v8::Boolean::new(scope, false).into());
     }
     let coins = coins
@@ -202,7 +210,8 @@ pub(super) fn cow_bootstrap_toll<'s>(
     let Some(start) = js_tile(scope, start)? else {
         return Ok(v8::Boolean::new(scope, false).into());
     };
-    let bootstrap = script::content::should_bootstrap_cow_toll_coins(uses_toll, start, coins, true);
+    let bootstrap =
+        script::content::should_bootstrap_cow_toll_coins(cow_toll(uses_toll), start, coins);
     Ok(v8::Boolean::new(scope, bootstrap).into())
 }
 

@@ -6,15 +6,7 @@ use super::{
     RunnerStatus, WatchDecision,
 };
 
-/// The catalog and pair witness selection for one [`RunnerHandle::resolve_core`]
-/// call, so the two flags never travel as loose booleans.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CoreWitnesses {
-    /// Select the catalog-core witness.
-    pub catalog_enabled: bool,
-    /// Select the paired-core witness.
-    pub pair_enabled: bool,
-}
+pub use host_play::live_gate::CoreWitnesses;
 
 /// The catalog-core and pair-witness methods of a runner handle.
 impl RunnerHandle {
@@ -25,12 +17,8 @@ impl RunnerHandle {
         profile_count: usize,
         witnesses: CoreWitnesses,
     ) -> Result<LiveCoreMode, String> {
-        let mode = host_play::live_gate::LiveCore::resolve(
-            scenario_name,
-            profile_count,
-            witnesses.catalog_enabled,
-            witnesses.pair_enabled,
-        )?;
+        let mode =
+            host_play::live_gate::LiveCore::resolve(scenario_name, profile_count, witnesses)?;
         let view = match mode {
             host_play::live_gate::LiveCore::Off => LiveCoreMode::Off,
             host_play::live_gate::LiveCore::Catalog(_) => LiveCoreMode::Catalog,

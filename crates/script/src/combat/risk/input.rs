@@ -12,6 +12,13 @@ mod flags;
 mod inventory;
 mod live;
 
+/// The session debt facts a risk capture reads from its caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RiskDebt {
+    pub poison: PoisonState,
+    pub off_debt: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Survivable,

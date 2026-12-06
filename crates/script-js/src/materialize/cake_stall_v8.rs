@@ -91,7 +91,12 @@ fn classify_steal<'s>(
     };
     Ok(cb::string(
         scope,
-        script::cake_stall::classify_steal(gained, combat, lockout_seen, attempt_seen),
+        script::cake_stall::classify_steal(script::cake_stall::StealSignals {
+            gained,
+            combat,
+            lockout_seen,
+            attempt_seen,
+        }),
     ))
 }
 

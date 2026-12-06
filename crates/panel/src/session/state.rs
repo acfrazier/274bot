@@ -442,12 +442,12 @@ impl Session {
             profiles_split: [0.4, 0.35],
             fleet_open: false,
             fleet_model: defaults.fleet_model,
-            draw: frontend_core::DrawPolicy::new(
-                boot.capture_pref,
-                boot.sidecar_50_pref,
-                boot.focused_50_pref,
-                true,
-            ),
+            draw: frontend_core::DrawPolicy::new(frontend_core::DrawSettings {
+                capture: boot.capture_pref,
+                sidecar_50: boot.sidecar_50_pref,
+                focused_50: boot.focused_50_pref,
+                persist: true,
+            }),
             fleet_card_filter: None,
             fleet_filter_edit: defaults.fleet_filter_edit,
             fleet_labels: defaults.fleet_labels,

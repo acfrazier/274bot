@@ -184,7 +184,13 @@ impl SettingsPane<'_> {
             _ => return,
         };
         next[index] = !next[index];
-        *self.nav =
-            frontend_core::WalkGlobals::new(next[0], next[1], next[2], next[3], next[4], next[5]);
+        *self.nav = frontend_core::WalkGlobals {
+            allow_teleports: next[0],
+            allow_wilderness: next[1],
+            allow_bank_fetch: next[2],
+            allow_danger_zones: next[3],
+            allow_prereq_dialogue: next[4],
+            allow_quest_start: next[5],
+        };
     }
 }

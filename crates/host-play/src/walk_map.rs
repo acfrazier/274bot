@@ -21,7 +21,8 @@ pub use catalogue::{
 };
 pub use observations::{observed_services, ObservedService, MAX_OBSERVED_SERVICES};
 pub use routes::{
-    select_route_source, RouteProjection, RouteProjectionPath, RouteSource, RouteStamp,
+    select_route_source, RouteProjection, RouteProjectionPath, RouteSource, RouteSources,
+    RouteStamp,
 };
 
 /// Debug Teleport is admitted only for a Local launch profile on loopback.

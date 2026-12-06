@@ -349,6 +349,13 @@ pub enum StartScriptPump {
 ))]
 mod planned_stop;
 
+/// The StartScript and StopScript edges one pump frame observes. Both may be
+/// set in the same frame; the stop edge takes precedence.
+pub struct ScriptPhase {
+    pub on_start_script: bool,
+    pub on_stop_script: bool,
+}
+
 /// Pump stashed catalog lifetimes once per driven-slot frame. Start all pending
 /// cards on StartScript; otherwise settle already-started preparation/setup.
 /// StopScript revokes each slot and resets its pending Start for the restart.
@@ -359,10 +366,13 @@ mod planned_stop;
 /// reach while held.
 pub fn fire_pending_catalog_start(
     pending: &mut [PendingCatalogStart],
-    on_start_script: bool,
-    on_stop_script: bool,
+    phase: ScriptPhase,
     arming: impl FnOnce() -> StartArming,
 ) -> StartScriptPump {
+    let ScriptPhase {
+        on_start_script,
+        on_stop_script,
+    } = phase;
     if on_stop_script {
         return stop_pending_catalog(pending, arming());
     }
@@ -685,6 +695,13 @@ fn not_owed_settlement(
     }
 }
 
+/// The loaded paired script's source and its checked load.
+#[cfg(feature = "js")]
+pub struct PairLoad {
+    pub js: String,
+    pub checked: script_js::CheckedLoad,
+}
+
 #[cfg(feature = "js")]
 /// Both slots of a paired proof with complementary role bags. The same bags
 /// go through the pair watch so its receipt reports the settings the
@@ -692,12 +709,12 @@ fn not_owed_settlement(
 pub fn pair_starts(
     names: &[String],
     case: PairCase,
-    js: String,
-    checked: script_js::CheckedLoad,
+    load: PairLoad,
     schema: &[script::SettingDef],
     siblings: Vec<(String, String)>,
     watch: &PairWatch,
 ) -> Result<Vec<PendingCatalogStart>, String> {
+    let PairLoad { js, checked } = load;
     let [a, b] = names else {
         return Err("pair core watch supports exactly two driven slots".into());
     };

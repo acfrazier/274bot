@@ -412,12 +412,14 @@ fn pump_leg_once(
         Owner::Panel => {
             step_walk_arm_follow(
                 client,
-                &g.snap,
                 &mut g.arm,
-                Some(&world),
-                here,
-                true,
-                Some(&g.name),
+                crate::walk_arm::FollowFrame {
+                    snapshot: &g.snap,
+                    world: Some(&world),
+                    here,
+                    map_members: true,
+                    slot: Some(&g.name),
+                },
             );
         }
     }

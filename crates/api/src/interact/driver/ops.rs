@@ -2,7 +2,7 @@
 //! sends and login/logout, each routed through the [`Driver`] trait so tests
 //! can record calls. A `true` return means the driver accepted the send.
 
-use super::{Driver, CC_LOGOUT, OFF_ISLAND_TELE, RUN_ORB_IFACE, RUN_ORB_OFF};
+use super::{Driver, MoveStep, MoveTarget, CC_LOGOUT, OFF_ISLAND_TELE, RUN_ORB_IFACE, RUN_ORB_OFF};
 use crate::prot::Send;
 use client::client::MiniMenuAction;
 
@@ -58,7 +58,14 @@ fn walk_with_nearest<D: Driver + ?Sized>(
         return false;
     };
     let (bx, bz) = driver.build_base();
-    let accepted = driver.try_move(px, pz, x - bx, z - bz, try_nearest, 0, 0, 0, 0, 0, 0);
+    let step = MoveStep {
+        src_x: px,
+        src_z: pz,
+        dx: x - bx,
+        dz: z - bz,
+        try_nearest,
+    };
+    let accepted = driver.try_move(step, MoveTarget::default());
     mark_input_activity(driver, accepted)
 }
 

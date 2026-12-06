@@ -116,9 +116,11 @@ fn clear_finished_session(
     ) {
         admission.input = crate::admission::capture_excluding(
             snapshot,
-            map_members,
+            crate::admission::CaptureFlags {
+                map_members,
+                off_debt: bot.walk_guard_off.is_some(),
+            },
             bot.condition.current(),
-            bot.walk_guard_off.is_some(),
             Some(world),
             bot.walk_protected_items.as_deref().unwrap_or(&[]),
         );
@@ -352,9 +354,11 @@ fn assess_access_route(
     };
     admission.input = crate::admission::capture_excluding(
         snapshot,
-        map_members,
+        crate::admission::CaptureFlags {
+            map_members,
+            off_debt: bot.walk_guard_off.is_some(),
+        },
         bot.condition.current(),
-        bot.walk_guard_off.is_some(),
         Some(w),
         bot.walk_protected_items.as_deref().unwrap_or(&[]),
     );
