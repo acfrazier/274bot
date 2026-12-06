@@ -115,11 +115,7 @@ pub(crate) fn thread_cpu_time() -> Option<Duration> {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `ts` is a valid out pointer; the clock id is a constant.
+    // SAFETY: `ts` is a valid out pointer; the clock id is a constant.
     let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
     (rc == 0).then(|| {
         Duration::new(
@@ -139,12 +135,8 @@ pub(crate) fn thread_cpu_time() -> Option<Duration> {
         dwHighDateTime: 0,
     };
     let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: the pseudo-handle names this thread and needs no closing; the
-    /// four out pointers are valid.
+    // SAFETY: the pseudo-handle names this thread and needs no closing; the
+    // four out pointers are valid.
     let ok = unsafe {
         GetThreadTimes(
             GetCurrentThread(),

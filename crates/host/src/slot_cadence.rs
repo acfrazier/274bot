@@ -244,12 +244,8 @@ pub(crate) fn park(
         return ParkWake::Timeout;
     }
     let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `fds` is a live stack array of at least `n` initialized `pollfd`
-    /// entries (`n <= 2`), and `poll` only writes `revents` within that range.
+    // SAFETY: `fds` is a live stack array of at least `n` initialized `pollfd`
+    // entries (`n <= 2`), and `poll` only writes `revents` within that range.
     let rc = unsafe { libc::poll(fds.as_mut_ptr(), n as libc::nfds_t, ms) };
     poll_wake(rc, &fds, ctl, socket)
 }
@@ -354,12 +350,8 @@ pub(crate) fn park(
         return ParkWake::Timeout;
     }
     let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `fds` is a live stack array of at least `n` initialized `WSAPOLLFD`
-    /// entries (`n <= 2`), and `WSAPoll` only writes `revents` within that range.
+    // SAFETY: `fds` is a live stack array of at least `n` initialized `WSAPOLLFD`
+    // entries (`n <= 2`), and `WSAPoll` only writes `revents` within that range.
     let rc = unsafe { WSAPoll(fds.as_mut_ptr(), n as u32, ms) };
     poll_wake(rc, &fds, ctl, socket)
 }

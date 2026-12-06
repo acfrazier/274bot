@@ -70,13 +70,9 @@ fn poll_unix(handles: &[WaitHandle], n: usize, ms: i32, out: &mut [bool; MAX_WAI
             revents: 0,
         };
     }
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `fds` is a live stack array whose first `n` entries are
-    /// initialized `pollfd`s (`n <= MAX_WAIT_HANDLES`); `poll` only writes
-    /// `revents` within that range.
+    // SAFETY: `fds` is a live stack array whose first `n` entries are
+    // initialized `pollfd`s (`n <= MAX_WAIT_HANDLES`); `poll` only writes
+    // `revents` within that range.
     let rc = unsafe { libc::poll(fds.as_mut_ptr(), n as libc::nfds_t, ms) };
     if rc > 0 {
         let mask = libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
@@ -103,13 +99,9 @@ fn poll_windows(handles: &[WaitHandle], n: usize, ms: i32, out: &mut [bool; MAX_
             revents: 0,
         };
     }
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `fds` is a live stack array whose first `n` entries are
-    /// initialized `WSAPOLLFD`s (`n <= MAX_WAIT_HANDLES`); `WSAPoll` only
-    /// writes `revents` within that range.
+    // SAFETY: `fds` is a live stack array whose first `n` entries are
+    // initialized `WSAPOLLFD`s (`n <= MAX_WAIT_HANDLES`); `WSAPoll` only
+    // writes `revents` within that range.
     let rc = unsafe { WSAPoll(fds.as_mut_ptr(), n as u32, ms) };
     if rc > 0 {
         let mask = POLLIN | POLLHUP | POLLERR | POLLNVAL;
