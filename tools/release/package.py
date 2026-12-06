@@ -16,7 +16,6 @@ and removes it. This tool never publishes a release or uploads to Apple's
 notary service.
 """
 import argparse
-import hashlib
 import json
 import os
 import plistlib
@@ -26,135 +25,24 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-SHIPPED_IMAGES_NAME = '274bot.mapimages.json'
-SHIPPED_CATALOGUE_NAME = '274bot.mapcatalogue.json'
+from release_lib.packager import (
+    SHIPPED_CATALOGUE_NAME,
+    SHIPPED_IMAGES_NAME,
+    digest,
+    nav_build_inputs,
+    revision_paths,
+    ship_map_bundle,
+    verify_map_bundle,
+    verify_map_tree,
+    verify_staged,
+)
 
 
 def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def digest(path):
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b''):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def nav_build_inputs():
-    """Resolve the map-bake inputs from the local generator and snapshot roots."""
-    engine = os.environ.get('GAME_DATA_289_ENGINE')
-    snapshots = os.environ.get('BOT_NAV_SNAPSHOT_ROOT')
-    cache = Path(engine) / 'data/pack/client' if engine else None
-    return cache, Path(snapshots) if snapshots else None
-
-
-def revision_paths(p, flag, values):
-    """Parse repeated REV=PATH options into {revision: Path}."""
-    paths = {}
-    for value in values:
-        revision, sep, path = value.partition('=')
-        if not sep or not revision or not path:
-            p.error(f'{flag} expects REV=PATH, not {value!r}')
-        if revision in paths:
-            p.error(f'{flag} names revision {revision} twice')
-        paths[revision] = Path(path)
-    return paths
-
-
-def ship_map_bundle(p, tool, output, revision, cache, unpack):
-    """Bake and verify one revision's release-shipped map catalogue and terrain.
-    Returns the descriptions and the files they cover, relative to map/."""
-    baked = subprocess.run([str(tool), '--map-bundle', str(output), '--revision', revision,
-                            '--cache', str(cache), '--unpack', str(unpack)],
-                           check=True, stdout=subprocess.PIPE, text=True)
-    shipped = output / 'map' / revision
-    images = json.loads((shipped / SHIPPED_IMAGES_NAME).read_text())
-    catalogue = json.loads((shipped / SHIPPED_CATALOGUE_NAME).read_text())
-    if json.loads(baked.stdout.strip().splitlines()[-1]) != {'images': images,
-                                                             'catalogue': catalogue}:
-        p.error('tui-play --map-bundle printed other descriptions than it wrote')
-    files = verify_map_bundle(p, output / 'map', revision, images, catalogue)
-    return images, catalogue, files
-
-
-def verify_map_bundle(p, map_dir, revision, images, catalogue):
-    """One revision's shipped files against its receipt, and nothing else under
-    map/<revision>/. Returns those files relative to map_dir."""
-    key = images['key']
-    image_dir = map_dir / revision / 'images' / key
-    data = (image_dir / 'manifest.json').read_bytes()
-    if (len(data) != images['manifest']['bytes']
-            or hashlib.sha256(data).hexdigest() != images['manifest']['sha256']):
-        p.error('shipped map manifest does not match its receipt')
-    manifest = json.loads(data)
-    if manifest['identity'] != images['identity'] or manifest['key'] != key:
-        p.error('shipped map manifest belongs to another image identity')
-    expected = {f'{revision}/{SHIPPED_IMAGES_NAME}', f'{revision}/images/{key}/manifest.json'}
-    total = 0
-    for tile in manifest['tiles']:
-        k = tile['key']
-        relative = f"terrain/p{k['plane']}/l{k['lod']}/{k['x']}_{k['z']}.png"
-        body = (image_dir / relative).read_bytes()
-        if (len(body) != tile['payload']['bytes']
-                or hashlib.sha256(body).hexdigest() != tile['payload']['sha256']):
-            p.error('shipped map tile does not match its receipt: ' + relative)
-        expected.add(f'{revision}/images/{key}/{relative}')
-        total += len(body)
-    if len(manifest['tiles']) != images['tiles'] or total != images['tile_bytes']:
-        p.error('shipped map terrain does not match its description totals')
-    cat_key = catalogue['key']
-    catalogue_dir = map_dir / revision / 'catalogues' / cat_key
-    data = (catalogue_dir / 'manifest.json').read_bytes()
-    if (len(data) != catalogue['manifest']['bytes']
-            or hashlib.sha256(data).hexdigest() != catalogue['manifest']['sha256']):
-        p.error('shipped catalogue manifest does not match its receipt')
-    cat_manifest = json.loads(data)
-    if cat_manifest['identity'] != catalogue['identity'] or cat_manifest['key'] != cat_key:
-        p.error('shipped catalogue manifest belongs to another catalogue identity')
-    payload = (catalogue_dir / 'client-pois.json').read_bytes()
-    if (len(payload) != cat_manifest['payload']['bytes']
-            or hashlib.sha256(payload).hexdigest() != cat_manifest['payload']['sha256']):
-        p.error('shipped catalogue payload does not match its receipt')
-    pois = json.loads(payload)
-    if (pois['identity'] != catalogue['identity']
-            or len(pois['records']) != cat_manifest['record_count']):
-        p.error('shipped catalogue payload belongs to another catalogue identity')
-    if (cat_manifest['record_count'] != catalogue['records']
-            or cat_manifest['payload']['bytes'] != catalogue['payload_bytes']):
-        p.error('shipped map catalogue does not match its description totals')
-    expected |= {f'{revision}/{SHIPPED_CATALOGUE_NAME}',
-                 f'{revision}/catalogues/{cat_key}/manifest.json',
-                 f'{revision}/catalogues/{cat_key}/client-pois.json'}
-    actual = {f.relative_to(map_dir).as_posix()
-              for f in (map_dir / revision).rglob('*') if f.is_file()}
-    if actual != expected:
-        p.error('unexpected shipped map files: ' + ', '.join(sorted(actual ^ expected)[:5]))
-    return expected
-
-
-def verify_map_tree(p, map_dir, expected):
-    """Nothing under map/ beyond the verified revision bundles."""
-    actual = {f.relative_to(map_dir).as_posix() for f in map_dir.rglob('*') if f.is_file()}
-    if actual != expected:
-        p.error('unexpected files under map/: ' + ', '.join(sorted(actual ^ expected)[:5]))
-
-
-def verify_staged(p, output, manifest):
-    """Re-hash every staged file against release-manifest.json."""
-    listed = set(manifest['files']) | {'release-manifest.json'}
-    actual = {f.relative_to(output).as_posix() for f in output.rglob('*') if f.is_file()}
-    if actual != listed:
-        p.error('staged files differ from the release manifest: '
-                + ', '.join(sorted(actual ^ listed)[:5]))
-    for name, row in manifest['files'].items():
-        path = output / name
-        if path.stat().st_size != row['bytes'] or digest(path) != row['sha256']:
-            p.error('staged file does not match the release manifest: ' + name)
-
-
-def main():
+def _package_parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--platform', choices=['macos', 'windows', 'linux'], required=True)
     p.add_argument('--input', type=Path, required=True)
@@ -183,8 +71,12 @@ def main():
                    help='decoded snapshot root for an extra revision\'s map bundle, e.g. 377=DIR')
     p.add_argument('--check', action='store_true',
                    help='stage into a temporary directory, verify, print a summary and remove it')
-    a = p.parse_args()
-    root = Path(__file__).resolve().parents[2]
+    return p
+
+
+def _package_receipt(p, a, root):
+    """The cargo metadata version, the public release name, and the validated
+    build receipt."""
     metadata = json.loads(run('cargo', 'metadata', '--locked', '--no-deps', '--format-version', '1',
                               '--manifest-path', str(root / 'Cargo.toml')))
     version = next(x['version'] for x in metadata['packages'] if x['name'] == 'panel')
@@ -205,43 +97,64 @@ def main():
         p.error('--check stages into a temporary directory; drop --output and --sign-identity')
     if not a.check and not a.output:
         p.error('--output is required')
-    if a.sign_identity:
-        identity_args = ['security', 'find-identity', '-v', '-p', 'codesigning']
-        if a.keychain:
-            identity_args.append(str(a.keychain))
-        identities = run(*identity_args)
-        matches = [line for line in identities.splitlines()
-                   if a.sign_identity in line and 'Developer ID Application:' in line]
-        if not matches:
-            p.error('a valid Developer ID Application identity is required')
-    # Refuse to overwrite an earlier package or mix old and new artifacts.
-    if a.output and a.output.exists():
-        p.error('output already exists')
-    suffix = '.exe' if a.platform == 'windows' else ''
-    # Every platform ships the panel beside the TUI. The panel's fonts are
-    # compiled in; it reads only the adjacent nav/ and map/ resources.
-    names = ['panel-play', 'tui-play']
-    nav_revisions = [a.revision]
-    for extra in a.extra_revision:
-        if extra not in nav_revisions:
-            nav_revisions.append(extra)
-    # Map bundles: the primary revision's, then each extra revision's. 289 keeps
-    # its local-generator defaults; 377 needs its cache and snapshot named.
-    default_cache, default_unpack = nav_build_inputs()
-    bakes = []
+    return receipt, version, release
+
+
+def _package_sign_identity(p, a):
+    if not a.sign_identity:
+        return
+    identity_args = ['security', 'find-identity', '-v', '-p', 'codesigning']
+    if a.keychain:
+        identity_args.append(str(a.keychain))
+    identities = run(*identity_args)
+    matches = [line for line in identities.splitlines()
+               if a.sign_identity in line and 'Developer ID Application:' in line]
+    if not matches:
+        p.error('a valid Developer ID Application identity is required')
+
+
+def _package_validate_bakes(p, bakes):
+    for rev, cache, unpack in bakes:
+        if rev not in ('289', '377'):
+            p.error(f'map bundles exist for revisions 289 and 377 only, not {rev}')
+        for label, path in (('--map-cache', cache), ('--map-unpack', unpack)):
+            if not path.is_dir():
+                p.error(f'{label} {path} is not a directory (a local map-bake input)')
+
+
+def _primary_bake(p, a, default_cache, default_unpack):
+    """The primary revision's (revision, cache, unpack) map bake, or None
+    when this revision bundles no map bundle. 289 keeps its local-generator
+    defaults; 377 needs its cache and snapshot named."""
     if a.revision == '289':
         map_cache = a.map_cache or default_cache
         map_unpack = a.map_unpack or default_unpack
         if map_cache is None or map_unpack is None:
             p.error('revision 289 requires --map-cache and --map-unpack (or '
                     'GAME_DATA_289_ENGINE and BOT_NAV_SNAPSHOT_ROOT)')
-        bakes.append((a.revision, map_cache, map_unpack))
-    elif a.map_cache or a.map_unpack:
+        return (a.revision, map_cache, map_unpack)
+    if a.map_cache or a.map_unpack:
         if a.revision != '377':
             p.error('--map-cache and --map-unpack apply to revisions 289 and 377 only')
         if not (a.map_cache and a.map_unpack):
             p.error('a revision 377 map bundle needs both --map-cache and --map-unpack')
-        bakes.append((a.revision, a.map_cache, a.map_unpack))
+        return (a.revision, a.map_cache, a.map_unpack)
+    return None
+
+
+def _package_bundle_plan(p, a):
+    """The nav revisions to bundle and the (revision, cache, unpack) map
+    bakes, fully validated."""
+    nav_revisions = [a.revision]
+    for extra in a.extra_revision:
+        if extra not in nav_revisions:
+            nav_revisions.append(extra)
+    # Map bundles: the primary revision's, then each extra revision's.
+    default_cache, default_unpack = nav_build_inputs()
+    bakes = []
+    primary = _primary_bake(p, a, default_cache, default_unpack)
+    if primary is not None:
+        bakes.append(primary)
     extra_caches = revision_paths(p, '--extra-map-cache', a.extra_map_cache)
     extra_unpacks = revision_paths(p, '--extra-map-unpack', a.extra_map_unpack)
     if extra_caches.keys() != extra_unpacks.keys():
@@ -252,116 +165,175 @@ def main():
         if rev not in nav_revisions:
             p.error(f'extra map bundle {rev} needs --extra-revision {rev}')
         bakes.append((rev, extra_caches[rev], extra_unpacks[rev]))
-    for rev, cache, unpack in bakes:
-        if rev not in ('289', '377'):
-            p.error(f'map bundles exist for revisions 289 and 377 only, not {rev}')
-        for label, path in (('--map-cache', cache), ('--map-unpack', unpack)):
-            if not path.is_dir():
-                p.error(f'{label} {path} is not a directory (a local map-bake input)')
+    _package_validate_bakes(p, bakes)
+    return nav_revisions, bakes
 
+
+def _package_validate_inputs(p, a, receipt, nav_revisions):
+    """Every required artifact exists and matches the same-build receipt."""
+    suffix = '.exe' if a.platform == 'windows' else ''
+    names = ['panel-play', 'tui-play']
     nav_names = ['274bot.navpack', '274bot.navflags']
     required_nav = [a.input / 'nav' / rev / n for rev in nav_revisions for n in nav_names]
-    for path in [a.input / (n + suffix) for n in names] + required_nav:
+    required = [a.input / (n + suffix) for n in names] + required_nav
+    for path in required:
         if not path.is_file():
             p.error('missing required artifact: ' + str(path))
-    for path in [a.input / (n + suffix) for n in names] + required_nav:
+    for path in required:
         relative = str(path.relative_to(a.input)).replace('\\', '/')
         if receipt['files'].get(relative) != digest(path):
             p.error('artifact does not match build receipt: ' + relative)
+
+
+def _package_copy_binaries(a, output, nav_revisions):
+    suffix = '.exe' if a.platform == 'windows' else ''
+    names = ['panel-play', 'tui-play']
+    nav_names = ['274bot.navpack', '274bot.navflags']
+    for name in names:
+        shutil.copy2(a.input / (name + suffix), output / (name + suffix))
+    for rev in nav_revisions:
+        nav = a.input / 'nav' / rev
+        nav_out = output / 'nav' / rev
+        nav_out.mkdir(parents=True)
+        for name in nav_names:
+            shutil.copy2(nav / name, nav_out / name)
+
+
+def _package_stage_maps(p, a, output, bakes):
+    """Bake each revision's map bundle into map/<revision>/; returns the
+    primary descriptions and the extra revisions' bundles."""
+    map_images = map_catalogue = None
+    extra_maps = {}
+    map_files = set()
+    for rev, cache, unpack in bakes:
+        images, catalogue, files = ship_map_bundle(
+            p, output / ('tui-play' + ('.exe' if a.platform == 'windows' else '')),
+            output, rev, cache, unpack)
+        map_files |= files
+        if rev == a.revision:
+            map_images, map_catalogue = images, catalogue
+        else:
+            extra_maps[rev] = {'map_images': images, 'map_catalogue': catalogue}
+    if bakes:
+        verify_map_tree(p, output / 'map', map_files)
+    return map_images, map_catalogue, extra_maps
+
+
+def _package_macos_app(root, a, output, version, release):
+    """Assemble 274bot.app and Developer-ID sign every target; returns the
+    signed targets relative to output."""
+    signed = []
+    if a.platform != 'macos':
+        return signed
+    app = output / '274bot.app'
+    macos = app / 'Contents/MacOS'
+    resources = app / 'Contents/Resources'
+    macos.mkdir(parents=True)
+    resources.mkdir()
+    shutil.copy2(a.input / 'panel-play', macos / 'panel-play')
+    shutil.copytree(output / 'nav', resources / 'nav')
+    if (output / 'map').is_dir():
+        shutil.copytree(output / 'map', resources / 'map')
+    info = {
+        'CFBundleName': '274bot', 'CFBundleDisplayName': '274bot ' + release,
+        'CFBundleIdentifier': 'com.acfrazier.274bot',
+        'CFBundleExecutable': 'panel-play', 'CFBundlePackageType': 'APPL',
+        'CFBundleShortVersionString': version, 'CFBundleVersion': version,
+        'NSHighResolutionCapable': True,
+        'LSEnvironment': {'BOT_SERVER_PROFILE': a.app_profile},
+    }
+    with (app / 'Contents/Info.plist').open('wb') as f:
+        plistlib.dump(info, f)
+    if not a.sign_identity:
+        return signed
+    entitlements = root / 'tools/release/macos-entitlements.plist'
+    for target in [output / 'panel-play', output / 'tui-play', app]:
+        sign_command = [
+            'codesign', '--force', '--options', 'runtime', '--timestamp',
+            '--entitlements', str(entitlements),
+        ]
+        if a.keychain:
+            sign_command += ['--keychain', str(a.keychain)]
+        sign_command += ['--sign', a.sign_identity, str(target)]
+        subprocess.run(sign_command, check=True)
+        subprocess.run(['codesign', '--verify', '--strict', '--verbose=2', str(target)],
+                       check=True)
+        signed.append(str(target.relative_to(output)))
+    return signed
+
+
+def _package_write_receipt(receipt, a, version, release, nav_revisions, *,
+                           map_images, map_catalogue, extra_maps, signed, output):
+    """Record the package receipt and write release-manifest.json."""
+    receipt.update(version=version, release=release, platform=a.platform,
+                   revision=int(a.revision), app_profile=a.app_profile,
+                   signed=signed, notarized=False,
+                   status='signed-staging' if signed else 'unsigned-staging')
+    if len(nav_revisions) > 1:
+        receipt['bundled_revisions'] = [int(rev) for rev in nav_revisions]
+    if map_images:
+        receipt['map_images'] = map_images
+        receipt['map_catalogue'] = map_catalogue
+    if extra_maps:
+        receipt['extra_map_bundles'] = {rev: extra_maps[rev] for rev in sorted(extra_maps)}
+    receipt['files'] = {f.relative_to(output).as_posix(): {'sha256': digest(f),
+                                                          'bytes': f.stat().st_size}
+                        for f in sorted(output.rglob('*')) if f.is_file()}
+    (output / 'release-manifest.json').write_text(json.dumps(receipt, indent=2) + '\n')
+
+
+def _package_finish(p, a, output, receipt, map_images, map_catalogue):
+    if not a.check:
+        print(output)
+        return
+    verify_staged(p, output, receipt)
+    summary = {
+        'check': 'ok', 'platform': a.platform, 'revision': int(a.revision),
+        'files': len(receipt['files']),
+        'bytes': sum(row['bytes'] for row in receipt['files'].values()),
+        'map_images': map_images, 'map_catalogue': map_catalogue,
+    }
+    if 'extra_map_bundles' in receipt:
+        summary['extra_map_bundles'] = receipt['extra_map_bundles']
+    print(json.dumps(summary, indent=2))
+
+
+def _package_stage(p, a, root, output, bakes, nav_revisions, *,
+                   version, release, receipt):
+    output.mkdir(parents=True)
+    _package_copy_binaries(a, output, nav_revisions)
+    map_images, map_catalogue, extra_maps = _package_stage_maps(p, a, output, bakes)
+    for name in ('LICENSE', 'NOTICE.md', 'FIRST-START.md'):
+        shutil.copy2(root / name, output / name)
+    signed = _package_macos_app(root, a, output, version, release)
+    _package_write_receipt(
+        receipt, a, version, release, nav_revisions,
+        map_images=map_images, map_catalogue=map_catalogue,
+        extra_maps=extra_maps, signed=signed, output=output,
+    )
+    _package_finish(p, a, output, receipt, map_images, map_catalogue)
+
+
+def main():
+    p = _package_parser()
+    a = p.parse_args()
+    root = Path(__file__).resolve().parents[2]
+    receipt, version, release = _package_receipt(p, a, root)
+    _package_sign_identity(p, a)
+    # Refuse to overwrite an earlier package or mix old and new artifacts.
+    if a.output and a.output.exists():
+        p.error('output already exists')
+    nav_revisions, bakes = _package_bundle_plan(p, a)
+    _package_validate_inputs(p, a, receipt, nav_revisions)
     # Inputs are validated: only now does --check create its scratch directory,
     # and the finally below removes it whatever happens next.
     scratch = Path(tempfile.mkdtemp(prefix='274bot-package-check-')) if a.check else None
     output = scratch / 'package' if a.check else a.output
     try:
-        output.mkdir(parents=True)
-        for name in names:
-            shutil.copy2(a.input / (name + suffix), output / (name + suffix))
-        for rev in nav_revisions:
-            nav = a.input / 'nav' / rev
-            nav_out = output / 'nav' / rev
-            nav_out.mkdir(parents=True)
-            for name in nav_names:
-                shutil.copy2(nav / name, nav_out / name)
-        # Map bundles: each baked revision lands in map/<revision>/ and is verified
-        # there; a package without map inputs ships none.
-        map_images = map_catalogue = None
-        extra_maps = {}
-        map_files = set()
-        for rev, cache, unpack in bakes:
-            images, catalogue, files = ship_map_bundle(
-                p, output / ('tui-play' + suffix), output, rev, cache, unpack)
-            map_files |= files
-            if rev == a.revision:
-                map_images, map_catalogue = images, catalogue
-            else:
-                extra_maps[rev] = {'map_images': images, 'map_catalogue': catalogue}
-        if bakes:
-            verify_map_tree(p, output / 'map', map_files)
-        for name in ('LICENSE', 'NOTICE.md', 'FIRST-START.md'):
-            shutil.copy2(root / name, output / name)
-        signed = []
-        if a.platform == 'macos':
-            app = output / '274bot.app'
-            macos = app / 'Contents/MacOS'
-            resources = app / 'Contents/Resources'
-            macos.mkdir(parents=True)
-            resources.mkdir()
-            shutil.copy2(a.input / 'panel-play', macos / 'panel-play')
-            shutil.copytree(output / 'nav', resources / 'nav')
-            if bakes:
-                shutil.copytree(output / 'map', resources / 'map')
-            info = {
-                'CFBundleName': '274bot', 'CFBundleDisplayName': '274bot ' + release,
-                'CFBundleIdentifier': 'com.acfrazier.274bot',
-                'CFBundleExecutable': 'panel-play', 'CFBundlePackageType': 'APPL',
-                'CFBundleShortVersionString': version, 'CFBundleVersion': version,
-                'NSHighResolutionCapable': True,
-                'LSEnvironment': {'BOT_SERVER_PROFILE': a.app_profile},
-            }
-            with (app / 'Contents/Info.plist').open('wb') as f:
-                plistlib.dump(info, f)
-            if a.sign_identity:
-                entitlements = root / 'tools/release/macos-entitlements.plist'
-                for target in [output / n for n in names] + [app]:
-                    sign_command = [
-                        'codesign', '--force', '--options', 'runtime', '--timestamp',
-                        '--entitlements', str(entitlements),
-                    ]
-                    if a.keychain:
-                        sign_command += ['--keychain', str(a.keychain)]
-                    sign_command += ['--sign', a.sign_identity, str(target)]
-                    subprocess.run(sign_command, check=True)
-                    subprocess.run(['codesign', '--verify', '--strict', '--verbose=2', str(target)],
-                                   check=True)
-                    signed.append(str(target.relative_to(output)))
-        receipt.update(version=version, release=release, platform=a.platform,
-                       revision=int(a.revision), app_profile=a.app_profile,
-                       signed=signed, notarized=False,
-                       status='signed-staging' if signed else 'unsigned-staging')
-        if len(nav_revisions) > 1:
-            receipt['bundled_revisions'] = [int(rev) for rev in nav_revisions]
-        if map_images:
-            receipt['map_images'] = map_images
-            receipt['map_catalogue'] = map_catalogue
-        if extra_maps:
-            receipt['extra_map_bundles'] = {rev: extra_maps[rev] for rev in sorted(extra_maps)}
-        receipt['files'] = {f.relative_to(output).as_posix(): {'sha256': digest(f),
-                                                              'bytes': f.stat().st_size}
-                            for f in sorted(output.rglob('*')) if f.is_file()}
-        (output / 'release-manifest.json').write_text(json.dumps(receipt, indent=2) + '\n')
-        if a.check:
-            verify_staged(p, output, receipt)
-            summary = {
-                'check': 'ok', 'platform': a.platform, 'revision': int(a.revision),
-                'files': len(receipt['files']),
-                'bytes': sum(row['bytes'] for row in receipt['files'].values()),
-                'map_images': map_images, 'map_catalogue': map_catalogue,
-            }
-            if extra_maps:
-                summary['extra_map_bundles'] = receipt['extra_map_bundles']
-            print(json.dumps(summary, indent=2))
-        else:
-            print(output)
+        _package_stage(
+            p, a, root, output, bakes, nav_revisions,
+            version=version, release=release, receipt=receipt,
+        )
     finally:
         if scratch:
             shutil.rmtree(scratch)
