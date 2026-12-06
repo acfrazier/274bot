@@ -17,6 +17,8 @@ use api::hostlog::{Category, Level};
 use api::snapshot::GameSnapshot;
 #[cfg(feature = "js")]
 use script::surface::InputDelivery;
+#[cfg(feature = "js")]
+use script::surface::SnapshotWakeFlags;
 #[cfg(any(feature = "js", feature = "luau"))]
 use script::surface::{LentOutcome, SurfaceWake};
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -300,8 +302,10 @@ fn post_surface_input(
                     slot.post_snapshot_wake(
                         input,
                         native,
-                        post.force_banks,
-                        frame.inv.is_none() && input.inv_size == 0,
+                        SnapshotWakeFlags {
+                            force_banks: post.force_banks,
+                            preserve_inv: frame.inv.is_none() && input.inv_size == 0,
+                        },
                     )
                 } else {
                     slot.post_snapshot_delta(input, native, post.force_banks)

@@ -293,9 +293,19 @@ pub struct JournalWait {
     pub deadline: Instant,
 }
 
-/// One running surface. The slot owns lifecycle transitions, and `stop`
-/// transfers the run to its retirement worker.
-pub trait SurfaceRun: Send {
+/// The two retain choices of a snapshot wake post.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SnapshotWakeFlags {
+    /// Force bank retransmission (a `NavWorld` identity change).
+    pub force_banks: bool,
+    /// Retain inventory only when the wake has no decoded inventory.
+    pub preserve_inv: bool,
+}
+
+/// Setup, identity, session, operator control and terminal facts of one run.
+/// The slot owns lifecycle transitions, and `stop` transfers the run to its
+/// retirement worker.
+pub trait SurfaceLifecycle {
     /// Select the transport explicitly; a posted surface never receives a
     /// borrowed snapshot by accident.
     fn input_delivery(&self) -> InputDelivery {
@@ -363,7 +373,11 @@ pub trait SurfaceRun: Send {
     fn script_stop_receipt(&self) -> Option<ScriptStopReceipt>;
     /// Consume and return the pending script-cut request.
     fn take_script_cut(&self) -> bool;
+}
 
+/// Snapshot and wake posts into one run, the decoded effects it queues back,
+/// and its walking facts.
+pub trait SurfaceExchange {
     // posts. The slot prepares native pages before it calls these methods.
     /// Post a snapshot delta. `false` means the surface refused the post.
     fn post_snapshot_delta(
@@ -377,8 +391,7 @@ pub trait SurfaceRun: Send {
         &mut self,
         input: &SnapshotInput<'_>,
         native: NativeFactsInput<'_>,
-        force_banks: bool,
-        preserve_inv: bool,
+        flags: SnapshotWakeFlags,
     ) -> bool;
     /// Copy the host-compared facts from the last accepted snapshot.
     fn posted_snapshot_facts(&self) -> Option<PostedSnapshotFacts>;
@@ -425,7 +438,10 @@ pub trait SurfaceRun: Send {
     fn live_walking_operation(&self) -> bool;
     /// Record the sequence of a manual walk takeover.
     fn note_manual_walk_takeover(&self, user_move_intent_seq: u64);
+}
 
+/// Paint, probe, log, random, metric, and compatibility-journal facts of one run.
+pub trait SurfaceObservation {
     // paint, probe, logs, randoms
     /// Return the latest paint frame, if one exists.
     fn paint(&self) -> Option<Arc<ScriptPaint>>;
@@ -469,6 +485,12 @@ pub trait SurfaceRun: Send {
     #[cfg(feature = "test-hooks")]
     fn held_fold_len(&self) -> usize;
 }
+
+/// One running surface: the three sub-traits together. Every method of the
+/// sub-traits is callable on `dyn SurfaceRun`.
+pub trait SurfaceRun: SurfaceLifecycle + SurfaceExchange + SurfaceObservation + Send {}
+
+impl<T: SurfaceLifecycle + SurfaceExchange + SurfaceObservation + Send> SurfaceRun for T {}
 
 #[cfg(any(test, feature = "test-hooks"))]
 pub mod test_support;

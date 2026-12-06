@@ -28,7 +28,7 @@ impl StubSurfaceRun {
     }
 }
 
-impl SurfaceRun for StubSurfaceRun {
+impl SurfaceLifecycle for StubSurfaceRun {
     fn input_delivery(&self) -> super::super::InputDelivery {
         if self.state.lent_delivery.load(Ordering::Acquire) {
             super::super::InputDelivery::Lent
@@ -192,7 +192,9 @@ impl SurfaceRun for StubSurfaceRun {
         record(&self.state, StubSurfaceOperation::TakeScriptCut);
         self.state.script_cut.swap(false, Ordering::AcqRel)
     }
+}
 
+impl SurfaceExchange for StubSurfaceRun {
     fn post_snapshot_delta(
         &mut self,
         input: &SnapshotInput<'_>,
@@ -222,15 +224,14 @@ impl SurfaceRun for StubSurfaceRun {
         &mut self,
         input: &SnapshotInput<'_>,
         _native: NativeFactsInput<'_>,
-        force_banks: bool,
-        preserve_inv: bool,
+        flags: SnapshotWakeFlags,
     ) -> bool {
         record(
             &self.state,
             StubSurfaceOperation::PostSnapshotWake {
                 tick: input.tick,
-                force_banks,
-                preserve_inv,
+                force_banks: flags.force_banks,
+                preserve_inv: flags.preserve_inv,
             },
         );
         let accepted = self.state.snapshot_wake_accepts.load(Ordering::Acquire);
@@ -435,7 +436,9 @@ impl SurfaceRun for StubSurfaceRun {
             .manual_walk_intent_sequence
             .store(user_move_intent_seq, Ordering::Release);
     }
+}
 
+impl SurfaceObservation for StubSurfaceRun {
     fn paint(&self) -> Option<Arc<ScriptPaint>> {
         record(&self.state, StubSurfaceOperation::Paint);
         self.state

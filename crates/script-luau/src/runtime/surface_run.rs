@@ -14,8 +14,8 @@ use script::native::SettingsBag;
 use script::paint::ScriptPaint;
 use script::surface::{
     InputDelivery, JournalWait, LentOutcome, PostedSnapshotFacts, ScriptRuntimeContext,
-    ScriptStopReceipt, StopCompletion, SurfaceError, SurfaceReady, SurfaceRun, SurfaceWake,
-    TickOutcome,
+    ScriptStopReceipt, SnapshotWakeFlags, StopCompletion, SurfaceError, SurfaceExchange,
+    SurfaceLifecycle, SurfaceObservation, SurfaceReady, SurfaceWake, TickOutcome,
 };
 
 use super::constants::{
@@ -25,7 +25,7 @@ use super::failure::internal_failure;
 use super::support::lock;
 use super::surface::LuauSurfaceRun;
 
-impl SurfaceRun for LuauSurfaceRun {
+impl SurfaceLifecycle for LuauSurfaceRun {
     fn input_delivery(&self) -> InputDelivery {
         InputDelivery::Lent
     }
@@ -147,7 +147,9 @@ impl SurfaceRun for LuauSurfaceRun {
     fn take_script_cut(&self) -> bool {
         false
     }
+}
 
+impl SurfaceExchange for LuauSurfaceRun {
     fn post_snapshot_delta(
         &mut self,
         _input: &SnapshotInput<'_>,
@@ -161,8 +163,7 @@ impl SurfaceRun for LuauSurfaceRun {
         &mut self,
         _input: &SnapshotInput<'_>,
         _native: NativeFactsInput<'_>,
-        _force_banks: bool,
-        _preserve_inv: bool,
+        _flags: SnapshotWakeFlags,
     ) -> bool {
         false
     }
@@ -238,7 +239,9 @@ impl SurfaceRun for LuauSurfaceRun {
             client.note_manual_walk_takeover(user_move_intent_seq);
         }
     }
+}
 
+impl SurfaceObservation for LuauSurfaceRun {
     fn paint(&self) -> Option<Arc<ScriptPaint>> {
         self.paint.clone()
     }

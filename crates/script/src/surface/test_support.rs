@@ -1,6 +1,7 @@
 use super::{
-    PostedSnapshotFacts, ScriptStopReceipt, StopCompletion, SurfaceError, SurfaceFactory,
-    SurfaceKind, SurfaceReady, SurfaceRun, SurfaceStart, TickOutcome,
+    PostedSnapshotFacts, ScriptStopReceipt, SnapshotWakeFlags, StopCompletion, SurfaceError,
+    SurfaceExchange, SurfaceFactory, SurfaceKind, SurfaceLifecycle, SurfaceObservation,
+    SurfaceReady, SurfaceRun, SurfaceStart, TickOutcome,
 };
 use crate::interact::{InteractReq, QueuedInteract};
 use crate::native::recovery_hints::RecoveryHintsCell;

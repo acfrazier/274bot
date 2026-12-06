@@ -12,8 +12,9 @@ use script::native::SettingsBag;
 use script::paint::ScriptPaint;
 use script::surface::{
     PostedSnapshotFacts, RouteInspectIdentities, ScriptRuntimeContext, ScriptStopReceipt,
-    StopCompletion, SurfaceCard, SurfaceError, SurfaceFactory, SurfaceFamily, SurfaceKind,
-    SurfaceReady, SurfaceRun, SurfaceStart, TickOutcome,
+    SnapshotWakeFlags, StopCompletion, SurfaceCard, SurfaceError, SurfaceExchange, SurfaceFactory,
+    SurfaceFamily, SurfaceKind, SurfaceLifecycle, SurfaceObservation, SurfaceReady, SurfaceRun,
+    SurfaceStart, TickOutcome,
 };
 use std::any::Any;
 use std::sync::{mpsc::Sender, Arc};
@@ -233,7 +234,7 @@ pub fn with_isolate_for_test<R>(
     .expect("active surface run")
 }
 
-impl SurfaceRun for JsSurfaceRun {
+impl SurfaceLifecycle for JsSurfaceRun {
     fn poll_ready(&self) -> SurfaceReady {
         match self.isolate.poll_ready() {
             Ready::Pending => SurfaceReady::Pending,
@@ -307,7 +308,9 @@ impl SurfaceRun for JsSurfaceRun {
     fn take_script_cut(&self) -> bool {
         self.isolate.take_script_cut()
     }
+}
 
+impl SurfaceExchange for JsSurfaceRun {
     fn post_snapshot_delta(
         &mut self,
         input: &SnapshotInput<'_>,
@@ -328,18 +331,14 @@ impl SurfaceRun for JsSurfaceRun {
         &mut self,
         input: &SnapshotInput<'_>,
         native: NativeFactsInput<'_>,
-        force_banks: bool,
-        preserve_inv: bool,
+        flags: SnapshotWakeFlags,
     ) -> bool {
         let (bytes, fingerprint, evidence_changed) =
             self.ipc.encode_snapshot_wake_with_native_and_evidence(
                 self.last_snapshot.as_mut(),
                 input,
                 &native,
-                crate::wire::WakeRetain {
-                    force_banks,
-                    preserve_inv,
-                },
+                flags,
             );
         self.post_encoded_snapshot(bytes, fingerprint, evidence_changed)
     }
@@ -440,7 +439,9 @@ impl SurfaceRun for JsSurfaceRun {
     fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
         self.isolate.note_manual_walk_takeover(user_move_intent_seq);
     }
+}
 
+impl SurfaceObservation for JsSurfaceRun {
     fn paint(&self) -> Option<Arc<ScriptPaint>> {
         self.isolate.paint()
     }
