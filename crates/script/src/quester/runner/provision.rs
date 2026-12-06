@@ -256,9 +256,7 @@ fn bank_trace(
 ) -> [Option<(ProvisionPhase, &'static str)>; 2] {
     let begin = started.map(|phase| (phase, "begin"));
     let outcome = match (result, ended) {
-        (Poll::Ready(Ok(ProvisionEvent::BankReceipt(_))), Some(phase)) => {
-            Some((phase, "settled"))
-        }
+        (Poll::Ready(Ok(ProvisionEvent::BankReceipt(_))), Some(phase)) => Some((phase, "settled")),
         (Poll::Ready(Err(_)), Some(phase)) => Some((phase, "failed")),
         _ => None,
     };

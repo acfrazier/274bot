@@ -27,7 +27,11 @@ impl Quester {
         self.selected_hazard.handled = true;
     }
 
-    pub(in crate::quester::runner) fn log_hazard_park_bound(&self, cause: &'static str, tick: &mut NativeTick<'_>) {
+    pub(in crate::quester::runner) fn log_hazard_park_bound(
+        &self,
+        cause: &'static str,
+        tick: &mut NativeTick<'_>,
+    ) {
         let Some(hazard) = self.selected_hazard.hazard else {
             return;
         };
@@ -97,7 +101,10 @@ impl Quester {
     /// settles or is not applied in this poll returns false: the survival
     /// poll after it decides this tick's next click or hold, and ordinary work
     /// takes the tick when survival wants nothing more.
-    pub(in crate::quester::runner) fn poll_survival_action(&mut self, tick: &mut NativeTick<'_>) -> bool {
+    pub(in crate::quester::runner) fn poll_survival_action(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+    ) -> bool {
         let Some(handle) = self.survival_action.as_ref() else {
             return false;
         };

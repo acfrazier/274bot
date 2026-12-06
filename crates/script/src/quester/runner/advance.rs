@@ -664,11 +664,8 @@ impl Quester {
         self.last_outcome = None;
         // A page that is still open belongs to this step: its retry
         // continues the page where the content left the player.
-        self.open_page_retry = page_open(&tick.cx).then_some((
-            self.in_prelude,
-            self.seq_index,
-            self.step_index,
-        ));
+        self.open_page_retry =
+            page_open(&tick.cx).then_some((self.in_prelude, self.seq_index, self.step_index));
         self.record_step_failure(error, tick);
     }
 }

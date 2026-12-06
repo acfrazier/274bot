@@ -254,41 +254,41 @@ impl Quester {
             predicate,
             requires_bank,
         } = unknown;
-            let stage = self
-                .stage
-                .as_ref()
-                .map_or("unknown", |stage| stage.0.as_ref());
-            self.trace.record(
-                tick.output,
-                api::hostlog::Level::Info,
-                format_args!(
-                    "quester {}: stage {stage} step {id} skip predicate waiting: {predicate}",
-                    self.path.id.0
-                ),
-            );
-            if requires_bank && !bank_known(tick) {
-                self.start_predicate_bank_scan(tick);
-                self.selection_since = None;
-                // The scan trip starts on this tick.
-                if tick.cx.may_continue_this_tick() {
-                    self.poll_provision(tick);
-                }
-                return StepSelectOutcome::Continue;
+        let stage = self
+            .stage
+            .as_ref()
+            .map_or("unknown", |stage| stage.0.as_ref());
+        self.trace.record(
+            tick.output,
+            api::hostlog::Level::Info,
+            format_args!(
+                "quester {}: stage {stage} step {id} skip predicate waiting: {predicate}",
+                self.path.id.0
+            ),
+        );
+        if requires_bank && !bank_known(tick) {
+            self.start_predicate_bank_scan(tick);
+            self.selection_since = None;
+            // The scan trip starts on this tick.
+            if tick.cx.may_continue_this_tick() {
+                self.poll_provision(tick);
             }
-            let since = self.selection_since.get_or_insert(tick.cx.active_now());
-            if tick.cx.active_now().saturating_sub(*since) >= Duration::from_secs(16) {
-                self.parked = true;
-                self.park_reason = "skip predicate evidence unavailable";
-                self.clear_last_error();
-                self.parked_step = Some(ParkedStep {
-                    sequence_index: self.seq_index,
-                    step_index: index,
-                    in_prelude: prelude,
-                    id,
-                });
-                self.dirty = true;
-            }
-            StepSelectOutcome::Continue
+            return StepSelectOutcome::Continue;
+        }
+        let since = self.selection_since.get_or_insert(tick.cx.active_now());
+        if tick.cx.active_now().saturating_sub(*since) >= Duration::from_secs(16) {
+            self.parked = true;
+            self.park_reason = "skip predicate evidence unavailable";
+            self.clear_last_error();
+            self.parked_step = Some(ParkedStep {
+                sequence_index: self.seq_index,
+                step_index: index,
+                in_prelude: prelude,
+                id,
+            });
+            self.dirty = true;
+        }
+        StepSelectOutcome::Continue
     }
 
     fn check_selected_hazard(

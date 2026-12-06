@@ -264,11 +264,10 @@ impl RouteStore {
                 Err(poll) => return poll,
             },
         };
-        let read = state.port().poll_knowledge_read(
-            &identity,
-            ticket,
-            &KnowledgeKey::upass_grid_route(),
-        );
+        let read =
+            state
+                .port()
+                .poll_knowledge_read(&identity, ticket, &KnowledgeKey::upass_grid_route());
         let stored = match self.read_outcome(read, tick) {
             Ok(stored) => stored,
             Err(poll) => return poll,

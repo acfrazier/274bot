@@ -59,7 +59,11 @@ impl Quester {
 
     /// The reads and the begin that must settle before the admission run is
     /// polled. `Some` ends this tick's admission with that outcome.
-    fn pair_admission_gates(&mut self, tick: &mut NativeTick<'_>, now: std::time::Duration) -> Option<bool> {
+    fn pair_admission_gates(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        now: std::time::Duration,
+    ) -> Option<bool> {
         self.read_pair_settings(tick, now)
             .or_else(|| self.read_gang(tick))
             .or_else(|| {
@@ -72,7 +76,11 @@ impl Quester {
     }
 
     /// Reads the partner's settings. `None` when they are readable.
-    fn read_pair_settings(&mut self, tick: &mut NativeTick<'_>, now: std::time::Duration) -> Option<bool> {
+    fn read_pair_settings(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        now: std::time::Duration,
+    ) -> Option<bool> {
         let result = tick
             .pairs
             .ok_or_else(|| {
@@ -110,7 +118,11 @@ impl Quester {
     }
 
     /// Begins the partner admission run. `None` when it began.
-    fn begin_pair_admission(&mut self, tick: &mut NativeTick<'_>, now: std::time::Duration) -> Option<bool> {
+    fn begin_pair_admission(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        now: std::time::Duration,
+    ) -> Option<bool> {
         let _ = self.pair_admission_since.get_or_insert(now);
         let result = super::super::families::partner::admission(&self.path).and_then(|plan| {
             let after = tick.cx.evidence();

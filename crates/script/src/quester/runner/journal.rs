@@ -370,17 +370,24 @@ impl Quester {
     /// The retry's quiet period before a journal read reopens: `Some` ends the
     /// tick with that outcome, `None` lets the read open.
     fn journal_retry_quiet(&mut self, tick: &mut NativeTick<'_>) -> Option<bool> {
-        let closed = tick.cx.snapshot().main_modal().is_some_and(|modal| {
-            modal.value.root == -1 && modal.value.texts.is_empty()
-        }) && tick.cx.snapshot().chat_modal().is_some_and(|modal| {
-            modal.value.root == -1 && modal.value.texts.is_empty()
-        });
+        let closed = tick
+            .cx
+            .snapshot()
+            .main_modal()
+            .is_some_and(|modal| modal.value.root == -1 && modal.value.texts.is_empty())
+            && tick
+                .cx
+                .snapshot()
+                .chat_modal()
+                .is_some_and(|modal| modal.value.root == -1 && modal.value.texts.is_empty());
         if !closed {
             self.journal_quiet_since = None;
             if let Some(read) = self.drain_unowned_continue(tick) {
                 return Some(read);
             }
-            return Some(self.wait_for_journal_read(tick, "journal retry quiet period unavailable"));
+            return Some(
+                self.wait_for_journal_read(tick, "journal retry quiet period unavailable"),
+            );
         }
         let current_tick = tick.cx.evidence().tick;
         // The +1 encoding reserves zero for "not started"; 32-bit
@@ -393,7 +400,9 @@ impl Quester {
         if current_tick.saturating_sub(u64::from(since.get().saturating_sub(1)))
             < JOURNAL_RETRY_QUIET_TICKS
         {
-            return Some(self.wait_for_journal_read(tick, "journal retry quiet period unavailable"));
+            return Some(
+                self.wait_for_journal_read(tick, "journal retry quiet period unavailable"),
+            );
         }
         None
     }
@@ -577,7 +586,13 @@ impl Quester {
     /// Whether every flag the progress holds is one the Path declares.
     fn flags_declared(&self, progress: &QuestProgress) -> bool {
         for flag in progress.flags.iter() {
-            if !self.path.progress.flags.iter().any(|rule| rule.flag == flag.flag) {
+            if !self
+                .path
+                .progress
+                .flags
+                .iter()
+                .any(|rule| rule.flag == flag.flag)
+            {
                 return false;
             }
         }
@@ -645,38 +660,37 @@ impl Quester {
     /// Begins the custom progress reader when none is running. `Some` ends the
     /// tick with that outcome.
     fn begin_custom_reader(&mut self, tick: &mut NativeTick<'_>) -> Option<bool> {
-            let result = {
-                let after = tick.cx.evidence();
-                let mut cx = StepContext {
-                    tick,
-                    quests: &self.quests,
-                    progress: self.progress_slice(),
-                    required_after: after,
-                    banks: &self.banks,
-                    choices: &self.choices,
-                };
-                self.path
-                    .progress_reader
-                    .as_ref()
-                    .expect("custom stage dispatch requires a progress reader")
-                    .plan
-                    .begin(&mut cx)
+        let result = {
+            let after = tick.cx.evidence();
+            let mut cx = StepContext {
+                tick,
+                quests: &self.quests,
+                progress: self.progress_slice(),
+                required_after: after,
+                banks: &self.banks,
+                choices: &self.choices,
             };
-            match result {
-                Ok(reader) => {
-                    self.custom_reader = Some(reader);
-                    self.custom_read_after = Some(tick.cx.evidence());
-                }
-                Err(ActionError::Busy | ActionError::Held | ActionError::BudgetExhausted) => {
-                    return Some(false);
-                }
-                Err(error) => {
-                    self.record_failure(error);
-                    self.parked = true;
-                    return Some(false);
-                }
+            self.path
+                .progress_reader
+                .as_ref()
+                .expect("custom stage dispatch requires a progress reader")
+                .plan
+                .begin(&mut cx)
+        };
+        match result {
+            Ok(reader) => {
+                self.custom_reader = Some(reader);
+                self.custom_read_after = Some(tick.cx.evidence());
             }
-            None
+            Err(ActionError::Busy | ActionError::Held | ActionError::BudgetExhausted) => {
+                return Some(false);
+            }
+            Err(error) => {
+                self.record_failure(error);
+                self.parked = true;
+                return Some(false);
+            }
+        }
+        None
     }
-
 }

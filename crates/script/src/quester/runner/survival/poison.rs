@@ -25,7 +25,11 @@ impl Quester {
     }
 
     /// Whether `tile` is inside the current danger area.
-    pub(in crate::quester::runner) fn danger_contains(&self, tick: &NativeTick<'_>, tile: api::WorldTile) -> Option<bool> {
+    pub(in crate::quester::runner) fn danger_contains(
+        &self,
+        tick: &NativeTick<'_>,
+        tile: api::WorldTile,
+    ) -> Option<bool> {
         let (stage, walk) = self.danger_cross();
         crate::quester::poison_stop::DangerArea {
             stage,
@@ -38,7 +42,9 @@ impl Quester {
     }
 
     /// The running step's plan.
-    pub(in crate::quester::runner) fn running_step_plan(&self) -> Option<&dyn crate::quester::compile::StepPlan> {
+    pub(in crate::quester::runner) fn running_step_plan(
+        &self,
+    ) -> Option<&dyn crate::quester::compile::StepPlan> {
         self.step
             .as_ref()
             .and(self.current_step())
@@ -81,7 +87,10 @@ impl Quester {
 
     /// The last safe tile of this danger area, checked against its zones
     /// now.
-    pub(in crate::quester::runner) fn valid_safe_tile(&self, tick: &NativeTick<'_>) -> Option<api::WorldTile> {
+    pub(in crate::quester::runner) fn valid_safe_tile(
+        &self,
+        tick: &NativeTick<'_>,
+    ) -> Option<api::WorldTile> {
         let safe = self.poison_stop.safe_for(self.danger_scope())?;
         (self.danger_contains(tick, safe) == Some(false)).then_some(safe)
     }
@@ -139,7 +148,9 @@ impl Quester {
         }
     }
 
-    pub(in crate::quester::runner) fn running_step_arc(&self) -> Option<Arc<dyn crate::quester::compile::StepPlan>> {
+    pub(in crate::quester::runner) fn running_step_arc(
+        &self,
+    ) -> Option<Arc<dyn crate::quester::compile::StepPlan>> {
         self.step
             .as_ref()
             .and(self.current_step())
@@ -281,7 +292,11 @@ impl Quester {
 
     /// The player stands still on `tile`. Judge that tile against the
     /// current zones before the stop claims safety.
-    pub(in crate::quester::runner) fn confirm_stand(&mut self, tile: api::WorldTile, tick: &mut NativeTick<'_>) {
+    pub(in crate::quester::runner) fn confirm_stand(
+        &mut self,
+        tile: api::WorldTile,
+        tick: &mut NativeTick<'_>,
+    ) {
         use crate::quester::poison_stop::{InDanger, Stopped};
         let inside = self.danger_contains(tick, tile);
         let Some(standing) = self.poison_stop.end_standing() else {

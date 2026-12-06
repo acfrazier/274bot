@@ -37,7 +37,6 @@ fn expects(predicate: &PredicateDocument, alias: &str) -> bool {
     }
 }
 
-
 #[path = "effects/interact.rs"]
 mod interact;
 #[path = "effects/talk.rs"]
@@ -49,7 +48,11 @@ mod use_on;
 pub(super) type Receipt = fn(&Facts<'_>) -> Option<Effects>;
 
 /// The first receipt in table order whose key matches decides the effects.
-pub(super) fn lookup(tables: &[&[(&str, Receipt)]], key: &str, facts: &Facts<'_>) -> Option<Effects> {
+pub(super) fn lookup(
+    tables: &[&[(&str, Receipt)]],
+    key: &str,
+    facts: &Facts<'_>,
+) -> Option<Effects> {
     tables
         .iter()
         .flat_map(|table| table.iter())
@@ -83,7 +86,11 @@ impl<'a> Facts<'a> {
     }
 
     fn text(&self, key: &str) -> &'a str {
-        self.step.args.get(key).and_then(|v| v.as_str()).unwrap_or("")
+        self.step
+            .args
+            .get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
     }
 
     fn wants(&self, alias: &str) -> bool {

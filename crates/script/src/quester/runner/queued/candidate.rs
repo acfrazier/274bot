@@ -2,11 +2,11 @@
 //! its Path compile submitted off the pump.
 use super::*;
 use crate::local_state::OperatorLoadouts;
+use crate::quester::registry::PathBytes;
 use api::game_data::SelectedGameData;
 use api::quest_facts::QuestCatalog;
 use api::selected::FamilyPreparation;
 use nav_planner::contract::NavLease;
-use crate::quester::registry::PathBytes;
 
 impl QueuedQuester {
     pub(super) fn tick_candidate(
@@ -49,10 +49,8 @@ impl QueuedQuester {
             }
             Poll::Ready(Ok(gang)) => Ok(Some(gang)),
             Poll::Ready(Err(error)) => {
-                self.queue.mark_blocked(
-                    index,
-                    Arc::from(format!("partner admission: {error:?}")),
-                );
+                self.queue
+                    .mark_blocked(index, Arc::from(format!("partner admission: {error:?}")));
                 self.refresh_fields();
                 Err(ScriptFlow::Continue)
             }
@@ -77,10 +75,8 @@ impl QueuedQuester {
                 Err(ScriptFlow::Continue)
             }
             Err(code) => {
-                self.queue.mark_blocked(
-                    index,
-                    Arc::from(format!("operator loadouts: {code}")),
-                );
+                self.queue
+                    .mark_blocked(index, Arc::from(format!("operator loadouts: {code}")));
                 self.refresh_fields();
                 Err(ScriptFlow::Continue)
             }
@@ -155,30 +151,29 @@ impl QueuedQuester {
             preparation::PreparationError,
         >,
     ) {
-    match worker {
-        Ok(worker) => {
-            tick.output.log(
-                api::hostlog::Level::Info,
-                &format!(
-                    "quester queue: preparing next Path {}",
-                    self.queue.id(index).expect("selected queue row")
-                ),
-            );
-            self.preparing = Some(worker);
-        }
-        Err(preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full)) => {
-            // No Path failed. The bounded queue retains this candidate
-            // and the next game tick retries admission without blocking.
-            self.active_index = None;
-        }
-        Err(error) => {
-            self.queue
-                .mark_blocked(index, Arc::from(format!("Path preparation: {error}")));
-            self.refresh_fields();
+        match worker {
+            Ok(worker) => {
+                tick.output.log(
+                    api::hostlog::Level::Info,
+                    &format!(
+                        "quester queue: preparing next Path {}",
+                        self.queue.id(index).expect("selected queue row")
+                    ),
+                );
+                self.preparing = Some(worker);
+            }
+            Err(preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full)) => {
+                // No Path failed. The bounded queue retains this candidate
+                // and the next game tick retries admission without blocking.
+                self.active_index = None;
+            }
+            Err(error) => {
+                self.queue
+                    .mark_blocked(index, Arc::from(format!("Path preparation: {error}")));
+                self.refresh_fields();
+            }
         }
     }
-    }
-
 }
 
 /// The inputs of one candidate's Path compile.

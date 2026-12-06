@@ -284,7 +284,10 @@ fn add_step_goals(
 ) -> Result<(), CompileError> {
     // Ground Take has an incoming item even when settle only observes a
     // stage/message. Finite family goals can be more precise than settle.
-    let goal = step.args.get("until").filter(|value| value.get("obj").is_some());
+    let goal = step
+        .args
+        .get("until")
+        .filter(|value| value.get("obj").is_some());
     if let Some(goal) = goal {
         merge_all(alternatives, vec![vec![target(goal, cx)?]]);
     }
@@ -376,7 +379,10 @@ fn add_effect_targets(
     for &(alias, qty) in fx.outputs {
         merge_all(
             alternatives,
-            vec![vec![target(&serde_json::json!({"obj":alias,"qty":qty}), cx)?]],
+            vec![vec![target(
+                &serde_json::json!({"obj":alias,"qty":qty}),
+                cx,
+            )?]],
         );
     }
     for &(alias, qty) in fx.early_outputs {

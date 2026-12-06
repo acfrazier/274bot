@@ -1,8 +1,8 @@
 //! Status publication for the active run.
 
-use super::*;
 use super::super::compile::CompiledSequence;
 use super::super::provision::ProvisionPhase;
+use super::*;
 
 /// The step the status names: the parked step while one is parked, else the
 /// live cursor.
@@ -207,12 +207,7 @@ impl Quester {
     }
 
     /// The quest's identity: its id, colour, and what it is doing now.
-    fn identity_fields(
-        &self,
-        fields: &mut Vec<StatusField>,
-        colour: &str,
-        action: &str,
-    ) {
+    fn identity_fields(&self, fields: &mut Vec<StatusField>, colour: &str, action: &str) {
         fields.extend([
             StatusField {
                 key: "quest_id",

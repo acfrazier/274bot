@@ -534,9 +534,8 @@ fn queue_row(
         QueueStatus::Unknown
     };
     Ok(QueueRow {
-        index: u8::try_from(ordinal).map_err(|_| {
-            QueueConfigError::new("", "release index contains more than 256 paths")
-        })?,
+        index: u8::try_from(ordinal)
+            .map_err(|_| QueueConfigError::new("", "release index contains more than 256 paths"))?,
         picked,
         skipped,
         status,
