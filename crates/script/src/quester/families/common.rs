@@ -1,7 +1,8 @@
 //! Compile-time helpers and argument types shared by the Quester step families.
 
-use crate::native::ActionError;
-use crate::quester::compile::{CompileContext, CompileError, StepOutcome};
+use crate::native::{ActionError, ActionHandle, NativeActions, NativeMachine};
+use crate::quester::compile::{CompileContext, CompileError, StepContext, StepOutcome};
+use api::quest_progress::EvidenceStamp;
 use api::selected::Truth;
 use api::WorldTile;
 use serde::Deserialize;
@@ -119,5 +120,38 @@ pub(super) fn completed_step(cx: &crate::native::ActionContext<'_>) -> StepOutco
         progress: None,
         evidence: cx.evidence(),
         receipt: None,
+    }
+}
+
+/// The step outcome of a single native action that finished with `evidence`.
+pub(super) fn action_step_outcome(evidence: EvidenceStamp) -> StepOutcome {
+    StepOutcome {
+        progress: None,
+        evidence,
+        receipt: None,
+    }
+}
+
+/// Polls the native action a single-action step holds; a missing action is cancelled.
+pub(super) fn poll_held_action<M: NativeMachine<Output = EvidenceStamp>>(
+    action: Option<&ActionHandle<M>>,
+    cx: &mut StepContext<'_, '_>,
+) -> Poll<Result<StepOutcome, ActionError>> {
+    let Some(handle) = action else {
+        return Poll::Ready(Err(ActionError::Cancelled));
+    };
+    cx.tick
+        .actions
+        .poll(handle, &mut cx.tick.cx)
+        .map(|result| result.map(action_step_outcome))
+}
+
+/// Cancels the native action a single-action step holds, if it still holds one.
+pub(super) fn cancel_held_action<M: NativeMachine>(
+    action: &mut Option<ActionHandle<M>>,
+    actions: &mut NativeActions,
+) {
+    if let Some(handle) = action.take() {
+        actions.cancel(handle);
     }
 }

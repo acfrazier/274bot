@@ -2,6 +2,7 @@
 
 use super::loadout_run::{LoadoutObservationWait, LoadoutRun};
 use super::*;
+use api::snapshot::SnapshotView;
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
@@ -50,25 +51,54 @@ pub(in crate::quester::families) fn compile_loadout(
     let mut resolved = Vec::new();
     let carry = compile_loadout_carry(&qualified, row, cx)?;
     for entry in carry.iter() {
-        let item = &entry.item;
-        if !resolved.iter().any(|known: &BankItem| known.id == item.id) {
-            resolved.push(item.clone());
-        }
+        push_unique(&mut resolved, &entry.item);
     }
     let mut worn_items = Vec::with_capacity(row.worn.len());
     for (slot, wanted) in &row.worn {
         let item = named_item(cx, wanted)?;
-        if !resolved.iter().any(|known| known.id == item.id) {
-            resolved.push(item.clone());
-        }
+        push_unique(&mut resolved, &item);
         worn_items.push((slot.clone(), item));
     }
-    let melee_family: Arc<[api::game_data::EquipmentNameEntry]> = Arc::from(
+    let melee_family = melee_family(cx);
+    add_matching_candidates(cx, &carry, &worn_items, &mut resolved);
+    Ok(Arc::new(LoadoutPlan {
+        bank: cx.bank,
+        bank_required: cx.bank_required,
+        row: Arc::new(row.clone()),
+        carry,
+        resolved: Arc::from(resolved),
+        melee_family,
+        keep_ids: Arc::from(cx.keep_ids),
+        allow_lower_tier: args.allow_lower_tier,
+        strip: args.strip,
+        exclusive: args.exclusive,
+    }))
+}
+
+/// The equipment melee-weapon families the content names, for tier resolution.
+fn melee_family(cx: &CompileContext<'_>) -> Arc<[api::game_data::EquipmentNameEntry]> {
+    Arc::from(
         cx.selected
             .equipment_names()
             .map(|facts| facts.melee_weapons.clone())
             .unwrap_or_default(),
-    );
+    )
+}
+
+/// Pushes the item unless the list already holds its id.
+fn push_unique(resolved: &mut Vec<BankItem>, item: &BankItem) {
+    if !resolved.iter().any(|known| known.id == item.id) {
+        resolved.push(item.clone());
+    }
+}
+
+/// Adds each canonical candidate item that matches a carried or worn item of the loadout.
+fn add_matching_candidates(
+    cx: &CompileContext<'_>,
+    carry: &[CompiledCarry],
+    worn_items: &[(String, BankItem)],
+    resolved: &mut Vec<BankItem>,
+) {
     for candidate in cx.selected.items() {
         if candidate.is_certificate() {
             continue;
@@ -102,18 +132,6 @@ pub(in crate::quester::families) fn compile_loadout(
             });
         }
     }
-    Ok(Arc::new(LoadoutPlan {
-        bank: cx.bank,
-        bank_required: cx.bank_required,
-        row: Arc::new(row.clone()),
-        carry,
-        resolved: Arc::from(resolved),
-        melee_family,
-        keep_ids: Arc::from(cx.keep_ids),
-        allow_lower_tier: args.allow_lower_tier,
-        strip: args.strip,
-        exclusive: args.exclusive,
-    }))
 }
 
 pub(in crate::quester::families) fn compile_loadout_carry(
@@ -173,103 +191,32 @@ impl LoadoutPlan {
         cx: &mut StepContext<'_, '_>,
     ) -> Result<LoadoutRun, ActionError> {
         let snapshot = cx.tick.cx.snapshot();
-        let skill = |name: &str| {
-            snapshot.stats().and_then(|stats| {
-                stats
-                    .value
-                    .iter()
-                    .find(|stat| stat.name.eq_ignore_ascii_case(name))
-                    .map(|stat| stat.base)
-            })
-        };
-        let quest_complete = |name: &str| {
-            snapshot.quest_statuses().is_some_and(|rows| {
-                rows.value.iter().any(|row| {
-                    row.name.eq_ignore_ascii_case(name)
-                        && row.status() == api::snapshot::QuestListStatus::Complete
-                })
-            })
-        };
         let facts = crate::quester::loadouts::TierFacts {
-            attack: skill("attack").unwrap_or(0),
-            defence: skill("defence").unwrap_or(0),
-            ranged: skill("ranged").unwrap_or(0),
-            lost_city: quest_complete("Lost City"),
-            heroes: quest_complete("Heroes' Quest"),
-            dragon_slayer: quest_complete("Dragon Slayer"),
+            attack: skill_base(snapshot, "attack").unwrap_or(0),
+            defence: skill_base(snapshot, "defence").unwrap_or(0),
+            ranged: skill_base(snapshot, "ranged").unwrap_or(0),
+            lost_city: quest_complete(snapshot, "Lost City"),
+            heroes: quest_complete(snapshot, "Heroes' Quest"),
+            dragon_slayer: quest_complete(snapshot, "Dragon Slayer"),
         };
         let available = self
             .resolved
             .iter()
             .map(|candidate| candidate.name.to_string())
             .collect::<Vec<_>>();
-        let resolve = |name: &str| {
-            self.resolved
-                .iter()
-                .find(|item| item.name.eq_ignore_ascii_case(name))
-                .cloned()
-                .ok_or_else(|| ActionError::Unavailable(Arc::from("unresolved loadout item")))
-        };
-        let stock = snapshot.stock();
         let mut bank_actions = Vec::new();
         let mut worn = Vec::new();
         if !self.strip {
-            for carry in self.carry.iter() {
-                if stock.holds(carry.item.id, carry.qty) != Truth::True {
-                    bank_actions.push(BankAction::Withdraw {
-                        item: carry.item.clone(),
-                        qty: carry.qty,
-                    });
-                }
-            }
+            self.carry_bank_actions(snapshot, &mut bank_actions);
             for (slot, name) in &self.row.worn {
-                let names = if self.allow_lower_tier {
-                    crate::quester::loadouts::tier_candidates(
-                        slot,
-                        name,
-                        &available,
-                        facts,
-                        &self.melee_family,
-                    )
-                } else {
-                    vec![name.clone()]
-                };
-                if names.is_empty() {
-                    return Err(ActionError::Unavailable(Arc::from(
-                        "no stat/quest-legal loadout tier",
-                    )));
-                }
-                let items = names
-                    .iter()
-                    .map(|name| resolve(name))
-                    .collect::<Result<Vec<_>, _>>()?;
-                // Only a session observation fixes a tier before the bank opens.
-                let carried = items
-                    .iter()
-                    .any(|item| stock.has(item.id, 1) == Truth::True);
-                if !carried {
-                    if let Some(banked) = items
-                        .iter()
-                        .find(|item| stock.bank_has(item.id, 1) == Truth::True)
-                        .filter(|_| stock.banked_origin() == Origin::Session)
-                    {
-                        bank_actions.push(BankAction::Withdraw {
-                            item: banked.clone(),
-                            qty: 1,
-                        });
-                    } else if self.allow_lower_tier {
-                        bank_actions.push(BankAction::WithdrawAny {
-                            items: Arc::from(items.clone()),
-                            qty: 1,
-                        });
-                    } else {
-                        bank_actions.push(BankAction::Withdraw {
-                            item: items[0].clone(),
-                            qty: 1,
-                        });
-                    }
-                }
-                worn.push(Arc::from(items));
+                worn.push(self.worn_slot_items(
+                    snapshot,
+                    slot,
+                    name,
+                    facts,
+                    &available,
+                    &mut bank_actions,
+                )?);
             }
             // No `Close` here: the trip leaves the bank open for the next
             // step's run to reuse (design-bank-snapshot §4 F3).
@@ -304,6 +251,109 @@ impl LoadoutPlan {
             survival: None,
             survival_attempted: None,
         })
+    }
+}
+impl LoadoutPlan {
+    fn resolve_item(&self, name: &str) -> Result<BankItem, ActionError> {
+        self.resolved
+            .iter()
+            .find(|item| item.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .ok_or_else(|| ActionError::Unavailable(Arc::from("unresolved loadout item")))
+    }
+
+    /// Withdrawals for each carried item that the bank must supply.
+    fn carry_bank_actions(&self, snapshot: SnapshotView<'_>, bank_actions: &mut Vec<BankAction>) {
+        let stock = snapshot.stock();
+        for carry in self.carry.iter() {
+            if stock.holds(carry.item.id, carry.qty) != Truth::True {
+                bank_actions.push(BankAction::Withdraw {
+                    item: carry.item.clone(),
+                    qty: carry.qty,
+                });
+            }
+        }
+    }
+
+    /// The items one worn slot accepts, and the withdrawals it needs when none is carried.
+    fn worn_slot_items(
+        &self,
+        snapshot: SnapshotView<'_>,
+        slot: &str,
+        name: &str,
+        facts: crate::quester::loadouts::TierFacts,
+        available: &[String],
+        bank_actions: &mut Vec<BankAction>,
+    ) -> Result<Arc<[BankItem]>, ActionError> {
+        let stock = snapshot.stock();
+        let names = if self.allow_lower_tier {
+            crate::quester::loadouts::tier_candidates(
+                slot,
+                name,
+                available,
+                facts,
+                &self.melee_family,
+            )
+        } else {
+            vec![name.to_owned()]
+        };
+        if names.is_empty() {
+            return Err(ActionError::Unavailable(Arc::from(
+                "no stat/quest-legal loadout tier",
+            )));
+        }
+        let items = names
+            .iter()
+            .map(|name| self.resolve_item(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        // Only a session observation fixes a tier before the bank opens.
+        let carried = items
+            .iter()
+            .any(|item| stock.has(item.id, 1) == Truth::True);
+        if !carried {
+            if let Some(banked) = items
+                .iter()
+                .find(|item| stock.bank_has(item.id, 1) == Truth::True)
+                .filter(|_| stock.banked_origin() == Origin::Session)
+            {
+                bank_actions.push(BankAction::Withdraw {
+                    item: banked.clone(),
+                    qty: 1,
+                });
+            } else if self.allow_lower_tier {
+                bank_actions.push(BankAction::WithdrawAny {
+                    items: Arc::from(items.clone()),
+                    qty: 1,
+                });
+            } else {
+                bank_actions.push(BankAction::Withdraw {
+                    item: items[0].clone(),
+                    qty: 1,
+                });
+            }
+        }
+        Ok(Arc::from(items))
+    }
+}
+
+/// The base level of the named skill, when the stats are observed.
+fn skill_base(snapshot: SnapshotView<'_>, name: &str) -> Option<i32> {
+    let stats = snapshot.stats()?;
+    stats
+        .value
+        .iter()
+        .find(|stat| stat.name.eq_ignore_ascii_case(name))
+        .map(|stat| stat.base)
+}
+
+/// Whether the named quest is complete, when the quest statuses are observed.
+fn quest_complete(snapshot: SnapshotView<'_>, name: &str) -> bool {
+    match snapshot.quest_statuses() {
+        Some(rows) => rows.value.iter().any(|row| {
+            row.name.eq_ignore_ascii_case(name)
+                && row.status() == api::snapshot::QuestListStatus::Complete
+        }),
+        None => false,
     }
 }
 

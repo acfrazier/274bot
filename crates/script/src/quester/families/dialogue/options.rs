@@ -70,61 +70,86 @@ impl DialogueOptions {
     /// Select the answer for one page; a selection names the `prefer` entry it used so the caller
     /// marks it only once the receipt is accepted and the page advances.
     pub(super) fn select(&self, obs: &ChatObs<'_>, used: u32) -> Option<Selection> {
-        if let Some(rule) = self.line_rules.iter().find(|rule| {
-            obs.texts
-                .iter()
-                .any(|text| text_matches(text, &rule.when_line))
-        }) {
-            match matching_option(obs.options, &rule.choose, self.strict) {
-                Ok(Some(index)) => return Some(Selection::option(index)),
-                Err(()) => return None,
-                Ok(None) if self.strict => return None,
-                Ok(None) => {}
-            }
+        match self.line_rule_pick(obs) {
+            Some(pick) => pick,
+            None => self.choose_or_prefer(obs, used),
         }
+    }
+
+    /// The answer of the first line rule whose line is on the page. `None` when no rule
+    /// applies, and `Some(None)` when the rule names no selectable option.
+    fn line_rule_pick(&self, obs: &ChatObs<'_>) -> Option<Option<Selection>> {
+        let rule = self
+            .line_rules
+            .iter()
+            .find(|rule| line_matches(obs, &rule.when_line))?;
+        match matching_option(obs.options, &rule.choose, self.strict) {
+            Ok(Some(index)) => Some(Some(Selection::option(index))),
+            Err(()) => Some(None),
+            Ok(None) if self.strict => Some(None),
+            Ok(None) => None,
+        }
+    }
+
+    fn choose_or_prefer(&self, obs: &ChatObs<'_>, used: u32) -> Option<Selection> {
         if let Some(option) = self.choose {
             return (option > 0 && option as usize <= obs.options.len())
                 .then(|| Selection::option_fixed(option));
         }
         if self.strict {
-            for (index, fragment) in self.prefer.iter().enumerate() {
-                if self.answer_once && prefer_used(used, index) {
-                    continue;
-                }
-                match matching_option(obs.options, fragment, true) {
-                    Ok(Some(option)) => {
-                        return Some(Selection {
-                            option: (option + 1) as i32,
-                            prefer: self.answer_once.then_some(index),
-                        })
-                    }
-                    Err(()) => return None,
-                    Ok(None) => {}
-                }
-            }
-            None
+            self.strict_prefer(obs, used)
         } else {
-            match self
-                .prefer
-                .iter()
-                .enumerate()
-                .find_map(|(index, fragment)| {
-                    if self.answer_once && prefer_used(used, index) {
-                        return None;
-                    }
-                    matching_option(obs.options, fragment, false)
-                        .ok()
-                        .flatten()
-                        .map(|option| (index, option))
-                }) {
-                Some((index, option)) => Some(Selection {
-                    option: (option + 1) as i32,
-                    prefer: self.answer_once.then_some(index),
-                }),
-                None => Some(Selection::option_fixed(obs.options.len() as i32)),
-            }
+            Some(self.lenient_prefer(obs, used))
         }
     }
+
+    fn strict_prefer(&self, obs: &ChatObs<'_>, used: u32) -> Option<Selection> {
+        for (index, fragment) in self.prefer.iter().enumerate() {
+            if self.answer_once && prefer_used(used, index) {
+                continue;
+            }
+            match matching_option(obs.options, fragment, true) {
+                Ok(Some(option)) => {
+                    return Some(Selection {
+                        option: (option + 1) as i32,
+                        prefer: self.answer_once.then_some(index),
+                    })
+                }
+                Err(()) => return None,
+                Ok(None) => {}
+            }
+        }
+        None
+    }
+
+    /// The first lenient preference that matches, or the page's last option when none does.
+    fn lenient_prefer(&self, obs: &ChatObs<'_>, used: u32) -> Selection {
+        let found = self
+            .prefer
+            .iter()
+            .enumerate()
+            .find_map(|(index, fragment)| {
+                if self.answer_once && prefer_used(used, index) {
+                    return None;
+                }
+                let option = matching_option(obs.options, fragment, false)
+                    .ok()
+                    .flatten()?;
+                Some((index, option))
+            });
+        match found {
+            Some((index, option)) => Selection {
+                option: (option + 1) as i32,
+                prefer: self.answer_once.then_some(index),
+            },
+            None => Selection::option_fixed(obs.options.len() as i32),
+        }
+    }
+}
+
+/// Whether a page text carries the line a rule waits for.
+fn line_matches(obs: &ChatObs<'_>, when_line: &str) -> bool {
+    obs.texts.iter().any(|text| text_matches(text, when_line))
 }
 
 /// One chosen answer and the `prefer` entry that chose it, if any.

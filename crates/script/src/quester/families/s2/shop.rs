@@ -1,6 +1,8 @@
 //! Shop purchase (`buy`) compiled step.
 
+use super::super::{begin_approach_walk, reach, settle_approach_walk, ApproachRecovery};
 use super::*;
+use crate::acquire::buy::{BuyMachine, BuyRequest, PurchaseRefusal};
 
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
@@ -86,22 +88,28 @@ pub(super) struct BuyRun {
     pub(super) recovery: ApproachRecovery,
     pub(super) buy: Option<ActionHandle<BuyMachine>>,
 }
+impl BuyRun {
+    /// Advances the approach walk to the shop: `Pending` while it runs, and its failure ends
+    /// the step.
+    fn poll_walk(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        let Some(walk) = self.walk.as_mut() else {
+            return Poll::Ready(Ok(()));
+        };
+        let receipt =
+            std::task::ready!(walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state))?;
+        self.walk = None;
+        std::task::ready!(settle_approach_walk(
+            &mut self.recovery,
+            receipt,
+            &cx.tick.cx,
+        ))?;
+        Poll::Ready(Ok(()))
+    }
+}
+
 impl StepRun for BuyRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        if let Some(walk) = self.walk.as_mut() {
-            match walk.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(receipt)) => {
-                    self.walk = None;
-                    std::task::ready!(settle_approach_walk(
-                        &mut self.recovery,
-                        receipt,
-                        &cx.tick.cx,
-                    ))?;
-                }
-            }
-        }
+        std::task::ready!(self.poll_walk(cx))?;
         if self.buy.is_none() {
             let near = cx
                 .tick

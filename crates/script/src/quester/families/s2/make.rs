@@ -1,6 +1,12 @@
 //! Production (`make`) compiled step and its use-on machine.
 
+use super::super::{
+    begin_approach_walk, loc_needs_approach, reach, settle_approach_walk, ApproachRecovery,
+};
 use super::*;
+use crate::native_production::{MakeMachine, MakeRequest};
+use crate::reach_rules::{Serve, Target};
+use std::time::Duration;
 
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
@@ -77,53 +83,9 @@ pub(in crate::quester::families) fn compile_make(
         return Err(CompileError::code("invalid-make"));
     }
     let product_id = item(cx, &args.product)?.id;
-    let menu_item_id = match args.menu {
-        Some(menu) => {
-            if menu.source.trim().is_empty() {
-                return Err(CompileError::code("invalid-make-menu"));
-            }
-            item(cx, &menu.obj)?.id
-        }
-        None => product_id,
-    };
-    let use_item_id = match args.use_item {
-        Some(use_item) => {
-            // The item is used on the loc, so it needs a loc and no loc op.
-            if use_item.source.trim().is_empty()
-                || args.loc.as_ref().is_none_or(|loc| loc.op.is_some())
-            {
-                return Err(CompileError::code("invalid-make-use-item"));
-            }
-            item(cx, &use_item.obj)?.id
-        }
-        None => menu_item_id,
-    };
-    let trigger = match (args.loc, args.anchor) {
-        (Some(loc_arg), Some(anchor_arg)) => {
-            if anchor_arg.source.trim().is_empty() {
-                return Err(CompileError::code("invalid-make"));
-            }
-            let loc = cx.selected.loc_by_config(&loc_arg.name).ok_or_else(|| {
-                CompileError::code("unresolved-loc").with_detail(loc_arg.name.as_str())
-            })?;
-            if loc_arg.op.as_ref().is_some_and(|op| {
-                !loc.ops
-                    .iter()
-                    .any(|candidate| candidate.eq_ignore_ascii_case(op))
-            }) {
-                return Err(CompileError::code("unsupported-loc-op"));
-            }
-            Some(MakeTrigger {
-                anchor: anchor(anchor_arg.tile),
-                loc_id: loc.id,
-                loc_name: Arc::from(loc.display.as_deref().unwrap_or(&loc_arg.name)),
-                op: loc_arg.op.map(Arc::from),
-                use_item_id,
-            })
-        }
-        (None, None) => None,
-        _ => return Err(CompileError::code("invalid-make-trigger")),
-    };
+    let menu_item_id = menu_item_id(cx, args.menu, product_id)?;
+    let use_item_id = use_item_id(cx, args.use_item, args.loc.as_ref(), menu_item_id)?;
+    let trigger = make_trigger(cx, args.loc, args.anchor, use_item_id)?;
     Ok(Arc::new(MakePlan {
         trigger,
         product_id,
@@ -132,6 +94,79 @@ pub(in crate::quester::families) fn compile_make(
         qty,
         make_x: args.make_x,
     }))
+}
+
+/// The production-menu item: the authored menu row, or the product when no row is given.
+fn menu_item_id(
+    cx: &CompileContext<'_>,
+    menu: Option<MakeMenu>,
+    product_id: i32,
+) -> Result<i32, CompileError> {
+    match menu {
+        Some(menu) => {
+            if menu.source.trim().is_empty() {
+                return Err(CompileError::code("invalid-make-menu"));
+            }
+            Ok(item(cx, &menu.obj)?.id)
+        }
+        None => Ok(product_id),
+    }
+}
+
+/// The item used on the loc: the authored `use_item`, or the menu item when it is omitted.
+fn use_item_id(
+    cx: &CompileContext<'_>,
+    use_item: Option<MakeUseItem>,
+    loc: Option<&MakeLoc>,
+    menu_item_id: i32,
+) -> Result<i32, CompileError> {
+    match use_item {
+        Some(use_item) => {
+            // The item is used on the loc, so it needs a loc and no loc op.
+            if use_item.source.trim().is_empty() || loc.is_none_or(|loc| loc.op.is_some()) {
+                return Err(CompileError::code("invalid-make-use-item"));
+            }
+            Ok(item(cx, &use_item.obj)?.id)
+        }
+        None => Ok(menu_item_id),
+    }
+}
+
+/// The loc trigger with its approach anchor, when both are authored.
+fn make_trigger(
+    cx: &CompileContext<'_>,
+    loc: Option<MakeLoc>,
+    approach: Option<super::super::AnchorArg>,
+    use_item_id: i32,
+) -> Result<Option<MakeTrigger>, CompileError> {
+    match (loc, approach) {
+        (Some(loc_arg), Some(anchor_arg)) => {
+            if anchor_arg.source.trim().is_empty() {
+                return Err(CompileError::code("invalid-make"));
+            }
+            let loc = cx.selected.loc_by_config(&loc_arg.name).ok_or_else(|| {
+                CompileError::code("unresolved-loc").with_detail(loc_arg.name.as_str())
+            })?;
+            if let Some(op) = loc_arg.op.as_ref() {
+                if !loc
+                    .ops
+                    .iter()
+                    .any(|candidate| candidate.eq_ignore_ascii_case(op))
+                {
+                    return Err(CompileError::code("unsupported-loc-op"));
+                }
+            }
+            Ok(Some(MakeTrigger {
+                anchor: anchor(anchor_arg.tile),
+                loc_id: loc.id,
+                loc_name: Arc::from(loc.display.as_deref().unwrap_or(&loc_arg.name)),
+                op: loc_arg.op.map(Arc::from),
+                use_item_id,
+            }))
+        }
+        (None, None) => Ok(None),
+        _ => Err(CompileError::code("invalid-make-trigger")),
+    }
 }
 
 /// Revision-289 production yields come from server `cut_logs.dbrow` and
@@ -217,18 +252,16 @@ pub(super) fn make_use_on_request(
     cx: &ActionContext<'_>,
 ) -> Result<crate::interact::InteractReq, ActionError> {
     let use_item_id = trigger.use_item_id;
-    let source_item = cx
-        .snapshot()
-        .inventory()
-        .and_then(|items| {
-            items
-                .value
-                .iter()
-                .find(|item| item.def.id == use_item_id && item.count > 0)
-        })
-        .ok_or_else(|| {
-            ActionError::Unavailable(Arc::from("production trigger item is not held"))
-        })?;
+    let held = match cx.snapshot().inventory() {
+        Some(items) => items
+            .value
+            .iter()
+            .find(|item| item.def.id == use_item_id && item.count > 0),
+        None => None,
+    };
+    let source_item = held.ok_or_else(|| {
+        ActionError::Unavailable(Arc::from("production trigger item is not held"))
+    })?;
     let item_name = source_item.def.name.as_ref().ok_or_else(|| {
         ActionError::Unavailable(Arc::from("production trigger item name is unavailable"))
     })?;
@@ -247,158 +280,152 @@ pub(super) fn make_use_on_request(
     })
 }
 
-impl StepRun for MakeRun {
-    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        if self.request.qty <= 0 {
-            return Poll::Ready(Ok(done(cx)));
-        }
-        let mut accepted = false;
-        if let Some(handle) = &mut self.small_handle {
-            match handle {
-                MakeSmallHandle::Walk(handle) => {
-                    match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
-                        Poll::Pending => return Poll::Pending,
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                        Poll::Ready(Ok(receipt)) => {
-                            self.small_handle = None;
-                            std::task::ready!(settle_approach_walk(
-                                &mut self.recovery,
-                                receipt,
-                                &cx.tick.cx,
-                            ))?;
-                        }
-                    }
-                }
-                MakeSmallHandle::UseOn(handle) => {
-                    match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
-                        Poll::Pending => return Poll::Pending,
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                        Poll::Ready(Ok(_)) => {
-                            self.small_handle = None;
-                            accepted = true;
-                        }
-                    }
-                }
-            }
-        }
-        if self.small_handle.is_none()
-            && self.trigger_reach.is_none()
-            && self.make.is_none()
-            && !accepted
-        {
-            if let Some(trigger) = self.trigger_plan.clone() {
-                let here = cx
-                    .tick
-                    .cx
-                    .snapshot()
-                    .local_player()
-                    .map(|player| player.value.player.network);
-                let pick = reach::choose_loc(
-                    &cx.tick.cx,
-                    Some(trigger.loc_id),
-                    None,
-                    trigger.op.as_deref(),
-                    reach::Area::new(Some(trigger.anchor), reach::PROBE_RADIUS),
-                    None,
-                    &reach::Avoid::default(),
-                );
-                let locally_reachable = pick.reachable().is_some();
-                if !locally_reachable
-                    && !here.is_some_and(|here| reach::within(here, trigger.anchor, 6))
-                {
-                    self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
-                        begin_approach_walk(
+impl MakeRun {
+    /// Polls the walk or use-on request that is in flight. `Ready(Ok(true))` when a use-on
+    /// request was accepted, and `Ready(Ok(false))` when none is in flight.
+    fn poll_small(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<bool, ActionError>> {
+        match &mut self.small_handle {
+            None => Poll::Ready(Ok(false)),
+            Some(MakeSmallHandle::Walk(handle)) => {
+                match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
+                    Poll::Pending => Poll::Pending,
+                    Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+                    Poll::Ready(Ok(receipt)) => {
+                        self.small_handle = None;
+                        std::task::ready!(settle_approach_walk(
                             &mut self.recovery,
-                            reach::walk_request(trigger.anchor, 4, None, cx.required_after),
-                            cx,
-                        )
-                    )?));
-                    return Poll::Pending;
+                            receipt,
+                            &cx.tick.cx,
+                        ))?;
+                        Poll::Ready(Ok(false))
+                    }
                 }
-                let Some(loc) = pick.any() else {
-                    return Poll::Pending;
-                };
-                if let Some(approach) =
-                    loc_needs_approach(&cx.tick.cx, loc, locally_reachable, MAKE_SETTLE_TIMEOUT)
-                        .then(|| {
-                            Target::loc(loc).walk(
-                                cx.tick.cx.snapshot(),
-                                Serve::Stand {
-                                    reachable: locally_reachable,
-                                },
-                                cx.required_after,
-                            )
-                        })
-                        .flatten()
-                {
-                    self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
-                        begin_approach_walk(&mut self.recovery, approach.request, cx,)
-                    )?));
-                    return Poll::Pending;
-                }
-                if let Some(op) = trigger.op.as_ref() {
-                    self.trigger_reach = Some(std::task::ready!(crate::native::defer_budget(
-                        PrereqReach::begin(
-                            reach::ReachArgs {
-                                kind: reach::ReachKind::Loc {
-                                    id: Some(trigger.loc_id),
-                                    name: Some(Arc::clone(&trigger.loc_name)),
-                                },
-                                op: Arc::clone(op),
-                                anchor: Some(trigger.anchor),
-                                radius: 8,
-                                wait_if_missing: true,
-                                target_tile: None,
-                                reachable_only: false,
-                                approach: Default::default(),
-                            },
-                            cx.tick.actions,
-                            &mut cx.tick.cx,
-                        )
-                    ))?);
-                } else {
-                    let request = make_use_on_request(&trigger, loc, &cx.tick.cx)?;
-                    self.small_handle = Some(MakeSmallHandle::UseOn(std::task::ready!(
-                        crate::native::defer_budget(
-                            cx.tick
-                                .actions
-                                .begin::<super::super::UseOnAction>(request, &mut cx.tick.cx,)
-                        )
-                    )?));
-                }
-                return Poll::Pending;
             }
-            self.make = Some(
-                cx.tick
-                    .actions
-                    .begin::<MakeMachine>(self.request.clone(), &mut cx.tick.cx)?,
-            );
-        }
-        if let Some(handle) = &mut self.trigger_reach {
-            match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(false)) => {
-                    return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                        "production trigger failed",
-                    ))))
+            Some(MakeSmallHandle::UseOn(handle)) => {
+                match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+                    Poll::Pending => Poll::Pending,
+                    Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+                    Poll::Ready(Ok(_)) => {
+                        self.small_handle = None;
+                        Poll::Ready(Ok(true))
+                    }
                 }
-                Poll::Ready(Ok(true)) => accepted = true,
             }
         }
-        if accepted {
-            self.trigger_reach = None;
-            self.small_handle = None;
-            self.request.after_trigger = true;
-            self.make = Some(
-                cx.tick
-                    .actions
-                    .begin::<MakeMachine>(self.request.clone(), &mut cx.tick.cx)?,
-            );
-            if !cx.tick.cx.may_continue_this_tick() {
-                return Poll::Pending;
-            }
+    }
+
+    /// Polls the trigger reach. `Ready(Ok(true))` when the trigger was accepted, and
+    /// `Ready(Ok(false))` when no trigger reach is in flight.
+    fn poll_trigger_reach(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Poll<Result<bool, ActionError>> {
+        let Some(handle) = &mut self.trigger_reach else {
+            return Poll::Ready(Ok(false));
+        };
+        match handle.poll(cx.tick.actions, &mut cx.tick.cx, cx.tick.state) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(false)) => Poll::Ready(Err(ActionError::Failed(Arc::from(
+                "production trigger failed",
+            )))),
+            Poll::Ready(Ok(true)) => Poll::Ready(Ok(true)),
         }
+    }
+
+    /// Starts the loc trigger: a walk to its anchor or the loc, or a click or use-on request.
+    /// Every outcome of this pass is `Pending` or an error.
+    fn begin_trigger(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        trigger: &MakeTrigger,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
+        let here = cx
+            .tick
+            .cx
+            .snapshot()
+            .local_player()
+            .map(|player| player.value.player.network);
+        let pick = reach::choose_loc(
+            &cx.tick.cx,
+            Some(trigger.loc_id),
+            None,
+            trigger.op.as_deref(),
+            reach::Area::new(Some(trigger.anchor), reach::PROBE_RADIUS),
+            None,
+            &reach::Avoid::default(),
+        );
+        let locally_reachable = pick.reachable().is_some();
+        if !locally_reachable && !here.is_some_and(|here| reach::within(here, trigger.anchor, 6)) {
+            self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
+                begin_approach_walk(
+                    &mut self.recovery,
+                    reach::walk_request(trigger.anchor, 4, None, cx.required_after),
+                    cx,
+                )
+            )?));
+            return Poll::Pending;
+        }
+        let Some(loc) = pick.any() else {
+            return Poll::Pending;
+        };
+        if let Some(approach) =
+            loc_needs_approach(&cx.tick.cx, loc, locally_reachable, MAKE_SETTLE_TIMEOUT)
+                .then(|| {
+                    Target::loc(loc).walk(
+                        cx.tick.cx.snapshot(),
+                        Serve::Stand {
+                            reachable: locally_reachable,
+                        },
+                        cx.required_after,
+                    )
+                })
+                .flatten()
+        {
+            self.small_handle = Some(MakeSmallHandle::Walk(std::task::ready!(
+                begin_approach_walk(&mut self.recovery, approach.request, cx,)
+            )?));
+            return Poll::Pending;
+        }
+        if let Some(op) = trigger.op.as_ref() {
+            self.trigger_reach = Some(std::task::ready!(crate::native::defer_budget(
+                PrereqReach::begin(
+                    reach::ReachArgs {
+                        kind: reach::ReachKind::Loc {
+                            id: Some(trigger.loc_id),
+                            name: Some(Arc::clone(&trigger.loc_name)),
+                        },
+                        op: Arc::clone(op),
+                        anchor: Some(trigger.anchor),
+                        radius: 8,
+                        wait_if_missing: true,
+                        target_tile: None,
+                        reachable_only: false,
+                        approach: Default::default(),
+                    },
+                    cx.tick.actions,
+                    &mut cx.tick.cx,
+                )
+            ))?);
+        } else {
+            let request = make_use_on_request(trigger, loc, &cx.tick.cx)?;
+            self.small_handle = Some(MakeSmallHandle::UseOn(std::task::ready!(
+                crate::native::defer_budget(
+                    cx.tick
+                        .actions
+                        .begin::<super::super::UseOnAction>(request, &mut cx.tick.cx,)
+                )
+            )?));
+        }
+        Poll::Pending
+    }
+
+    /// Polls the production machine. A receipt that covers the quantity completes the step;
+    /// a closed menu without a loc trigger to retry fails it.
+    fn poll_make(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
         let Some(handle) = self.make.as_ref() else {
             return Poll::Pending;
         };
@@ -418,6 +445,44 @@ impl StepRun for MakeRun {
                 Poll::Pending
             }
         }
+    }
+}
+
+impl StepRun for MakeRun {
+    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        if self.request.qty <= 0 {
+            return Poll::Ready(Ok(done(cx)));
+        }
+        let mut accepted = std::task::ready!(self.poll_small(cx))?;
+        if self.small_handle.is_none()
+            && self.trigger_reach.is_none()
+            && self.make.is_none()
+            && !accepted
+        {
+            if let Some(trigger) = self.trigger_plan.clone() {
+                return self.begin_trigger(cx, &trigger);
+            }
+            self.make = Some(
+                cx.tick
+                    .actions
+                    .begin::<MakeMachine>(self.request.clone(), &mut cx.tick.cx)?,
+            );
+        }
+        accepted |= std::task::ready!(self.poll_trigger_reach(cx))?;
+        if accepted {
+            self.trigger_reach = None;
+            self.small_handle = None;
+            self.request.after_trigger = true;
+            self.make = Some(
+                cx.tick
+                    .actions
+                    .begin::<MakeMachine>(self.request.clone(), &mut cx.tick.cx)?,
+            );
+            if !cx.tick.cx.may_continue_this_tick() {
+                return Poll::Pending;
+            }
+        }
+        self.poll_make(cx)
     }
     fn cancel(&mut self, _actions: &mut NativeActions) {
         if let Some(MakeSmallHandle::Walk(walk)) = self.small_handle.as_mut() {

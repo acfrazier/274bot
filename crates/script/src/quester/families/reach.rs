@@ -18,7 +18,7 @@ pub use args::{ReachArgs, ReachKind};
 pub use chat::last_chat_seq;
 pub(in crate::quester) use chat::saw_cant_reach;
 pub(crate) use chat::saw_game_message;
-pub use choice::{loc_area, target_available};
+pub use choice::{loc_area, target_available, AvailabilityQuery};
 pub(crate) use chooser::npc_distance;
 pub use chooser::{
     choose_loc, choose_npc, choose_npc_matching, choose_npc_sticky, Area, Avoid, AvoidKey, Pick,

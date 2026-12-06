@@ -264,19 +264,29 @@ fn loc_choice(
     }
 }
 
+/// The scene target and the reach it must have, as one operand of `target_available`.
+pub struct AvailabilityQuery<'a> {
+    pub kind: &'a ReachKind,
+    pub op: &'a str,
+    pub radius: i32,
+    pub anchor: Option<WorldTile>,
+    pub target_tile: Option<WorldTile>,
+    pub approach: ApproachMode,
+}
+
 /// Whether a scene target has a reachable candidate in its area. Held items
 /// are available while the pack offers the authored operation. A loc or NPC
 /// with an approach trigger needs only to be in the area: its click is served
 /// from range, so a target across water or behind a railing counts.
-pub fn target_available(
-    cx: &ActionContext<'_>,
-    kind: &ReachKind,
-    op: &str,
-    radius: i32,
-    anchor: Option<WorldTile>,
-    target_tile: Option<WorldTile>,
-    approach: ApproachMode,
-) -> bool {
+pub fn target_available(cx: &ActionContext<'_>, query: AvailabilityQuery<'_>) -> bool {
+    let AvailabilityQuery {
+        kind,
+        op,
+        radius,
+        anchor,
+        target_tile,
+        approach,
+    } = query;
     let none = Avoid::default();
     match kind {
         ReachKind::Ground { id, .. } => ground_available(cx, *id, radius, anchor, target_tile),

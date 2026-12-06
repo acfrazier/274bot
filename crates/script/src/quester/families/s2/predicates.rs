@@ -1,5 +1,6 @@
 //! Bank, loadout and pack predicates.
 
+use super::super::NoArgs;
 use super::*;
 
 pub(in crate::quester::families) fn compile_bank_known(
@@ -63,6 +64,49 @@ impl PredicatePlan for BankHas {
     }
 }
 
+/// The item ids a loadout slot accepts: its wanted item and, with `allow_lower_tier`, the
+/// canonical items at its tier or a lower one, plus the named substitutes.
+fn slot_ids(
+    cx: &CompileContext<'_>,
+    slot: &str,
+    wanted_item: &BankItem,
+    allow_lower_tier: bool,
+) -> Vec<i32> {
+    let mut ids = vec![wanted_item.id];
+    if allow_lower_tier {
+        for candidate in cx.selected.items() {
+            if candidate.is_certificate() {
+                continue;
+            }
+            let Some(name) = candidate.name.as_deref() else {
+                continue;
+            };
+            let canonical = cx
+                .selected
+                .resolve_item_name(name)
+                .is_some_and(|item| item.id == candidate.id);
+            let same_tier = crate::melee_weapons::same_or_lower_metal_item(name, &wanted_item.name)
+                || (slot.eq_ignore_ascii_case("righthand")
+                    && crate::melee_weapons::same_or_lower_melee_weapon(name, &wanted_item.name));
+            let special = (wanted_item.name.eq_ignore_ascii_case("dragon longsword")
+                && name.eq_ignore_ascii_case("rune sword"))
+                || (wanted_item.name.eq_ignore_ascii_case("rune platebody")
+                    && name.eq_ignore_ascii_case("rune chainbody"));
+            if canonical && (same_tier || special) {
+                ids.push(candidate.id);
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    ids
+}
+
+/// Whether some worn slot of a loadout accepts the item id.
+fn worn_by_some_slot(worn: &[Arc<[i32]>], id: i32) -> bool {
+    worn.iter().any(|ids| ids.contains(&id))
+}
+
 pub(in crate::quester::families) fn compile_loadout_ready(
     args: LoadoutArgs,
     cx: &CompileContext<'_>,
@@ -86,34 +130,12 @@ pub(in crate::quester::families) fn compile_loadout_ready(
         .iter()
         .map(|(slot, wanted)| {
             let wanted_item = named_item(cx, wanted)?;
-            let mut ids = vec![wanted_item.id];
-            if args.allow_lower_tier {
-                ids.extend(cx.selected.items().iter().filter_map(|candidate| {
-                    if candidate.is_certificate() {
-                        return None;
-                    }
-                    let name = candidate.name.as_deref()?;
-                    let canonical = cx
-                        .selected
-                        .resolve_item_name(name)
-                        .is_some_and(|item| item.id == candidate.id);
-                    let same_tier =
-                        crate::melee_weapons::same_or_lower_metal_item(name, &wanted_item.name)
-                            || (slot.eq_ignore_ascii_case("righthand")
-                                && crate::melee_weapons::same_or_lower_melee_weapon(
-                                    name,
-                                    &wanted_item.name,
-                                ));
-                    let special = (wanted_item.name.eq_ignore_ascii_case("dragon longsword")
-                        && name.eq_ignore_ascii_case("rune sword"))
-                        || (wanted_item.name.eq_ignore_ascii_case("rune platebody")
-                            && name.eq_ignore_ascii_case("rune chainbody"));
-                    (canonical && (same_tier || special)).then_some(candidate.id)
-                }));
-                ids.sort_unstable();
-                ids.dedup();
-            }
-            Ok(Arc::from(ids))
+            Ok(Arc::from(slot_ids(
+                cx,
+                slot,
+                &wanted_item,
+                args.allow_lower_tier,
+            )))
         })
         .collect::<Result<Vec<_>, CompileError>>()?;
     Ok(Arc::new(LoadoutReady {
@@ -157,9 +179,10 @@ impl PredicatePlan for LoadoutReady {
                 .all(|ids| stock.wears_any(ids) == Truth::True)
         };
         let no_extra_equipment = !self.exclusive
-            || equipment.value.iter().all(|item| {
-                item.count <= 0 || self.worn.iter().any(|ids| ids.contains(&item.def.id))
-            });
+            || equipment
+                .value
+                .iter()
+                .all(|item| item.count <= 0 || worn_by_some_slot(&self.worn, item.def.id));
         if carry_ready && worn_ready && no_extra_equipment {
             Truth::True
         } else {

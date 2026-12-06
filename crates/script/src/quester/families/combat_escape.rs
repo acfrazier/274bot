@@ -367,60 +367,88 @@ fn tier_tiles(
     collision: Option<CollisionView<'_>>,
     requested: &[GoalRegion],
 ) -> [Vec<WorldTile>; ESCAPE_PASS_ATTEMPTS] {
-    let usable = |tile: WorldTile| {
-        (0..=16_383).contains(&tile.x)
-            && (0..=16_383).contains(&tile.z)
-            && collision.is_none_or(|collision| collision.standable(tile))
-            && requested.iter().all(|region| !region.contains(tile))
-    };
+    let usable = |tile: WorldTile| usable_tile(tile, collision, requested);
     let mut tiers: [Vec<WorldTile>; ESCAPE_PASS_ATTEMPTS] = Default::default();
     let envelope = geometry.chase_range.max(0).saturating_add(1);
 
     if let Some(stand) = geometry.stand {
-        let outside = geometry
-            .threat
-            .is_none_or(|threat| tile_distance(stand, threat) > envelope);
-        if outside {
-            for dx in -STAND_RADIUS..=STAND_RADIUS {
-                for dz in -STAND_RADIUS..=STAND_RADIUS {
-                    let tile = WorldTile {
-                        x: stand.x.saturating_add(dx),
-                        z: stand.z.saturating_add(dz),
-                        level: stand.level,
-                    };
-                    if usable(tile) {
-                        tiers[STAND].push(tile);
-                    }
-                }
-            }
-        }
+        push_stand_tier(&mut tiers[STAND], stand, geometry.threat, envelope, &usable);
     }
-
     if let Some(threat) = geometry.threat {
-        let level = geometry.here.level;
-        let here_gap = tile_distance(geometry.here, threat);
-        let (stand_tier, other_tiers) = tiers.split_at_mut(BEYOND);
-        let stand_goals = &stand_tier[STAND];
-        let outside_stand = |tile| usable(tile) && !stand_goals.contains(&tile);
-
-        // Beyond the envelope, and farther than the player already is.
-        let first = envelope.max(here_gap).saturating_add(1);
-        let beyond = &mut other_tiers[0];
-        for radius in first..=MAX_RING {
-            if !push_ring(beyond, threat, level, radius, &outside_stand) {
-                break;
-            }
-        }
-        // Inside the envelope, outermost ring first. The stand's neighbours
-        // are reserved for its tier so a later retry never repeats them.
-        let away = &mut other_tiers[AWAY - BEYOND];
-        for radius in (here_gap.saturating_add(1)..=envelope).rev() {
-            if !push_ring(away, threat, level, radius, &outside_stand) {
-                break;
-            }
-        }
+        push_threat_tiers(&mut tiers, geometry.here, threat, envelope, &usable);
     }
     tiers
+}
+
+/// Whether the world has `tile`, it was not requested earlier and, with a baked collision view,
+/// it is standable.
+fn usable_tile(
+    tile: WorldTile,
+    collision: Option<CollisionView<'_>>,
+    requested: &[GoalRegion],
+) -> bool {
+    (0..=16_383).contains(&tile.x)
+        && (0..=16_383).contains(&tile.z)
+        && collision.is_none_or(|collision| collision.standable(tile))
+        && requested.iter().all(|region| !region.contains(tile))
+}
+
+/// The stand's neighbourhood, when the stand lies outside the threat's chase envelope.
+fn push_stand_tier(
+    tier: &mut Vec<WorldTile>,
+    stand: WorldTile,
+    threat: Option<WorldTile>,
+    envelope: i32,
+    usable: &impl Fn(WorldTile) -> bool,
+) {
+    let outside = threat.is_none_or(|threat| tile_distance(stand, threat) > envelope);
+    if !outside {
+        return;
+    }
+    for dx in -STAND_RADIUS..=STAND_RADIUS {
+        for dz in -STAND_RADIUS..=STAND_RADIUS {
+            let tile = WorldTile {
+                x: stand.x.saturating_add(dx),
+                z: stand.z.saturating_add(dz),
+                level: stand.level,
+            };
+            if usable(tile) {
+                tier.push(tile);
+            }
+        }
+    }
+}
+
+/// The beyond and away tiers around the threat, the stand's neighbours excluded.
+fn push_threat_tiers(
+    tiers: &mut [Vec<WorldTile>; ESCAPE_PASS_ATTEMPTS],
+    here: WorldTile,
+    threat: WorldTile,
+    envelope: i32,
+    usable: &impl Fn(WorldTile) -> bool,
+) {
+    let level = here.level;
+    let here_gap = tile_distance(here, threat);
+    let (stand_tier, other_tiers) = tiers.split_at_mut(BEYOND);
+    let stand_goals = &stand_tier[STAND];
+    let outside_stand = |tile| usable(tile) && !stand_goals.contains(&tile);
+
+    // Beyond the envelope, and farther than the player already is.
+    let first = envelope.max(here_gap).saturating_add(1);
+    let beyond = &mut other_tiers[0];
+    for radius in first..=MAX_RING {
+        if !push_ring(beyond, threat, level, radius, &outside_stand) {
+            break;
+        }
+    }
+    // Inside the envelope, outermost ring first. The stand's neighbours
+    // are reserved for its tier so a later retry never repeats them.
+    let away = &mut other_tiers[AWAY - BEYOND];
+    for radius in (here_gap.saturating_add(1)..=envelope).rev() {
+        if !push_ring(away, threat, level, radius, &outside_stand) {
+            break;
+        }
+    }
 }
 
 /// Append the usable tiles of the Chebyshev ring of `radius` around `center`

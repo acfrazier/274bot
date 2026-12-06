@@ -216,12 +216,14 @@ impl InteractRun {
     fn target_available(&self, cx: &crate::native::ActionContext<'_>) -> bool {
         reach::target_available(
             cx,
-            &self.kind,
-            &self.op,
-            self.radius,
-            self.tile,
-            self.target_tile,
-            self.approach,
+            reach::AvailabilityQuery {
+                kind: &self.kind,
+                op: &self.op,
+                radius: self.radius,
+                anchor: self.tile,
+                target_tile: self.target_tile,
+                approach: self.approach,
+            },
         ) && (!matches!(self.kind, reach::ReachKind::Ground { .. })
             || cx.snapshot().inventory().is_some())
     }

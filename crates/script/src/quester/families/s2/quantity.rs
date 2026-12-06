@@ -1,6 +1,7 @@
 //! Quantity documents and the `quantity` plans of gather/observe/thieve.
 
 use super::*;
+use api::quest_progress::{EvidenceStamp, QuestProgress};
 
 #[derive(Debug)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
@@ -169,7 +170,7 @@ pub(crate) fn compile_quantity(
             let minus_item = document
                 .minus_item
                 .as_deref()
-                .map(|alias| item(cx, alias).map(|item| item.id))
+                .map(|alias| item_id(cx, alias))
                 .transpose()?;
             Ok(QuantityPlan::Progress {
                 quest: FactKey::new(&document.progress.quest),

@@ -100,18 +100,7 @@ impl NativeMachine for Dialogue {
             gap_chat_mark: reach::last_chat_seq(cx),
             // Each held unit can be transferred once; four extra observed changes cover batched
             // rewards or server-driven movement.
-            gap_rearms_left: u8::try_from(
-                cx.snapshot()
-                    .inventory()
-                    .map_or(0, |inventory| {
-                        inventory.value.iter().fold(0u64, |count, item| {
-                            count.saturating_add(item.count.max(0) as u64)
-                        })
-                    })
-                    .saturating_add(4)
-                    .min(u64::from(GAP_REARMS_MAX)),
-            )
-            .unwrap_or(GAP_REARMS_MAX),
+            gap_rearms_left: gap_rearm_budget(cx),
             gap_rearm_tick: None,
             talk_arrival_tick: None,
             talk_message_tick: None,
@@ -185,53 +174,76 @@ impl NativeMachine for Dialogue {
     fn after_hold(&mut self, cx: &mut ActionContext<'_>) -> Result<HoldResume, ActionError> {
         let tick = cx.evidence().tick;
         match self.phase {
-            Phase::Open => {
-                let Some(request_id) = self.talk_request_id else {
-                    return Ok(HoldResume::Kept("no Talk-to is in flight"));
-                };
-                if observe(cx).is_some_and(|obs| obs.ready) {
-                    return Ok(HoldResume::Kept("the dialogue page is open"));
-                }
-                match cx.interaction_dispatch(request_id) {
-                    InteractionDispatch::Queued => {
-                        Ok(HoldResume::Kept("the host still holds the Talk-to"))
-                    }
-                    InteractionDispatch::Settled(receipt) if !receipt.accepted => {
-                        Ok(HoldResume::Kept("the host refused the Talk-to"))
-                    }
-                    InteractionDispatch::Unsent | InteractionDispatch::Settled(_) => {
-                        self.open(cx)?;
-                        Ok(HoldResume::Reissued("Talk-to"))
-                    }
-                }
-            }
-            Phase::Approach | Phase::Plan => {
-                let goal = self
-                    .npc_id()
-                    .and_then(|id| nearest_talk(cx, id))
-                    .map(|target| approach_goal(cx, &target, self.args.options.local_approach))
-                    .unwrap_or_else(|| held_goal(cx, self.last_seen_tile));
-                if goal.close {
-                    return Ok(HoldResume::Kept("the NPC is already in reach"));
-                }
-                let walk_lost = self.walk_request_id != 0
-                    && cx.walk_unsent(self.walk_request_id)
-                    && cx.walk_receipt(self.walk_request_id).is_none();
-                // The hold's observed ticks are spent against the route's
-                // budget: a route that ran out in it was not slow.
-                let out_of_budget = tick >= self.content_deadline_tick
-                    && (self.phase == Phase::Plan
-                        || (self.walk_request_id != 0
-                            && cx.walk_receipt(self.walk_request_id).is_none()));
-                if !(walk_lost || out_of_budget) {
-                    return Ok(HoldResume::Kept("the approach is still followed"));
-                }
-                self.start_route(cx, goal)?;
-                Ok(HoldResume::Reissued("approach walk"))
-            }
+            Phase::Open => self.resume_talk_after_hold(cx),
+            Phase::Approach | Phase::Plan => self.resume_route_after_hold(cx, tick),
             _ => Ok(HoldResume::Kept("no request is in flight")),
         }
     }
 
     fn cancel(&mut self) {}
+}
+impl Dialogue {
+    /// Re-issues a Talk-to that the hold dropped, unsent, or left unanswered with no page open.
+    fn resume_talk_after_hold(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<HoldResume, ActionError> {
+        let Some(request_id) = self.talk_request_id else {
+            return Ok(HoldResume::Kept("no Talk-to is in flight"));
+        };
+        if observe(cx).is_some_and(|obs| obs.ready) {
+            return Ok(HoldResume::Kept("the dialogue page is open"));
+        }
+        match cx.interaction_dispatch(request_id) {
+            InteractionDispatch::Queued => Ok(HoldResume::Kept("the host still holds the Talk-to")),
+            InteractionDispatch::Settled(receipt) if !receipt.accepted => {
+                Ok(HoldResume::Kept("the host refused the Talk-to"))
+            }
+            InteractionDispatch::Unsent | InteractionDispatch::Settled(_) => {
+                self.open(cx)?;
+                Ok(HoldResume::Reissued("Talk-to"))
+            }
+        }
+    }
+
+    /// Re-starts the approach route when the hold lost its walk or ran its budget out.
+    fn resume_route_after_hold(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+    ) -> Result<HoldResume, ActionError> {
+        let goal = self
+            .npc_id()
+            .and_then(|id| nearest_talk(cx, id))
+            .map(|target| approach_goal(cx, &target, self.args.options.local_approach))
+            .unwrap_or_else(|| held_goal(cx, self.last_seen_tile));
+        if goal.close {
+            return Ok(HoldResume::Kept("the NPC is already in reach"));
+        }
+        let walk_lost = self.walk_request_id != 0
+            && cx.walk_unsent(self.walk_request_id)
+            && cx.walk_receipt(self.walk_request_id).is_none();
+        // The hold's observed ticks are spent against the route's
+        // budget: a route that ran out in it was not slow.
+        let out_of_budget = tick >= self.content_deadline_tick
+            && (self.phase == Phase::Plan
+                || (self.walk_request_id != 0 && cx.walk_receipt(self.walk_request_id).is_none()));
+        if !(walk_lost || out_of_budget) {
+            return Ok(HoldResume::Kept("the approach is still followed"));
+        }
+        self.start_route(cx, goal)?;
+        Ok(HoldResume::Reissued("approach walk"))
+    }
+}
+
+/// The observed-inventory re-arm budget of a gap: one per held unit, four extra for batched
+/// rewards or server-driven movement, capped at `GAP_REARMS_MAX`.
+fn gap_rearm_budget(cx: &ActionContext<'_>) -> u8 {
+    let held = match cx.snapshot().inventory() {
+        Some(inventory) => inventory.value.iter().fold(0u64, |count, item| {
+            count.saturating_add(item.count.max(0) as u64)
+        }),
+        None => 0,
+    };
+    u8::try_from(held.saturating_add(4).min(u64::from(GAP_REARMS_MAX))).unwrap_or(GAP_REARMS_MAX)
 }

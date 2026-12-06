@@ -217,25 +217,7 @@ pub(in crate::quester::families) fn combat_attacker_evidence(cx: &ActionContext<
     let snapshot = cx.snapshot();
     // The slot-owned local target is only a face entity, not a hit source, and can be stale after
     // a teleport; it counts only while the actor it names is in the rebuilt scene.
-    let slot_target = match snapshot.in_combat() {
-        Some(combat) => match combat.value.target {
-            Some(target) => match target.kind {
-                api::snapshot::ActorKind::Npc => match snapshot.npcs() {
-                    Some(npcs) => npcs.value.iter().any(|npc| npc.index == target.index),
-                    None => true,
-                },
-                api::snapshot::ActorKind::Player => match snapshot.players() {
-                    Some(players) => players
-                        .value
-                        .iter()
-                        .any(|player| player.index == target.index),
-                    None => true,
-                },
-            },
-            None => false,
-        },
-        None => false,
-    };
+    let slot_target = slot_target_live(snapshot);
     let Some(local_index) = snapshot
         .local_player()
         .map(|player| player.value.player.index)
@@ -247,19 +229,58 @@ pub(in crate::quester::families) fn combat_attacker_evidence(cx: &ActionContext<
         index: local_index,
     };
     slot_target
-        || match snapshot.npcs() {
-            Some(npcs) => npcs
+        || npcs_target_local(snapshot, local_target)
+        || other_players_target_local(snapshot, local_target)
+}
+
+/// The slot-owned target counts only while the actor it names is in the rebuilt scene.
+fn slot_target_live(snapshot: api::snapshot::SnapshotView<'_>) -> bool {
+    let Some(combat) = snapshot.in_combat() else {
+        return false;
+    };
+    let Some(target) = combat.value.target else {
+        return false;
+    };
+    match target.kind {
+        api::snapshot::ActorKind::Npc => match snapshot.npcs() {
+            Some(npcs) => npcs.value.iter().any(|npc| npc.index == target.index),
+            None => true,
+        },
+        api::snapshot::ActorKind::Player => match snapshot.players() {
+            Some(players) => players
                 .value
                 .iter()
-                .any(|npc| npc.target == Some(local_target)),
-            None => false,
-        }
-        || match snapshot.players() {
-            Some(players) => players.value.iter().any(|player| {
-                player.index != local_index && player.actor.target == Some(local_target)
-            }),
-            None => false,
-        }
+                .any(|player| player.index == target.index),
+            None => true,
+        },
+    }
+}
+
+/// Whether an observed NPC targets the local player.
+fn npcs_target_local(
+    snapshot: api::snapshot::SnapshotView<'_>,
+    local_target: api::snapshot::ActorTargetView,
+) -> bool {
+    match snapshot.npcs() {
+        Some(npcs) => npcs
+            .value
+            .iter()
+            .any(|npc| npc.target == Some(local_target)),
+        None => false,
+    }
+}
+
+/// Whether another observed player targets the local player.
+fn other_players_target_local(
+    snapshot: api::snapshot::SnapshotView<'_>,
+    local_target: api::snapshot::ActorTargetView,
+) -> bool {
+    match snapshot.players() {
+        Some(players) => players.value.iter().any(|player| {
+            player.index != local_target.index && player.actor.target == Some(local_target)
+        }),
+        None => false,
+    }
 }
 
 pub(in crate::quester::families) fn observe<'a>(cx: &ActionContext<'a>) -> Option<ChatObs<'a>> {

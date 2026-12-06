@@ -92,7 +92,7 @@ pub(in crate::quester::families) fn compile_equipment_only(
     let mut ids = args
         .objs
         .iter()
-        .map(|alias| item(cx, alias).map(|item| item.id))
+        .map(|alias| item_id(cx, alias))
         .collect::<Result<Vec<_>, _>>()?;
     ids.sort_unstable();
     ids.dedup();
@@ -114,16 +114,18 @@ impl PredicatePlan for EquipmentOnly {
             .value
             .iter()
             .all(|item| item.count <= 0 || self.ids.contains(&item.def.id))
-            && self.ids.iter().all(|id| {
-                equipment
-                    .value
-                    .iter()
-                    .any(|item| item.count > 0 && item.def.id == *id)
-            });
+            && self.ids.iter().all(|id| worn(equipment.value, *id));
         if exact {
             Truth::True
         } else {
             Truth::False
         }
     }
+}
+
+/// Whether an item of the id is worn.
+fn worn(equipment: &[api::snapshot::ItemView], id: i32) -> bool {
+    equipment
+        .iter()
+        .any(|item| item.count > 0 && item.def.id == id)
 }

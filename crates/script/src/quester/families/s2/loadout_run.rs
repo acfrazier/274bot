@@ -1,6 +1,9 @@
 //! Loadout observation wait and the loadout run machine.
 
 use super::*;
+use crate::combat::RaisedPrayers;
+use api::snapshot::SnapshotView;
+use std::time::Duration;
 
 pub(super) struct LoadoutObservationWait {
     pub(super) plan: LoadoutStartPlan,
@@ -129,47 +132,14 @@ impl LoadoutRun {
             let Some(inventory) = snapshot.inventory() else {
                 return Poll::Pending;
             };
-            if equipment
-                .value
-                .iter()
-                .any(|row| row.count > 0 && row.def.id == item.id)
+            if has_item(equipment.value, item.id)
+                || !self.gear_allowed(snapshot, survival.protect_worn, item.id)
             {
                 self.worn_index += 1;
                 continue;
             }
-            let selected = self
-                .selected
-                .as_deref()
-                .expect("survival loadout retains selected equipment facts");
-            let managed_ids: &[i32] = if survival.protect_worn {
-                &self.keep_ids
-            } else {
-                &[]
-            };
-            if !crate::quester::compile::inventory::gear_allowed(
-                selected,
-                item.id,
-                snapshot.stock(),
-                managed_ids,
-                &self.carried_ids,
-                self.equipment_slots,
-            ) {
-                self.worn_index += 1;
-                continue;
-            }
-            if inventory
-                .value
-                .iter()
-                .any(|row| row.count > 0 && row.def.id == item.id)
-            {
-                self.begin_equipment(
-                    EquipmentRequest::Wear {
-                        id: item.id,
-                        name: Arc::clone(&item.name),
-                    },
-                    cx,
-                )?;
-                return Poll::Pending;
+            if has_item(inventory.value, item.id) {
+                return self.wear_survival_piece(cx, item.id, Arc::clone(&item.name));
             }
             let stock = snapshot.stock();
             // Session memory is authoritative: the caller can report this
@@ -180,141 +150,200 @@ impl LoadoutRun {
                 self.worn_index += 1;
                 continue;
             }
-            if self.survival_attempted == Some(self.worn_index) {
-                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                    "withdrawn loadout tier is not held",
-                ))));
-            }
-            let Some(free_slots) = stock.free_slots() else {
-                return Poll::Pending;
-            };
-            let mut request = AcquireRequest::bank_actions(
+            return self.withdraw_survival_piece(
+                cx,
                 survival.bank,
                 survival.bank_required,
-                Arc::from([BankAction::Withdraw {
-                    item: item.clone(),
-                    qty: 1,
-                }]),
-                false,
-                cx.required_after,
+                item.clone(),
             );
-            if free_slots < 1 {
-                request.deposit = Some(DepositSpec::Capacity {
-                    keep: Arc::clone(&self.keep_ids),
-                    slots: 1,
-                });
-            }
-            self.bank = Some(AcquireRun::new(
-                request,
-                AcquirePlan::authored(),
-                cx.banks,
-                &cx.tick.cx,
-            ));
-            self.survival_attempted = Some(self.worn_index);
-            return Poll::Pending;
         }
     }
-}
-impl StepRun for LoadoutRun {
-    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        if let Some(handle) = &self.equipment {
-            match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(_)) => {
-                    self.equipment = None;
-                    if self.removing {
-                        self.removing = false;
-                    } else if self.strip {
-                        self.stripped = true;
-                    } else {
-                        self.worn_index += 1;
-                    }
-                }
-            }
+
+    /// Whether the compile-time gear rules allow the survival piece to be worn.
+    fn gear_allowed(&self, snapshot: SnapshotView<'_>, protect_worn: bool, item_id: i32) -> bool {
+        let selected = self
+            .selected
+            .as_deref()
+            .expect("survival loadout retains selected equipment facts");
+        let managed_ids: &[i32] = if protect_worn { &self.keep_ids } else { &[] };
+        crate::quester::compile::inventory::gear_allowed(
+            selected,
+            item_id,
+            snapshot.stock(),
+            managed_ids,
+            &self.carried_ids,
+            self.equipment_slots,
+        )
+    }
+
+    fn wear_survival_piece(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        id: i32,
+        name: Arc<str>,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
+        self.begin_equipment(EquipmentRequest::Wear { id, name }, cx)?;
+        Poll::Pending
+    }
+
+    /// Acquires one missing survival piece from the bank, depositing first when the pack
+    /// has no free slot.
+    fn withdraw_survival_piece(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        bank: Option<api::named_banks::NamedBank>,
+        bank_required: bool,
+        item: BankItem,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
+        if self.survival_attempted == Some(self.worn_index) {
+            return Poll::Ready(Err(ActionError::Failed(Arc::from(
+                "withdrawn loadout tier is not held",
+            ))));
         }
-        if let Some(bank) = &mut self.bank {
-            match bank.poll(cx.tick, OpenGate::Open) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(AcquireOutcome::Done(receipt))) => {
-                    let receipt = receipt.last_bank.unwrap_or(BankReceipt {
-                        complete: receipt.complete,
-                        deposited: receipt.deposited,
-                    });
-                    self.receipt = Some(Arc::new(receipt) as Arc<dyn FamilyReceipt>);
-                    self.bank = None;
-                }
-                Poll::Ready(Ok(AcquireOutcome::ChildDue { .. })) => {
-                    return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
-                        "authored bank stage requested a child",
-                    ))));
-                }
-            }
+        let Some(free_slots) = cx.tick.cx.snapshot().stock().free_slots() else {
+            return Poll::Pending;
+        };
+        let mut request = AcquireRequest::bank_actions(
+            bank,
+            bank_required,
+            Arc::from([BankAction::Withdraw { item, qty: 1 }]),
+            false,
+            cx.required_after,
+        );
+        if free_slots < 1 {
+            request.deposit = Some(DepositSpec::Capacity {
+                keep: Arc::clone(&self.keep_ids),
+                slots: 1,
+            });
         }
-        if self.survival.is_some() {
-            return self.poll_survival(cx);
-        }
-        // Exclusive stripping follows the trip without a separate Close. On
-        // 289, Unequip/Strip is accepted while open and closes the bank itself.
-        if self.exclusive {
-            let snapshot = cx.tick.cx.snapshot();
-            let Some(equipment) = snapshot.equipment() else {
-                return Poll::Pending;
-            };
-            if let Some(extra) = equipment.value.iter().find(|row| {
-                row.count > 0
-                    && !self
-                        .worn
-                        .iter()
-                        .any(|items| items.iter().any(|wanted| wanted.id == row.def.id))
-            }) {
-                let stock = snapshot.stock();
-                let (Some(held), Some(free)) = (stock.held(extra.def.id), stock.free_slots())
-                else {
-                    return Poll::Pending;
-                };
-                let space = if extra.def.stackable && held > 0 {
-                    i64::from(held) + i64::from(extra.count) <= i64::from(i32::MAX)
+        self.bank = Some(AcquireRun::new(
+            request,
+            AcquirePlan::authored(),
+            cx.banks,
+            &cx.tick.cx,
+        ));
+        self.survival_attempted = Some(self.worn_index);
+        Poll::Pending
+    }
+
+    /// Polls the equipment action in flight; `Ready(Ok)` continues the pass.
+    fn poll_equipment(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        let Some(handle) = &self.equipment else {
+            return Poll::Ready(Ok(()));
+        };
+        match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(_)) => {
+                self.equipment = None;
+                if self.removing {
+                    self.removing = false;
+                } else if self.strip {
+                    self.stripped = true;
                 } else {
-                    free > 0
-                };
-                if !space {
-                    return Poll::Ready(Err(ActionError::Blocked(Arc::from(
-                        "exclusive loadout: inventory space required to remove worn items",
-                    ))));
+                    self.worn_index += 1;
                 }
-                let Some(name) = extra.def.name.as_deref() else {
-                    return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
-                        "exclusive loadout: worn item name unavailable",
-                    ))));
-                };
-                self.begin_equipment(
-                    EquipmentRequest::Unequip {
-                        id: extra.def.id,
-                        name: Arc::from(name),
-                    },
-                    cx,
-                )?;
-                return Poll::Pending;
+                Poll::Ready(Ok(()))
             }
         }
-        let request = loop {
-            if self.strip && !self.stripped {
-                break Some(EquipmentRequest::Strip {
-                    keep: Arc::clone(&self.keep_ids),
+    }
+
+    /// Polls the bank trip in flight; `Ready(Ok)` continues the pass once it is done.
+    fn poll_bank(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        let Some(bank) = &mut self.bank else {
+            return Poll::Ready(Ok(()));
+        };
+        match bank.poll(cx.tick, OpenGate::Open) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(AcquireOutcome::Done(receipt))) => {
+                let receipt = receipt.last_bank.unwrap_or(BankReceipt {
+                    complete: receipt.complete,
+                    deposited: receipt.deposited,
                 });
+                self.receipt = Some(Arc::new(receipt) as Arc<dyn FamilyReceipt>);
+                self.bank = None;
+                Poll::Ready(Ok(()))
             }
+            Poll::Ready(Ok(AcquireOutcome::ChildDue { .. })) => Poll::Ready(Err(
+                ActionError::Unavailable(Arc::from("authored bank stage requested a child")),
+            )),
+        }
+    }
+
+    /// Removes one worn item that the exclusive loadout does not list; `Ready(Ok)` when none is
+    /// left to remove.
+    fn poll_exclusive(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        if !self.exclusive {
+            return Poll::Ready(Ok(()));
+        }
+        let snapshot = cx.tick.cx.snapshot();
+        let Some(equipment) = snapshot.equipment() else {
+            return Poll::Pending;
+        };
+        let Some(extra) = equipment
+            .value
+            .iter()
+            .find(|row| row.count > 0 && !is_planned(&self.worn, row.def.id))
+        else {
+            return Poll::Ready(Ok(()));
+        };
+        self.remove_extra(cx, snapshot, extra)
+    }
+
+    /// Unequips one worn item that the exclusive loadout does not list, once the pack has room.
+    fn remove_extra(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        snapshot: SnapshotView<'_>,
+        extra: &api::snapshot::ItemView,
+    ) -> Poll<Result<(), ActionError>> {
+        let stock = snapshot.stock();
+        let (Some(held), Some(free)) = (stock.held(extra.def.id), stock.free_slots()) else {
+            return Poll::Pending;
+        };
+        let space = if extra.def.stackable && held > 0 {
+            i64::from(held) + i64::from(extra.count) <= i64::from(i32::MAX)
+        } else {
+            free > 0
+        };
+        if !space {
+            return Poll::Ready(Err(ActionError::Blocked(Arc::from(
+                "exclusive loadout: inventory space required to remove worn items",
+            ))));
+        }
+        let Some(name) = extra.def.name.as_deref() else {
+            return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
+                "exclusive loadout: worn item name unavailable",
+            ))));
+        };
+        self.begin_equipment(
+            EquipmentRequest::Unequip {
+                id: extra.def.id,
+                name: Arc::from(name),
+            },
+            cx,
+        )?;
+        Poll::Pending
+    }
+
+    /// The next worn item of the loadout to equip; `Ready(Ok(None))` once every slot is worn.
+    fn next_wear(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Poll<Result<Option<EquipmentRequest>, ActionError>> {
+        loop {
             let Some(items) = self.worn.get(self.worn_index) else {
-                break None;
+                return Poll::Ready(Ok(None));
             };
             let snapshot = cx.tick.cx.snapshot();
             let Some(equipment) = snapshot.equipment() else {
                 return Poll::Pending;
             };
-            if equipment.value.iter().any(|row| {
-                row.count > 0 && items.iter().any(|candidate| candidate.id == row.def.id)
-            }) {
+            if items
+                .iter()
+                .any(|candidate| has_item(equipment.value, candidate.id))
+            {
                 self.worn_index += 1;
                 continue;
             }
@@ -323,32 +352,63 @@ impl StepRun for LoadoutRun {
             };
             let Some(item) = items
                 .iter()
-                .find(|candidate| {
-                    inventory
-                        .value
-                        .iter()
-                        .any(|row| row.count > 0 && row.def.id == candidate.id)
-                })
+                .find(|candidate| has_item(inventory.value, candidate.id))
                 .cloned()
             else {
                 return Poll::Ready(Err(ActionError::Failed(Arc::from(
                     "withdrawn loadout tier is not held",
                 ))));
             };
-            break Some(EquipmentRequest::Wear {
+            return Poll::Ready(Ok(Some(EquipmentRequest::Wear {
                 id: item.id,
                 name: Arc::clone(&item.name),
-            });
-        };
-        if let Some(request) = request {
-            self.begin_equipment(request, cx)?;
+            })));
+        }
+    }
+}
+
+/// Whether an observed row of the item id is held with a positive count.
+fn has_item(rows: &[api::snapshot::ItemView], id: i32) -> bool {
+    rows.iter().any(|row| row.count > 0 && row.def.id == id)
+}
+
+/// Whether one of the loadout's worn slots lists the item id.
+fn is_planned(worn: &[Arc<[BankItem]>], id: i32) -> bool {
+    worn.iter()
+        .flat_map(|items| items.iter())
+        .any(|wanted| wanted.id == id)
+}
+
+impl StepRun for LoadoutRun {
+    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        std::task::ready!(self.poll_equipment(cx))?;
+        std::task::ready!(self.poll_bank(cx))?;
+        if self.survival.is_some() {
+            return self.poll_survival(cx);
+        }
+        // Exclusive stripping follows the trip without a separate Close. On
+        // 289, Unequip/Strip is accepted while open and closes the bank itself.
+        std::task::ready!(self.poll_exclusive(cx))?;
+        if self.strip && !self.stripped {
+            self.begin_equipment(
+                EquipmentRequest::Strip {
+                    keep: Arc::clone(&self.keep_ids),
+                },
+                cx,
+            )?;
             return Poll::Pending;
         }
-        Poll::Ready(Ok(StepOutcome {
-            progress: None,
-            evidence: cx.tick.cx.evidence(),
-            receipt: self.receipt.take(),
-        }))
+        match std::task::ready!(self.next_wear(cx))? {
+            Some(request) => {
+                self.begin_equipment(request, cx)?;
+                Poll::Pending
+            }
+            None => Poll::Ready(Ok(StepOutcome {
+                progress: None,
+                evidence: cx.tick.cx.evidence(),
+                receipt: self.receipt.take(),
+            })),
+        }
     }
     fn cancel(&mut self, actions: &mut NativeActions) {
         if let Some(bank) = &mut self.bank {

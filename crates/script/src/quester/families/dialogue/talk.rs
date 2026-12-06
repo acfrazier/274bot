@@ -86,29 +86,13 @@ impl Dialogue {
     pub(super) fn open(&mut self, cx: &mut ActionContext<'_>) -> Result<(), ActionError> {
         let chat = observe(cx);
         let main = observe_main(cx, self.main_ui);
-        if let Some(obs) = chat.as_ref() {
-            if obs.ready {
-                // No Talk-to means this page belongs to an earlier action.
-                // Adopt it only with authored answers, never the last-option fallback.
-                if self.npc_id().is_some() {
-                    self.args.options.strict = true;
-                }
-                if main.as_ref().is_some_and(MainObs::open) {
-                    self.phase = Phase::Failed;
-                } else {
-                    self.surface = Surface::Chat;
-                    self.phase = Phase::Drive;
-                }
-                return Ok(());
-            }
+        let main_open = main.as_ref().is_some_and(MainObs::open);
+        if chat.as_ref().is_some_and(|obs| obs.ready) {
+            self.adopt_ready_chat(main_open);
+            return Ok(());
         }
-        if main.as_ref().is_some_and(MainObs::open) {
-            if matches!(&self.args.target, DialogueTarget::Continuation) {
-                self.surface = Surface::Main;
-                self.phase = Phase::Drive;
-            } else {
-                self.phase = Phase::Failed;
-            }
+        if main_open {
+            self.adopt_open_main();
             return Ok(());
         }
         let mut talk_approach_budget_ticks = DIALOGUE_APPROACH_SLACK_TICKS;
@@ -133,11 +117,48 @@ impl Dialogue {
             self.content_deadline_tick = cx.evidence().tick.saturating_add(DIALOGUE_OPEN_TICKS);
             return Ok(());
         };
+        let name = name.to_string();
         let talk_baseline = chat.as_ref().map(|obs| {
             PageAcknowledgement::capture(obs.modal, obs.r#continue, obs.page_fingerprint())
         });
+        self.start_talk(cx, name, talk_baseline, talk_approach_budget_ticks)
+    }
+
+    /// Adopts an open chat page that no Talk-to of this dialogue opened.
+    fn adopt_ready_chat(&mut self, main_open: bool) {
+        // No Talk-to means this page belongs to an earlier action.
+        // Adopt it only with authored answers, never the last-option fallback.
+        if self.npc_id().is_some() {
+            self.args.options.strict = true;
+        }
+        if main_open {
+            self.phase = Phase::Failed;
+        } else {
+            self.surface = Surface::Chat;
+            self.phase = Phase::Drive;
+        }
+    }
+
+    /// Adopts an open main-interface modal: a continuation drives it, any other target fails.
+    fn adopt_open_main(&mut self) {
+        if matches!(&self.args.target, DialogueTarget::Continuation) {
+            self.surface = Surface::Main;
+            self.phase = Phase::Drive;
+        } else {
+            self.phase = Phase::Failed;
+        }
+    }
+
+    /// Emits the Talk-to for the named NPC and records the wait that follows it.
+    fn start_talk(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        name: String,
+        talk_baseline: Option<PageAcknowledgement>,
+        talk_approach_budget_ticks: u32,
+    ) -> Result<(), ActionError> {
         let talk_request_id = cx.emit(InteractReq::Npc {
-            name: name.to_string(),
+            name,
             action: self.npc_action.to_string(),
             index: (self.npc_index >= 0).then_some(self.npc_index),
         })?;
@@ -210,71 +231,12 @@ impl Dialogue {
             return Poll::Ready(Err(ActionError::CombatInterrupted));
         }
         match self.phase {
-            Phase::Open => {
-                if obs.open() {
-                    self.drive_main(cx, obs, now)
-                } else if now >= self.deadline_ms {
-                    Poll::Ready(Ok(DialogueOutcome::Failed))
-                } else {
-                    Poll::Pending
-                }
-            }
+            Phase::Open => self.poll_open_main(cx, obs, now),
             Phase::Drive => self.drive_main(cx, obs, now),
-            Phase::WaitMainForwardAck => {
-                if obs.root != self.ack_page.modal || obs.kind != MainKind::Book {
-                    return Poll::Ready(Ok(DialogueOutcome::Failed));
-                }
-                let Some(forward_visible) = obs.book_forward_visible() else {
-                    return Poll::Ready(Ok(DialogueOutcome::Failed));
-                };
-                if self
-                    .ack_page
-                    .acknowledged(obs.root, forward_visible, obs.page_fingerprint())
-                {
-                    self.phase = Phase::WaitMainForwardTick;
-                    self.due_tick = obs.tick.saturating_add(PAGE_SETTLE_TICKS);
-                    Poll::Pending
-                } else if now >= self.deadline_ms {
-                    Poll::Ready(Ok(DialogueOutcome::Failed))
-                } else {
-                    Poll::Pending
-                }
-            }
-            Phase::WaitMainForwardTick => {
-                if obs.root != self.ack_page.modal || obs.kind != MainKind::Book {
-                    return Poll::Ready(Ok(DialogueOutcome::Failed));
-                }
-                if obs.tick >= self.due_tick {
-                    self.drive_main(cx, obs, now)
-                } else {
-                    Poll::Pending
-                }
-            }
-            Phase::WaitMainCloseAck => {
-                if obs.root == -1
-                    && self
-                        .ack_page
-                        .acknowledged(obs.root, false, obs.page_fingerprint())
-                {
-                    self.phase = Phase::WaitMainCloseTick;
-                    self.due_tick = obs.tick.saturating_add(PAGE_SETTLE_TICKS);
-                    Poll::Pending
-                } else if obs.root != self.ack_page.modal || now >= self.deadline_ms {
-                    Poll::Ready(Ok(DialogueOutcome::Failed))
-                } else {
-                    Poll::Pending
-                }
-            }
-            Phase::WaitMainCloseTick => {
-                if obs.root != -1 {
-                    return Poll::Ready(Ok(DialogueOutcome::Failed));
-                }
-                if obs.tick >= self.due_tick {
-                    Poll::Ready(Ok(DialogueOutcome::Completed))
-                } else {
-                    Poll::Pending
-                }
-            }
+            Phase::WaitMainForwardAck => self.poll_main_forward_ack(obs, now),
+            Phase::WaitMainForwardTick => self.poll_main_forward_tick(cx, obs, now),
+            Phase::WaitMainCloseAck => self.poll_main_close_ack(obs, now),
+            Phase::WaitMainCloseTick => self.poll_main_close_tick(obs),
             Phase::Approach
             | Phase::Plan
             | Phase::WaitContinueAck
@@ -283,6 +245,96 @@ impl Dialogue {
             | Phase::WaitChoiceTicks
             | Phase::WaitGap
             | Phase::Failed => Poll::Ready(Ok(DialogueOutcome::Failed)),
+        }
+    }
+
+    fn poll_open_main(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        obs: &MainObs<'_>,
+        now: u64,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if obs.open() {
+            self.drive_main(cx, obs, now)
+        } else if now >= self.deadline_ms {
+            Poll::Ready(Ok(DialogueOutcome::Failed))
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn poll_main_forward_ack(
+        &mut self,
+        obs: &MainObs<'_>,
+        now: u64,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if obs.root != self.ack_page.modal || obs.kind != MainKind::Book {
+            return Poll::Ready(Ok(DialogueOutcome::Failed));
+        }
+        let Some(forward_visible) = obs.book_forward_visible() else {
+            return Poll::Ready(Ok(DialogueOutcome::Failed));
+        };
+        if self
+            .ack_page
+            .acknowledged(obs.root, forward_visible, obs.page_fingerprint())
+        {
+            self.phase = Phase::WaitMainForwardTick;
+            self.due_tick = obs.tick.saturating_add(PAGE_SETTLE_TICKS);
+            Poll::Pending
+        } else if now >= self.deadline_ms {
+            Poll::Ready(Ok(DialogueOutcome::Failed))
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn poll_main_forward_tick(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        obs: &MainObs<'_>,
+        now: u64,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if obs.root != self.ack_page.modal || obs.kind != MainKind::Book {
+            return Poll::Ready(Ok(DialogueOutcome::Failed));
+        }
+        if obs.tick >= self.due_tick {
+            self.drive_main(cx, obs, now)
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn poll_main_close_ack(
+        &mut self,
+        obs: &MainObs<'_>,
+        now: u64,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if obs.root == -1
+            && self
+                .ack_page
+                .acknowledged(obs.root, false, obs.page_fingerprint())
+        {
+            self.phase = Phase::WaitMainCloseTick;
+            self.due_tick = obs.tick.saturating_add(PAGE_SETTLE_TICKS);
+            Poll::Pending
+        } else if obs.root != self.ack_page.modal || now >= self.deadline_ms {
+            Poll::Ready(Ok(DialogueOutcome::Failed))
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn poll_main_close_tick(
+        &mut self,
+        obs: &MainObs<'_>,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if obs.root != -1 {
+            return Poll::Ready(Ok(DialogueOutcome::Failed));
+        }
+        if obs.tick >= self.due_tick {
+            Poll::Ready(Ok(DialogueOutcome::Completed))
+        } else {
+            Poll::Pending
         }
     }
 
@@ -354,73 +406,102 @@ impl Dialogue {
             }));
         }
         if !obs.ready {
-            self.phase = Phase::WaitGap;
-            self.gap_inventory = inventory_fingerprint(cx);
-            self.gap_position = cx.snapshot().here().map(|here| here.value);
-            self.gap_chat_mark = reach::last_chat_seq(cx);
-            self.due_tick = obs.tick.saturating_add(self.gap_ticks());
+            self.wait_for_gap(cx, obs);
             return Poll::Pending;
         }
         if obs.r#continue {
-            let ack_page =
-                PageAcknowledgement::capture(obs.modal, obs.r#continue, obs.page_fingerprint());
-            let request_id = std::task::ready!(crate::native::defer_budget(
-                cx.emit(InteractReq::ContinueDialog { component_id: None })
-            ))?;
-            self.steps += 1;
-            self.content_deadline_tick = obs.tick.saturating_add(PAGE_ACK_TICKS);
-            self.ack_page = ack_page;
-            self.phase = Phase::WaitContinueAck;
-            self.chat_advanced = true;
-            self.chat_advance_request_id = Some(request_id);
-            self.last_send = Some(DialogueSend {
-                request_id,
-                evidence: cx.evidence(),
-                page: ack_page,
-                kind: DialogueSendKind::Advance,
-            });
-            return Poll::Pending;
+            return self.advance_continue(cx, obs);
         }
         if !obs.options.is_empty() {
-            let Some(selection) = self.args.options.select(obs, self.answers_used) else {
-                if self.args.options.strict
-                    && self.args.options.prefer.is_empty()
-                    && self.args.options.choose.is_none()
-                    && self.args.options.line_rules.is_empty()
-                {
-                    static REASON: std::sync::LazyLock<Arc<str>> = std::sync::LazyLock::new(|| {
-                        Arc::from("dialogue menu requires an explicit answer rule")
-                    });
-                    return Poll::Ready(Err(ActionError::Failed(Arc::clone(&REASON))));
-                }
-                return Poll::Ready(Ok(DialogueOutcome::Failed));
-            };
-            let ack_page =
-                PageAcknowledgement::capture(obs.modal, obs.r#continue, obs.page_fingerprint());
-            let request_id =
-                std::task::ready!(crate::native::defer_budget(cx.emit(InteractReq::Answer {
-                    option: selection.option
-                })))?;
-            self.pending_prefer = selection.prefer.map(|index| (index, request_id));
-            self.steps += 1;
-            self.ack_page = ack_page;
-            self.phase = Phase::WaitChoiceAck;
-            self.deadline_ms = cx.active_now().as_millis() as u64 + PAGE_ACK_MS;
-            self.content_deadline_tick = obs.tick.saturating_add(PAGE_ACK_TICKS);
-            self.chat_advanced = true;
-            self.chat_advance_request_id = Some(request_id);
-            self.last_send = Some(DialogueSend {
-                request_id,
-                evidence: cx.evidence(),
-                page: ack_page,
-                kind: DialogueSendKind::Advance,
-            });
-            return Poll::Pending;
+            return self.answer_options(cx, obs);
         }
         self.steps += 1;
         self.phase = Phase::WaitContinueTick;
         self.due_tick = obs.tick.saturating_add(PAGE_SETTLE_TICKS);
         Poll::Pending
+    }
+
+    /// Records the observed gap that follows a page which is not ready.
+    fn wait_for_gap(&mut self, cx: &mut ActionContext<'_>, obs: &ChatObs<'_>) {
+        self.phase = Phase::WaitGap;
+        self.gap_inventory = inventory_fingerprint(cx);
+        self.gap_position = cx.snapshot().here().map(|here| here.value);
+        self.gap_chat_mark = reach::last_chat_seq(cx);
+        self.due_tick = obs.tick.saturating_add(self.gap_ticks());
+    }
+
+    /// Presses Continue on a chat page and awaits the acknowledgement of that press.
+    fn advance_continue(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        obs: &ChatObs<'_>,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        let ack_page =
+            PageAcknowledgement::capture(obs.modal, obs.r#continue, obs.page_fingerprint());
+        let request_id = std::task::ready!(crate::native::defer_budget(
+            cx.emit(InteractReq::ContinueDialog { component_id: None })
+        ))?;
+        self.steps += 1;
+        self.content_deadline_tick = obs.tick.saturating_add(PAGE_ACK_TICKS);
+        self.ack_page = ack_page;
+        self.phase = Phase::WaitContinueAck;
+        self.chat_advanced = true;
+        self.chat_advance_request_id = Some(request_id);
+        self.last_send = Some(DialogueSend {
+            request_id,
+            evidence: cx.evidence(),
+            page: ack_page,
+            kind: DialogueSendKind::Advance,
+        });
+        Poll::Pending
+    }
+
+    /// Answers a menu page with the option the answer rules select.
+    fn answer_options(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        obs: &ChatObs<'_>,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        let Some(selection) = self.args.options.select(obs, self.answers_used) else {
+            return Poll::Ready(self.unanswered_menu());
+        };
+        let ack_page =
+            PageAcknowledgement::capture(obs.modal, obs.r#continue, obs.page_fingerprint());
+        let request_id =
+            std::task::ready!(crate::native::defer_budget(cx.emit(InteractReq::Answer {
+                option: selection.option
+            })))?;
+        self.pending_prefer = selection.prefer.map(|index| (index, request_id));
+        self.steps += 1;
+        self.ack_page = ack_page;
+        self.phase = Phase::WaitChoiceAck;
+        self.deadline_ms = cx.active_now().as_millis() as u64 + PAGE_ACK_MS;
+        self.content_deadline_tick = obs.tick.saturating_add(PAGE_ACK_TICKS);
+        self.chat_advanced = true;
+        self.chat_advance_request_id = Some(request_id);
+        self.last_send = Some(DialogueSend {
+            request_id,
+            evidence: cx.evidence(),
+            page: ack_page,
+            kind: DialogueSendKind::Advance,
+        });
+        Poll::Pending
+    }
+
+    /// The outcome of a menu that no answer rule selects: a strict dialogue with no rule at all
+    /// is a setup error, and any other menu fails the dialogue.
+    fn unanswered_menu(&self) -> Result<DialogueOutcome, ActionError> {
+        if self.args.options.strict
+            && self.args.options.prefer.is_empty()
+            && self.args.options.choose.is_none()
+            && self.args.options.line_rules.is_empty()
+        {
+            static REASON: std::sync::LazyLock<Arc<str>> = std::sync::LazyLock::new(|| {
+                Arc::from("dialogue menu requires an explicit answer rule")
+            });
+            return Err(ActionError::Failed(Arc::clone(&REASON)));
+        }
+        Ok(DialogueOutcome::Failed)
     }
 
     /// Press the same page again because the previous press's receipt matured while the page did
