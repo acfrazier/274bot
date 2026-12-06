@@ -1,244 +1,6 @@
 use super::*;
 
 impl RouteJob {
-    pub(super) fn start_search(&mut self) -> Result<bool, RouteJobError> {
-        if !self.search_avoid_started {
-            self.search_avoid
-                .try_reserve_exact(self.request.avoid().len())
-                .map_err(|_| RouteJobError::Allocation)?;
-            self.search_avoid_index = 0;
-            self.search_avoid_started = true;
-            if !self.request.avoid().is_empty() {
-                self.stage = RouteJobStage::CopyAvoid;
-                return Ok(false);
-            }
-        }
-        let avoid = std::mem::take(&mut self.search_avoid).into_boxed_slice();
-        self.search_avoid_started = false;
-        let options = route_search_options(&self.request);
-        let max_settles = self.search_cap();
-        self.search_settle_cap = max_settles;
-        let single_preflight = if self.search_purpose == RouteSearchPurpose::PostBank {
-            self.preflights.post_bank_single
-        } else {
-            self.preflights.single
-        };
-        let search = match self.search_purpose {
-            RouteSearchPurpose::Strict => {
-                let Some(target) = self.targets.get(self.target_index).copied() else {
-                    self.begin_diagnostics();
-                    return Ok(true);
-                };
-                SearchCursor::new_preflighted(
-                    SearchRequest::Single {
-                        from: self.request.from,
-                        to: target,
-                        options,
-                        avoid,
-                        max_settles,
-                    },
-                    self.lease.clone(),
-                    Arc::clone(&self.state),
-                    single_preflight,
-                )
-                .map_err(|_| RouteJobError::Search)?
-            }
-            RouteSearchPurpose::StrictFirst
-            | RouteSearchPurpose::CandidateFallback
-            | RouteSearchPurpose::FetchableFirst => SearchCursor::new_preflighted(
-                SearchRequest::First {
-                    from: self.request.from,
-                    targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),
-                    fallback: std::mem::take(&mut self.fallback_copy).into_boxed_slice(),
-                    options,
-                    avoid,
-                    max_settles,
-                },
-                self.lease.clone(),
-                Arc::clone(&self.state),
-                self.preflights.first,
-            )
-            .map_err(|_| RouteJobError::Search)?,
-            RouteSearchPurpose::MissingTarget | RouteSearchPurpose::MissingCarry => {
-                let target = if self.search_purpose == RouteSearchPurpose::MissingCarry {
-                    self.request.to
-                } else {
-                    self.targets
-                        .get(self.target_index)
-                        .copied()
-                        .ok_or(RouteJobError::ResultShape)?
-                };
-                SearchCursor::new_preflighted(
-                    SearchRequest::MissingItemReqs {
-                        from: self.request.from,
-                        targets: Box::from([target]),
-                        fallback: Box::default(),
-                        options,
-                        avoid,
-                        max_settles,
-                    },
-                    self.lease.clone(),
-                    Arc::clone(&self.state),
-                    self.preflights.missing,
-                )
-                .map_err(|_| RouteJobError::Search)?
-            }
-            RouteSearchPurpose::MissingTargets => SearchCursor::new_preflighted(
-                SearchRequest::MissingItemReqs {
-                    from: self.request.from,
-                    targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),
-                    fallback: std::mem::take(&mut self.fallback_copy).into_boxed_slice(),
-                    options,
-                    avoid,
-                    max_settles,
-                },
-                self.lease.clone(),
-                Arc::clone(&self.state),
-                self.preflights.missing,
-            )
-            .map_err(|_| RouteJobError::Search)?,
-            RouteSearchPurpose::MissingRoute => {
-                let route = self
-                    .selected_route
-                    .take()
-                    .ok_or(RouteJobError::ResultShape)?;
-                SearchCursor::new_preflighted(
-                    SearchRequest::MissingItemReqsForRoute { route },
-                    self.lease.clone(),
-                    Arc::clone(&self.state),
-                    self.preflights.missing_route,
-                )
-                .map_err(|_| RouteJobError::Search)?
-            }
-            RouteSearchPurpose::BankAccess => {
-                let strict_options = strict_bank_access_options(options);
-                let targets = self
-                    .bank_cursor
-                    .as_mut()
-                    .ok_or(RouteJobError::ResultShape)?
-                    .take_access_targets();
-                if targets.is_empty() {
-                    return Err(RouteJobError::ResultShape);
-                }
-                SearchCursor::new_preflighted(
-                    SearchRequest::First {
-                        from: self.request.from,
-                        targets,
-                        fallback: Box::default(),
-                        options: strict_options,
-                        avoid,
-                        max_settles,
-                    },
-                    self.lease.clone(),
-                    Arc::clone(&self.state),
-                    self.preflights.bank_access_first,
-                )
-                .map_err(|_| RouteJobError::Search)?
-            }
-            RouteSearchPurpose::PostBank => {
-                let target = self.selected_target.ok_or(RouteJobError::ResultShape)?;
-                let mut strict_options = options;
-                strict_options.allow_bank_fetch = false;
-                SearchCursor::new_preflighted(
-                    SearchRequest::Single {
-                        from: self.request.from,
-                        to: target,
-                        options: strict_options,
-                        avoid,
-                        max_settles,
-                    },
-                    self.lease.clone(),
-                    Arc::clone(&self.state),
-                    single_preflight,
-                )
-                .map_err(|_| RouteJobError::Search)?
-            }
-            RouteSearchPurpose::Blocking => {
-                let diagnosis = route_blocker_diagnosis(&self.request);
-                let target_count = self.targets.len();
-                let zone_count = self
-                    .request
-                    .world
-                    .graph
-                    .zones
-                    .as_ref()
-                    .map_or(0, |zones| zones.zones().len());
-                let mut endpoints = [self.request.from, self.request.to];
-                if target_count == 1 {
-                    endpoints[1] = self.targets[0];
-                }
-                let attribution_endpoints = match diagnosis {
-                    BlockerDiagnosis::SingleTarget => endpoints.as_slice(),
-                    BlockerDiagnosis::FirstGoal => &endpoints[..1],
-                };
-                let zone_filter = ZoneFilterOwned::new(
-                    zone_count,
-                    self.request.admission.input.combat.map(i32::from),
-                    attribution_endpoints,
-                    options.zones,
-                )
-                .map_err(|_| RouteJobError::Allocation)?;
-                SearchCursor::new_preflighted(
-                    SearchRequest::BlockingZones {
-                        from: self.request.from,
-                        targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),
-                        diagnosis,
-                        options,
-                        avoid,
-                        max_settles,
-                        zone_filter,
-                    },
-                    self.lease.clone(),
-                    Arc::clone(&self.state),
-                    self.preflights.blocking,
-                )
-                .map_err(|_| RouteJobError::Search)?
-            }
-            RouteSearchPurpose::Unresolved => SearchCursor::new_preflighted(
-                SearchRequest::UnresolvedQuestGates {
-                    from: self.request.from,
-                    targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),
-                    options,
-                    avoid,
-                    max_settles,
-                },
-                self.lease.clone(),
-                Arc::clone(&self.state),
-                self.preflights.unresolved,
-            )
-            .map_err(|_| RouteJobError::Search)?,
-            RouteSearchPurpose::Actionable => SearchCursor::new_preflighted(
-                SearchRequest::ActionableQuestGates {
-                    from: self.request.from,
-                    targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),
-                    options,
-                    avoid,
-                    max_settles,
-                    relaxation: nav_planner::router::GateRelaxation::EstablishableFalse,
-                },
-                self.lease.clone(),
-                Arc::clone(&self.state),
-                self.preflights.actionable.ok_or(RouteJobError::Search)?,
-            )
-            .map_err(|_| RouteJobError::Search)?,
-            RouteSearchPurpose::Entrance => SearchCursor::new_preflighted(
-                SearchRequest::EntranceRequirements {
-                    from: self.request.from,
-                    targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),
-                    options,
-                    avoid,
-                    max_settles,
-                },
-                self.lease.clone(),
-                Arc::clone(&self.state),
-                self.preflights.entrance,
-            )
-            .map_err(|_| RouteJobError::Search)?,
-        };
-        self.search_cursor = Some(search);
-        Ok(true)
-    }
-
     pub(super) fn finish_strict_searches(&mut self) {
         self.target_index = self.target_index.saturating_add(1);
         if self.target_index >= self.targets.len() {
@@ -373,28 +135,39 @@ impl RouteJob {
                     .record(RouteSearchPurpose::Actionable);
             }
         }
+        match self.search_purpose {
+            RouteSearchPurpose::Strict
+            | RouteSearchPurpose::StrictFirst
+            | RouteSearchPurpose::CandidateFallback
+            | RouteSearchPurpose::FetchableFirst => self.handle_route_search(search, settled),
+            RouteSearchPurpose::MissingTarget
+            | RouteSearchPurpose::MissingTargets
+            | RouteSearchPurpose::MissingRoute
+            | RouteSearchPurpose::MissingCarry => self.handle_missing_search(search),
+            RouteSearchPurpose::BankAccess | RouteSearchPurpose::PostBank => {
+                self.handle_bank_search(search)
+            }
+            RouteSearchPurpose::Blocking
+            | RouteSearchPurpose::Actionable
+            | RouteSearchPurpose::Unresolved
+            | RouteSearchPurpose::Entrance => self.handle_diagnostic_search(search),
+        }
+    }
+
+    /// Results of the searches that pick the route to take.
+    fn handle_route_search(
+        &mut self,
+        search: SearchOutcome,
+        settled: usize,
+    ) -> Result<(), RouteJobError> {
         match (self.search_purpose, search) {
-            (RouteSearchPurpose::Strict, SearchOutcome::Single { route }) => match route {
-                Ok(route) => {
-                    self.outcome = Some(RouteJobOutcome::Route(route));
-                    self.stage = RouteJobStage::Assess;
-                }
-                Err(RouteError::BudgetExhausted) => {
-                    self.record_budget_stop(settled);
-                    if self.request.opts.allow_bank_fetch {
-                        self.schedule_search(RouteSearchPurpose::MissingTarget);
-                    } else {
-                        self.finish_strict_searches();
-                    }
-                }
-                Err(RouteError::NoPath) if self.request.opts.allow_bank_fetch => {
-                    self.schedule_search(RouteSearchPurpose::MissingTarget);
-                }
-                Err(RouteError::NoPath) => self.finish_strict_searches(),
-            },
+            (RouteSearchPurpose::Strict, SearchOutcome::Single { route }) => {
+                self.handle_strict_single(route, settled);
+                Ok(())
+            }
             (RouteSearchPurpose::StrictFirst, SearchOutcome::First { search }) => {
                 let (preferred, fallback) = search.into_routes();
-                self.handle_strict_first_search(preferred, fallback, settled)?;
+                self.handle_strict_first_search(preferred, fallback, settled)
             }
             (RouteSearchPurpose::CandidateFallback, SearchOutcome::First { search }) => {
                 let (preferred, fallback) = search.into_routes();
@@ -406,8 +179,62 @@ impl RouteJob {
                     Some(CompactFallbackRoute::Routed(route)) => Some(route),
                     _ => None,
                 });
-                self.begin_fetchable_first()?;
+                self.begin_fetchable_first()
             }
+            (RouteSearchPurpose::FetchableFirst, SearchOutcome::First { search }) => {
+                let (preferred, fallback) = search.into_routes();
+                self.handle_fetchable_first_search(preferred, fallback)
+            }
+            _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    fn handle_strict_single(&mut self, route: Result<CompactRoute, RouteError>, settled: usize) {
+        match route {
+            Ok(route) => {
+                self.outcome = Some(RouteJobOutcome::Route(route));
+                self.stage = RouteJobStage::Assess;
+            }
+            Err(RouteError::BudgetExhausted) => {
+                self.record_budget_stop(settled);
+                if self.request.opts.allow_bank_fetch {
+                    self.schedule_search(RouteSearchPurpose::MissingTarget);
+                } else {
+                    self.finish_strict_searches();
+                }
+            }
+            Err(RouteError::NoPath) if self.request.opts.allow_bank_fetch => {
+                self.schedule_search(RouteSearchPurpose::MissingTarget);
+            }
+            Err(RouteError::NoPath) => self.finish_strict_searches(),
+        }
+    }
+
+    fn handle_fetchable_first_search(
+        &mut self,
+        preferred: Result<CompactRoute, RouteError>,
+        fallback: Option<CompactFallbackRoute>,
+    ) -> Result<(), RouteJobError> {
+        if let Ok(route) = preferred {
+            self.selected_target = Some(route.destination());
+            self.selected_route = Some(route);
+            self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
+        } else if let Some(CompactFallbackRoute::Routed(route)) = fallback {
+            self.selected_target = Some(route.destination());
+            self.selected_route = Some(route);
+            self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
+        } else if let Some(route) = self.strict_fallback.take() {
+            self.outcome = Some(RouteJobOutcome::Route(route));
+            self.start_restore_fetchable(RouteRestoreNext::AssessRoute)?;
+        } else {
+            self.start_restore_fetchable(RouteRestoreNext::Diagnostics)?;
+        }
+        Ok(())
+    }
+
+    /// Results of the searches that find missing items for the route.
+    fn handle_missing_search(&mut self, search: SearchOutcome) -> Result<(), RouteJobError> {
+        match (self.search_purpose, search) {
             (RouteSearchPurpose::MissingTarget, SearchOutcome::MissingItemReqs(missing)) => {
                 if let Some(missing) = missing.filter(|missing| !missing.is_empty()) {
                     self.missing_requirements = Some(missing);
@@ -416,6 +243,7 @@ impl RouteJob {
                 } else {
                     self.advance_target_after_bank_failure();
                 }
+                Ok(())
             }
             (RouteSearchPurpose::MissingTargets, SearchOutcome::MissingItemReqs(missing)) => {
                 if let Some(missing) = missing {
@@ -425,117 +253,143 @@ impl RouteJob {
                     self.fetchable_rows_planned = false;
                     self.start_fetchable_overlay()?;
                 }
+                Ok(())
             }
             (
                 RouteSearchPurpose::MissingRoute,
                 SearchOutcome::MissingItemReqsForRoute { route, missing },
-            ) => {
-                self.selected_route = Some(route);
-                self.missing_requirements = Some(missing);
-                match self.missing_requirements.as_ref() {
-                    Some(missing) if missing.is_empty() => {
-                        let route = self
-                            .selected_route
-                            .take()
-                            .ok_or(RouteJobError::ResultShape)?;
-                        self.outcome = Some(RouteJobOutcome::Route(route));
-                        self.stage = RouteJobStage::Assess;
-                    }
-                    Some(_) => {
-                        self.selected_route = None;
-                        self.begin_bank_planning()?;
-                    }
-                    None => self.advance_target_after_bank_failure(),
+            ) => self.handle_missing_route_search(route, missing),
+            (RouteSearchPurpose::MissingCarry, SearchOutcome::MissingItemReqs(missing)) => {
+                self.missing_requirements = missing;
+                self.missing_diag_index = 0;
+                if self
+                    .missing_requirements
+                    .as_ref()
+                    .is_some_and(|requirements| !requirements.is_empty())
+                {
+                    // A concrete item shortfall is actionable by both the user
+                    // and compat recovery. Broader searches add no useful cause.
+                    self.stage = RouteJobStage::Diagnostics;
+                    Ok(())
+                } else {
+                    self.prepare_goal_copy(
+                        RouteGoalCopy::Diagnostics,
+                        RouteSearchPurpose::Entrance,
+                    )
                 }
             }
+            _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    fn handle_missing_route_search(
+        &mut self,
+        route: CompactRoute,
+        missing: MissingRequirements,
+    ) -> Result<(), RouteJobError> {
+        self.selected_route = Some(route);
+        self.missing_requirements = Some(missing);
+        match self.missing_requirements.as_ref() {
+            Some(missing) if missing.is_empty() => {
+                let route = self
+                    .selected_route
+                    .take()
+                    .ok_or(RouteJobError::ResultShape)?;
+                self.outcome = Some(RouteJobOutcome::Route(route));
+                self.stage = RouteJobStage::Assess;
+            }
+            Some(_) => {
+                self.selected_route = None;
+                self.begin_bank_planning()?;
+            }
+            None => self.advance_target_after_bank_failure(),
+        }
+        Ok(())
+    }
+
+    /// Results of the searches that plan a bank fetch.
+    fn handle_bank_search(&mut self, search: SearchOutcome) -> Result<(), RouteJobError> {
+        match (self.search_purpose, search) {
             (RouteSearchPurpose::BankAccess, SearchOutcome::First { search }) => {
                 let (route, _) = search.into_routes();
                 if let Ok(route) = route {
-                    let cursor = self
-                        .bank_cursor
-                        .as_mut()
-                        .ok_or(RouteJobError::ResultShape)?;
-                    if !cursor.select_access(route.destination()) {
-                        return Err(RouteJobError::ResultShape);
-                    }
-                    let plan = self
-                        .bank_cursor
-                        .take()
-                        .and_then(|mut cursor| cursor.take_plan())
-                        .ok_or(RouteJobError::ResultShape)?;
-                    self.bank_plan = Some(plan);
-                    self.bank_plan_capture_step = 0;
-                    self.bank_access_route = Some(route);
-                    self.bank_plan_apply_step = 0;
-                    self.stage = RouteJobStage::ApplyBankPlan;
+                    self.apply_bank_access_route(route)
                 } else {
                     self.advance_target_after_bank_failure();
+                    Ok(())
                 }
             }
             (RouteSearchPurpose::PostBank, SearchOutcome::Single { route }) => {
                 if let Ok(final_route) = route {
-                    let plan = self.bank_plan.take().ok_or(RouteJobError::ResultShape)?;
-                    let route = self.bank_access_route.take();
-                    let steps = plan.into_steps().into();
-                    self.bank_undo = Vec::new();
-                    self.bank_undo_reserved = false;
-                    self.bank_apply_reserved = false;
-                    self.bank_plan_capture_step = 0;
-                    self.planned_rows = None;
-                    self.fetchable_rows = None;
-                    self.outcome = Some(RouteJobOutcome::Bank {
-                        steps,
-                        route,
-                        final_route,
-                    });
-                    self.prepare_bank_avoid_copy()?;
+                    self.finish_bank_plan(final_route)
                 } else {
                     self.advance_target_after_bank_failure();
+                    Ok(())
                 }
             }
-            (RouteSearchPurpose::FetchableFirst, SearchOutcome::First { search }) => {
-                let (preferred, fallback) = search.into_routes();
-                if let Ok(route) = preferred {
-                    self.selected_target = Some(route.destination());
-                    self.selected_route = Some(route);
-                    self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
-                } else if let Some(CompactFallbackRoute::Routed(route)) = fallback {
-                    self.selected_target = Some(route.destination());
-                    self.selected_route = Some(route);
-                    self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
-                } else if let Some(route) = self.strict_fallback.take() {
-                    self.outcome = Some(RouteJobOutcome::Route(route));
-                    self.start_restore_fetchable(RouteRestoreNext::AssessRoute)?;
-                } else {
-                    self.start_restore_fetchable(RouteRestoreNext::Diagnostics)?;
-                }
+            _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    fn apply_bank_access_route(&mut self, route: CompactRoute) -> Result<(), RouteJobError> {
+        let cursor = self
+            .bank_cursor
+            .as_mut()
+            .ok_or(RouteJobError::ResultShape)?;
+        if !cursor.select_access(route.destination()) {
+            return Err(RouteJobError::ResultShape);
+        }
+        let plan = self
+            .bank_cursor
+            .take()
+            .and_then(|mut cursor| cursor.take_plan())
+            .ok_or(RouteJobError::ResultShape)?;
+        self.bank_plan = Some(plan);
+        self.bank_plan_capture_step = 0;
+        self.bank_access_route = Some(route);
+        self.bank_plan_apply_step = 0;
+        self.stage = RouteJobStage::ApplyBankPlan;
+        Ok(())
+    }
+
+    /// Moves a planned bank fetch into its outcome, then copies its avoid set.
+    fn finish_bank_plan(&mut self, final_route: CompactRoute) -> Result<(), RouteJobError> {
+        let plan = self.bank_plan.take().ok_or(RouteJobError::ResultShape)?;
+        let route = self.bank_access_route.take();
+        let steps = plan.into_steps().into();
+        self.bank_undo = Vec::new();
+        self.bank_undo_reserved = false;
+        self.bank_apply_reserved = false;
+        self.bank_plan_capture_step = 0;
+        self.planned_rows = None;
+        self.fetchable_rows = None;
+        self.outcome = Some(RouteJobOutcome::Bank {
+            steps,
+            route,
+            final_route,
+        });
+        self.prepare_bank_avoid_copy()
+    }
+
+    /// Results of the searches that diagnose why a route failed.
+    fn handle_diagnostic_search(&mut self, search: SearchOutcome) -> Result<(), RouteJobError> {
+        match self.search_purpose {
+            RouteSearchPurpose::Blocking | RouteSearchPurpose::Actionable => {
+                self.handle_gate_diagnosis(search)
             }
+            RouteSearchPurpose::Unresolved | RouteSearchPurpose::Entrance => {
+                self.handle_unresolved_diagnosis(search)
+            }
+            _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    /// Blocking zones end the diagnosis; actionable gates start the missing-carry
+    /// search, or move to the unresolved-gate search when none remain.
+    fn handle_gate_diagnosis(&mut self, search: SearchOutcome) -> Result<(), RouteJobError> {
+        match (self.search_purpose, search) {
             (RouteSearchPurpose::Blocking, SearchOutcome::BlockingZones(cause)) => {
-                match cause {
-                    Some(ZoneCause::Proven(keys)) if !keys.is_empty() => self.blocked = keys,
-                    Some(ZoneCause::Witness(keys)) => self.zone_hint = keys,
-                    _ => {}
-                }
-                if self.kind.as_ref().is_some_and(|kind| match kind {
-                    RouteDemandKind::Walk { authority } => {
-                        authority.is_some() || self.request.request_id != 0
-                    }
-                    RouteDemandKind::Advisory { .. } => false,
-                }) {
-                    if self.blocked.is_empty() {
-                        let next = if self.preflights.actionable.is_some() {
-                            RouteSearchPurpose::Actionable
-                        } else {
-                            RouteSearchPurpose::Unresolved
-                        };
-                        self.prepare_goal_copy(RouteGoalCopy::Diagnostics, next)?;
-                    } else {
-                        self.native_failure = Some(script::native::WalkEnd::Refused);
-                        self.stage = RouteJobStage::Diagnostics;
-                    }
-                } else {
-                    self.stage = RouteJobStage::Diagnostics;
-                }
+                self.handle_blocking_result(cause)
             }
             (RouteSearchPurpose::Actionable, SearchOutcome::ActionableQuestGates(result)) => {
                 match result {
@@ -551,7 +405,16 @@ impl RouteJob {
                         )?;
                     }
                 }
+                Ok(())
             }
+            _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    /// Unresolved gates end the walk with their evidence; an entrance
+    /// requirement blocks it, and none sends diagnosis to the blocking search.
+    fn handle_unresolved_diagnosis(&mut self, search: SearchOutcome) -> Result<(), RouteJobError> {
+        match (self.search_purpose, search) {
             (RouteSearchPurpose::Unresolved, SearchOutcome::UnresolvedQuestGates(result)) => {
                 self.native_failure = Some(match result {
                     Some(gates) if !gates.is_empty() => {
@@ -561,38 +424,50 @@ impl RouteJob {
                     _ => script::native::WalkEnd::NoPath,
                 });
                 self.stage = RouteJobStage::Diagnostics;
-            }
-            (RouteSearchPurpose::MissingCarry, SearchOutcome::MissingItemReqs(missing)) => {
-                self.missing_requirements = missing;
-                self.missing_diag_index = 0;
-                if self
-                    .missing_requirements
-                    .as_ref()
-                    .is_some_and(|requirements| !requirements.is_empty())
-                {
-                    // A concrete item shortfall is actionable by both the user
-                    // and compat recovery. Broader searches add no useful cause.
-                    self.stage = RouteJobStage::Diagnostics;
-                } else {
-                    self.prepare_goal_copy(
-                        RouteGoalCopy::Diagnostics,
-                        RouteSearchPurpose::Entrance,
-                    )?;
-                }
+                Ok(())
             }
             (RouteSearchPurpose::Entrance, SearchOutcome::EntranceRequirements(requirement)) => {
                 if let Some(requirement) = requirement {
                     self.native_failure = Some(script::native::WalkEnd::Blocked);
                     self.detail = Some(requirement.to_string());
                     self.stage = RouteJobStage::Diagnostics;
+                    Ok(())
                 } else {
                     self.prepare_goal_copy(
                         RouteGoalCopy::Diagnostics,
                         RouteSearchPurpose::Blocking,
-                    )?;
+                    )
                 }
             }
-            _ => return Err(RouteJobError::ResultShape),
+            _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    fn handle_blocking_result(&mut self, cause: Option<ZoneCause>) -> Result<(), RouteJobError> {
+        match cause {
+            Some(ZoneCause::Proven(keys)) if !keys.is_empty() => self.blocked = keys,
+            Some(ZoneCause::Witness(keys)) => self.zone_hint = keys,
+            _ => {}
+        }
+        if self.kind.as_ref().is_some_and(|kind| match kind {
+            RouteDemandKind::Walk { authority } => {
+                authority.is_some() || self.request.request_id != 0
+            }
+            RouteDemandKind::Advisory { .. } => false,
+        }) {
+            if self.blocked.is_empty() {
+                let next = if self.preflights.actionable.is_some() {
+                    RouteSearchPurpose::Actionable
+                } else {
+                    RouteSearchPurpose::Unresolved
+                };
+                self.prepare_goal_copy(RouteGoalCopy::Diagnostics, next)?;
+            } else {
+                self.native_failure = Some(script::native::WalkEnd::Refused);
+                self.stage = RouteJobStage::Diagnostics;
+            }
+        } else {
+            self.stage = RouteJobStage::Diagnostics;
         }
         Ok(())
     }

@@ -185,6 +185,8 @@ mod job_finish;
 mod job_planning;
 #[path = "route_job/job_search.rs"]
 mod job_search;
+#[path = "route_job/job_search_request.rs"]
+mod job_search_request;
 #[path = "route_job/job_setup.rs"]
 mod job_setup;
 

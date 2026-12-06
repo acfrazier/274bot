@@ -6,29 +6,11 @@ impl RouteJob {
         mut request: Box<ScriptRouteRequest>,
         kind: RouteDemandKind,
     ) -> Result<Self, RouteJobError> {
-        let state = request
-            .state
-            .take()
-            .unwrap_or_else(|| Arc::new(WorldState::empty()));
-        let state = if request.opts.allow_bank_fetch || request.prereq_catalog.is_some() {
-            let mut private = match Arc::try_unwrap(state) {
-                Ok(state) => state,
-                Err(shared) => crate::script_runtime::try_clone_world_state(&shared)
-                    .map_err(|_| RouteJobError::Allocation)?,
-            };
-            if let Some(catalog) = request.prereq_catalog.as_ref() {
-                private.establishable = Some(catalog.establishable_windows());
-            }
-            Arc::new(private)
-        } else {
-            state
-        };
+        let state = Self::prepared_state(&mut request)?;
         let basis_avoid: Arc<[AvoidRect]> = Arc::from(copy_boxed_slice(request.avoid())?);
         let lease = nav_lease(&request.world).map_err(|_| RouteJobError::Budget)?;
         let bank_rows_limit = request.bank.capacity();
-        let mut thread_name = String::with_capacity("nav-find-".len() + name.len());
-        thread_name.push_str("nav-find-");
-        thread_name.push_str(name);
+        let thread_name = Self::route_thread_name(name);
         let (submission, preflights) = RouteSubmission::prepare(
             &request,
             &state,
@@ -37,34 +19,10 @@ impl RouteJob {
             0,
             thread_name.capacity(),
         )?;
-        let missing = Vec::new();
         let target_cursor = RouteTargetCursor::new(&request)?;
-        let targets = Vec::new();
-        let search_mode = if request.candidate_goals.is_some()
-            || (request.radius > 0
-                && (request.arrival == ArrivalKind::Area
-                    || request.live_geometry.is_some()
-                    || (request.loc_id.is_none()
-                        && !request.world.collision.standable(request.to))))
-        {
-            RouteSearchMode::First
-        } else {
-            RouteSearchMode::InOrder
-        };
-        let mut excluded_targets = std::collections::HashSet::new();
-        // Only a failed first-goal bank plan can exclude a destination.
-        // Other requests never enter that transition and need no table.
-        if request.opts.allow_bank_fetch && search_mode == RouteSearchMode::First {
-            excluded_targets
-                .try_reserve(RouteTargetCursor::capacity(&request)?)
-                .map_err(|_| RouteJobError::Allocation)?;
-        }
-        let first_preferred = Vec::new();
-        let first_fallback_enabled = request.radius > 0
-            && request.loc_id.is_none()
-            && request.arrival != ArrivalKind::Area
-            && request.live_geometry.is_none()
-            && !request.world.collision.standable(request.to);
+        let search_mode = Self::route_search_mode(&request);
+        let excluded_targets = Self::excluded_target_table(&request, search_mode)?;
+        let first_fallback_enabled = Self::first_fallback_enabled(&request);
         let mut job = Self {
             revision: submission.revision,
             request,
@@ -85,8 +43,8 @@ impl RouteJob {
             target_sort_started: false,
             target_priority: None,
             arrival_future: None,
-            targets,
-            first_preferred,
+            targets: Vec::new(),
+            first_preferred: Vec::new(),
             first_fallback_enabled,
             goal_copy: Vec::new(),
             fallback_copy: Vec::new(),
@@ -144,10 +102,75 @@ impl RouteJob {
             native_failure: None,
             detail: None,
             missing_diag_index: 0,
-            missing,
+            missing: Vec::new(),
         };
         job.add_owned_input_to_submission()?;
         Ok(job)
+    }
+
+    /// The state the job reads: a private copy when it must carry a bank or
+    /// prerequisite overlay, otherwise the shared snapshot.
+    fn prepared_state(request: &mut ScriptRouteRequest) -> Result<Arc<WorldState>, RouteJobError> {
+        let state = request
+            .state
+            .take()
+            .unwrap_or_else(|| Arc::new(WorldState::empty()));
+        if !(request.opts.allow_bank_fetch || request.prereq_catalog.is_some()) {
+            return Ok(state);
+        }
+        let mut private = match Arc::try_unwrap(state) {
+            Ok(state) => state,
+            Err(shared) => crate::script_runtime::try_clone_world_state(&shared)
+                .map_err(|_| RouteJobError::Allocation)?,
+        };
+        if let Some(catalog) = request.prereq_catalog.as_ref() {
+            private.establishable = Some(catalog.establishable_windows());
+        }
+        Ok(Arc::new(private))
+    }
+
+    fn route_thread_name(name: &str) -> String {
+        let mut thread_name = String::with_capacity("nav-find-".len() + name.len());
+        thread_name.push_str("nav-find-");
+        thread_name.push_str(name);
+        thread_name
+    }
+
+    fn route_search_mode(request: &ScriptRouteRequest) -> RouteSearchMode {
+        if request.candidate_goals.is_some()
+            || (request.radius > 0
+                && (request.arrival == ArrivalKind::Area
+                    || request.live_geometry.is_some()
+                    || (request.loc_id.is_none()
+                        && !request.world.collision.standable(request.to))))
+        {
+            RouteSearchMode::First
+        } else {
+            RouteSearchMode::InOrder
+        }
+    }
+
+    fn excluded_target_table(
+        request: &ScriptRouteRequest,
+        search_mode: RouteSearchMode,
+    ) -> Result<std::collections::HashSet<WorldTile>, RouteJobError> {
+        let mut excluded_targets = std::collections::HashSet::new();
+        // Only a failed first-goal bank plan can exclude a destination.
+        // Other requests never enter that transition and need no table.
+        if request.opts.allow_bank_fetch && search_mode == RouteSearchMode::First {
+            excluded_targets
+                .try_reserve(RouteTargetCursor::capacity(request)?)
+                .map_err(|_| RouteJobError::Allocation)?;
+        }
+        Ok(excluded_targets)
+    }
+
+    fn first_fallback_enabled(request: &ScriptRouteRequest) -> bool {
+        request.radius > 0
+            && request.loc_id.is_none()
+            && request.arrival != ArrivalKind::Area
+            && request.live_geometry.is_none()
+            && !request.world.collision.standable(request.to)
     }
 
     pub(in super::super) fn submission(&self) -> &RouteSubmission {
@@ -185,7 +208,15 @@ impl RouteJob {
     }
 
     pub(super) fn extra_retained_bytes(&self) -> Option<usize> {
-        let mut bytes = route_excluded_target_bytes(self.excluded_targets.capacity())?;
+        route_excluded_target_bytes(self.excluded_targets.capacity())?
+            .checked_add(self.collection_retained_bytes()?)?
+            .checked_add(self.route_plan_retained_bytes()?)?
+            .checked_add(self.fetchable_failure_retained_bytes()?)?
+            .checked_add(self.outcome_retained_bytes()?)
+    }
+
+    fn collection_retained_bytes(&self) -> Option<usize> {
+        let mut bytes: usize = 0;
         for allocation in [
             route_vec_bytes(&self.targets)?,
             route_vec_bytes(&self.first_preferred)?,
@@ -207,6 +238,11 @@ impl RouteJob {
         if let Some(cursor) = &self.target_cursor {
             bytes = bytes.checked_add(route_vec_bytes(&cursor.targets)?)?;
         }
+        Some(bytes)
+    }
+
+    fn route_plan_retained_bytes(&self) -> Option<usize> {
+        let mut bytes: usize = 0;
         for route in [
             self.strict_fallback.as_ref(),
             self.selected_route.as_ref(),
@@ -235,6 +271,11 @@ impl RouteJob {
         if let Some(plan) = &self.bank_plan {
             bytes = bytes.checked_add(plan.retained_bytes())?;
         }
+        Some(bytes)
+    }
+
+    fn fetchable_failure_retained_bytes(&self) -> Option<usize> {
+        let mut bytes: usize = 0;
         if let Some(cursor) = &self.fetchable_cursor {
             bytes = bytes.checked_add(cursor.retained_bytes()?)?;
         }
@@ -245,19 +286,16 @@ impl RouteJob {
             bytes = bytes.checked_add(detail.capacity())?;
         }
         if let Some(script::native::WalkEnd::NeedsEvidence(gates)) = &self.native_failure {
-            bytes =
-                bytes
-                    .checked_add(std::mem::size_of_val(gates.as_ref()).checked_add(
-                        std::mem::size_of::<[std::sync::atomic::AtomicUsize; 2]>(),
-                    )?)?;
+            bytes = bytes.checked_add(Self::walk_gate_list_bytes(gates.as_ref())?)?;
         }
         if let Some(script::native::WalkEnd::NeedsStep(gates)) = &self.native_failure {
-            bytes =
-                bytes
-                    .checked_add(std::mem::size_of_val(gates.as_ref()).checked_add(
-                        std::mem::size_of::<[std::sync::atomic::AtomicUsize; 2]>(),
-                    )?)?;
+            bytes = bytes.checked_add(Self::walk_gate_list_bytes(gates.as_ref())?)?;
         }
+        Some(bytes)
+    }
+
+    fn outcome_retained_bytes(&self) -> Option<usize> {
+        let mut bytes: usize = 0;
         match &self.outcome {
             Some(RouteJobOutcome::Route(route)) => {
                 bytes = bytes.checked_add(route.try_retained_bytes()?)?;
@@ -280,6 +318,13 @@ impl RouteJob {
             Some(RouteJobOutcome::NoPath) | None => {}
         }
         Some(bytes)
+    }
+
+    /// Bytes of a walk-end gate list: the list itself plus the two atomic
+    /// counters it carries beside it.
+    fn walk_gate_list_bytes<T: ?Sized>(gates: &T) -> Option<usize> {
+        std::mem::size_of_val(gates)
+            .checked_add(std::mem::size_of::<[std::sync::atomic::AtomicUsize; 2]>())
     }
 
     pub(in super::super) fn owned_retained_bytes(&self) -> Option<usize> {
@@ -433,23 +478,44 @@ impl RouteJob {
 
     pub(super) fn goal_copy_sources(&self, kind: RouteGoalCopy) -> (&[WorldTile], &[WorldTile]) {
         if let Some(goals) = &self.request.candidate_goals {
-            return match kind {
-                // A safe wider goal must not suppress the preferred tier's
-                // own-zone completion. Run candidate tiers separately.
-                RouteGoalCopy::First => (goals.preferred(), &[]),
-                RouteGoalCopy::Missing | RouteGoalCopy::Fetchable => (
-                    goals.preferred(),
-                    if self.strict_fallback.is_none() {
-                        goals.fallback()
-                    } else {
-                        &[]
-                    },
-                ),
-                RouteGoalCopy::CandidateFallback => (goals.fallback(), &[]),
-                RouteGoalCopy::Diagnostics => (&self.targets, &[]),
-                RouteGoalCopy::None => (&[], &[]),
-            };
+            return Self::candidate_goal_copy_sources(
+                &self.targets,
+                self.strict_fallback.is_some(),
+                goals,
+                kind,
+            );
         }
+        self.request_goal_copy_sources(kind)
+    }
+
+    /// Goal tiers for a request that names candidate goals.
+    fn candidate_goal_copy_sources<'a>(
+        targets: &'a [WorldTile],
+        has_strict_fallback: bool,
+        goals: &'a script::native::WalkGoals,
+        kind: RouteGoalCopy,
+    ) -> (&'a [WorldTile], &'a [WorldTile]) {
+        match kind {
+            // A safe wider goal must not suppress the preferred tier's
+            // own-zone completion. Run candidate tiers separately.
+            RouteGoalCopy::First => (goals.preferred(), &[]),
+            RouteGoalCopy::Missing | RouteGoalCopy::Fetchable => (
+                goals.preferred(),
+                if has_strict_fallback {
+                    &[]
+                } else {
+                    goals.fallback()
+                },
+            ),
+            RouteGoalCopy::CandidateFallback => (goals.fallback(), &[]),
+            RouteGoalCopy::Diagnostics => (targets, &[]),
+            RouteGoalCopy::None => (&[], &[]),
+        }
+    }
+
+    /// Goal tiers for a request without candidate goals: the first-goal
+    /// fallback tier, or the plain target list.
+    fn request_goal_copy_sources(&self, kind: RouteGoalCopy) -> (&[WorldTile], &[WorldTile]) {
         match kind {
             RouteGoalCopy::None => (&[], &[]),
             RouteGoalCopy::CandidateFallback => unreachable!("candidate request required"),
