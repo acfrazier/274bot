@@ -56,28 +56,31 @@ pub enum CampKey {
     RangeName,
 }
 
+/// The JavaScript property name of each [`CampKey`], in declaration order.
+const CAMP_KEY_NAMES: [&str; 17] = [
+    "name",
+    "spot",
+    "bankStand",
+    "boothName",
+    "boothOp",
+    "verified",
+    "obstacles",
+    "campRadius",
+    "chaseRadius",
+    "resources",
+    "avoidSpots",
+    "sweep",
+    "baitVendor",
+    "notes",
+    "recommendedCombat",
+    "rangeStand",
+    "rangeName",
+];
+
 impl CampKey {
     /// The JavaScript property name.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Spot => "spot",
-            Self::BankStand => "bankStand",
-            Self::BoothName => "boothName",
-            Self::BoothOp => "boothOp",
-            Self::Verified => "verified",
-            Self::Obstacles => "obstacles",
-            Self::CampRadius => "campRadius",
-            Self::ChaseRadius => "chaseRadius",
-            Self::Resources => "resources",
-            Self::AvoidSpots => "avoidSpots",
-            Self::Sweep => "sweep",
-            Self::BaitVendor => "baitVendor",
-            Self::Notes => "notes",
-            Self::RecommendedCombat => "recommendedCombat",
-            Self::RangeStand => "rangeStand",
-            Self::RangeName => "rangeName",
-        }
+        CAMP_KEY_NAMES[self as usize]
     }
 }
 
@@ -201,10 +204,13 @@ pub fn shilo_water_vendor() -> Result<&'static WaterVendor, FactError> {
 /// `MINING_LOCATION_OPTION_LABELS`: only camps with a combat recommendation, in table order, each as
 /// `Name (N Combat recommended)` (`miningLocations.ts:54-59,284-286`).
 pub fn mining_option_labels() -> Result<impl Iterator<Item = (&'static str, String)>, FactError> {
-    Ok(mining_camps()?.iter().filter_map(|camp| {
-        camp.recommended_combat
-            .map(|combat| (camp.name, mining_label(camp.name, Some(combat))))
-    }))
+    Ok(mining_camps()?.iter().filter_map(mining_label_pair))
+}
+
+/// The mining option label for `camp`, when it has a combat recommendation.
+fn mining_label_pair(camp: &GatherCamp) -> Option<(&'static str, String)> {
+    camp.recommended_combat
+        .map(|combat| (camp.name, mining_label(camp.name, Some(combat))))
 }
 
 /// `miningLocationLabel` for a typed row: the name, or `Name (N Combat recommended)`.

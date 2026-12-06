@@ -164,6 +164,55 @@ fn intersect(left: InclusiveRange, right: InclusiveRange) -> Option<InclusiveRan
     })
 }
 
+/// The merged truth of two observations sharing a stamp: the shared truth,
+/// or `False` when they disagree.
+fn merged_truth(memory: Truth, explicit: Truth) -> Truth {
+    if memory == explicit {
+        memory
+    } else {
+        Truth::False
+    }
+}
+
+/// Merge two observations that both carry a stamp, preferring the more
+/// recent one; a run mismatch or an absent stamp yields `Unknown`.
+fn merge_stamped(
+    memory: Observation,
+    explicit: Observation,
+    memory_stamp: EvidenceStamp,
+    explicit_stamp: EvidenceStamp,
+) -> Observation {
+    if memory_stamp.run != explicit_stamp.run {
+        Observation {
+            truth: Truth::Unknown,
+            observed: None,
+        }
+    } else if memory_stamp == explicit_stamp {
+        Observation {
+            truth: merged_truth(memory.truth, explicit.truth),
+            observed: Some(memory_stamp),
+        }
+    } else if (memory_stamp.tick, memory_stamp.sequence)
+        > (explicit_stamp.tick, explicit_stamp.sequence)
+    {
+        memory
+    } else {
+        explicit
+    }
+}
+
+/// Merge two non-Unknown observations by their stamps.
+fn merge_observed(memory: Observation, explicit: Observation) -> Observation {
+    match (memory.observed, explicit.observed) {
+        (Some(memory_stamp), Some(explicit_stamp)) => {
+            merge_stamped(memory, explicit, memory_stamp, explicit_stamp)
+        }
+        (Some(_), None) => memory,
+        (None, Some(_)) => explicit,
+        (None, None) => memory,
+    }
+}
+
 /// Compose one captured route view with explicit evidence and quest-list colour.
 pub fn compose(
     gate: &QuestGate,
@@ -180,34 +229,7 @@ pub fn compose(
         .filter(|observation| observation.truth != Truth::Unknown);
 
     match (memory, explicit) {
-        (Some(memory), Some(explicit)) => match (memory.observed, explicit.observed) {
-            (Some(memory_stamp), Some(explicit_stamp)) => {
-                if memory_stamp.run != explicit_stamp.run {
-                    Observation {
-                        truth: Truth::Unknown,
-                        observed: None,
-                    }
-                } else if memory_stamp == explicit_stamp {
-                    Observation {
-                        truth: if memory.truth == explicit.truth {
-                            memory.truth
-                        } else {
-                            Truth::False
-                        },
-                        observed: Some(memory_stamp),
-                    }
-                } else if (memory_stamp.tick, memory_stamp.sequence)
-                    > (explicit_stamp.tick, explicit_stamp.sequence)
-                {
-                    memory
-                } else {
-                    explicit
-                }
-            }
-            (Some(_), None) => memory,
-            (None, Some(_)) => explicit,
-            (None, None) => memory,
-        },
+        (Some(memory), Some(explicit)) => merge_observed(memory, explicit),
         (Some(memory), None) => memory,
         (None, Some(explicit)) => explicit,
         (None, None) => ordinary.observe_gate(gate, floor).unwrap_or(Observation {

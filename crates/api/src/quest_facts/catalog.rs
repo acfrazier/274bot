@@ -95,6 +95,14 @@ impl QuestCatalog {
     }
 }
 
+/// The `Unknown` knowledge for a field the identity roster cannot resolve.
+fn identity_gap<T>() -> Knowledge<T> {
+    Knowledge::Unknown(crate::selected::Gap {
+        code: Arc::from("identity-only"),
+        sources: Arc::from([]),
+    })
+}
+
 fn facts_from_row(row: &QuestIdentityRow) -> QuestFacts {
     let kind = match row.kind.as_str() {
         "miniquest" => QuestKind::Miniquest,
@@ -114,10 +122,7 @@ fn facts_from_row(row: &QuestIdentityRow) -> QuestFacts {
         transmission: row.transmission,
         display: Arc::from(row.display.as_str()),
         kind,
-        component: Knowledge::Unknown(crate::selected::Gap {
-            code: Arc::from("identity-only"),
-            sources: Arc::from([]),
-        }),
+        component: identity_gap(),
         progress_signal: (row.varp_id >= 0 && !row.varp.is_empty())
             .then(|| FactKey::new(&row.varp)),
         completion_value: (row.complete > 0).then_some(row.complete),
@@ -126,19 +131,10 @@ fn facts_from_row(row: &QuestIdentityRow) -> QuestFacts {
         quest_points: row.quest_points,
         journal_title: row.journal_title.as_deref().map(Arc::from),
         journal_script: row.journal_script.as_deref().map(Arc::from),
-        starts: Knowledge::Unknown(crate::selected::Gap {
-            code: Arc::from("identity-only"),
-            sources: Arc::from([]),
-        }),
-        requirements: Knowledge::Unknown(crate::selected::Gap {
-            code: Arc::from("identity-only"),
-            sources: Arc::from([]),
-        }),
+        starts: identity_gap(),
+        requirements: identity_gap(),
         progress_binding: Knowledge::Known(FactKey::new(&format!("journal:{}", row.id))),
-        stages: Knowledge::Unknown(crate::selected::Gap {
-            code: Arc::from("identity-only"),
-            sources: Arc::from([]),
-        }),
+        stages: identity_gap(),
     }
 }
 

@@ -215,43 +215,62 @@ pub const MAX_ANSWERS: usize = u64::BITS as usize;
 /// Path's walk step `dialogue`). A thin pointer, so the walk requests and runs that carry it stay small.
 pub type AnswerPreference = Arc<Box<[Arc<str>]>>;
 
+/// The error for `row` at `reason`.
+fn invalid_row(row: &CrossingDialogue, reason: &'static str) -> InvalidCrossingDialogue {
+    InvalidCrossingDialogue {
+        loc_id: row.loc_id,
+        op: row.op,
+        at: Arc::clone(&row.source),
+        reason,
+    }
+}
+
+/// Check every answer of `row` has steps and every step is playable.
+fn validate_answers(row: &CrossingDialogue) -> Result<(), InvalidCrossingDialogue> {
+    for answer in row.answers.iter() {
+        if answer.steps.is_empty() {
+            return Err(invalid_row(row, "an answer without dialogue steps"));
+        }
+        for step in answer.steps.iter() {
+            match step {
+                Step::Page { lines, .. } if lines.is_empty() => {
+                    return Err(invalid_row(row, "a page without lines"));
+                }
+                Step::Choice { options, pick, .. }
+                    if options.len() < 2 || usize::from(*pick) >= options.len() =>
+                {
+                    return Err(invalid_row(
+                        row,
+                        "a choice whose pick is not one of its options",
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check one row is playable: a valid loc op, answers within the bit set, and
+/// every answer playable.
+fn validate_row(row: &CrossingDialogue) -> Result<(), InvalidCrossingDialogue> {
+    if row.loc_id <= 0 || !(1..=5).contains(&row.op) {
+        return Err(invalid_row(row, "no loc op"));
+    }
+    if row.answers.is_empty() {
+        return Err(invalid_row(row, "no answers"));
+    }
+    if row.answers.len() > MAX_ANSWERS {
+        return Err(invalid_row(row, "too many answers"));
+    }
+    validate_answers(row)
+}
+
 impl CrossingDialogueFacts {
     /// Check every row; the first unplayable row is an error.
     pub(crate) fn validate(&self) -> Result<(), InvalidCrossingDialogue> {
         for row in self.rows.iter() {
-            let invalid = |reason| InvalidCrossingDialogue {
-                loc_id: row.loc_id,
-                op: row.op,
-                at: Arc::clone(&row.source),
-                reason,
-            };
-            if row.loc_id <= 0 || !(1..=5).contains(&row.op) {
-                return Err(invalid("no loc op"));
-            }
-            if row.answers.is_empty() {
-                return Err(invalid("no answers"));
-            }
-            if row.answers.len() > MAX_ANSWERS {
-                return Err(invalid("too many answers"));
-            }
-            for answer in row.answers.iter() {
-                if answer.steps.is_empty() {
-                    return Err(invalid("an answer without dialogue steps"));
-                }
-                for step in answer.steps.iter() {
-                    match step {
-                        Step::Page { lines, .. } if lines.is_empty() => {
-                            return Err(invalid("a page without lines"));
-                        }
-                        Step::Choice { options, pick, .. }
-                            if options.len() < 2 || usize::from(*pick) >= options.len() =>
-                        {
-                            return Err(invalid("a choice whose pick is not one of its options"));
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            validate_row(row)?;
         }
         Ok(())
     }
@@ -282,6 +301,16 @@ pub struct AmbiguousAnswers {
     pub answers: Arc<str>,
 }
 
+/// Whether `expected` is exactly `options`, comparing each option the way chat
+/// options display them.
+fn choice_matches(expected: &[Arc<str>], options: &[ChatOptionView]) -> bool {
+    expected.len() == options.len()
+        && expected
+            .iter()
+            .zip(options)
+            .all(|(expected, live)| same_option(&live.text, expected))
+}
+
 /// Option texts compare without case, surrounding space and a closing full stop, as chat options display them.
 fn same_option(live: &str, expected: &str) -> bool {
     live.trim()
@@ -299,6 +328,25 @@ fn contains_ignore_case(text: &str, fragment: &str) -> bool {
             .any(|part| part.eq_ignore_ascii_case(fragment.as_bytes()))
 }
 
+/// Whether any line of `step`'s page matches a modal text.
+fn page_matches<T: AsRef<str>>(step: &Step, modal_texts: &[T]) -> bool {
+    match step {
+        Step::Page { lines, .. } => lines
+            .iter()
+            .any(|line| crate::snapshot::chat_page_matches(modal_texts, line)),
+        Step::Choice { .. } => false,
+    }
+}
+/// Whether the option `step` picks contains `fragment`, as a `prefer` entry
+/// matches an option.
+fn choice_picks(step: &Step, fragment: &str) -> bool {
+    match step {
+        Step::Choice { options, pick, .. } => options
+            .get(usize::from(*pick))
+            .is_some_and(|option| contains_ignore_case(option, fragment)),
+        Step::Page { .. } => false,
+    }
+}
 impl Answer {
     /// The 1-based position of the option that this answer picks on `options`, when `options` is exactly the
     /// option list of one of its choices. `None` when the page is not part of this answer's dialogue: the
@@ -313,23 +361,15 @@ impl Answer {
             else {
                 return None;
             };
-            let same = expected.len() == options.len()
-                && expected
-                    .iter()
-                    .zip(options)
-                    .all(|(expected, live)| same_option(&live.text, expected));
-            same.then(|| i32::from(*pick) + 1)
+            choice_matches(expected, options).then_some(i32::from(*pick) + 1)
         })
     }
 
     /// Whether the page shown now is a page of this answer's dialogue (any visible line of it).
     pub fn shows_page<T: AsRef<str>>(&self, modal_texts: &[T]) -> bool {
-        self.steps.iter().any(|step| match step {
-            Step::Page { lines, .. } => lines
-                .iter()
-                .any(|line| crate::snapshot::chat_page_matches(modal_texts, line)),
-            Step::Choice { .. } => false,
-        })
+        self.steps
+            .iter()
+            .any(|step| page_matches(step, modal_texts))
     }
 
     /// Whether the page shown now is the last step of this answer's dialogue, when that step is a page.
@@ -349,12 +389,7 @@ impl Answer {
 
     /// Whether a preference fragment names an option this answer picks.
     fn picks(&self, fragment: &str) -> bool {
-        self.steps.iter().any(|step| match step {
-            Step::Choice { options, pick, .. } => options
-                .get(usize::from(*pick))
-                .is_some_and(|option| contains_ignore_case(option, fragment)),
-            Step::Page { .. } => false,
-        })
+        self.steps.iter().any(|step| choice_picks(step, fragment))
     }
 
     /// The options this answer picks and the variables it writes, for a message that names the answer.

@@ -76,19 +76,27 @@ impl WornSlot {
 
     /// The slot's identifier: the key of [`Loadout::worn`].
     pub const fn id(self) -> &'static str {
-        match self {
-            Self::Hat => "hat",
-            Self::Back => "back",
-            Self::Front => "front",
-            Self::RightHand => "righthand",
-            Self::Torso => "torso",
-            Self::LeftHand => "lefthand",
-            Self::Legs => "legs",
-            Self::Hands => "hands",
-            Self::Feet => "feet",
-            Self::Ring => "ring",
-            Self::Quiver => "quiver",
+        const IDS: [(WornSlot, &str); 11] = [
+            (WornSlot::Hat, "hat"),
+            (WornSlot::Back, "back"),
+            (WornSlot::Front, "front"),
+            (WornSlot::RightHand, "righthand"),
+            (WornSlot::Torso, "torso"),
+            (WornSlot::LeftHand, "lefthand"),
+            (WornSlot::Legs, "legs"),
+            (WornSlot::Hands, "hands"),
+            (WornSlot::Feet, "feet"),
+            (WornSlot::Ring, "ring"),
+            (WornSlot::Quiver, "quiver"),
+        ];
+        let mut index = 0;
+        while index < IDS.len() {
+            if IDS[index].0 as i32 == self as i32 {
+                return IDS[index].1;
+            }
+            index += 1;
         }
+        ""
     }
 
     /// The content `wearpos` id the selected ObjType decoder reports.
@@ -220,28 +228,65 @@ impl<'de> Deserialize<'de> for Loadout {
     }
 }
 
-/// Parse one loadout row leniently: `None` when the row has no usable name,
-/// otherwise the row with unknown slots kept as unassigned gear, string
-/// carry rows at quantity one, and unusable carry rows skipped. Legacy
-/// `{ worn: [...] }` arrays never invent slots.
-pub fn parse_loadout(value: &serde_json::Value) -> Option<Loadout> {
-    let name = value.get("name")?.as_str()?.trim();
-    if name.is_empty() {
-        return None;
+/// The trimmed, non-empty string of `value`, if it is one.
+fn trim_item(value: &serde_json::Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// One JSON number read as a `u64` quantity: the natural integer, else a
+/// non-negative integer, else a float of at least one.
+fn json_qty(value: &serde_json::Value) -> Option<u64> {
+    if let Some(n) = value.as_u64() {
+        return Some(n);
     }
-    let mut worn = BTreeMap::new();
-    let mut unassigned = Vec::new();
+    if let Some(n) = value.as_i64() {
+        if let Ok(n) = u64::try_from(n) {
+            return Some(n);
+        }
+    }
+    if let Some(n) = value.as_f64() {
+        if n >= 1.0 {
+            return Some(n as u64);
+        }
+    }
+    None
+}
+
+/// The carry quantity of one carry row, defaulting to one.
+fn carry_qty(row: &serde_json::Value) -> u64 {
+    row.get("qty").and_then(json_qty).unwrap_or(1)
+}
+
+/// One carry row: a bare string at quantity one, or an `{item, qty}` object.
+fn carry_row(row: &serde_json::Value) -> Option<CarryEntry> {
+    if let Some(item) = trim_item(row) {
+        return Some(CarryEntry::new(item, 1));
+    }
+    let item = trim_item(row.get("item")?)?;
+    Some(CarryEntry::new(
+        item,
+        carry_qty(row).min(u32::MAX as u64) as u32,
+    ))
+}
+
+/// Fold the `worn` field into `worn` and `unassigned`: an object maps slots
+/// (unknown slots become unassigned gear), a legacy array is all unassigned.
+fn worn_rows(
+    value: &serde_json::Value,
+    worn: &mut BTreeMap<String, String>,
+    unassigned: &mut Vec<String>,
+) {
     match value.get("worn") {
         Some(serde_json::Value::Array(rows)) => {
             for row in rows {
-                if let Some(item) = row.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(item) = trim_item(row) {
                     unassigned.push(item.to_string());
                 }
             }
         }
         Some(serde_json::Value::Object(map)) => {
             for (slot, raw) in map {
-                let Some(item) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                let Some(item) = trim_item(raw) else {
                     continue;
                 };
                 if is_worn_slot(slot) {
@@ -253,38 +298,39 @@ pub fn parse_loadout(value: &serde_json::Value) -> Option<Loadout> {
         }
         _ => {}
     }
+}
+
+/// Fold the optional `unassigned` array into `unassigned`.
+fn unassigned_rows(value: &serde_json::Value, unassigned: &mut Vec<String>) {
     if let Some(serde_json::Value::Array(rows)) = value.get("unassigned") {
         for row in rows {
-            if let Some(item) = row.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(item) = trim_item(row) {
                 unassigned.push(item.to_string());
             }
         }
     }
+}
+
+/// Parse one loadout row leniently: `None` when the row has no usable name,
+/// otherwise the row with unknown slots kept as unassigned gear, string
+/// carry rows at quantity one, and unusable carry rows skipped. Legacy
+/// `{ worn: [...] }` arrays never invent slots.
+pub fn parse_loadout(value: &serde_json::Value) -> Option<Loadout> {
+    let name = value.get("name")?.as_str()?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let mut worn = BTreeMap::new();
+    let mut unassigned = Vec::new();
+    worn_rows(value, &mut worn, &mut unassigned);
+    unassigned_rows(value, &mut unassigned);
     let mut carry = Vec::new();
     if let Some(serde_json::Value::Array(rows)) = value.get("carry") {
         carry.reserve(rows.len());
         for row in rows {
-            if let Some(item) = row.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                carry.push(CarryEntry::new(item, 1));
-                continue;
+            if let Some(entry) = carry_row(row) {
+                carry.push(entry);
             }
-            let Some(item) = row
-                .get("item")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            else {
-                continue;
-            };
-            let qty = row
-                .get("qty")
-                .and_then(|v| {
-                    v.as_u64()
-                        .or_else(|| v.as_i64().and_then(|n| u64::try_from(n).ok()))
-                        .or_else(|| v.as_f64().and_then(|n| (n >= 1.0).then_some(n as u64)))
-                })
-                .unwrap_or(1);
-            carry.push(CarryEntry::new(item, qty.min(u32::MAX as u64) as u32));
         }
     }
     Some(Loadout {

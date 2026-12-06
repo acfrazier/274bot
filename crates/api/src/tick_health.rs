@@ -83,6 +83,44 @@ pub fn packet_delta(
 }
 
 impl TickHealth {
+    /// Record the receive interval since the previous drain, updating the gap,
+    /// mean/min/max tick times and the clean-sample median.
+    fn observe_receive_interval(&mut self, received_at: Instant, delta: u64) {
+        let Some(previous_at) = self.received_at.replace(received_at) else {
+            return;
+        };
+        let gap = received_at.saturating_duration_since(previous_at);
+        let gap_ms = milliseconds(gap);
+        let receipt = &mut self.receipt;
+        receipt.drain_gap_ms = Some(gap_ms);
+        self.elapsed = self.elapsed.saturating_add(gap);
+        receipt.elapsed_ms = milliseconds(self.elapsed);
+        receipt.interval_samples = receipt.interval_samples.saturating_add(1);
+        receipt.sampled_game_ticks = receipt.sampled_game_ticks.saturating_add(delta);
+        let per_packet = gap.as_secs_f64() * 1000.0 / delta as f64;
+        receipt.mean_tick_ms =
+            Some(self.elapsed.as_secs_f64() * 1000.0 / receipt.sampled_game_ticks as f64);
+        receipt.minimum_tick_ms = Some(
+            receipt
+                .minimum_tick_ms
+                .map_or(per_packet, |old| old.min(per_packet)),
+        );
+        receipt.maximum_tick_ms = Some(
+            receipt
+                .maximum_tick_ms
+                .map_or(per_packet, |old| old.max(per_packet)),
+        );
+        if delta == 1 && receipt.clean_interval_samples < CLEAN_SAMPLES {
+            self.clean_ms[receipt.clean_interval_samples] = gap_ms;
+            receipt.clean_interval_samples += 1;
+            if receipt.clean_interval_samples == CLEAN_SAMPLES {
+                let mut sorted = self.clean_ms;
+                sorted.sort_unstable();
+                receipt.median_ms = Some(sorted[CLEAN_SAMPLES / 2]);
+            }
+        }
+    }
+
     /// Observe one drain after packets were applied. Empty drains do not move
     /// the receive baseline. A new session clears all rate and coverage totals.
     pub fn observe(
@@ -112,55 +150,27 @@ impl TickHealth {
             self.receipt.session_resets = resets;
         }
         self.last = Some((session, generation));
-        let receipt = &mut self.receipt;
-        receipt.session = session;
-        receipt.packet_generation = generation;
-        receipt.packet_delta = delta;
-        receipt.coalesced_observations = delta.saturating_sub(1);
-        receipt.server_ticks = receipt.server_ticks.saturating_add(delta);
-        receipt.total_coalesced_observations = receipt
-            .total_coalesced_observations
-            .saturating_add(receipt.coalesced_observations);
-        receipt.drain_gap_ms = None;
-        receipt.host_service_delay_ms = (!changed)
-            .then_some(host_service_delay)
-            .flatten()
-            .map(milliseconds);
+        {
+            let receipt = &mut self.receipt;
+            receipt.session = session;
+            receipt.packet_generation = generation;
+            receipt.packet_delta = delta;
+            receipt.coalesced_observations = delta.saturating_sub(1);
+            receipt.server_ticks = receipt.server_ticks.saturating_add(delta);
+            receipt.total_coalesced_observations = receipt
+                .total_coalesced_observations
+                .saturating_add(receipt.coalesced_observations);
+            receipt.drain_gap_ms = None;
+            receipt.host_service_delay_ms = (!changed)
+                .then_some(host_service_delay)
+                .flatten()
+                .map(milliseconds);
+        }
         if delta == 0 {
-            return *receipt;
+            return self.receipt;
         }
-        if let Some(previous_at) = self.received_at.replace(received_at) {
-            let gap = received_at.saturating_duration_since(previous_at);
-            let gap_ms = milliseconds(gap);
-            receipt.drain_gap_ms = Some(gap_ms);
-            self.elapsed = self.elapsed.saturating_add(gap);
-            receipt.elapsed_ms = milliseconds(self.elapsed);
-            receipt.interval_samples = receipt.interval_samples.saturating_add(1);
-            receipt.sampled_game_ticks = receipt.sampled_game_ticks.saturating_add(delta);
-            let per_packet = gap.as_secs_f64() * 1000.0 / delta as f64;
-            receipt.mean_tick_ms =
-                Some(self.elapsed.as_secs_f64() * 1000.0 / receipt.sampled_game_ticks as f64);
-            receipt.minimum_tick_ms = Some(
-                receipt
-                    .minimum_tick_ms
-                    .map_or(per_packet, |old| old.min(per_packet)),
-            );
-            receipt.maximum_tick_ms = Some(
-                receipt
-                    .maximum_tick_ms
-                    .map_or(per_packet, |old| old.max(per_packet)),
-            );
-            if delta == 1 && receipt.clean_interval_samples < CLEAN_SAMPLES {
-                self.clean_ms[receipt.clean_interval_samples] = gap_ms;
-                receipt.clean_interval_samples += 1;
-                if receipt.clean_interval_samples == CLEAN_SAMPLES {
-                    let mut sorted = self.clean_ms;
-                    sorted.sort_unstable();
-                    receipt.median_ms = Some(sorted[CLEAN_SAMPLES / 2]);
-                }
-            }
-        }
-        *receipt
+        self.observe_receive_interval(received_at, delta);
+        self.receipt
     }
 
     /// Latest drain aggregate. Retain it before the next drain if needed.

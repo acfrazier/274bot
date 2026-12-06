@@ -1,6 +1,6 @@
 //! Borrowed candidates for a nearest-service search over account-eligible rows.
 
-use crate::game_data::{ObjSpawn, SelectedGameData};
+use crate::game_data::{NpcPlacementRow, ObjSpawn, SelectedGameData};
 use crate::shop_facts::{self, KeeperFact};
 use crate::snapshot::WorldTile;
 
@@ -20,6 +20,17 @@ pub enum ServiceKind {
     GroundSpawn,
 }
 
+/// Whether the ground row `row` of `item_id` loads on a `members_world` where
+/// the item is a `members_item`.
+fn ground_row_matches(
+    row: &ObjSpawn,
+    item_id: i32,
+    members_world: bool,
+    members_item: Option<bool>,
+) -> bool {
+    row.obj_id == item_id && members_item.is_some_and(|item| members_world || (row.free && !item))
+}
+
 /// Ground rows of one item that this world loads, with their pick indices.
 ///
 /// The engine loads a row on a members world, and on a free world only when
@@ -35,10 +46,7 @@ pub fn ground_rows_for(
     data.obj_spawns()
         .iter()
         .enumerate()
-        .filter(move |(_, row)| {
-            row.obj_id == item_id
-                && members_item.is_some_and(|item| members_world || (row.free && !item))
-        })
+        .filter(move |(_, row)| ground_row_matches(row, item_id, members_world, members_item))
         .filter_map(|(index, row)| Some((u16::try_from(index).ok()?, row)))
 }
 
@@ -194,6 +202,56 @@ pub struct ShopKeeperFacts {
     rows: Box<[ResolvedShopKeeper]>,
 }
 
+/// The candidate for `row` when it stocks `alias` and is permitted on a
+/// `members` world; `None` when it stocks nothing, is members-only on a free
+/// world, or has no nav access.
+fn keeper_candidate<'a>(
+    row: &'a ResolvedShopKeeper,
+    alias: Option<&str>,
+    members: bool,
+) -> Option<ServiceCandidate<'a>> {
+    let item = row
+        .keeper
+        .record
+        .items
+        .iter()
+        .find(|item| Some(item.obj.as_str()) == alias)?;
+    (!row.access().is_empty() && (members || !item.members)).then(|| row.candidate())
+}
+
+/// The `(keeper, tile)` pairs of `keeper`'s selected NPC placements, in
+/// placement order.
+fn keeper_placement_tiles<'a>(
+    keeper: KeeperFact<'static>,
+    placements: &'a [NpcPlacementRow],
+) -> impl Iterator<Item = (KeeperFact<'static>, WorldTile)> + 'a {
+    placements
+        .iter()
+        .filter(move |placement| placement.npc_id == keeper.keeper_id)
+        .map(move |placement| {
+            (
+                keeper,
+                WorldTile {
+                    x: placement.x,
+                    z: placement.z,
+                    level: placement.plane,
+                },
+            )
+        })
+}
+
+/// The `(keeper, tile)` pairs of every joined pinned keeper's selected NPC
+/// placements, in content order.
+fn keeper_source<'a>(
+    data: &'a SelectedGameData,
+    placements: &'a [NpcPlacementRow],
+) -> impl Iterator<Item = (KeeperFact<'static>, WorldTile)> + 'a {
+    shop_facts::keepers(data)
+        .into_iter()
+        .flatten()
+        .flat_map(move |keeper| keeper_placement_tiles(keeper, placements))
+}
+
 impl ShopKeeperFacts {
     /// Take ownership of nav-resolved pinned placement rows without copying.
     ///
@@ -215,29 +273,9 @@ impl ShopKeeperFacts {
         let placements = data
             .npc_placements()
             .map_or(&[][..], |facts| facts.rows.as_slice());
-        let source = || {
-            shop_facts::keepers(data)
-                .into_iter()
-                .flatten()
-                .flat_map(move |keeper| {
-                    placements
-                        .iter()
-                        .filter(move |placement| placement.npc_id == keeper.keeper_id)
-                        .map(move |placement| {
-                            (
-                                keeper,
-                                WorldTile {
-                                    x: placement.x,
-                                    z: placement.z,
-                                    level: placement.plane,
-                                },
-                            )
-                        })
-                })
-        };
-        let count = source().count();
+        let count = keeper_source(data, placements).count();
         assert!(count <= usize::from(u16::MAX), "pinned keeper row domain");
-        let mut source = source();
+        let mut source = keeper_source(data, placements);
         let rows = (0..count)
             .map(|index| {
                 let (keeper, tile) = source.next().expect("counted keeper placement");
@@ -271,14 +309,8 @@ impl ShopKeeperFacts {
         let alias = data
             .item_by_id(item_id)
             .and_then(|item| item.alias.as_deref());
-        self.rows.iter().filter_map(move |row| {
-            let item = row
-                .keeper
-                .record
-                .items
-                .iter()
-                .find(|item| Some(item.obj.as_str()) == alias)?;
-            (!row.access().is_empty() && (members || !item.members)).then(|| row.candidate())
-        })
+        self.rows
+            .iter()
+            .filter_map(move |row| keeper_candidate(row, alias, members))
     }
 }

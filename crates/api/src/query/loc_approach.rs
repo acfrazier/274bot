@@ -263,6 +263,15 @@ pub fn target_gone(snapshot: &GameSnapshot, to: WorldTile, loc_id: i32) -> bool 
             .any(|loc| loc.tile == to && loc.id == loc_id)
 }
 
+/// Whether `from` lies within `radius` of `loc`; a radius that does not
+/// convert to `u32` is never in radius.
+fn within_radius(loc: &LocView, from: WorldTile, radius: i32) -> bool {
+    let Ok(radius) = u32::try_from(radius) else {
+        return false;
+    };
+    distance_from(loc, from).is_some_and(|distance| distance <= radius)
+}
+
 /// Live footprint arrival for an explicitly identified loc radius walk.
 /// Off-scene or unknown footprints return `None`, not interaction proof.
 /// The full rotated rectangle, force-approach sides and live wall flags
@@ -292,9 +301,7 @@ pub fn arrived_at(
             continue;
         };
         modeled = true;
-        let in_radius = u32::try_from(radius).is_ok_and(|radius| {
-            distance_from(loc, from).is_some_and(|distance| distance <= radius)
-        });
+        let in_radius = within_radius(loc, from, radius);
         if in_radius && query.walkable(from) && can_operate {
             return Some(true);
         }
@@ -306,6 +313,37 @@ pub fn arrived_at(
 /// the loc's shape has no approach model.
 pub fn operable_tiles(loc: &LocView, scene: &SceneView) -> Option<Vec<WorldTile>> {
     Some(operable_tiles_iter(loc, scene)?.collect())
+}
+
+/// The operable tiles in the column `lx` for the destination `dst` and the
+/// `size_x` by `size_z` footprint.
+fn operable_column<'a>(
+    scene: &'a SceneView,
+    lx: i32,
+    dst: DstTile,
+    size_x: i32,
+    size_z: i32,
+    force_approach: i32,
+) -> impl Iterator<Item = WorldTile> + 'a {
+    ((dst.dst_z - 1).max(0)..=(dst.dst_z + size_z).min(scene.height - 1)).filter_map(move |lz| {
+        (collision_at(scene, lx, lz) & CollisionFlag::SQ_BLOCKED == 0
+            && test_loc(
+                SrcTile {
+                    src_x: lx,
+                    src_z: lz,
+                },
+                dst,
+                size_x,
+                size_z,
+                force_approach,
+                scene,
+            ))
+        .then_some(WorldTile {
+            x: scene.base_x + lx,
+            z: scene.base_z + lz,
+            level: scene.level,
+        })
+    })
 }
 
 fn operable_tiles_iter<'a>(
@@ -325,25 +363,14 @@ fn operable_tiles_iter<'a>(
     let size_z = loc.footprint_length;
     Some(
         ((dst_x - 1).max(0)..=(dst_x + size_x).min(scene.width - 1)).flat_map(move |lx| {
-            ((dst_z - 1).max(0)..=(dst_z + size_z).min(scene.height - 1)).filter_map(move |lz| {
-                (collision_at(scene, lx, lz) & CollisionFlag::SQ_BLOCKED == 0
-                    && test_loc(
-                        SrcTile {
-                            src_x: lx,
-                            src_z: lz,
-                        },
-                        DstTile { dst_x, dst_z },
-                        size_x,
-                        size_z,
-                        force_approach,
-                        scene,
-                    ))
-                .then_some(WorldTile {
-                    x: scene.base_x + lx,
-                    z: scene.base_z + lz,
-                    level: scene.level,
-                })
-            })
+            operable_column(
+                scene,
+                lx,
+                DstTile { dst_x, dst_z },
+                size_x,
+                size_z,
+                force_approach,
+            )
         }),
     )
 }

@@ -2,6 +2,8 @@ use super::ContractKey;
 use crate::prot::{packet_metadata, PacketCategory};
 use client::io::ClientRevision;
 
+mod snapshot_view;
+
 /// Slot-scoped lineage for an encrypted packet or a local-only input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputLineage {
@@ -122,6 +124,17 @@ pub enum ContinueResetStage {
     InitialPageObserved,
     /// A failed or invalidated attempt keeps the fence until an ordered reset.
     ResetRequired,
+}
+
+/// The post-terminal observation proving chat and Continue are both absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResetClosureObservation {
+    /// The observation covers the full post-terminal window.
+    pub complete: bool,
+    /// A chat modal is still on screen.
+    pub chat_modal_visible: bool,
+    /// The Continue prompt is still on screen.
+    pub continue_visible: bool,
 }
 
 /// Fixed-size current-tick accounting, expectation and continuation-fence state.
@@ -488,18 +501,16 @@ impl ServerOrderedInputState {
         &mut self,
         terminal_request_id: u64,
         closure_acknowledgement: u64,
-        complete: bool,
-        chat_modal_visible: bool,
-        continue_visible: bool,
+        observation: ResetClosureObservation,
     ) -> bool {
         let Some(fence) = self.continue_exclusion.as_mut() else {
             return false;
         };
         if fence.reset_stage() != ContinueResetStage::AwaitClosure
             || terminal_request_id != fence.request_id
-            || !complete
-            || chat_modal_visible
-            || continue_visible
+            || !observation.complete
+            || observation.chat_modal_visible
+            || observation.continue_visible
             || closure_acknowledgement <= fence.acknowledgement
         {
             return false;
@@ -637,105 +648,6 @@ impl ServerOrderedInputState {
             fence.reset_deadline_tick = 0;
             fence.set_reset_stage(ContinueResetStage::ResetRequired);
         }
-    }
-}
-
-impl ServerOrderedInputSnapshot {
-    /// Return the latest raw Client `PLAYER_INFO` generation, if initialized.
-    /// This is not `GameSnapshot::tick()` or a native completion-evidence tick.
-    pub fn observed_tick(self) -> Option<u32> {
-        self.observed_tick
-    }
-
-    /// Return the session generation.
-    pub fn session_generation(self) -> u64 {
-        self.session_generation
-    }
-
-    /// Return the monotonic count of classified input packets.
-    pub fn packet_count(self) -> u64 {
-        self.packet_count
-    }
-
-    /// Return the USER_EVENT input epoch.
-    pub fn input_epoch(self) -> u64 {
-        self.input_epoch
-    }
-
-    /// Return the expectation invalidation generation.
-    pub fn invalidation_epoch(self) -> u64 {
-        self.invalidation_epoch
-    }
-
-    /// Return counts in USER_EVENT, CLIENT_EVENT, RESTRICTED_EVENT order.
-    pub fn category_counts(self) -> [u32; 3] {
-        self.category_counts
-    }
-
-    /// Return the active content expectation, if one remains stored.
-    pub fn expectation(self) -> Option<ServerOrderedExpectation> {
-        self.expectation
-    }
-
-    /// Return the current input binding stamp.
-    pub fn stamp(self) -> ServerOrderedInputStamp {
-        ServerOrderedInputStamp {
-            session_generation: self.session_generation,
-            input_epoch: self.input_epoch,
-            invalidation_epoch: self.invalidation_epoch,
-        }
-    }
-
-    /// Require the exact expectation from this detached snapshot.
-    pub fn require_expectation(
-        self,
-        run_generation: u64,
-        contract: ContractKey,
-        phase: u8,
-        predecessor_request_id: u64,
-        now_tick: u32,
-    ) -> Result<ServerOrderedExpectation, ServerOrderedInputError> {
-        let expectation = self
-            .expectation
-            .ok_or(ServerOrderedInputError::MissingExpectation)?;
-        if now_tick > expectation.expires_tick {
-            return Err(ServerOrderedInputError::ExpiredExpectation);
-        }
-        if self.observed_tick.is_none()
-            || expectation.run_generation != run_generation
-            || expectation.input_epoch != self.input_epoch
-            || expectation.invalidation_epoch != self.invalidation_epoch
-            || expectation.contract != contract
-            || expectation.phase != phase
-            || expectation.predecessor_request_id != predecessor_request_id
-        {
-            return Err(ServerOrderedInputError::InvalidatedExpectation);
-        }
-        Ok(expectation)
-    }
-
-    /// Whether a page is already consumed by the active contract fence.
-    pub fn continue_page_excluded(self, page: ServerOrderedPageStamp) -> bool {
-        self.continue_exclusion.is_some_and(|fence| {
-            fence.start_fingerprint == page.fingerprint
-                || fence.consumed_phase_mask & (1u16 << page.phase) != 0
-        })
-    }
-
-    /// Return the active continuation's selected content contract.
-    pub fn continue_contract(self) -> Option<ContractKey> {
-        self.continue_exclusion.map(|fence| fence.contract)
-    }
-
-    /// Return the current continuation reset stage.
-    pub fn continue_reset_stage(self) -> ContinueResetStage {
-        self.continue_exclusion
-            .map_or(ContinueResetStage::Inactive, ContinueExclusion::reset_stage)
-    }
-
-    /// Return the current input binding stamp.
-    pub fn current_tick(self) -> Option<u32> {
-        self.observed_tick
     }
 }
 

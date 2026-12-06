@@ -179,27 +179,25 @@ fn status_truth(status: QuestListStatus) -> Truth {
     }
 }
 
-fn stage_colour_range(
+/// The completed-quest colour range, preferring the after-login range when
+/// the list went green after a fresh login.
+fn completed_colour(facts: &QuestFacts, green_since_login: bool) -> Option<InclusiveRange> {
+    if green_since_login {
+        facts
+            .completion_range_after_login
+            .or(facts.completion_range)
+    } else {
+        facts.completion_range
+    }
+}
+
+/// The stage-domain colour range for `status`, `None` when the colour is not
+/// authoritative or the domain does not bound the completed constant.
+fn stage_domain_colour(
     status: QuestListStatus,
     facts: &QuestFacts,
-    green_since_login: bool,
+    complete: i32,
 ) -> Option<InclusiveRange> {
-    let complete = facts.complete;
-    if facts.transmission != Transmission::NotTransmitted || complete <= 0 {
-        return None;
-    }
-    if status == QuestListStatus::Complete {
-        let range = if green_since_login {
-            facts
-                .completion_range_after_login
-                .or(facts.completion_range)
-        } else {
-            facts.completion_range
-        };
-        if let Some(range) = range {
-            return Some(range);
-        }
-    }
     if !facts.colour_authoritative {
         return None;
     }
@@ -226,6 +224,23 @@ fn stage_colour_range(
         QuestListStatus::Unknown => return None,
     };
     intersect_ranges(colour_range, domain)
+}
+
+fn stage_colour_range(
+    status: QuestListStatus,
+    facts: &QuestFacts,
+    green_since_login: bool,
+) -> Option<InclusiveRange> {
+    let complete = facts.complete;
+    if facts.transmission != Transmission::NotTransmitted || complete <= 0 {
+        return None;
+    }
+    if status == QuestListStatus::Complete {
+        if let Some(range) = completed_colour(facts, green_since_login) {
+            return Some(range);
+        }
+    }
+    stage_domain_colour(status, facts, complete)
 }
 
 fn intersect_ranges(left: InclusiveRange, right: InclusiveRange) -> Option<InclusiveRange> {

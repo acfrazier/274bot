@@ -300,13 +300,22 @@ pub fn op_reach(snapshot: &GameSnapshot, target: &OpTarget<'_>) -> OpReach {
     if !query.contains(player) || !query.contains(geometry.origin()) {
         return OpReach::Unknown;
     }
-    match geometry.can_operate(&query, player) {
+    reach_after_operate(snapshot, &query, player, &geometry)
+}
+
+/// Classify a target past `op_reach`'s scene and position guards: the
+/// operate check, the walkable guard and the flood-based reach verdicts.
+fn reach_after_operate(
+    snapshot: &GameSnapshot,
+    query: &SceneQuery<'_>,
+    player: WorldTile,
+    geometry: &Geometry<'_>,
+) -> OpReach {
+    match geometry.can_operate(query, player) {
         None => return OpReach::Unknown,
         Some(true) => return OpReach::InReach,
         Some(false) => {}
     }
-    // The collision map calls the player's own tile blocked: map and position
-    // disagree, so no flood from it proves anything.
     if !query.walkable(player) {
         return OpReach::Unknown;
     }
@@ -316,17 +325,14 @@ pub fn op_reach(snapshot: &GameSnapshot, target: &OpTarget<'_>) -> OpReach {
     let Some(flood) = query.flood_reach() else {
         return OpReach::Unknown;
     };
-    if reachable_stand(&query, &flood, &geometry, &candidates) {
+    if reachable_stand(query, &flood, geometry, &candidates) {
         OpReach::Routable
-    } else if approach_script_reachable(&query, &flood, &geometry) {
+    } else if approach_script_reachable(query, &flood, geometry) {
         OpReach::ApproachScript
     } else if candidates
         .iter()
         .any(|&stand| on_boundary_ring(snapshot, stand))
     {
-        // The client blocks the scene's outermost ring of tiles whatever the
-        // server holds there (`CollisionMap::reset`): a stand on it proves
-        // nothing about reach.
         OpReach::Unknown
     } else {
         OpReach::Unreachable
@@ -529,13 +535,10 @@ impl ApproachWatch {
     /// observations.
     pub fn observe_sample(&mut self, sample: ApproachSample) -> ApproachVerdict {
         let delta = sample.tick.wrapping_sub(self.last_tick);
-        // No new server tick (a poll between packets), or a counter that went
-        // backwards (a session change): nothing to count.
         if delta == 0 || delta > u32::MAX / 2 {
             if delta != 0 {
                 self.last_tick = sample.tick;
-                self.last_tile = sample.player;
-                self.still_ticks = 0;
+                self.restart_streak(sample);
             }
             return ApproachVerdict::Pending;
         }
@@ -549,24 +552,12 @@ impl ApproachWatch {
         let moved = sample.player != self.last_tile;
         let gap = delta != 1;
         if moved || gap {
-            // Walking toward the target is the healthy case; a gap proves
-            // nothing either way. Either restarts the streak.
-            self.last_tile = sample.player;
-            self.still_ticks = 0;
+            self.restart_streak(sample);
         }
-        if in_reach == Some(true) {
-            return ApproachVerdict::Resolved(Resolution::InReach);
-        }
-        if !moved
-            && (sample.chat_sequence > self.chat_baseline
-                || (sample.modal_open && !self.modal_baseline)
-                || sample.animation != self.animation_baseline)
-        {
-            return ApproachVerdict::Resolved(Resolution::Output);
+        if let Some(verdict) = resolved_verdict(in_reach, self, &sample, moved) {
+            return verdict;
         }
         if moved || gap || sample.modal_open {
-            // A modal blocks interaction (`canAccess`, `Player.ts:873-883`):
-            // not a stall, and not counted.
             return ApproachVerdict::Pending;
         }
         self.still_ticks += 1;
@@ -578,6 +569,37 @@ impl ApproachWatch {
             ApproachVerdict::Pending
         }
     }
+
+    /// Restart the still-tick streak after a move or a coverage gap.
+    fn restart_streak(&mut self, sample: ApproachSample) {
+        self.last_tile = sample.player;
+        self.still_ticks = 0;
+    }
+}
+
+/// Whether chat, a modal or an animation changed since the watch's baseline.
+fn output_since_baseline(watch: &ApproachWatch, sample: &ApproachSample, moved: bool) -> bool {
+    !moved
+        && (sample.chat_sequence > watch.chat_baseline
+            || (sample.modal_open && !watch.modal_baseline)
+            || sample.animation != watch.animation_baseline)
+}
+
+/// The resolved verdict for an observed target still in the snapshot: in
+/// reach, or an output that ended the approach without either.
+fn resolved_verdict(
+    in_reach: Option<bool>,
+    watch: &ApproachWatch,
+    sample: &ApproachSample,
+    moved: bool,
+) -> Option<ApproachVerdict> {
+    if in_reach == Some(true) {
+        return Some(ApproachVerdict::Resolved(Resolution::InReach));
+    }
+    if output_since_baseline(watch, sample, moved) {
+        return Some(ApproachVerdict::Resolved(Resolution::Output));
+    }
+    None
 }
 
 fn newest_chat(snapshot: &GameSnapshot) -> i32 {
