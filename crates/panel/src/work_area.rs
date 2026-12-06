@@ -180,14 +180,10 @@ fn macos_visible_frame(window: &Window) -> Option<WorkArea> {
         return None;
     };
     let ns_view = appkit.ns_view.as_ptr().cast::<NSView>();
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: winit's AppKit handle `ns_view` is the live content view for
-    /// this `Window`, valid for `window`'s lifetime. `retain` takes our own
-    /// +1 so the `Retained` can outlive the handle borrow. The panel event
-    /// loop runs on the main thread (`MainThreadMarker::new` succeeded).
+    // SAFETY: winit's AppKit handle `ns_view` is the live content view for
+    // this `Window`, valid for `window`'s lifetime. `retain` takes our own
+    // +1 so the `Retained` can outlive the handle borrow. The panel event
+    // loop runs on the main thread (`MainThreadMarker::new` succeeded).
     let view = unsafe { Retained::retain(ns_view) }?;
     let ns_window = view.window()?;
     let screen = ns_window.screen()?;
@@ -219,31 +215,19 @@ fn windows_rc_work(window: &Window) -> Option<WorkArea> {
         return None;
     };
     let hwnd = win32.hwnd.get() as HWND;
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `hwnd` is the live Win32 handle for this `Window` (non-null
-    /// `HasWindowHandle`). `MonitorFromWindow` only reads it.
+    // SAFETY: `hwnd` is the live Win32 handle for this `Window` (non-null
+    // `HasWindowHandle`). `MonitorFromWindow` only reads it.
     let hmonitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     if hmonitor == 0 {
         return None;
     }
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `MONITORINFO` is a C struct of integers; the all-zero bit
-    /// pattern is valid. `cbSize` is written before `GetMonitorInfoW` reads it.
+    // SAFETY: `MONITORINFO` is a C struct of integers; the all-zero bit
+    // pattern is valid. `cbSize` is written before `GetMonitorInfoW` reads it.
     let mut info: MONITORINFO = unsafe { mem::zeroed() };
     info.cbSize = mem::size_of::<MONITORINFO>() as u32;
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: `info` is a `MONITORINFO` with `cbSize` set to its size;
-    /// `hmonitor` came from `MonitorFromWindow` and is non-null.
-    /// `GetMonitorInfoW` only writes that struct.
+    // SAFETY: `info` is a `MONITORINFO` with `cbSize` set to its size;
+    // `hmonitor` came from `MonitorFromWindow` and is non-null.
+    // `GetMonitorInfoW` only writes that struct.
     let ok = unsafe { GetMonitorInfoW(hmonitor, &mut info) };
     if ok == 0 {
         return None;

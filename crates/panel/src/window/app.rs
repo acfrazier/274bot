@@ -56,14 +56,8 @@ pub(super) fn application_is_active() -> bool {
 
     with_main_thread_marker(|main_thread| {
         let application = NSApplication::sharedApplication(main_thread);
-        #[expect(
-            unused_doc_comments,
-            reason = "SAFETY comment for kiss-ai compatibility"
-        )]
-        /// SAFETY: MainThreadMarker proves this call runs on the main thread.
-        unsafe {
-            application.isActive()
-        }
+        // SAFETY: MainThreadMarker proves this call runs on the main thread.
+        unsafe { application.isActive() }
     })
     .unwrap_or(false)
 }
