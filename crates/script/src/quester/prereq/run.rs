@@ -22,7 +22,7 @@ use api::prereq_steps::{
 };
 use api::quest_progress::{EvidenceProvider, EvidenceStamp, JournalRead, QuestProgress};
 use api::selected::{FactKey, InclusiveRange, Knowledge, QuestGate, SignalRange, Truth};
-use api::snapshot::chat_page_matches;
+use api::snapshot::{chat_page_matches, ChatModalView, Observed};
 use api::WorldTile;
 use std::sync::Arc;
 use std::task::Poll;
@@ -1643,19 +1643,21 @@ fn frame_observation(
 fn page(cx: &ActionContext<'_>) -> PageAcknowledgement {
     cx.snapshot()
         .chat_modal()
-        .map_or_else(PageAcknowledgement::default, |chat| {
-            PageAcknowledgement::capture(
-                chat.value.root,
-                chat.value.continue_component_id >= 0,
-                api::snapshot::chat_page_fingerprint(
-                    chat.value.texts,
-                    chat.value
-                        .options
-                        .iter()
-                        .map(|option| (option.component_id, option.text.as_str())),
-                ),
-            )
-        })
+        .map_or_else(PageAcknowledgement::default, page_capture)
+}
+
+fn page_capture(chat: Observed<ChatModalView<'_>>) -> PageAcknowledgement {
+    PageAcknowledgement::capture(
+        chat.value.root,
+        chat.value.continue_component_id >= 0,
+        api::snapshot::chat_page_fingerprint(
+            chat.value.texts,
+            chat.value
+                .options
+                .iter()
+                .map(|option| (option.component_id, option.text.as_str())),
+        ),
+    )
 }
 fn chat_open(cx: &ActionContext<'_>) -> bool {
     cx.snapshot()
