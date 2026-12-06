@@ -1,6 +1,7 @@
 //! Setting resolution for one Grinch start: the items, radius, bank and permissions.
 
 use super::*;
+use crate::native::{PrepareContext, SettingsBag};
 
 pub(super) fn prepare(
     cx: &mut PrepareContext<'_>,

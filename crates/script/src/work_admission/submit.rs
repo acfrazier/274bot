@@ -80,16 +80,43 @@ impl WorkService {
                 job,
             ));
         }
-        self.observe_health();
-        self.cleanup_released();
+        self.prepare_submission();
         let background = F::FAMILY.policy().execution() == WorkExecution::BackgroundWorker;
         if let Some(refusal) = self.admission_refusal(identity, conditions, background) {
             return Err(api::work::Refused::new(refusal, job));
         }
+        let (builder, job) = thread_builder(F::FAMILY.policy().execution(), job)?;
+        self.admit_entry::<F, J>(identity, input, qualified_unit, builder, spawn, job)?;
+        self.shared.wake_worker();
+        Ok(WorkTicket::new(identity, F::revision(input)))
+    }
+
+    /// Reserve a queue slot, build the entry and install its job, then register
+    /// the job and publish capacity while the queue lock is held. The held
+    /// queue lock keeps the entry out of the queue until registration is
+    /// complete. The original J stays with this caller if reservation or spawn
+    /// fails.
+    fn admit_entry<F, J>(
+        &mut self,
+        identity: WorkIdentity,
+        input: &F::Input,
+        qualified_unit: Option<QualifiedUnit>,
+        builder: Option<thread::Builder>,
+        spawn: impl FnOnce(
+            thread::Builder,
+            Arc<WorkerShared>,
+            Arc<JobEntry>,
+        ) -> std::io::Result<JoinHandle<()>>,
+        job: J,
+    ) -> Result<(), api::work::Refused<J>>
+    where
+        F: WorkFamilySpec,
+        J: CooperativeJob<Output = F::Output, Error = F::Error, Phase = F::Phase>,
+    {
+        let policy = F::FAMILY.policy();
+        let background = policy.execution() == WorkExecution::BackgroundWorker;
         let charge = F::charge(input);
         let revision = F::revision(input);
-        let policy = F::FAMILY.policy();
-        let (builder, job) = thread_builder(policy.execution(), job)?;
         let shared = Arc::clone(&self.shared);
         let mut queue = shared.queue.lock();
         if let Err(refusal) =
@@ -103,12 +130,41 @@ impl WorkService {
             charge,
             qualified_unit,
         ));
-        // A new request thread cannot obtain the job until registration is
-        // complete. The original J stays with this caller if spawn fails.
+        let start = self.install_job::<F, J>(identity, charge, builder, spawn, &entry, job)?;
+        self.register_job(identity, &entry);
+        if background {
+            queue.jobs.push_back(Arc::clone(&entry));
+        }
+        self.publish_capacity();
+        drop(queue);
+        drop(start);
+        Ok(())
+    }
+
+    /// Lock the new job's entry and start its request thread when it has one.
+    /// The held lock keeps that thread from taking the job until registration
+    /// is complete. The original J stays with this caller if spawn fails.
+    fn install_job<'e, F, J>(
+        &mut self,
+        identity: WorkIdentity,
+        charge: WorkCharge,
+        builder: Option<thread::Builder>,
+        spawn: impl FnOnce(
+            thread::Builder,
+            Arc<WorkerShared>,
+            Arc<JobEntry>,
+        ) -> std::io::Result<JoinHandle<()>>,
+        entry: &'e Arc<JobEntry>,
+        job: J,
+    ) -> Result<parking_lot::MutexGuard<'e, Option<Box<dyn ErasedJob>>>, api::work::Refused<J>>
+    where
+        F: WorkFamilySpec,
+        J: CooperativeJob<Output = F::Output, Error = F::Error, Phase = F::Phase>,
+    {
         let mut start = entry.job.lock();
         if let Some(builder) = builder {
             if let Err(refusal) =
-                self.start_request_thread::<F>(builder, spawn, &entry, identity, charge)
+                self.start_request_thread::<F>(builder, spawn, entry, identity, charge)
             {
                 return Err(api::work::Refused::new(refusal, job));
             }
@@ -117,20 +173,24 @@ impl WorkService {
             job,
             family: std::marker::PhantomData,
         }));
-        self.jobs.insert(identity.job(), Arc::clone(&entry));
+        Ok(start)
+    }
+
+    /// Observe worker health and release finished jobs before a submission is judged.
+    fn prepare_submission(&mut self) {
+        self.observe_health();
+        self.cleanup_released();
+    }
+
+    /// Record an admitted job in the job table, the last-admitted id and the
+    /// worker's registry.
+    fn register_job(&mut self, identity: WorkIdentity, entry: &Arc<JobEntry>) {
+        self.jobs.insert(identity.job(), Arc::clone(entry));
         self.last_job = Some(identity.job());
         self.shared
             .registry
             .lock()
-            .insert(identity.job(), Arc::downgrade(&entry));
-        if policy.execution() == WorkExecution::BackgroundWorker {
-            queue.jobs.push_back(Arc::clone(&entry));
-        }
-        self.publish_capacity();
-        drop(queue);
-        drop(start);
-        self.shared.wake_worker();
-        Ok(WorkTicket::new(identity, revision))
+            .insert(identity.job(), Arc::downgrade(entry));
     }
 
     /// The refusal a submission meets before any queue state is read: the

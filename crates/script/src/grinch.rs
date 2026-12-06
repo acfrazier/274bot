@@ -1,30 +1,28 @@
 //! Anchored collection policy over the shared ground, bank and walk machines.
 
 use crate::acquire::{
-    self, AcquireOutcome, AcquireRequest, AcquireVerdict, BankChoice, BankStage, CloseBank,
-    CoinPolicy, DepositSpec, OpenGate, VendorChoice, WorldFacts,
+    self, AcquireRequest, AcquireVerdict, BankChoice, BankStage, CloseBank, CoinPolicy,
+    DepositSpec, VendorChoice, WorldFacts,
 };
-use crate::gatherer::WorkArea;
-use crate::ground_take::{FailureLedger, FailureStatus};
+use crate::ground_take::FailureLedger;
 use crate::native::{
-    ActionError, CompiledCard, ConfigError, Interrupt, NativePhase, NativeTick, PrepareContext,
-    PreparedConfig, RetainedMemory, Script, ScriptFailure, ScriptFlow, ScriptStatus, SettingsApply,
-    SettingsBag, StartError, StatusField, StatusValue, StopReason, WalkOptions, WalkRecovery,
-    WalkRecoveryFailure, WalkRecoveryFrame, WalkRequest,
+    ActionError, CompiledCard, ConfigError, NativePhase, NativeTick, PreparedConfig,
+    RetainedMemory, Script, ScriptFailure, ScriptStatus, StartError, StatusField, StatusValue,
+    WalkOptions, WalkRecovery,
 };
-use crate::quester::families::reach::{choose_ground, Avoid, GroundIds, ReachArgs, ReachKind};
 use crate::quester::prereq::reach::PrereqGroundTake;
 use crate::quester::prereq::walk::PrereqWalk;
 use crate::{CompiledId, SettingDef};
-use api::ground_take::{GroundKey, GroundRefusal, TakeOutcome};
+use api::ground_take::GroundKey;
 use api::selected::RunKey;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock};
-use std::task::Poll;
 
 mod advance;
+mod scan;
+mod script;
 mod settings;
 mod trace;
 
@@ -443,161 +441,6 @@ impl Grinch {
             Arc::from(format!("{}; {text}", self.exclusions))
         };
         self.dirty = true;
-    }
-
-    fn scan(&mut self, tick: &mut NativeTick<'_>, watch: Watch) -> Result<(), ScriptFailure> {
-        if self.bank_required || watch.free_slots == 0 {
-            return self.start_bank(tick);
-        }
-        if self.return_recovery.is_some() {
-            self.phase = Phase::Return(None);
-            self.set_status(NativePhase::Working, "returning to start");
-            return Ok(());
-        }
-        let anchor = self.anchor.expect("scan follows ready anchor capture");
-        let selected = choose_ground(
-            &tick.cx,
-            GroundIds::Selected {
-                ids: &self.prepared.ids,
-                excluded: self.excluded,
-                failures: Some(&self.failures),
-            },
-            None,
-            WorkArea::at_start(anchor, self.prepared.radius),
-            &Avoid::default(),
-        )
-        .reachable()
-        .map(|choice| {
-            (
-                GroundKey {
-                    id: choice.def.id,
-                    tile: choice.tile,
-                },
-                Arc::<str>::from(
-                    choice
-                        .def
-                        .name
-                        .as_deref()
-                        .unwrap_or(item_label(choice.def.id)),
-                ),
-            )
-        });
-        if let Some((key, name)) = selected {
-            if !tick.cx.may_continue_this_tick() {
-                return Ok(());
-            }
-            let args = ReachArgs {
-                kind: ReachKind::Ground {
-                    id: key.id,
-                    obj: name,
-                },
-                op: Arc::from("Take"),
-                anchor: Some(anchor),
-                radius: i32::from(self.prepared.radius),
-                wait_if_missing: false,
-                target_tile: Some(key.tile),
-                reachable_only: true,
-                approach: Default::default(),
-            };
-            let handle = match PrereqGroundTake::begin(args, tick.actions, &mut tick.cx) {
-                Ok(handle) => handle,
-                Err(ActionError::BudgetExhausted) => return Ok(()),
-                Err(error) => return Err(self.action_failure(error)),
-            };
-            self.target = Arc::from(item_label(key.id));
-            self.dirty = true;
-            self.phase = Phase::Take { key, handle };
-            self.set_status(
-                NativePhase::Working,
-                &format!("collecting {}", item_label(key.id)),
-            );
-        } else if watch.here != anchor {
-            self.return_recovery = Some(Box::default());
-            self.phase = Phase::Return(None);
-            self.set_status(NativePhase::Working, "returning to start");
-        } else {
-            self.clear_target();
-            self.phase = Phase::Idle(watch, self.failures.next_expiry(tick.cx.evidence().tick));
-            self.set_status(
-                NativePhase::Waiting,
-                &format!("waiting for items, r={}", self.prepared.radius),
-            );
-        }
-        Ok(())
-    }
-}
-
-impl Script for Grinch {
-    fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
-        if matches!(self.phase, Phase::Stopped) {
-            return self.failure.clone().map_or(Ok(ScriptFlow::Complete), Err);
-        }
-        self.adopt_run(tick)?;
-        if self.paused || self.held || !tick.cx.eligible {
-            return self.idle_tick(tick);
-        }
-        if self.death.observe(tick.cx.snapshot()) {
-            let failure = self.fail(
-                "death",
-                "Grinch stops on death; Start again to capture a new anchor",
-            );
-            self.publish(tick);
-            return Err(failure);
-        }
-        let Some(watch) = Watch::observe(tick.cx.snapshot()) else {
-            return self.idle_tick(tick);
-        };
-        if self.anchor.is_none() {
-            self.anchor = Some(watch.here);
-        }
-        if self.modal_blocks_scan(tick) {
-            return self.idle_tick(tick);
-        }
-        let result = self.drive(tick, watch);
-        self.publish(tick);
-        result.map(|()| ScriptFlow::Continue)
-    }
-
-    fn configure(&mut self, next: Arc<PreparedConfig>) -> Result<SettingsApply, ConfigError> {
-        if next.card() != CARD.id || next.get::<Arc<Prepared>>().is_none() {
-            return Err(ConfigError::new(
-                "",
-                "config-identity",
-                "not a prepared Grinch card",
-            ));
-        }
-        Ok(SettingsApply::RestartRequired)
-    }
-
-    fn interrupt(&mut self, event: Interrupt) {
-        match event {
-            Interrupt::Pause => self.paused = true,
-            Interrupt::Resume => self.paused = false,
-            Interrupt::Hold(held) => self.held = held,
-            Interrupt::SessionEnded | Interrupt::SessionReady => {}
-        }
-        if !matches!(self.phase, Phase::Stopped) {
-            self.invalidate();
-        }
-    }
-
-    fn on_stop(&mut self, _reason: StopReason) {
-        self.cancel_wrapped_actions();
-        self.phase = Phase::Stopped;
-        self.clear_target();
-    }
-
-    fn waits_for_evidence(&self) -> bool {
-        matches!(self.phase, Phase::Idle(..))
-    }
-
-    fn recovery_anchor(&self) -> Option<WorldTile> {
-        (!matches!(
-            self.phase,
-            Phase::Take { .. } | Phase::Bank(_) | Phase::Return(Some(_)) | Phase::Stopped
-        ))
-        .then_some(self.anchor)
-        .flatten()
     }
 }
 

@@ -1,6 +1,6 @@
 //! The WorkService lifecycle: construction, health, waits, shutdown and drop.
 
-use super::worker::{latch_outage, request_cancel, worker_thread};
+use super::worker::{latch_outage, request_cancel, worker_shared, worker_thread};
 use super::*;
 use api::identity::{
     Cancellation, IdentityError, ProcessIncarnation, ProcessOrigin, PublishSequence, RequestId,
@@ -14,11 +14,11 @@ use api::work::{
     AdmissionBounds, JobState, LedgerError, MonotonicClock, SubmissionRefusal, WorkCapacity,
     WorkExecution, WorkFamilySpec, WorkPublications, WorkTicket,
 };
-use parking_lot::{Condvar, Mutex, MutexGuard};
+use parking_lot::{Mutex, MutexGuard};
 use rand::RngCore;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -512,37 +512,4 @@ fn admission_bounds() -> AdmissionBounds {
         NonZeroUsize::new(MAX_WORK_BYTES).expect("nonzero fixed bound"),
         NonZeroU32::new(MAX_OPERATION_HANDLES).expect("nonzero fixed bound"),
     )
-}
-
-/// The worker's shared state for one process incarnation, with empty queues,
-/// registries and health.
-fn worker_shared(
-    incarnation: ProcessIncarnation,
-    origin: ProcessOrigin,
-    clock: Arc<dyn MonotonicClock + Send + Sync>,
-) -> Arc<WorkerShared> {
-    let publications = Arc::new(WorkPublications::new(Scope::Process));
-    let notifier = Arc::new(ServiceNotifier::default());
-    Arc::new(WorkerShared {
-        incarnation,
-        origin,
-        clock,
-        queue: Mutex::new(WorkerQueue {
-            jobs: VecDeque::with_capacity(MAX_WORK_JOBS),
-            stopping: false,
-        }),
-        wake: Condvar::new(),
-        active: Mutex::new(None),
-        health: Mutex::new(ProcessConditions::new(incarnation)),
-        capacity: Mutex::new(CapacityLedger::default()),
-        registry: Mutex::new(HashMap::with_capacity(MAX_WORK_JOBS)),
-        publications,
-        notifier,
-        slice_overruns: AtomicU64::new(0),
-        progress_drops: AtomicU64::new(0),
-        cancellation_noops: AtomicU64::new(0),
-        shutdown_requested: AtomicBool::new(false),
-        unavailable: AtomicBool::new(false),
-        exited: AtomicBool::new(false),
-    })
 }
