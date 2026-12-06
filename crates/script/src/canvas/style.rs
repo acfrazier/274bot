@@ -1,6 +1,7 @@
-use super::MAX_FONT_PX;
+use super::{BoundFail, FillKind, LineJoinKind, Style, TextAlign, TextBaseline, MAX_FONT_PX};
 #[cfg(feature = "canvas-raster")]
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+use std::sync::Arc;
 #[cfg(feature = "canvas-raster")]
 use std::sync::OnceLock;
 
@@ -161,4 +162,132 @@ pub fn parse_font(input: &str) -> Option<(u16, bool)> {
 /// True when a decoded/recorded font size is inside the parser cap.
 pub fn font_px_allowed(font_px: u16) -> bool {
     font_px > 0 && font_px <= MAX_FONT_PX
+}
+
+/// The CSS value a declared style property reads back as, or `""` for an
+/// unknown name. A rejected assignment reads back as the previous value.
+pub(super) fn get_style_value<'a>(style: &'a Style, prop: &str) -> &'a str {
+    match prop {
+        "font" => style.font_css.as_deref().unwrap_or("10px sans-serif"),
+        "fillStyle" => fill_css_value(style),
+        "strokeStyle" => style.stroke_css.as_deref().unwrap_or("#000000"),
+        "shadowColor" => style.shadow_css.as_deref().unwrap_or("transparent"),
+        "lineJoin" => line_join_name(style.line_join),
+        "textAlign" => text_align_name(style.text_align),
+        "textBaseline" => text_baseline_name(style.text_baseline),
+        _ => "",
+    }
+}
+
+fn fill_css_value(style: &Style) -> &str {
+    match style.fill {
+        FillKind::Solid(_) => style.fill_css.as_deref().unwrap_or("#000000"),
+        FillKind::Gradient(_) => "",
+    }
+}
+
+fn line_join_name(join: LineJoinKind) -> &'static str {
+    match join {
+        LineJoinKind::Miter => "miter",
+        LineJoinKind::Round => "round",
+        LineJoinKind::Bevel => "bevel",
+    }
+}
+
+fn text_align_name(align: TextAlign) -> &'static str {
+    match align {
+        TextAlign::Left => "left",
+        TextAlign::Center => "center",
+        TextAlign::Right => "right",
+    }
+}
+
+fn text_baseline_name(baseline: TextBaseline) -> &'static str {
+    match baseline {
+        TextBaseline::Alphabetic => "alphabetic",
+        TextBaseline::Top => "top",
+        TextBaseline::Middle => "middle",
+        TextBaseline::Bottom => "bottom",
+    }
+}
+
+/// Apply one declared style assignment. A rejected text-align or baseline
+/// keyword returns the bound failure it records; other rejects keep the
+/// previous value (HTML).
+pub(super) fn set_style_value(style: &mut Style, prop: &str, value: &str) -> Option<BoundFail> {
+    match prop {
+        "textAlign" => set_text_align(style, value),
+        "textBaseline" => set_text_baseline(style, value),
+        _ => {
+            set_css_value(style, prop, value);
+            None
+        }
+    }
+}
+
+fn set_css_value(style: &mut Style, prop: &str, value: &str) {
+    match prop {
+        "font" => set_font(style, value),
+        "fillStyle" | "strokeStyle" | "shadowColor" => set_colour(style, prop, value),
+        "lineJoin" => set_line_join(style, value),
+        _ => {}
+    }
+}
+
+fn set_font(style: &mut Style, value: &str) {
+    if let Some((px, mono)) = parse_font(value) {
+        style.font_px = px;
+        style.mono = mono;
+        style.font_css = Some(Arc::from(value));
+    }
+}
+
+fn set_colour(style: &mut Style, prop: &str, value: &str) {
+    let Some(color) = parse_color(value) else {
+        return;
+    };
+    match prop {
+        "fillStyle" => {
+            style.fill = FillKind::Solid(color);
+            style.fill_css = Some(Arc::from(value));
+        }
+        "strokeStyle" => {
+            style.stroke = color;
+            style.stroke_css = Some(Arc::from(value));
+        }
+        _ => {
+            style.shadow_color = color;
+            style.shadow_css = Some(Arc::from(value));
+        }
+    }
+}
+
+fn set_line_join(style: &mut Style, value: &str) {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "miter" => style.line_join = LineJoinKind::Miter,
+        "round" => style.line_join = LineJoinKind::Round,
+        "bevel" => style.line_join = LineJoinKind::Bevel,
+        _ => {}
+    }
+}
+
+fn set_text_align(style: &mut Style, value: &str) -> Option<BoundFail> {
+    style.text_align = match value.trim().to_ascii_lowercase().as_str() {
+        "left" | "start" => TextAlign::Left,
+        "center" => TextAlign::Center,
+        "right" | "end" => TextAlign::Right,
+        _ => return Some(BoundFail::Align),
+    };
+    None
+}
+
+fn set_text_baseline(style: &mut Style, value: &str) -> Option<BoundFail> {
+    style.text_baseline = match value.trim().to_ascii_lowercase().as_str() {
+        "alphabetic" => TextBaseline::Alphabetic,
+        "top" => TextBaseline::Top,
+        "middle" => TextBaseline::Middle,
+        "bottom" => TextBaseline::Bottom,
+        _ => return Some(BoundFail::Align),
+    };
+    None
 }

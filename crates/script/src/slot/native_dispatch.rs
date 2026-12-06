@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// The seat emission class and release handle of one native host action.
+fn native_emission_class(
+    action: &crate::native::HostAction,
+    owner: Option<RequestId>,
+) -> (
+    api::script_contract::EmissionClass,
+    Option<api::script_contract::Release>,
+) {
+    match &action.effect {
+        crate::native::HostEffect::Interaction(crate::interact::InteractReq::AbortWalk {
+            request_id,
+        }) => (
+            api::script_contract::EmissionClass::Release,
+            native_walk_id(*request_id)
+                .or(owner)
+                .map(api::script_contract::Release::AbortWalk),
+        ),
+        crate::native::HostEffect::Interaction(req) => seat_interact_class(req, owner),
+        crate::native::HostEffect::Walk(_)
+        | crate::native::HostEffect::BankPick(_)
+        | crate::native::HostEffect::ServicePick(_)
+        | crate::native::HostEffect::AssessWalk(_)
+        | crate::native::HostEffect::ServerOrdered(_) => {
+            (api::script_contract::EmissionClass::Gameplay, None)
+        }
+    }
+}
+
 impl SlotScript {
     pub(super) fn capture_native_seat_rows(&mut self) {
         let Some(seat) = self.seat.as_mut() else {
@@ -38,24 +66,7 @@ impl SlotScript {
                 seat.count_dropped(1);
                 continue;
             }
-            let (class, release) = match &action.effect {
-                crate::native::HostEffect::Interaction(
-                    crate::interact::InteractReq::AbortWalk { request_id },
-                ) => (
-                    api::script_contract::EmissionClass::Release,
-                    native_walk_id(*request_id)
-                        .or(owner)
-                        .map(api::script_contract::Release::AbortWalk),
-                ),
-                crate::native::HostEffect::Interaction(req) => seat_interact_class(req, owner),
-                crate::native::HostEffect::Walk(_)
-                | crate::native::HostEffect::BankPick(_)
-                | crate::native::HostEffect::ServicePick(_)
-                | crate::native::HostEffect::AssessWalk(_)
-                | crate::native::HostEffect::ServerOrdered(_) => {
-                    (api::script_contract::EmissionClass::Gameplay, None)
-                }
-            };
+            let (class, release) = native_emission_class(&action, owner);
             let effect = SeatEffect::Native(action);
             let result = match walk {
                 Some(id) => seat.push_walk(effect, source, id),
@@ -165,11 +176,11 @@ impl SlotScript {
                 || (self.dispatch_open()
                     && (!self.seat_native_delivery.is_empty() || seat.has_rows()));
         }
-        self.native_runtime
-            .ledger
-            .as_ref()
-            .is_some_and(|ledger| ledger.outbox.iter().any(|action| action.live()))
-            && self.dispatch_open()
+        let live_outbox = match self.native_runtime.ledger.as_ref() {
+            Some(ledger) => ledger.outbox.iter().any(|action| action.live()),
+            None => false,
+        };
+        live_outbox && self.dispatch_open()
     }
 
     /// The host calls this only while holding the slot's final dispatch fence.
@@ -341,13 +352,16 @@ impl SlotScript {
             .ledger
             .as_ref()
             .is_some_and(|ledger| ledger.has_approach_watch());
-        main || self.guardian.as_mut().is_some_and(|child| {
-            let run = child.run();
-            child
-                .ledger_for(run)
-                .and_then(|ledger| ledger.as_ref())
-                .is_some_and(|ledger| ledger.has_approach_watch())
-        })
+        main || match self.guardian.as_mut() {
+            Some(child) => {
+                let run = child.run();
+                child
+                    .ledger_for(run)
+                    .and_then(|ledger| ledger.as_ref())
+                    .is_some_and(|ledger| ledger.has_approach_watch())
+            }
+            None => false,
+        }
     }
 
     /// Feed the armed approach watch, if any, this observation's snapshot.

@@ -115,6 +115,18 @@ pub fn food_credit(food: &FoodSummary, hp_max: u8, eat_line: i32) -> u16 {
     u16::from(food.ordinary_count).saturating_mul(u16::from(heal))
 }
 
+/// Poison inputs for one frame: the threat exposure, the tick and the
+/// unknown-source pulse bound.
+#[derive(Debug, Clone, Copy)]
+pub struct PoisonView {
+    /// Exposure from the caller's own threat set at `tick`.
+    pub exposure: Exposure,
+    /// The frame tick the outlook is evaluated at.
+    pub tick: u16,
+    /// The unknown-source pulse bound from the caller's selected tables.
+    pub q_unknown: u8,
+}
+
 /// Return the additional held supplies needed to satisfy the current condition.
 ///
 /// `eat_line` is the caller's effective line. It may include a caller-specific
@@ -122,45 +134,28 @@ pub fn food_credit(food: &FoodSummary, hp_max: u8, eat_line: i32) -> u16 {
 pub fn survival_need(
     condition: Option<&BotCondition>,
     danger: Option<i32>,
-    exposure: Exposure,
-    tick: u16,
-    q_unknown: u8,
+    poison: PoisonView,
     bank_best_heal: Option<u8>,
     eat_line: i32,
 ) -> Option<SurvivalNeed> {
     let condition = condition
         .filter(|condition| condition.session == SessionMark::Live && condition.hp_known)?;
     let lines = select::lines(danger, i32::from(condition.hp_max));
-    let poison_active = matches!(
+    let outlook = poison_math::remaining(
         condition.poison,
-        PoisonState::Onset { .. } | PoisonState::Poisoned { .. }
+        poison.exposure,
+        poison.tick,
+        poison.q_unknown,
     );
-    let outlook = poison_math::remaining(condition.poison, exposure, tick, q_unknown);
     let lines = lines.with_poison(i32::from(outlook.per_fire_now));
     let eat_line = eat_line.max(lines.eat);
-    let ref_heal = if condition.food.ordinary_count > 0 && condition.food.best_heal > 0 {
-        condition.food.best_heal
-    } else {
-        bank_best_heal.filter(|heal| *heal > 0).unwrap_or(12)
-    };
+    let ref_heal = ref_heal(condition, bank_best_heal);
     let unit = i32::from(ref_heal).min(i32::from(condition.hp_max).saturating_sub(eat_line).max(0));
     let food = food_credit(&condition.food, condition.hp_max, eat_line);
     let hp = i32::from(condition.hp);
-    if poison_active {
-        let why = if hp <= lines.emergency {
-            Some(NeedWhy::Emergency)
-        } else if hp.saturating_add(i32::from(food)) <= i32::from(outlook.total) {
-            Some(NeedWhy::Lethal)
-        } else {
-            None
-        }?;
-        let deficit = match why {
-            NeedWhy::Emergency => lines.emergency.saturating_sub(hp).saturating_add(1),
-            NeedWhy::Lethal => i32::from(outlook.total)
-                .saturating_sub(hp)
-                .saturating_sub(i32::from(food))
-                .saturating_add(1),
-        };
+    if is_poison_active(condition.poison) {
+        let why = poison_why(hp, &lines, outlook.total, i32::from(food))?;
+        let deficit = poison_deficit(why, hp, &lines, outlook.total, i32::from(food));
         return Some(SurvivalNeed::Cure {
             or_food: quantity(deficit, unit),
             ref_heal,
@@ -174,6 +169,43 @@ pub fn survival_need(
         });
     }
     None
+}
+
+fn is_poison_active(poison: PoisonState) -> bool {
+    matches!(
+        poison,
+        PoisonState::Onset { .. } | PoisonState::Poisoned { .. }
+    )
+}
+
+/// The heal value used to estimate food quantity: the held ordinary food's
+/// best heal, else the bank's best heal, else 12.
+fn ref_heal(condition: &BotCondition, bank_best_heal: Option<u8>) -> u8 {
+    if condition.food.ordinary_count > 0 && condition.food.best_heal > 0 {
+        condition.food.best_heal
+    } else {
+        bank_best_heal.filter(|heal| *heal > 0).unwrap_or(12)
+    }
+}
+
+fn poison_why(hp: i32, lines: &select::Lines, total: u16, food: i32) -> Option<NeedWhy> {
+    if hp <= lines.emergency {
+        Some(NeedWhy::Emergency)
+    } else if hp.saturating_add(food) <= i32::from(total) {
+        Some(NeedWhy::Lethal)
+    } else {
+        None
+    }
+}
+
+fn poison_deficit(why: NeedWhy, hp: i32, lines: &select::Lines, total: u16, food: i32) -> i32 {
+    match why {
+        NeedWhy::Emergency => lines.emergency.saturating_sub(hp).saturating_add(1),
+        NeedWhy::Lethal => i32::from(total)
+            .saturating_sub(hp)
+            .saturating_sub(food)
+            .saturating_add(1),
+    }
 }
 
 fn quantity(deficit: i32, unit: i32) -> u8 {
