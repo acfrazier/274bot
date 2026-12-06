@@ -91,12 +91,12 @@ impl LuauSurfaceFactory {
             scenario_extension: scenario_extension.as_ref(),
         };
         let loaded = load_script(&context)?;
+        lua.gc_collect()
+            .map_err(|error| spawn_error("luau-load", &error))?;
         #[cfg(feature = "scenario-luau")]
         if let Some(guard) = scenario_guard.as_mut() {
             guard.disarm();
         }
-        lua.gc_collect()
-            .map_err(|error| spawn_error("luau-load", &error))?;
         let vm = ActiveVm {
             lua,
             api: vm_api.api,

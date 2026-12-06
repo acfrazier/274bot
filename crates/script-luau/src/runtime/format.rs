@@ -40,8 +40,8 @@ fn scan_one(format: &[u8], values: &MultiValue, scan: &mut FormatScan) -> Result
         scan.index = format.len();
         return Ok(());
     };
-    scan.index += 1;
     if current == b'%' {
+        scan.index += 1;
         return Ok(());
     }
     if current == b'*' {
