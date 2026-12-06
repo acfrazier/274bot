@@ -81,13 +81,13 @@ impl QueueSendStatus {
 
 #[cfg(feature = "render-diagnostics")]
 #[derive(Clone, Copy)]
-struct RecorderEventStamp {
+pub(super) struct RecorderEventStamp {
     event_order: u64,
     elapsed_ns: u64,
 }
 
 #[cfg(feature = "render-diagnostics")]
-struct QueueSendTicket {
+pub(super) struct QueueSendTicket {
     stamp: RecorderEventStamp,
     receive_sequence: Option<u64>,
     queue_occupancy: Option<usize>,

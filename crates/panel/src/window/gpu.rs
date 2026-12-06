@@ -378,7 +378,15 @@ impl AppWindow {
                 paint_sequence: next_paint_sequence,
             },
         )?;
-        self.present_submitted_frame(submission, surface_frame, next_paint_sequence);
+        self.present_submitted_frame(
+            submission,
+            surface_frame,
+            next_paint_sequence,
+            #[cfg(feature = "memory-profile")]
+            memory_profile_frame,
+            #[cfg(feature = "render-diagnostics")]
+            diagnostics,
+        );
         Ok(exit_requested)
     }
 
@@ -387,11 +395,25 @@ impl AppWindow {
         submission: FrameSubmission,
         surface_frame: wgpu::CurrentSurfaceTexture,
         next_paint_sequence: Option<u64>,
+        #[cfg(feature = "memory-profile")]
+        memory_profile_frame: frontend_core::bench::PanelFrameTimer,
+        #[cfg(feature = "render-diagnostics")] diagnostics: &mut WindowDiagnostics,
     ) {
         let submitted = !matches!(&submission, &FrameSubmission::Skipped);
         let reconfigure = matches!(surface_frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
-        present_surface_frame(surface_frame);
-        self.record_submitted_paint(submitted, next_paint_sequence);
+        let presented = present_surface_frame(surface_frame);
+        #[cfg(feature = "memory-profile")]
+        if presented {
+            memory_profile_frame.presented();
+        }
+        #[cfg(not(feature = "memory-profile"))]
+        let _ = presented;
+        self.record_submitted_paint(
+            submitted,
+            next_paint_sequence,
+            #[cfg(feature = "render-diagnostics")]
+            diagnostics,
+        );
         if reconfigure {
             self.surface.configure(&self.device, &self.surface_desc);
         }
@@ -484,20 +506,26 @@ fn handle_surface_state(
     }
 }
 
-fn present_surface_frame(surface_frame: wgpu::CurrentSurfaceTexture) {
+fn present_surface_frame(surface_frame: wgpu::CurrentSurfaceTexture) -> bool {
     match surface_frame {
         wgpu::CurrentSurfaceTexture::Success(frame)
         | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
             frame.present();
             crate::qualify::note_frame_presented();
+            true
         }
-        wgpu::CurrentSurfaceTexture::Occluded => {}
-        _ => {}
+        wgpu::CurrentSurfaceTexture::Occluded => false,
+        _ => false,
     }
 }
 
 impl AppWindow {
-    fn record_submitted_paint(&mut self, submitted: bool, next_paint_sequence: Option<u64>) {
+    fn record_submitted_paint(
+        &mut self,
+        submitted: bool,
+        next_paint_sequence: Option<u64>,
+        #[cfg(feature = "render-diagnostics")] diagnostics: &mut WindowDiagnostics,
+    ) {
         if !submitted {
             return;
         }
@@ -506,6 +534,8 @@ impl AppWindow {
             #[cfg(feature = "render-test-hooks")]
             test_hooks::note_submitted_paint();
         }
+        #[cfg(feature = "render-diagnostics")]
+        diagnostics.submitted_native_paint(next_paint_sequence, Instant::now());
     }
 }
 
