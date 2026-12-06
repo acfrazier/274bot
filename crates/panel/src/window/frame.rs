@@ -209,7 +209,7 @@ struct PromotedStaging<'a> {
     target: &'a wgpu::Texture,
 }
 
-fn shots_lock(shots: &Mutex<ShotState>) -> std::sync::MutexGuard<'_, ShotState> {
+fn shots_lock(shots: &Mutex<ShotState>) -> impl std::ops::DerefMut<Target = ShotState> + '_ {
     shots.lock().expect("shots lock is never poisoned")
 }
 
