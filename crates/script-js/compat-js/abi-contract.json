@@ -13838,7 +13838,7 @@
       "module": "api/combat/hunting/logic.js",
       "selector": "prayerFor",
       "reason": "This compatibility helper is a site advisory; live Hunt protection selection is performed by the native fight machine.",
-      "runtime": "crates/script/src/hunt/catalog.rs:452",
+      "runtime": "crates/script/src/hunt/catalog/supply.rs:22",
       "declaration": "/** Site/advisory overhead helper; the live Hunt fight picker is native. */\nexport function prayerFor(style: Style, fireAtRange: boolean): string | null;",
       "family_id": "hunt",
       "nav_consuming": true
@@ -13848,7 +13848,7 @@
       "module": "api/combat/hunting/logic.js",
       "selector": "prayerSipDue",
       "reason": "The compatibility helper uses the shared native C5 prayer floor to decide when to sip.",
-      "runtime": "crates/script/src/hunt/catalog.rs:459",
+      "runtime": "crates/script/src/hunt/catalog/supply.rs:23",
       "declaration": "/** Whether to sip at the native C5 floor: max(3, max - (7 + floor(max / 4))). */\nexport function prayerSipDue(points: number, max: number): boolean;",
       "family_id": "hunt",
       "nav_consuming": true
