@@ -12,7 +12,19 @@ pub(super) fn text_field<'a>(step: &'a Value, key: &str) -> Option<&'a str> {
 
 /// Map one machine verb onto an interact op. An unknown kind is not a loc.
 pub fn verb_req(step: &Value) -> Option<InteractReq> {
-    match step.get("kind").and_then(Value::as_str)? {
+    let kind = step.get("kind").and_then(Value::as_str)?;
+    walk_verb(step, kind)
+        .or_else(|| target_verb(step, kind))
+        .or_else(|| dialogue_verb(step, kind))
+        .or_else(|| bank_verb(step, kind))
+        .or_else(|| object_verb(step, kind))
+        .or_else(|| shop_verb(step, kind))
+}
+
+/// The movement verbs: a walk to a tile, a walk to a loc's approach, and the
+/// walk to the nearest bank.
+fn walk_verb(step: &Value, kind: &str) -> Option<InteractReq> {
+    match kind {
         "walk" => Some(InteractReq::Walk {
             x: i32_field(step, "x")?,
             z: i32_field(step, "z")?,
@@ -46,6 +58,14 @@ pub fn verb_req(step: &Value) -> Option<InteractReq> {
             allow_prereq_dialogue: None,
             allow_quest_start: None,
         }),
+        "walk-nearest-bank" => Some(InteractReq::WalkNearestBank),
+        _ => None,
+    }
+}
+
+/// The world-object verbs: a held item, a loc, an npc and a ground object.
+fn target_verb(step: &Value, kind: &str) -> Option<InteractReq> {
+    match kind {
         "held" => Some(InteractReq::Held {
             name: text_field(step, "name")?.to_string(),
             action: text_field(step, "action")?.to_string(),
@@ -64,18 +84,17 @@ pub fn verb_req(step: &Value) -> Option<InteractReq> {
             action: text_field(step, "action")?.to_string(),
             index: Some(i32_field(step, "index")?),
         }),
+        _ => None,
+    }
+}
+
+/// The dialogue, modal and puzzle verbs.
+fn dialogue_verb(step: &Value, kind: &str) -> Option<InteractReq> {
+    match kind {
         "if-button" => Some(InteractReq::IfButton {
             component_id: i32_field(step, "component_id")?,
         }),
         "close-modal" => Some(InteractReq::CloseModal),
-        "obj" => Some(InteractReq::Obj {
-            x: i32_field(step, "x")?,
-            z: i32_field(step, "z")?,
-            level: i32_field(step, "level")?,
-            id: Some(i32_field(step, "id")?),
-            name: Some(text_field(step, "name")?.to_string()),
-            action: text_field(step, "action")?.to_string(),
-        }),
         "puzzle-move" => Some(InteractReq::PuzzleMove {
             id: i32_field(step, "id")?,
             slot: i32_field(step, "slot")?,
@@ -89,14 +108,13 @@ pub fn verb_req(step: &Value) -> Option<InteractReq> {
         "answer-count" => Some(InteractReq::AnswerCount {
             value: i32_field(step, "value")?,
         }),
-        "shop-button" => Some(InteractReq::ShopButton {
-            kind: text_field(step, "shop")?.to_string(),
-            name: text_field(step, "name")?.to_string(),
-            id: i32_field(step, "id")?,
-            slot: i32_field(step, "slot")?,
-            component: i32_field(step, "component")?,
-            chunk: i32_field(step, "chunk")?,
-        }),
+        _ => None,
+    }
+}
+
+/// The shop, equipment, bank and booth verbs.
+fn bank_verb(step: &Value, kind: &str) -> Option<InteractReq> {
+    match kind {
         "wear" => Some(InteractReq::Wear {
             name: text_field(step, "name")?.to_string(),
             id: None,
@@ -113,7 +131,37 @@ pub fn verb_req(step: &Value) -> Option<InteractReq> {
             name: text_field(step, "name")?.to_string(),
             action: text_field(step, "action")?.to_string(),
         }),
-        "walk-nearest-bank" => Some(InteractReq::WalkNearestBank),
+        "close" => Some(InteractReq::Close),
+        _ => None,
+    }
+}
+
+/// The ground-object verb: a posted object on its own tile, by id and name.
+fn object_verb(step: &Value, kind: &str) -> Option<InteractReq> {
+    match kind {
+        "obj" => Some(InteractReq::Obj {
+            x: i32_field(step, "x")?,
+            z: i32_field(step, "z")?,
+            level: i32_field(step, "level")?,
+            id: Some(i32_field(step, "id")?),
+            name: Some(text_field(step, "name")?.to_string()),
+            action: text_field(step, "action")?.to_string(),
+        }),
+        _ => None,
+    }
+}
+
+/// The shop stock and loot-booth verbs.
+fn shop_verb(step: &Value, kind: &str) -> Option<InteractReq> {
+    match kind {
+        "shop-button" => Some(InteractReq::ShopButton {
+            kind: text_field(step, "shop")?.to_string(),
+            name: text_field(step, "name")?.to_string(),
+            id: i32_field(step, "id")?,
+            slot: i32_field(step, "slot")?,
+            component: i32_field(step, "component")?,
+            chunk: i32_field(step, "chunk")?,
+        }),
         "open-booth" => Some(InteractReq::OpenBooth {
             x: i32_field(step, "x")?,
             z: i32_field(step, "z")?,
@@ -122,7 +170,6 @@ pub fn verb_req(step: &Value) -> Option<InteractReq> {
             name: text_field(step, "name").map(str::to_string),
             action: text_field(step, "action").map(str::to_string),
         }),
-        "close" => Some(InteractReq::Close),
         _ => None,
     }
 }

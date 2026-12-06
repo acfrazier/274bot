@@ -55,30 +55,33 @@
 //! Out of scope for this card, on purpose: keyboard, the duel `3554` family,
 //! honor-SETTINGS and loadout provisioning.
 use super::*;
+mod answers;
+use answers::*;
 
-use crate::native::{
-    ActionError, ActionHandle, CompiledCard, ConfigError, Interrupt, NativeOutput, NativePhase,
-    NativeTick, PrepareContext, PreparedConfig, RetainedMemory, Script, ScriptFailure, ScriptFlow,
-    ScriptStatus, SettingsApply, SettingsBag, StartError, StatusField, StatusValue, WalkAttempt,
-    WalkEnd, WalkReceipt, WalkRecovery, WalkRecoveryFailure, WalkRecoveryFrame,
+mod config;
+mod failures;
+mod pages;
+mod walk;
+use {config::*, failures::*, pages::SherlockPages, walk::*};
+
+use crate::{
+    combat::{
+        begin_clear_owned_prayers, ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene,
+        RaisedPrayers,
+    },
+    native::{
+        death::hitpoints_zero, walk::Walk, ActionError, ActionHandle, CompiledCard, ConfigError,
+        Interrupt, NativeOutput, NativePhase, NativeTick, PreparedConfig, Script, ScriptFailure,
+        ScriptFlow, ScriptStatus, SettingsApply, StatusField, StatusValue, WalkRecovery,
+    },
+    paint::{host_control_buttons, ScriptPaint},
+    registry::CompiledId,
 };
-use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, SnapshotView, WorldTile};
-
-use std::sync::{Arc, LazyLock};
-
-use crate::card::SettingDef;
-use crate::combat::{
-    begin_clear_owned_prayers, ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene,
-    RaisedPrayers,
+use api::{
+    selected::RunKey,
+    snapshot::{ActorKind, ActorTargetView},
 };
-use crate::native::death::hitpoints_zero;
-use crate::native::ledger::AfterHold;
-use crate::native::walk::Walk;
-use crate::paint::{host_control_buttons, ScriptPaint};
-use crate::reach_rules::Target;
-use crate::registry::CompiledId;
-use api::selected::RunKey;
-use std::task::Poll;
+use std::{sync::Arc, task::Poll};
 
 static CLUE_LIFECYCLE: crate::native::CardLifecycle = crate::native::CardLifecycle {
     on_stop,
@@ -107,121 +110,6 @@ pub const CARD: CompiledCard = CompiledCard {
 /// The canonical slice installed by hosts that include the clue card.
 pub static CARDS: [CompiledCard; 1] = [CARD];
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SherlockSettings {
-    // A profile-global value, not a card control. The existing clue adapter
-    // does not implement the duel family; its action extraction owns that.
-    #[serde(default, rename = "clueDuelPartner")]
-    _clue_duel_partner: String,
-    #[serde(default, rename = "allow_teleports")]
-    _allow_teleports: bool,
-    #[serde(default, rename = "allow_wilderness")]
-    _allow_wilderness: bool,
-    #[serde(default, rename = "allow_danger_zones")]
-    _allow_danger_zones: bool,
-}
-
-fn settings_schema() -> &'static [SettingDef] {
-    static SETTINGS: LazyLock<Vec<SettingDef>> = LazyLock::new(|| {
-        [
-            ("allow_teleports", "Allow teleports"),
-            ("allow_wilderness", "Allow wilderness"),
-            ("allow_danger_zones", "Allow danger zones"),
-        ]
-        .into_iter()
-        .map(|(id, label)| SettingDef {
-            id: id.into(),
-            ty: "boolean".into(),
-            default: Some("false".into()),
-            label: Some(label.into()),
-            min: None,
-            max: None,
-            step: None,
-            options: Vec::new(),
-            option_labels: Vec::new(),
-            group: Some("Walk permissions".into()),
-            show_if: None,
-            options_from: None,
-            csv_toggle: None,
-            help: Some("Allow this script when the global setting is off.".into()),
-            item_option_spec: None,
-        })
-        .collect()
-    });
-    &SETTINGS
-}
-
-fn prepare(
-    cx: &mut PrepareContext<'_>,
-    revision: u64,
-    bag: Arc<SettingsBag>,
-) -> Result<Arc<PreparedConfig>, StartError> {
-    if cx.selected.trails().is_none()
-        || cx.selected.talk_key().is_none()
-        || cx.selected.trio_givers().is_none()
-    {
-        return Err(StartError::Unavailable(
-            "Sherlock clue facts unavailable".into(),
-        ));
-    }
-    let _settings = <SherlockSettings as serde::Deserialize>::deserialize(
-        serde::de::value::MapDeserializer::new(
-            bag.iter().map(|(key, value)| (key.as_str(), value)),
-        ),
-    )
-    .map_err(|e| StartError::Config(ConfigError::new("", "invalid-settings", e.to_string())))?;
-    let tables = CombatTables::build(Arc::clone(&cx.selected))
-        .map_err(|_| StartError::Unavailable("Sherlock combat tables unavailable".into()))?;
-    Ok(PreparedConfig::new(
-        CARD.id,
-        CARD.schema_version,
-        revision,
-        bag,
-        Prepared { tables },
-    ))
-}
-
-struct Prepared {
-    tables: Arc<CombatTables>,
-}
-
-fn validate_config(config: &PreparedConfig) -> Result<(), ConfigError> {
-    if config.card() != CARD.id
-        || config.schema_version() != CARD.schema_version
-        || config.get::<Prepared>().is_none()
-    {
-        return Err(ConfigError::new(
-            "",
-            "config-identity",
-            "configuration does not belong to Sherlock",
-        ));
-    }
-    Ok(())
-}
-
-fn create(
-    run: RunKey,
-    config: Arc<PreparedConfig>,
-    retained: &mut RetainedMemory,
-) -> Result<Box<dyn Script>, StartError> {
-    validate_config(&config).map_err(StartError::Config)?;
-    let tables = config
-        .get::<Prepared>()
-        .map(|prepared| Arc::clone(&prepared.tables));
-    let retained = retained.sherlock();
-    Ok(Box::new(Sherlock {
-        run: Some(run),
-        revision: config.revision(),
-        dirty: true,
-        hygiene_pending: false,
-        death: crate::native::death::DeathLatch::from_watermark(retained.death_seq()),
-        death_pending: retained.death_pending(),
-        tables,
-        ..Default::default()
-    }))
-}
-
 /// The `generation` every call posts. The machine captures it at `begin` and
 /// requires the same value back on every `next`; the compiled session is
 /// aborted on its own pump instead ([`crate::slot::SlotScript`]), so the stamp
@@ -246,85 +134,6 @@ const CALLBACK_HANDOFFS: usize = 4;
 enum Fight {
     Combat(ActionHandle<Combat>),
     ClearPrayers(ActionHandle<ClearPrayers>),
-}
-
-/// The historical ten active minutes, in 600 ms game ticks. This only bounds
-/// fresh-plan admission; each Walk owns its independent progress deadline.
-const CLUE_WALK_TRIP_TICKS: u64 = 1_000;
-
-struct ClueWalk {
-    target: (WorldTile, u16, Option<i32>),
-    handle: Option<ActionHandle<Walk>>,
-    recovery: WalkRecovery,
-    deadline: u64,
-}
-
-impl ClueWalk {
-    fn suspend(&mut self) {
-        self.handle = None;
-        self.recovery.suspend_follow();
-    }
-
-    fn poll(&mut self, tick: &mut NativeTick<'_>) -> Poll<Result<(), ScriptFailure>> {
-        let expired = tick.cx.eligible_ticks() >= self.deadline;
-        if let Some(handle) = self.handle.as_ref() {
-            let result = std::task::ready!(tick.actions.poll(handle, &mut tick.cx));
-            self.handle = None;
-            let receipt = match result {
-                Ok(receipt) => receipt,
-                Err(ActionError::Stale | ActionError::Cancelled) => return Poll::Ready(Ok(())),
-                Err(error) => return Poll::Ready(Err(clue_walk_action_failure(error))),
-            };
-            if let Some(end) =
-                self.recovery
-                    .observe(receipt, WalkRecoveryFrame::new(&tick.cx), false)
-            {
-                return Poll::Ready(end.map(|_| ()).map_err(clue_walk_recovery_failure));
-            }
-            // Fail on this receipt if the trip cannot start another plan.
-            // Otherwise the core waits for the next eligible tick.
-            return if expired {
-                self.finish()
-            } else {
-                Poll::Pending
-            };
-        }
-
-        if tick.cx.after_hold() == AfterHold::Settling || !tick.cx.may_begin_this_tick() {
-            return Poll::Pending;
-        }
-        let attempt = std::task::ready!(self.recovery.next(WalkRecoveryFrame::new(&tick.cx)))
-            .map_err(clue_walk_recovery_failure)?;
-        if expired && attempt == WalkAttempt::Fresh {
-            return self.finish();
-        }
-        let (target, radius, loc_id) = self.target;
-        let request = crate::quester::families::reach::walk_request(
-            target,
-            radius,
-            loc_id,
-            tick.cx.evidence(),
-        );
-        match tick.actions.begin::<Walk>(request, &mut tick.cx) {
-            Ok(handle) => {
-                self.recovery
-                    .submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
-                self.handle = Some(handle);
-                Poll::Pending
-            }
-            Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
-                Poll::Pending
-            }
-            Err(ActionError::Stale | ActionError::Cancelled) => Poll::Ready(Ok(())),
-            Err(error) => Poll::Ready(Err(clue_walk_action_failure(error))),
-        }
-    }
-
-    fn finish(&mut self) -> Poll<Result<(), ScriptFailure>> {
-        self.recovery
-            .finish()
-            .map(|end| end.map(|_| ()).map_err(clue_walk_recovery_failure))
-    }
 }
 
 /// The compiled solve-clue card.
@@ -358,152 +167,26 @@ pub struct Sherlock {
 
 impl Script for Sherlock {
     fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
-        // A reconnect advances the run's session; publish the current key.
-        let run = tick.cx.run();
-        if self.run != Some(run) {
-            // The reconnect hook aborts the solver's token; the next clue
-            // step must be identified from the new session, not the old goal.
-            self.clue_walk = None;
-            self.run = Some(run);
-            self.dirty = true;
-        }
-        let death_observed = self.death.observe(tick.cx.snapshot());
-        if death_observed {
-            if self.token.is_some() {
-                self.death_pending = true;
-            } else {
-                // Do not start a new clue on the same frame as a death signal.
-                self.cancel_for_death(tick.actions);
-                self.persist_death_state(tick);
-                self.publish(tick.output);
-                return Ok(self
-                    .blocked
-                    .clone()
-                    .map_or(ScriptFlow::Continue, ScriptFlow::Blocked));
-            }
-        }
-        if self.death_pending {
-            // The explicit signal is terminal even on a held/loading frame;
-            // do not poll combat or emit any other work before aborting it.
-            self.cancel_for_death(tick.actions);
-            if self.tick_frame(tick, true) && self.token.is_none() {
-                self.death_pending = false;
-            }
-            self.persist_death_state(tick);
-            self.publish(tick.output);
-            return Ok(self
-                .blocked
-                .clone()
-                .map_or(ScriptFlow::Continue, ScriptFlow::Blocked));
+        self.sync_run(tick);
+        if let Some(flow) = self.death_frame(tick) {
+            return Ok(flow);
         }
         self.persist_death_state(tick);
-        if let Some(failure) = self.blocked.clone() {
-            self.publish(tick.output);
-            return Ok(ScriptFlow::Blocked(failure));
+        if let Some(flow) = self.gate_frame(tick) {
+            return Ok(flow);
         }
-        if !tick.cx.eligible()
-            || !tick
-                .frame()
-                .snapshot()
-                .is_some_and(|snapshot| snapshot.ingame() && snapshot.scene_state() == 2)
-            || hitpoints_zero(tick.frame().snapshot().map(|snapshot| snapshot.stats()))
-        {
-            // Inactive, held and HP-zero frames never advance clue/combat work.
-            // The latch still observes chat above, so a death while held is
-            // consumed by the terminal branch instead of being lost.
-            self.publish(tick.output);
-            return Ok(ScriptFlow::Continue);
+        if let Some(flow) = self.walk_and_fight_frame(tick) {
+            return Ok(flow);
         }
-        match self.poll_clue_walk(tick) {
-            Poll::Pending => {
-                self.publish(tick.output);
-                return Ok(ScriptFlow::Continue);
-            }
-            Poll::Ready(()) => {}
+        if let Some(flow) = self.hygiene_frame(tick) {
+            return Ok(flow);
         }
-        match self.poll_fight(tick) {
-            Poll::Pending => {
-                self.publish(tick.output);
-                return Ok(ScriptFlow::Continue);
-            }
-            Poll::Ready(()) => {}
-        }
-        if self.fight.is_some() {
-            self.publish(tick.output);
-            return Ok(ScriptFlow::Continue);
-        }
-        if let Some(failure) = self.blocked.clone() {
-            self.publish(tick.output);
-            return Ok(ScriptFlow::Blocked(failure));
-        }
-        if self.hygiene_pending {
-            let Some(tables) = self.tables.as_ref() else {
-                self.publish(tick.output);
-                return Ok(ScriptFlow::Continue);
-            };
-            match begin_clear_owned_prayers(tables.selected(), self.hygiene_owned, tick) {
-                Hygiene::Clean => {
-                    self.hygiene_owned = RaisedPrayers::empty();
-                    self.hygiene_pending = false;
-                }
-                Hygiene::Started(handle) => {
-                    self.fight = Some(Fight::ClearPrayers(handle));
-                    self.publish(tick.output);
-                    return Ok(ScriptFlow::Continue);
-                }
-                Hygiene::Deferred => {
-                    self.publish(tick.output);
-                    return Ok(ScriptFlow::Continue);
-                }
-                Hygiene::Failed(_) => {
-                    let failure = ScriptFailure {
-                        code: Arc::from("combat-failed"),
-                        message: Arc::from("prayer hygiene failed"),
-                    };
-                    self.blocked = Some(failure.clone());
-                    self.publish(tick.output);
-                    return Ok(ScriptFlow::Blocked(failure));
-                }
-            }
-        }
-        if let Some(failure) = self.blocked.clone() {
-            self.publish(tick.output);
-            return Ok(ScriptFlow::Blocked(failure));
-        }
-        if let Some((id, request)) = self.pending.take() {
-            if let Some(tables) = self.tables.as_ref() {
-                match tick.actions.begin::<Combat>(
-                    (
-                        Arc::clone(&request),
-                        Arc::clone(tables),
-                        tick.pvp_globals
-                            .unwrap_or_else(crate::native::PvpGlobals::fail_closed),
-                    ),
-                    &mut tick.cx,
-                ) {
-                    Ok(handle) => {
-                        self.fight = Some(Fight::Combat(handle));
-                        self.combat_id = Some(id);
-                        self.publish(tick.output);
-                        return Ok(ScriptFlow::Continue);
-                    }
-                    Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
-                        self.pending = Some((id, request));
-                        self.publish(tick.output);
-                        return Ok(ScriptFlow::Continue);
-                    }
-                    Err(_) => self.outcome = Some(Outcome::failed(id)),
-                }
-            } else {
-                self.outcome = Some(Outcome::failed(id));
-            }
+        if let Some(flow) = self.start_pending(tick) {
+            return Ok(flow);
         }
         self.tick_frame(tick, false);
         self.publish(tick.output);
-        if let Some(failure) = self.blocked.clone() {
-            return Ok(ScriptFlow::Blocked(failure));
-        }
-        Ok(ScriptFlow::Continue)
+        Ok(self.blocked_flow())
     }
 
     fn configure(&mut self, next: Arc<PreparedConfig>) -> Result<SettingsApply, ConfigError> {
@@ -542,329 +225,181 @@ impl Script for Sherlock {
     }
 }
 
-/// The observed frame as the clue machine's [`Pages`]: every row scan below
-/// borrows the snapshot's own rows and hands the machine borrowed views, so
-/// one pass marshals nothing. A frame without a snapshot posts no pages at
-/// all, exactly the page set the wrapper left absent.
-struct SherlockPages<'a> {
-    here: Option<(i32, i32, i32)>,
-    hold: bool,
-    selected: Option<&'a SelectedGameData>,
-    snapshot: Option<&'a GameSnapshot>,
-    names: Option<&'a api::obj_names::ObjNames>,
-    view: SnapshotView<'a>,
-}
-
-impl<'a> SherlockPages<'a> {
-    /// Lend this tick's observed frame: the borrow below extracts the
-    /// frame's own long-lived rows, so the lens never keeps the tick itself
-    /// borrowed.
-    fn new(tick: &NativeTick<'a>) -> Self {
-        let frame = tick.frame();
-        Self {
-            here: frame.here(),
-            hold: frame.compiled().hold,
-            selected: frame.compiled().selected,
-            snapshot: frame.snapshot(),
-            names: frame.obj_names(),
-            view: tick.cx.snapshot(),
+impl Sherlock {
+    /// A reconnect advances the run's session; the clue walk is dropped and the
+    /// current key is published again.
+    fn sync_run(&mut self, tick: &NativeTick<'_>) {
+        let run = tick.cx.run();
+        if self.run != Some(run) {
+            // The reconnect hook aborts the solver's token; the next clue
+            // step must be identified from the new session, not the old goal.
+            self.clue_walk = None;
+            self.run = Some(run);
+            self.dirty = true;
         }
     }
 
-    /// The frame's own object-name table, when it has one.
-    fn name(&self, id: i32) -> Option<&'a str> {
-        self.names.and_then(|names| names.name(id))
-    }
-}
-
-impl Pages for SherlockPages<'_> {
-    fn here(&self) -> Option<Tile> {
-        self.here.map(|(x, z, level)| Tile { x, z, level })
-    }
-
-    fn hold(&self) -> bool {
-        self.hold
-    }
-
-    fn inv_size(&self) -> Option<i32> {
-        Some(self.snapshot?.inventory_size())
-    }
-
-    fn self_slot(&self) -> Option<i32> {
-        Some(self.snapshot?.self_slot())
-    }
-
-    fn main_modal_id(&self) -> Option<i32> {
-        Some(self.snapshot?.modals().main)
-    }
-
-    fn chat_modal_id(&self) -> Option<i32> {
-        Some(self.snapshot?.modals().chat)
-    }
-
-    fn chat_continue(&self) -> Option<bool> {
-        Some(self.snapshot?.chat_continue_component_id() != -1)
-    }
-
-    fn count_dialog_open(&self) -> Option<bool> {
-        Some(self.snapshot?.count_dialog_open())
-    }
-
-    fn bank_open(&self) -> Option<bool> {
-        Some(self.snapshot?.bank_component_id() != -1)
-    }
-
-    fn shop_open(&self) -> Option<bool> {
-        Some(self.snapshot?.shop().open)
-    }
-
-    fn hitpoints_zero(&self) -> bool {
-        hitpoints_zero(self.snapshot.map(|snapshot| snapshot.stats()))
-    }
-
-    fn nearest_booth(&self) -> Option<BoothRef<'_>> {
-        let loc = self.snapshot?.nearest_use_quickly_booth()?;
-        let mut booth = BoothRef {
-            x: loc.tile.x,
-            z: loc.tile.z,
-            level: loc.tile.level,
-            id: loc.id,
-            name: loc.name.as_deref().filter(|name| !name.is_empty()),
-            action: loc
-                .actions
-                .iter()
-                .flatten()
-                .find(|action| action.eq_ignore_ascii_case("Use-quickly"))
-                .map(String::as_str),
-            // Native pages always carry the approach projection; the reach
-            // flood itself never crosses the lens.
-            approach_present: true,
-            approach: None,
-        };
-        if let Some(facts) = Target::loc(loc).stand_facts(self.view) {
-            booth.approach = Some(BoothApproach {
-                can_operate: facts.ready,
-                dest: facts.stand.map(|dest| Tile {
-                    x: dest.x,
-                    z: dest.z,
-                    level: dest.level,
-                }),
-            });
-        }
-        Some(booth)
-    }
-
-    fn puzzle_board(&self) -> Option<BoardPage> {
-        let board = self.snapshot?.puzzle_board();
-        Some(BoardPage {
-            component_id: board.component_id,
-            size: board.size,
-            generation: Some(board.generation),
-        })
-    }
-
-    fn has_npcs(&self) -> bool {
-        true
-    }
-
-    fn has_chat_options(&self) -> bool {
-        self.snapshot.is_some_and(|snapshot| {
-            snapshot
-                .chat_options()
-                .iter()
-                .any(|row| !row.text.is_empty())
-        })
-    }
-
-    fn for_each_held(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for item in snapshot.inventory() {
-            if f(item.def.id, item.count).is_break() {
-                break;
+    /// The frame's death checks. A death that lands while a token is live is
+    /// held until the token ends; a fresh death aborts combat and reports the
+    /// block, and a pending death does the same on every frame until it clears.
+    fn death_frame(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        if self.death.observe(tick.cx.snapshot()) {
+            if self.token.is_some() {
+                self.death_pending = true;
+            } else {
+                // Do not start a new clue on the same frame as a death signal.
+                self.cancel_for_death(tick.actions);
+                self.persist_death_state(tick);
+                self.publish(tick.output);
+                return Some(self.blocked_flow());
             }
         }
-    }
-
-    fn for_each_npc<'a>(&'a self, f: &mut dyn FnMut(NpcRef<'a>) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for npc in snapshot.npcs() {
-            let (target_kind, target_index) = wire_target(npc.target);
-            let row = NpcRef {
-                index: Some(npc.index as i32),
-                id: Some(npc.r#type.map_or(-1, |kind| kind as i32)),
-                name: npc.name.as_deref(),
-                level: Some(npc.network.level),
-                network: network_tile(npc.network.x, npc.network.z, npc.network.level, npc.size),
-                actions: Actions::Slots(&npc.actions),
-                target_kind: Some(target_kind),
-                target_index: Some(target_index),
-            };
-            if f(row).is_break() {
-                break;
+        if self.death_pending {
+            // The explicit signal is terminal even on a held/loading frame;
+            // do not poll combat or emit any other work before aborting it.
+            self.cancel_for_death(tick.actions);
+            if self.tick_frame(tick, true) && self.token.is_none() {
+                self.death_pending = false;
             }
+            self.persist_death_state(tick);
+            self.publish(tick.output);
+            return Some(self.blocked_flow());
         }
+        None
     }
 
-    fn for_each_loc<'a>(&'a self, f: &mut dyn FnMut(LocRef<'a>) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for loc in snapshot.locs() {
-            let row = LocRef {
-                id: Some(loc.id),
-                tile: Some(Tile {
-                    x: loc.tile.x,
-                    z: loc.tile.z,
-                    level: loc.tile.level,
-                }),
-                actions: Actions::Slots(&loc.actions),
-                can_operate_here: self.loc_operable_here(loc),
-            };
-            if f(row).is_break() {
-                break;
-            }
-        }
+    /// The block the run reports now, or a plain continue when it is not blocked.
+    fn blocked_flow(&self) -> ScriptFlow {
+        self.blocked
+            .clone()
+            .map_or(ScriptFlow::Continue, ScriptFlow::Blocked)
     }
 
-    fn for_each_ground<'a>(&'a self, f: &mut dyn FnMut(GroundRef<'a>) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for item in snapshot.ground_items() {
-            let row = GroundRef {
-                id: Some(item.def.id),
-                name: self.name(item.def.id),
-                tile: Some(Tile {
-                    x: item.tile.x,
-                    z: item.tile.z,
-                    level: item.tile.level,
-                }),
-                actions: Actions::Slots(&item.actions),
-            };
-            if f(row).is_break() {
-                break;
-            }
+    /// The frame's gate: a blocked run reports its block, and an inactive frame
+    /// never advances clue or combat work.
+    fn gate_frame(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        if let Some(failure) = self.blocked.clone() {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Blocked(failure));
         }
-    }
-
-    fn for_each_inv<'a>(&'a self, f: &mut dyn FnMut(ItemRef<'a>) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for item in snapshot.inventory() {
-            let row = ItemRef {
-                id: Some(item.def.id),
-                name: self.name(item.def.id).or(item.def.name.as_deref()),
-                count: Some(item.count),
-            };
-            if f(row).is_break() {
-                break;
-            }
-        }
-    }
-
-    fn for_each_worn<'a>(&'a self, f: &mut dyn FnMut(ItemRef<'a>) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for item in snapshot.equipment() {
-            let row = ItemRef {
-                id: Some(item.def.id),
-                name: self
-                    .name(item.def.id)
-                    .or(item.def.name.as_deref())
-                    .filter(|name| !name.is_empty()),
-                count: Some(item.count),
-            };
-            if f(row).is_break() {
-                break;
-            }
-        }
-    }
-
-    fn for_each_chat_option<'a>(
-        &'a self,
-        f: &mut dyn FnMut(Option<i32>, &'a str) -> ControlFlow<()>,
-    ) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        for (index, option) in snapshot.chat_options().iter().enumerate() {
-            // The empty rows keep the original 1-based slots so a dropped row
-            // does not renumber the ones around it.
-            if !option.text.is_empty() && f(Some(index as i32 + 1), &option.text).is_break() {
-                break;
-            }
-        }
-    }
-
-    fn for_each_shop_stock<'a>(&'a self, f: &mut dyn FnMut(StockRef<'a>) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        if !snapshot.shop().open {
-            return;
-        }
-        for item in snapshot.shop().stock.iter() {
-            let row = StockRef {
-                id: Some(item.def.id),
-                name: item.def.name.as_deref().filter(|name| !name.is_empty()),
-                slot: Some(item.slot),
-                component: Some(item.component_id),
-            };
-            if f(row).is_break() {
-                break;
-            }
-        }
-    }
-
-    fn for_each_missing_carry(&self, _f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {}
-
-    fn for_each_puzzle_piece(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {
-        let Some(snapshot) = self.snapshot else {
-            return;
-        };
-        let board = snapshot.puzzle_board();
-        for item in board.items {
-            if f(item.slot, item.def.id).is_break() {
-                break;
-            }
-        }
-    }
-
-    fn observe_chat_death(&self, _latch: &mut crate::native::death::DeathLatch) -> bool {
-        // Native death authority is the typed `death_observed` argument the
-        // card passes to `next_native`; the machine never runs the
-        // compatibility chat scan on a native call.
-        false
-    }
-}
-
-impl SherlockPages<'_> {
-    /// Native-only approach proof for a clue loc near the player: the reach
-    /// capability's operate verdict for a footprint loc
-    /// (`Target::footprint_operable`). Keep it off distant rows (outside the
-    /// clue arrival radius the page is read at) and omit unknown geometry
-    /// rather than posting a guessed false.
-    fn loc_operable_here(&self, loc: &api::snapshot::LocView) -> Option<bool> {
-        let (x, z, level) = self.here?;
-        if loc.tile.level != level
-            || (i64::from(loc.tile.x) - i64::from(x))
-                .abs()
-                .max((i64::from(loc.tile.z) - i64::from(z)).abs())
-                > i64::from(ARRIVE_RADIUS)
-        {
+        if Self::frame_active(tick) {
             return None;
         }
-        Target::loc(loc).footprint_operable(self.view)
+        // Inactive, held and HP-zero frames never advance clue/combat work.
+        // The latch still observes chat above, so a death while held is
+        // consumed by the terminal branch instead of being lost.
+        self.publish(tick.output);
+        Some(ScriptFlow::Continue)
     }
-}
 
-impl Sherlock {
+    /// The clue walk, then the fight: each one that is still pending holds the
+    /// frame, and a block raised by either reports it.
+    fn walk_and_fight_frame(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        if self.poll_clue_walk(tick).is_pending() {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Continue);
+        }
+        if self.poll_fight(tick).is_pending() {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Continue);
+        }
+        if self.fight.is_some() {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Continue);
+        }
+        if let Some(failure) = self.blocked.clone() {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Blocked(failure));
+        }
+        None
+    }
+
+    /// Prayer hygiene: clear the prayers this run raised before the next need
+    /// starts. `None` is a finished or absent hygiene pass.
+    fn hygiene_frame(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        if !self.hygiene_pending {
+            return None;
+        }
+        let Some(tables) = self.tables.as_ref() else {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Continue);
+        };
+        match begin_clear_owned_prayers(tables.selected(), self.hygiene_owned, tick) {
+            Hygiene::Clean => {
+                self.hygiene_owned = RaisedPrayers::empty();
+                self.hygiene_pending = false;
+                None
+            }
+            Hygiene::Started(handle) => {
+                self.fight = Some(Fight::ClearPrayers(handle));
+                self.publish(tick.output);
+                Some(ScriptFlow::Continue)
+            }
+            Hygiene::Deferred => {
+                self.publish(tick.output);
+                Some(ScriptFlow::Continue)
+            }
+            Hygiene::Failed(_) => {
+                let failure = ScriptFailure {
+                    code: Arc::from("combat-failed"),
+                    message: Arc::from("prayer hygiene failed"),
+                };
+                self.blocked = Some(failure.clone());
+                self.publish(tick.output);
+                Some(ScriptFlow::Blocked(failure))
+            }
+        }
+    }
+
+    /// The pending combat request: begin it when the run has its tables, hold
+    /// it while the actions are busy, and fail its outcome otherwise.
+    fn start_pending(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        if let Some(failure) = self.blocked.clone() {
+            self.publish(tick.output);
+            return Some(ScriptFlow::Blocked(failure));
+        }
+        if let Some((id, request)) = self.pending.take() {
+            if let Some(tables) = self.tables.as_ref() {
+                match tick.actions.begin::<Combat>(
+                    (
+                        Arc::clone(&request),
+                        Arc::clone(tables),
+                        tick.pvp_globals
+                            .unwrap_or_else(crate::native::PvpGlobals::fail_closed),
+                    ),
+                    &mut tick.cx,
+                ) {
+                    Ok(handle) => {
+                        self.fight = Some(Fight::Combat(handle));
+                        self.combat_id = Some(id);
+                        self.publish(tick.output);
+                        return Some(ScriptFlow::Continue);
+                    }
+                    Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
+                        self.pending = Some((id, request));
+                        self.publish(tick.output);
+                        return Some(ScriptFlow::Continue);
+                    }
+                    Err(_) => self.outcome = Some(Outcome::failed(id)),
+                }
+            } else {
+                self.outcome = Some(Outcome::failed(id));
+            }
+        }
+        None
+    }
+
+    /// Whether this frame is in play: eligible, in game on the scene the clue
+    /// arm reads, and with hitpoints left.
+    fn frame_active(tick: &NativeTick<'_>) -> bool {
+        tick.cx.eligible()
+            && tick
+                .frame()
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.ingame() && snapshot.scene_state() == 2)
+            && !hitpoints_zero(tick.frame().snapshot().map(|snapshot| snapshot.stats()))
+    }
+
     fn persist_death_state(&self, tick: &mut NativeTick<'_>) {
         let retained = tick.cx.retained().sherlock();
         retained.set_death_seq(self.death.watermark());
@@ -883,6 +418,58 @@ impl Sherlock {
         Poll::Ready(())
     }
 
+    /// A finished fight: its prayers are either cleared or owed a hygiene pass,
+    /// and its outcome is kept for the run's answer.
+    fn settle_combat(&mut self, result: Result<crate::combat::CombatReport, ActionError>) {
+        let id = self.combat_id.take().unwrap_or(0);
+        self.fight = None;
+        if result.is_err() {
+            self.hygiene_pending = !self.hygiene_owned.is_empty();
+        } else {
+            self.hygiene_owned = RaisedPrayers::empty();
+            self.hygiene_pending = false;
+        }
+        if matches!(result, Err(ActionError::UserInput)) {
+            self.block_user_input = true;
+        }
+        self.outcome = Some(Outcome::from_poll(id, result));
+    }
+
+    /// A finished prayer sweep: a timed-out sweep owes a hygiene pass and blocks,
+    /// and a fight that was pre-empted or stale is simply dropped.
+    fn settle_clear_prayers(
+        &mut self,
+        result: Result<crate::combat::PrayerSweepReport, ActionError>,
+    ) {
+        match result {
+            Ok(report) => {
+                self.fight = None;
+                if report.timed_out != 0 {
+                    self.hygiene_pending = !self.hygiene_owned.is_empty();
+                    self.blocked = Some(hygiene_failure(ActionError::Blocked(Arc::from(
+                        "prayer cleanup timed out",
+                    ))));
+                } else {
+                    self.hygiene_owned = RaisedPrayers::empty();
+                    self.hygiene_pending = false;
+                }
+            }
+            Err(
+                ActionError::Busy
+                | ActionError::Held
+                | ActionError::Stale
+                | ActionError::Cancelled
+                | ActionError::BudgetExhausted,
+            ) => {
+                self.fight = None;
+            }
+            Err(error) => {
+                self.fight = None;
+                self.blocked = Some(hygiene_failure(error));
+            }
+        }
+    }
+
     fn poll_fight(&mut self, tick: &mut NativeTick<'_>) -> Poll<()> {
         if let Some(Fight::Combat(handle)) = self.fight.as_ref() {
             self.hygiene_owned = handle.prayer_cleanup();
@@ -891,49 +478,14 @@ impl Sherlock {
             Some(Fight::Combat(handle)) => match tick.actions.poll(handle, &mut tick.cx) {
                 Poll::Pending => Poll::Pending,
                 Poll::Ready(result) => {
-                    let id = self.combat_id.take().unwrap_or(0);
-                    self.fight = None;
-                    if result.is_err() {
-                        self.hygiene_pending = !self.hygiene_owned.is_empty();
-                    } else {
-                        self.hygiene_owned = RaisedPrayers::empty();
-                        self.hygiene_pending = false;
-                    }
-                    if matches!(result, Err(ActionError::UserInput)) {
-                        self.block_user_input = true;
-                    }
-                    self.outcome = Some(Outcome::from_poll(id, result));
+                    self.settle_combat(result);
                     Poll::Ready(())
                 }
             },
             Some(Fight::ClearPrayers(handle)) => match tick.actions.poll(handle, &mut tick.cx) {
                 Poll::Pending => Poll::Pending,
-                Poll::Ready(Ok(report)) => {
-                    self.fight = None;
-                    if report.timed_out != 0 {
-                        self.hygiene_pending = !self.hygiene_owned.is_empty();
-                        self.blocked = Some(hygiene_failure(ActionError::Blocked(Arc::from(
-                            "prayer cleanup timed out",
-                        ))));
-                    } else {
-                        self.hygiene_owned = RaisedPrayers::empty();
-                        self.hygiene_pending = false;
-                    }
-                    Poll::Ready(())
-                }
-                Poll::Ready(Err(
-                    ActionError::Busy
-                    | ActionError::Held
-                    | ActionError::Stale
-                    | ActionError::Cancelled
-                    | ActionError::BudgetExhausted,
-                )) => {
-                    self.fight = None;
-                    Poll::Ready(())
-                }
-                Poll::Ready(Err(error)) => {
-                    self.fight = None;
-                    self.blocked = Some(hygiene_failure(error));
+                Poll::Ready(result) => {
+                    self.settle_clear_prayers(result);
                     Poll::Ready(())
                 }
             },
@@ -1069,56 +621,10 @@ impl Sherlock {
                 combat.as_ref(),
             );
             resume = false;
-            let kind = answer.get("kind").and_then(Value::as_str).unwrap_or("");
-            match kind {
-                "callback.enabled" => resume = true,
-                "callback.log" => {
-                    if let Some(message) = answer.get("message").and_then(Value::as_str) {
-                        tick.output.log(api::hostlog::Level::Info, message);
-                    }
-                }
-                "callback.setStatus" => {
-                    if let Some(message) = answer.get("message").and_then(Value::as_str) {
-                        if self.status.as_deref() != Some(message) {
-                            self.status = Some(Arc::from(message));
-                            self.dirty = true;
-                        }
-                    }
-                }
-                "wait" | "yield" | "supplies-needed" => return,
-                "grind-ready" => {}
-                "done" | "dead" | "abandon" | "guardian-lost" => {
-                    self.end(kind);
-                    return;
-                }
-                "aborted" => {
-                    let reason = answer.get("reason").and_then(Value::as_str).unwrap_or("");
-                    self.end(reason);
-                    let bank_failure = reason == BANK_APPROACH_FAILED;
-                    if reason.starts_with("combat-") || bank_failure {
-                        self.blocked = Some(ScriptFailure {
-                            code: Arc::from(reason),
-                            message: Arc::from(if bank_failure {
-                                "bank approach/open did not reach a ready bank before its deadline"
-                            } else {
-                                reason
-                            }),
-                        });
-                    }
-                    return;
-                }
-                "walk-near" => {
-                    self.begin_clue_walk(tick, &answer);
-                    return;
-                }
-                "combat" => {
-                    self.begin_combat(tick, &answer);
-                    return;
-                }
-                kind => {
-                    enqueue(sink, kind, &answer);
-                    return;
-                }
+            match self.answer_turn(tick, sink, &answer) {
+                Turn::Resume => resume = true,
+                Turn::Continue => {}
+                Turn::Stop => return,
             }
         }
     }
@@ -1144,20 +650,29 @@ impl Sherlock {
             Ok(handle) => {
                 self.fight = Some(Fight::Combat(handle));
                 self.combat_id = Some(d.id());
-                let name = tables
-                    .npc(d.npc_type())
-                    .and_then(|row| row.display.as_deref())
-                    .unwrap_or("guardian");
-                let status = Arc::<str>::from(format!("Fighting {name}"));
-                if self.status.as_deref() != Some(status.as_ref()) {
-                    self.status = Some(status);
-                    self.dirty = true;
-                }
+                let status = Self::fight_status(tables, d.npc_type());
+                self.set_fight_status(status);
             }
             Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
                 self.pending = Some((d.id(), Arc::new(d.request())));
             }
             Err(_) => self.outcome = Some(Outcome::failed(d.id())),
+        }
+    }
+
+    /// The status line a fight shows, named by the guardian's display name.
+    fn fight_status(tables: &CombatTables, npc_type: i32) -> Arc<str> {
+        let name = tables
+            .npc(npc_type)
+            .and_then(|row| row.display.as_deref())
+            .unwrap_or("guardian");
+        Arc::<str>::from(format!("Fighting {name}"))
+    }
+
+    fn set_fight_status(&mut self, status: Arc<str>) {
+        if self.status.as_deref() != Some(status.as_ref()) {
+            self.status = Some(status);
+            self.dirty = true;
         }
     }
 
@@ -1215,72 +730,6 @@ impl Sherlock {
         }
         self.token = None;
         self.death_pending = false;
-    }
-}
-
-fn clue_walk_target(step: &Value) -> Option<(WorldTile, u16, Option<i32>)> {
-    if step.get("kind").and_then(Value::as_str) != Some("walk-near") {
-        return None;
-    }
-    let radius = u16::try_from(i32::try_from(step.get("radius")?.as_i64()?).ok()?).ok()?;
-    let loc_id = match step.get("loc_id") {
-        Some(value) => Some(i32::try_from(value.as_i64()?).ok()?),
-        None => None,
-    };
-    Some((
-        WorldTile {
-            x: i32::try_from(step.get("x")?.as_i64()?).ok()?,
-            z: i32::try_from(step.get("z")?.as_i64()?).ok()?,
-            level: i32::try_from(step.get("level")?.as_i64()?).ok()?,
-        },
-        radius,
-        loc_id,
-    ))
-}
-
-fn clue_walk_recovery_failure(failure: WalkRecoveryFailure) -> ScriptFailure {
-    match failure {
-        WalkRecoveryFailure::Receipt(receipt) => clue_walk_receipt_failure(&receipt),
-        WalkRecoveryFailure::Interrupted(error) => clue_walk_action_failure(error),
-    }
-}
-
-fn clue_walk_receipt_failure(receipt: &WalkReceipt) -> ScriptFailure {
-    if receipt.end == WalkEnd::UserInput {
-        return clue_walk_action_failure(ActionError::UserInput);
-    }
-    ScriptFailure {
-        code: Arc::from("clue-walk-failed"),
-        message: receipt
-            .failure_detail()
-            .unwrap_or_else(|| Arc::from("clue walk ended before arrival")),
-    }
-}
-
-fn clue_walk_action_failure(error: ActionError) -> ScriptFailure {
-    let (code, message) = match error {
-        ActionError::UserInput => ("manual-movement", Arc::from("manual movement")),
-        ActionError::Failed(message)
-        | ActionError::Blocked(message)
-        | ActionError::Unavailable(message) => ("clue-walk-failed", message),
-        _ => ("clue-walk-failed", Arc::from("clue walk action failed")),
-    };
-    ScriptFailure {
-        code: Arc::from(code),
-        message,
-    }
-}
-
-fn hygiene_failure(error: ActionError) -> ScriptFailure {
-    let message = match error {
-        ActionError::Failed(message)
-        | ActionError::Blocked(message)
-        | ActionError::Unavailable(message) => message,
-        _ => Arc::from("prayer hygiene failed"),
-    };
-    ScriptFailure {
-        code: Arc::from("combat-failed"),
-        message,
     }
 }
 
