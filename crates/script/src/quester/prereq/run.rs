@@ -256,21 +256,9 @@ impl JournalRefresh {
         let facts = api::game_data::for_revision(cx.revision())
             .ok()?
             .try_quests()?;
-        let gate = gates.iter().find(|gate| {
-            let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
-                return false;
-            };
-            let Some(observation) = previous.observe_gate(gate, floor) else {
-                return false;
-            };
-            observation.truth == Truth::Unknown
-                && observation
-                    .observed
-                    .is_some_and(|observed| observed.run == floor.run && !observed.meets(floor))
-                && facts.quest(window.quest.0.as_ref()).is_ok_and(|quest| {
-                    quest.varp == window.signal && !quest.journal_stage_keys.is_empty()
-                })
-        })?;
+        let gate = gates
+            .iter()
+            .find(|gate| stale_window_gate(gate, previous, floor, &facts))?;
         let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
             unreachable!("only window gates can refresh a journal");
         };
@@ -473,6 +461,20 @@ struct JournalAttemptTrace {
     failure: Option<Arc<str>>,
 }
 
+#[cfg(feature = "test-hooks")]
+fn journal_attempt_receipt(
+    index: usize,
+    attempt: &Option<JournalAttemptTrace>,
+) -> Option<(u8, u64, Option<u64>, Option<&str>)> {
+    let attempt = attempt.as_ref()?;
+    Some((
+        index as u8 + 1,
+        attempt.started_tick,
+        attempt.terminal_tick,
+        attempt.failure.as_deref(),
+    ))
+}
+
 pub struct PrereqRun {
     gate: ActionableGate,
     entry: RunEntry,
@@ -527,16 +529,7 @@ impl PrereqRun {
             .iter()
             .take(self.journal_attempts_len)
             .enumerate()
-            .filter_map(|(index, attempt)| {
-                attempt.as_ref().map(|attempt| {
-                    (
-                        index as u8 + 1,
-                        attempt.started_tick,
-                        attempt.terminal_tick,
-                        attempt.failure.as_deref(),
-                    )
-                })
-            })
+            .filter_map(|(index, attempt)| journal_attempt_receipt(index, attempt))
     }
     pub fn first_supported(
         gates: &[ActionableGate],
@@ -560,13 +553,7 @@ impl PrereqRun {
                 }
                 gates
                     .iter()
-                    .find(|gate| {
-                        gate.leg == observation.leg
-                            && gate.crossing == observation.crossing
-                            && catalog
-                                .for_gate(&gate.gate, &gate.crossing)
-                                .is_some_and(|(row, _)| row == observation.matched.row)
-                    })
+                    .find(|gate| gate_matches_refusal(gate, observation, &catalog))
                     .cloned()
             }
         }
@@ -605,9 +592,7 @@ impl PrereqRun {
         };
         Some(JournalAttempt {
             attempts_started: JOURNAL_TIMEOUT_RETRIES - retries_left + u8::from(handle.is_some()),
-            owner_active: handle
-                .as_ref()
-                .is_some_and(|handle| handle.inspect(|_| ()).is_some()),
+            owner_active: handle.as_ref().is_some_and(journal_owner_active),
             retry_after: *retry_after,
         })
     }
@@ -1534,6 +1519,43 @@ fn catalog(cx: &ActionContext<'_>) -> Option<Arc<PrereqCatalog>> {
     api::game_data::for_revision(cx.revision())
         .ok()?
         .try_prereq_steps()
+}
+
+fn gate_matches_refusal(
+    gate: &ActionableGate,
+    observation: &RefusalObservation,
+    catalog: &PrereqCatalog,
+) -> bool {
+    gate.leg == observation.leg
+        && gate.crossing == observation.crossing
+        && catalog
+            .for_gate(&gate.gate, &gate.crossing)
+            .is_some_and(|(row, _)| row == observation.matched.row)
+}
+
+fn stale_window_gate(
+    gate: &QuestGate,
+    previous: &Arc<dyn EvidenceProvider>,
+    floor: EvidenceStamp,
+    facts: &api::quest_facts::QuestCatalog,
+) -> bool {
+    let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
+        return false;
+    };
+    let Some(observation) = previous.observe_gate(gate, floor) else {
+        return false;
+    };
+    observation.truth == Truth::Unknown
+        && observation
+            .observed
+            .is_some_and(|observed| observed.run == floor.run && !observed.meets(floor))
+        && facts
+            .quest(window.quest.0.as_ref())
+            .is_ok_and(|quest| quest.varp == window.signal && !quest.journal_stage_keys.is_empty())
+}
+
+fn journal_owner_active(handle: &ActionHandle<JournalMachine>) -> bool {
+    handle.inspect(|_| ()).is_some()
 }
 fn step_identity(row: &PrereqStep) -> PrereqStepIdentity {
     PrereqStepIdentity {
