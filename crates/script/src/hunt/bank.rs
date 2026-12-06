@@ -50,14 +50,6 @@ thread_local! {
     static NEXT_TOKEN: RefCell<u64> = const { RefCell::new(1) };
 }
 
-fn each_runtime(f: impl Fn(&mut BankRuntime)) {
-    BANK_RUNTIMES.with(|m| {
-        for rt in m.borrow_mut().values_mut() {
-            f(rt);
-        }
-    });
-}
-
 fn ensure_runtime(runtimes: &mut HashMap<u64, BankRuntime>, token: u64) {
     runtimes
         .entry(token)
@@ -65,24 +57,15 @@ fn ensure_runtime(runtimes: &mut HashMap<u64, BankRuntime>, token: u64) {
 }
 
 pub fn on_pause() {
-    each_runtime(|rt| {
-        let held = rt.clock.held;
-        rt.clock.set_freeze(true, held);
-    });
+    freeze_paused!(BANK_RUNTIMES, true);
 }
 
 pub fn on_resume() {
-    each_runtime(|rt| {
-        let held = rt.clock.held;
-        rt.clock.set_freeze(false, held);
-    });
+    freeze_paused!(BANK_RUNTIMES, false);
 }
 
 pub fn on_hold(held: bool) {
-    each_runtime(|rt| {
-        let paused = rt.clock.paused;
-        rt.clock.set_freeze(paused, held);
-    });
+    freeze_hold!(BANK_RUNTIMES, held);
 }
 
 pub fn on_reset() {

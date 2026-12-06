@@ -1,8 +1,9 @@
 //! The AcquireKey scene observation and the site-row projection: the posted
 //! pages converted to plain rows, and the card's key parse.
 
-use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::fight::{Area, Tile};
 use crate::hunt::scene::{self, ItemRef, LocRef, NpcRef, Scene};
+use crate::hunt::wire::{parse_boxes, push_loc_ids, string_field};
 use serde_json::Value;
 use std::ops::ControlFlow;
 
@@ -148,56 +149,8 @@ pub struct KeyProj {
     pub(super) loc_ids: Vec<i32>,
 }
 
-fn i32_of(v: Option<&Value>) -> i32 {
-    v.and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
-        .unwrap_or(0)
-}
-
 fn present(v: Option<&Value>) -> bool {
     v.is_some_and(|v| !v.is_null())
-}
-
-fn push_loc_ids(ids: &mut Vec<i32>, v: &Value) {
-    match v {
-        Value::Array(rows) => {
-            for row in rows {
-                push_loc_ids(ids, row);
-            }
-        }
-        Value::Object(map) => {
-            for key in ["locId", "id"] {
-                if let Some(n) = map.get(key).and_then(Value::as_i64) {
-                    ids.push(n as i32);
-                }
-            }
-            for (key, child) in map {
-                if key != "locId" && key != "id" {
-                    push_loc_ids(ids, child);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-pub(super) fn parse_boxes(input: &Value) -> Vec<SiteBox> {
-    input
-        .get("boxes")
-        .and_then(Value::as_array)
-        .map(|rows| rows.iter().map(site_box).collect())
-        .unwrap_or_default()
-}
-
-/// One posted box row.
-fn site_box(row: &Value) -> SiteBox {
-    SiteBox {
-        min_x: i32_of(row.get("minX")),
-        max_x: i32_of(row.get("maxX")),
-        min_z: i32_of(row.get("minZ")),
-        max_z: i32_of(row.get("maxZ")),
-        level: i32_of(row.get("level")),
-    }
 }
 
 pub(super) fn parse_proj(input: &Value) -> KeyProj {
@@ -219,15 +172,6 @@ pub(super) fn parse_proj(input: &Value) -> KeyProj {
             || present(input.get("upLadder")),
         loc_ids,
     }
-}
-
-/// A posted string, empty when absent.
-fn string_field(input: &Value, key: &str) -> String {
-    input
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
 }
 
 pub(super) fn token_of(input: &Value) -> u64 {

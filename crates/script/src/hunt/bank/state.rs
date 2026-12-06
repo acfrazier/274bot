@@ -198,13 +198,7 @@ impl BankRuntime {
         }
     }
 
-    pub(super) fn emit(&mut self, mut v: Value) -> Value {
-        v["token"] = json!(self.token);
-        if !self.notes.is_empty() {
-            v["notes"] = Value::Array(std::mem::take(&mut self.notes));
-        }
-        v
-    }
+    notes_effect_emit!();
 
     pub(super) fn log(&mut self, message: String) {
         self.notes
@@ -216,16 +210,7 @@ impl BankRuntime {
             .push(json!({ "kind": "status", "message": message }));
     }
 
-    pub(super) fn yield_value(&mut self, value: bool) -> Value {
-        self.phase = Phase::Done;
-        self.yielded = Some(value);
-        self.clock.deadline = None;
-        self.emit(json!({ "kind": "yield", "value": value }))
-    }
+    notes_effect_yield!();
 
-    pub(super) fn aborted(&mut self, reason: &str) -> Value {
-        self.phase = Phase::Aborted;
-        self.clock.deadline = None;
-        self.emit(json!({ "kind": "aborted", "reason": reason }))
-    }
+    notes_effect_abort!();
 }

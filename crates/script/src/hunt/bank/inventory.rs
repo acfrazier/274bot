@@ -2,13 +2,7 @@ use super::plan::BankProj;
 use super::scene::{BankObservation, BankRow};
 use super::APPROACH_RADIUS;
 use crate::hunt::fight::Tile;
-
-pub(super) fn live_dist(here: Tile, tile: Tile) -> i32 {
-    if here.level != tile.level {
-        return 1_000_000;
-    }
-    (here.x - tile.x).abs().max((here.z - tile.z).abs())
-}
+use crate::hunt::geometry::live_dist;
 
 pub(super) fn real_slot(row: &BankRow) -> bool {
     row.has_slot && row.slot >= 0

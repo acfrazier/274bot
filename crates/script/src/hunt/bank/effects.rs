@@ -1,29 +1,14 @@
 use super::inventory::{count_id, name_count};
 use super::scene::{observation, BankObservation, BankRow};
 use super::state::{BankRuntime, OpKind, Pending, Phase};
-use super::{
-    APPROACH_RADIUS, BANK_RUNTIMES, CLOSE_MS, NEXT_TOKEN, OPEN_MS, WALK_LEG_MS, WITHDRAW_MS,
-};
+use super::{APPROACH_RADIUS, BANK_RUNTIMES, CLOSE_MS, OPEN_MS, WALK_LEG_MS, WITHDRAW_MS};
+pub(super) use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::fight::Tile;
+pub(super) use crate::hunt::token::alloc_token;
 use serde_json::{json, Value};
 
 pub(super) fn with_bank<T>(token: u64, f: impl FnOnce(&mut BankRuntime) -> T) -> Option<T> {
     BANK_RUNTIMES.with(|m| m.borrow_mut().get_mut(&token).map(f))
-}
-
-pub(super) fn alloc_token() -> u64 {
-    NEXT_TOKEN.with(|n| {
-        let mut n = n.borrow_mut();
-        let t = *n;
-        *n = t.wrapping_add(1).max(1);
-        t
-    })
-}
-
-pub(super) fn walk_wait_settled(token: u64) -> bool {
-    crate::hunt::scene::walk_wait(&json!({ "op": "settled", "token": token }))
-        .as_bool()
-        .unwrap_or(false)
 }
 
 pub(super) fn gate(rt: &mut BankRuntime, obs: &BankObservation) -> Option<Value> {

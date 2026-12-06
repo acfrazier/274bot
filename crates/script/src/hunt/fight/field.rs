@@ -8,6 +8,7 @@ use super::{
     gap_sw, Tile, FIELD_RADIUS, HOLD_GAP_MS, SAFESPOT_BLIND_MS, SETTLE_MS, TAVERLEY_BLACK,
     TAVERLEY_BLUE,
 };
+pub(super) use crate::hunt::geometry::{distance_to, nearest_spot};
 use crate::hunt::scene;
 use api::snapshot::WorldTile;
 use std::time::{Duration, Instant};
@@ -75,29 +76,6 @@ pub(super) fn retreat_due(proj: &Projection, obs: &FightObservation) -> bool {
         return false;
     }
     !proj.has_food || proj.hp_fraction < proj.retreat_hp
-}
-
-pub(super) fn nearest_spot(from: Tile, spots: &[Tile]) -> i32 {
-    let mut best = 0i32;
-    let mut best_dist = i32::MAX;
-    for (i, spot) in spots.iter().enumerate() {
-        let dist = (spot.x - from.x).abs().max((spot.z - from.z).abs());
-        if dist < best_dist {
-            best_dist = dist;
-            best = i as i32;
-        }
-    }
-    best
-}
-
-/// Frozen `Tile.distanceTo`: Chebyshev xz, different level is `1_000_000 + xz`.
-pub(super) fn distance_to(a: Tile, b: Tile) -> i32 {
-    let xz = (a.x - b.x).abs().max((a.z - b.z).abs());
-    if a.level != b.level {
-        1_000_000 + xz
-    } else {
-        xz
-    }
 }
 
 pub(super) fn retreat_aim(rotated: Option<i32>, from: Tile, spots: &[Tile]) -> (i32, i32) {

@@ -104,11 +104,7 @@ impl LeaveRuntime {
         self.emit(json!({ "kind": "yield", "value": value }))
     }
 
-    fn aborted(&mut self, reason: &str) -> Value {
-        self.phase = Phase::Aborted;
-        self.clock.deadline = None;
-        self.emit(json!({ "kind": "aborted", "reason": reason }))
-    }
+    notes_effect_abort!();
 
     fn log(&mut self, message: String, then: Phase) -> Value {
         self.phase = then;

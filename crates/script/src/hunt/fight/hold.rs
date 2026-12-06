@@ -6,6 +6,7 @@ use super::protect::{protect_click_for, PendingProtect};
 use super::{alloc_token, remaining_from, token_of, unknown_token, Tile, HOLD_RUNTIMES, RETURN_MS};
 use crate::combat::tables::CombatTables;
 use crate::combat::threats::ThreatSet;
+pub(super) use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::InstantTaskClock;
 use crate::hunt::{Ended, Host, Kind as HuntKind};
 use serde_json::{json, Value};
@@ -113,12 +114,6 @@ fn hold_validate_inner(proj: &Projection, obs: &FightObservation) -> bool {
         return false;
     }
     proj.hp_fraction >= proj.panic_hp
-}
-
-pub(super) fn walk_wait_settled(token: u64) -> bool {
-    crate::hunt::scene::walk_wait(&json!({ "op": "settled", "token": token }))
-        .as_bool()
-        .unwrap_or(false)
 }
 
 pub(super) fn reply_u64(reply: Option<&Value>, key: &str) -> Option<u64> {

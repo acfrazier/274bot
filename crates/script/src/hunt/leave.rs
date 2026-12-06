@@ -13,6 +13,7 @@ pub use projection::{LeaveInv, LeaveLoc, LeaveObservation, LeaveProj};
 use super::{hook, strict_true, Ended, Host, Kind as HuntKind};
 use crate::hunt::fight::Area;
 use crate::hunt::scene;
+use crate::hunt::token::alloc_token;
 use api::game_data::SelectedGameData;
 use machine::{next_effect, LeaveRuntime};
 use projection::{parse_proj, token_of};
@@ -25,16 +26,6 @@ pub const WALK_LEG_MS: u64 = 300_000;
 
 thread_local! {
     static LEAVE_RUNTIMES: RefCell<HashMap<u64, LeaveRuntime>> = RefCell::new(HashMap::new());
-    static NEXT_TOKEN: RefCell<u64> = const { RefCell::new(1) };
-}
-
-fn alloc_token() -> u64 {
-    NEXT_TOKEN.with(|n| {
-        let mut n = n.borrow_mut();
-        let t = *n;
-        *n = t.wrapping_add(1).max(1);
-        t
-    })
 }
 
 fn with_leave<T>(token: u64, f: impl FnOnce(&mut LeaveRuntime) -> T) -> Option<T> {
@@ -51,33 +42,16 @@ fn deadline_remaining_from(rt: &LeaveRuntime) -> Option<i64> {
     })
 }
 
-fn each_runtime(f: impl Fn(&mut LeaveRuntime)) {
-    LEAVE_RUNTIMES.with(|m| {
-        for rt in m.borrow_mut().values_mut() {
-            f(rt);
-        }
-    });
-}
-
 pub fn on_pause() {
-    each_runtime(|rt| {
-        let held = rt.clock.held;
-        rt.clock.set_freeze(true, held);
-    });
+    freeze_paused!(LEAVE_RUNTIMES, true);
 }
 
 pub fn on_resume() {
-    each_runtime(|rt| {
-        let held = rt.clock.held;
-        rt.clock.set_freeze(false, held);
-    });
+    freeze_paused!(LEAVE_RUNTIMES, false);
 }
 
 pub fn on_hold(held: bool) {
-    each_runtime(|rt| {
-        let paused = rt.clock.paused;
-        rt.clock.set_freeze(paused, held);
-    });
+    freeze_hold!(LEAVE_RUNTIMES, held);
 }
 
 pub fn on_reset() {

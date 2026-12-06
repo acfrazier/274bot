@@ -171,13 +171,7 @@ impl FightRuntime {
         }
     }
 
-    pub(super) fn emit(&mut self, mut v: Value) -> Value {
-        v["token"] = json!(self.token);
-        if !self.notes.is_empty() {
-            v["notes"] = Value::Array(std::mem::take(&mut self.notes));
-        }
-        v
-    }
+    notes_effect_emit!();
 
     pub(super) fn yield_now(&mut self) -> Value {
         self.mode = Mode::Idle;

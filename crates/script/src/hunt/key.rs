@@ -8,7 +8,9 @@ mod machine;
 mod scene;
 
 use super::Kind as HuntKind;
+use crate::hunt::clock::deadline_ms;
 use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::token::alloc_token;
 use machine::{next_effect, KeyRuntime};
 use scene::{parse_proj, token_of, KeyProj};
 use serde_json::{json, Value};
@@ -41,49 +43,22 @@ const CELL: SiteBox = SiteBox {
 
 thread_local! {
     static KEY_RUNTIMES: RefCell<HashMap<u64, KeyRuntime>> = RefCell::new(HashMap::new());
-    static NEXT_TOKEN: RefCell<u64> = const { RefCell::new(1) };
-}
-
-fn alloc_token() -> u64 {
-    NEXT_TOKEN.with(|n| {
-        let mut n = n.borrow_mut();
-        let t = *n;
-        *n = t.wrapping_add(1).max(1);
-        t
-    })
 }
 
 fn with_key<T>(token: u64, f: impl FnOnce(&mut KeyRuntime) -> T) -> Option<T> {
     KEY_RUNTIMES.with(|m| m.borrow_mut().get_mut(&token).map(f))
 }
 
-fn each_runtime(f: impl Fn(&mut KeyRuntime)) {
-    KEY_RUNTIMES.with(|m| {
-        for rt in m.borrow_mut().values_mut() {
-            f(rt);
-        }
-    });
-}
-
 pub fn on_pause() {
-    each_runtime(|rt| {
-        let held = rt.clock.held;
-        rt.clock.set_freeze(true, held);
-    });
+    freeze_paused!(KEY_RUNTIMES, true);
 }
 
 pub fn on_resume() {
-    each_runtime(|rt| {
-        let held = rt.clock.held;
-        rt.clock.set_freeze(false, held);
-    });
+    freeze_paused!(KEY_RUNTIMES, false);
 }
 
 pub fn on_hold(held: bool) {
-    each_runtime(|rt| {
-        let paused = rt.clock.paused;
-        rt.clock.set_freeze(paused, held);
-    });
+    freeze_hold!(KEY_RUNTIMES, held);
 }
 
 pub fn on_reset() {
@@ -131,15 +106,6 @@ pub fn key_deadline_remaining_ms(token: u64) -> Option<i64> {
 /// The deadline's remaining milliseconds, `0` once it has passed.
 fn deadline_remaining(rt: &mut KeyRuntime) -> Option<i64> {
     rt.clock.deadline.map(|d| deadline_ms(d, rt.clock.now()))
-}
-
-/// A deadline as remaining milliseconds, clamped at zero.
-fn deadline_ms(d: std::time::Instant, now: std::time::Instant) -> i64 {
-    if d > now {
-        d.saturating_duration_since(now).as_millis() as i64
-    } else {
-        0
-    }
 }
 
 pub fn key_force_bound_reached(token: u64) -> bool {

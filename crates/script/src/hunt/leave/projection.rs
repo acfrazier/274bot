@@ -1,6 +1,8 @@
 use crate::escape_runes::EscapeRunesFact;
 use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::geometry::distance_to;
 use crate::hunt::scene::{self, Scene};
+use crate::hunt::wire::{i32_of, push_loc_ids};
 use api::game_data::SelectedGameData;
 use serde_json::Value;
 use std::ops::ControlFlow;
@@ -121,12 +123,6 @@ pub struct LeaveProj {
     pub(super) loc_ids: Vec<i32>,
 }
 
-fn i32_of(v: Option<&Value>) -> i32 {
-    v.and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
-        .unwrap_or(0)
-}
-
 fn parse_tile(v: Option<&Value>) -> Option<Tile> {
     let v = v?;
     if !v.is_object() {
@@ -161,29 +157,6 @@ fn parse_boxes(input: &Value) -> Vec<SiteBox> {
 
 fn present(v: Option<&Value>) -> bool {
     v.is_some_and(|v| !v.is_null())
-}
-
-fn push_loc_ids(ids: &mut Vec<i32>, v: &Value) {
-    match v {
-        Value::Array(rows) => {
-            for row in rows {
-                push_loc_ids(ids, row);
-            }
-        }
-        Value::Object(map) => {
-            for key in ["locId", "id"] {
-                if let Some(n) = map.get(key).and_then(Value::as_i64) {
-                    ids.push(n as i32);
-                }
-            }
-            for (key, child) in map {
-                if key != "locId" && key != "id" {
-                    push_loc_ids(ids, child);
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 fn parse_exit(v: Option<&Value>) -> Option<ExitLoc> {
@@ -280,15 +253,6 @@ pub(super) fn unexpected(reply: Option<&Value>) -> bool {
         "walk-to" | "bank-open" | "attack" | "use-on" | "wait-fed-done"
     ) || matches!(op, "walk-to" | "bank-open" | "attack" | "use-on")
         || action.eq_ignore_ascii_case("attack")
-}
-
-fn distance_to(a: Tile, b: Tile) -> i32 {
-    let xz = (a.x - b.x).abs().max((a.z - b.z).abs());
-    if a.level != b.level {
-        1_000_000 + xz
-    } else {
-        xz
-    }
 }
 
 pub(super) fn in_area(proj: &LeaveProj, obs: &LeaveObservation) -> bool {

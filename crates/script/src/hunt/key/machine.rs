@@ -6,7 +6,9 @@ use super::{
     CELL, CORRIDOR, DOOR_MS, DROP_RADIUS, JAILER_RADIUS, JAILER_RESPAWN_MS, JAIL_KEY_ID, KBD_LOCS,
     KILL_MS, PICKUP_RADIUS, TAKE_CAP, WALK_LEG_MS,
 };
+use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::fight::{in_area_body, Tile};
+use crate::hunt::geometry::live_dist;
 use crate::hunt::scene;
 use crate::hunt::InstantTaskClock;
 use serde_json::{json, Value};
@@ -64,41 +66,19 @@ impl KeyRuntime {
         }
     }
 
-    fn emit(&mut self, mut v: Value) -> Value {
-        v["token"] = json!(self.token);
-        if !self.notes.is_empty() {
-            v["notes"] = Value::Array(std::mem::take(&mut self.notes));
-        }
-        v
-    }
+    notes_effect_emit!();
 
     fn note(&mut self, kind: &str, message: &str) {
         self.notes.push(json!({ "kind": kind, "message": message }));
     }
 
-    fn yield_value(&mut self, value: bool) -> Value {
-        self.phase = Phase::Done;
-        self.yielded = Some(value);
-        self.clock.deadline = None;
-        self.emit(json!({ "kind": "yield", "value": value }))
-    }
+    notes_effect_yield!();
 
-    fn aborted(&mut self, reason: &str) -> Value {
-        self.phase = Phase::Aborted;
-        self.clock.deadline = None;
-        self.emit(json!({ "kind": "aborted", "reason": reason }))
-    }
+    notes_effect_abort!();
 }
 
 pub(super) fn observation() -> KeyObservation {
     scene::with_scene(KeyObservation::from_scene)
-}
-
-fn live_dist(here: Tile, tile: Tile) -> i32 {
-    if here.level != tile.level {
-        return 1_000_000;
-    }
-    (here.x - tile.x).abs().max((here.z - tile.z).abs())
 }
 
 fn in_lair(proj: &KeyProj, obs: &KeyObservation) -> bool {
@@ -172,12 +152,6 @@ fn jailer_live(obs: &KeyObservation, index: i32) -> bool {
     obs.npcs
         .iter()
         .any(|npc| npc.index == index && npc.name == "Jailer")
-}
-
-fn walk_wait_settled(token: u64) -> bool {
-    scene::walk_wait(&json!({ "op": "settled", "token": token }))
-        .as_bool()
-        .unwrap_or(false)
 }
 
 pub(super) fn gate(rt: &mut KeyRuntime, proj: &KeyProj, obs: &KeyObservation) -> Option<Value> {

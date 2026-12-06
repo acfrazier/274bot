@@ -1,10 +1,6 @@
 use serde_json::Value;
 
-pub(super) fn i32_of(v: Option<&Value>) -> i32 {
-    v.and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
-        .unwrap_or(0)
-}
+pub(super) use crate::hunt::wire::i32_of;
 
 pub(super) fn strings(input: &Value, key: &str) -> Vec<String> {
     input

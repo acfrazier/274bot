@@ -5,7 +5,8 @@ use super::inventory::{
 use super::replies::{i32_of, strings};
 use super::scene::BankObservation;
 use super::{AMMO_WITHDRAW, ESCAPE_STOCK, RUNE_BUFFER, RUNE_CASTS, SHIELD};
-use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::fight::{Area, Tile};
+use crate::hunt::wire::{parse_boxes, string_field};
 use serde_json::Value;
 
 #[derive(Clone, Debug)]
@@ -135,34 +136,6 @@ fn flask_plan(plan: &Value) -> FlaskPlan {
         name: string_field(plan, "flask"),
         want: opt_i32(plan, "want").unwrap_or(0),
         doses: strings(plan, "doses"),
-    }
-}
-
-/// A posted string, empty when absent.
-fn string_field(input: &Value, key: &str) -> String {
-    input
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
-}
-
-pub(super) fn parse_boxes(input: &Value) -> Vec<SiteBox> {
-    input
-        .get("boxes")
-        .and_then(Value::as_array)
-        .map(|rows| rows.iter().map(site_box).collect())
-        .unwrap_or_default()
-}
-
-/// One posted box row.
-fn site_box(row: &Value) -> SiteBox {
-    SiteBox {
-        min_x: i32_of(row.get("minX")),
-        max_x: i32_of(row.get("maxX")),
-        min_z: i32_of(row.get("minZ")),
-        max_z: i32_of(row.get("maxZ")),
-        level: i32_of(row.get("level")),
     }
 }
 
