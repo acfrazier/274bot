@@ -131,27 +131,41 @@ impl Probe {
     }
 
     fn observe_ready(&self, snapshot: &GameSnapshot) -> ProbeSeen {
-        let why = if self.tile.level != snapshot.scene().level {
-            UnknownWhy::OtherLevel
-        } else if !snapshot.tile_in_active_zones(self.tile) {
-            UnknownWhy::OutsideActiveZones
-        } else if !snapshot.zone_replay_complete(self.tile) {
-            UnknownWhy::ReplayIncomplete
-        } else if !snapshot.loc_slot_settled(self.tile, self.layer) {
-            UnknownWhy::SlotUnsettled
+        if let Some(why) = self.unobserved_why(snapshot) {
+            return ProbeSeen::Unknown(why);
+        }
+        if self.observed_slot_content(snapshot) == self.content {
+            ProbeSeen::Holds
         } else {
-            let content = snapshot
-                .locs()
-                .iter()
-                .find(|loc| loc.tile == self.tile && loc.layer == self.layer)
-                .map_or(SlotContent::Empty, |loc| SlotContent::Loc(loc.id));
-            return if content == self.content {
-                ProbeSeen::Holds
-            } else {
-                ProbeSeen::Differs
-            };
-        };
-        ProbeSeen::Unknown(why)
+            ProbeSeen::Differs
+        }
+    }
+
+    /// First completeness failure of the probe's preconditions, in
+    /// completeness-check order; `None` when every precondition holds.
+    fn unobserved_why(&self, snapshot: &GameSnapshot) -> Option<UnknownWhy> {
+        if self.tile.level != snapshot.scene().level {
+            return Some(UnknownWhy::OtherLevel);
+        }
+        if !snapshot.tile_in_active_zones(self.tile) {
+            return Some(UnknownWhy::OutsideActiveZones);
+        }
+        if !snapshot.zone_replay_complete(self.tile) {
+            return Some(UnknownWhy::ReplayIncomplete);
+        }
+        if !snapshot.loc_slot_settled(self.tile, self.layer) {
+            return Some(UnknownWhy::SlotUnsettled);
+        }
+        None
+    }
+
+    /// The slot content the snapshot currently shows for this probe.
+    fn observed_slot_content(&self, snapshot: &GameSnapshot) -> SlotContent {
+        snapshot
+            .locs()
+            .iter()
+            .find(|loc| loc.tile == self.tile && loc.layer == self.layer)
+            .map_or(SlotContent::Empty, |loc| SlotContent::Loc(loc.id))
     }
 }
 

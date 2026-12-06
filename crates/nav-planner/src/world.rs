@@ -199,6 +199,15 @@ impl NavWorld {
         self.named_banks
             .set(facts)
             .map_err(|_| "bank facts already bound")?;
+        let names = self.selected_item_names(data);
+        self.transport_item_names
+            .set(names)
+            .map_err(|_| "item names already bound")?;
+        Ok(())
+    }
+
+    /// Distinct item ids referenced by this world's transport edges, sorted.
+    fn transport_item_ids(&self) -> Vec<i32> {
         let mut ids: Vec<_> = self
             .graph
             .edges()
@@ -208,8 +217,16 @@ impl NavWorld {
             .collect();
         ids.sort_unstable();
         ids.dedup();
+        ids
+    }
+
+    /// Selected-cache display names for the world's transport item ids, bound
+    /// with the bank facts. An unbound/unknown item stays unnamed, never
+    /// guessed. `max_name_bytes` caches the widest returned name length.
+    fn selected_item_names(&self, data: &api::game_data::SelectedGameData) -> TransportItemNames {
         let mut max_name_bytes = 0;
-        let names = ids
+        let by_id = self
+            .transport_item_ids()
             .into_iter()
             .filter_map(|id| {
                 let name = data.item_by_id(id)?.name.as_ref()?;
@@ -217,13 +234,10 @@ impl NavWorld {
                 Some((id, name.clone()))
             })
             .collect();
-        self.transport_item_names
-            .set(TransportItemNames {
-                by_id: names,
-                max_name_bytes,
-            })
-            .map_err(|_| "item names already bound")?;
-        Ok(())
+        TransportItemNames {
+            by_id,
+            max_name_bytes,
+        }
     }
 
     /// Bind selected shop placements once, before a shop consumer starts.

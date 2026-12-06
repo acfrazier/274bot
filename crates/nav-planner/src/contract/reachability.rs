@@ -108,29 +108,35 @@ impl<'a> LocStandView<'a> {
         self,
     ) -> impl Iterator<Item = Result<(WorldTile, BoundComponentKey), ReachabilityError>> + 'a {
         let pack = self.pack;
-        self.stands.iter().map(move |row| {
-            let tile =
-                unpack_tile_key(row.tile).map_err(|_| ReachabilityError::MissingPlacement {
-                    key: LocPlacementKey {
-                        tile: WorldTile {
-                            x: 0,
-                            z: 0,
-                            level: 0,
-                        },
-                        loc_id: 0,
-                        shape: 0,
-                        angle: 0,
-                    },
-                })?;
-            Ok((
-                tile,
-                BoundComponentKey {
-                    pack,
-                    index: row.base,
-                },
-            ))
-        })
+        self.stands.iter().map(move |row| stand_row(row, pack))
     }
+}
+
+/// One packed stand row decoded against its pack: the unpacked tile plus the
+/// pack-bound component key.
+fn stand_row(
+    row: &StandRow,
+    pack: PackId,
+) -> Result<(WorldTile, BoundComponentKey), ReachabilityError> {
+    let tile = unpack_tile_key(row.tile).map_err(|_| ReachabilityError::MissingPlacement {
+        key: LocPlacementKey {
+            tile: WorldTile {
+                x: 0,
+                z: 0,
+                level: 0,
+            },
+            loc_id: 0,
+            shape: 0,
+            angle: 0,
+        },
+    })?;
+    Ok((
+        tile,
+        BoundComponentKey {
+            pack,
+            index: row.base,
+        },
+    ))
 }
 
 /// Typed lookup failures. Missing coverage is never an empty stand set.
