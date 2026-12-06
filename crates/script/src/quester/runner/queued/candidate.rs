@@ -1,6 +1,12 @@
 //! The next candidate of the queue: its pair role, its operator loadouts, and
 //! its Path compile submitted off the pump.
 use super::*;
+use crate::local_state::OperatorLoadouts;
+use api::game_data::SelectedGameData;
+use api::quest_facts::QuestCatalog;
+use api::selected::FamilyPreparation;
+use nav_planner::contract::NavLease;
+use crate::quester::registry::PathBytes;
 
 impl QueuedQuester {
     pub(super) fn tick_candidate(
@@ -108,20 +114,18 @@ impl QueuedQuester {
                 Scope::Slot(slot),
                 input.with_quester_progress_compile(),
                 move |cap| {
-                    let Some(bytes) = bytes else {
-                        return Err(Arc::<str>::from(format!("Path {id} is unavailable")));
-                    };
-                    let compiled = crate::quester::compile::compile_path_for_gang(
-                        bytes.as_ref(),
-                        &selected,
-                        &quests,
+                    compile_candidate(
                         cap,
-                        gang,
-                        &operator,
-                        nav.as_ref()
-                            .and_then(nav_planner::contract::NavLease::zones),
-                    );
-                    compiled.map_err(compile_failure)
+                        CandidateCompile {
+                            id: &id,
+                            bytes,
+                            selected: &selected,
+                            quests: &quests,
+                            gang,
+                            operator: &operator,
+                            nav: nav.as_ref(),
+                        },
+                    )
                 },
             ),
             (Err(error), _) => Err(error.into()),
@@ -175,6 +179,38 @@ impl QueuedQuester {
     }
     }
 
+}
+
+/// The inputs of one candidate's Path compile.
+struct CandidateCompile<'a> {
+    id: &'a str,
+    bytes: Option<PathBytes>,
+    selected: &'a SelectedGameData,
+    quests: &'a QuestCatalog,
+    gang: Option<crate::quester::pair::Gang>,
+    operator: &'a OperatorLoadouts,
+    nav: Option<&'a NavLease>,
+}
+
+/// The Path compile the preparation thread runs for a candidate; its failure
+/// is the reason the queue shows.
+fn compile_candidate(
+    cap: &mut FamilyPreparation,
+    job: CandidateCompile<'_>,
+) -> Result<Arc<CompiledPath>, Arc<str>> {
+    let Some(bytes) = job.bytes else {
+        return Err(Arc::from(format!("Path {} is unavailable", job.id)));
+    };
+    crate::quester::compile::compile_path_for_gang(
+        bytes.as_ref(),
+        job.selected,
+        job.quests,
+        cap,
+        job.gang,
+        job.operator,
+        job.nav.and_then(NavLease::zones),
+    )
+    .map_err(compile_failure)
 }
 
 /// The reason a Path compile failed, as the queue shows it.
