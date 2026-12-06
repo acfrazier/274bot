@@ -1,27 +1,6 @@
 use super::*;
 
 impl GameSnapshot {
-    /// Whether the inv-tab component is transmitting and has a full update.
-    pub fn inventory_ready(&self) -> bool {
-        self.inventory_ready
-    }
-
-    /// Worn-items views from the last equipment rebuild, in slot order.
-    pub fn equipment(&self) -> &[ItemView] {
-        &self.equipment
-    }
-
-    /// Whether the worn component has posted its slot data this session;
-    /// an observed empty worn set is posted, a pre-login frame is not.
-    pub fn equipment_posted(&self) -> bool {
-        self.equipment_available
-    }
-
-    /// Latest received packet generation for the equipment component, if any.
-    pub fn equipment_packet_generation(&self) -> Option<u64> {
-        self.equipment_packet_generation
-    }
-
     /// Bank item views from the last bank rebuild (the open main modal's
     /// withdraw component).
     pub fn bank(&self) -> &[ItemView] {
@@ -114,14 +93,9 @@ impl GameSnapshot {
         &self.shop
     }
 
-    /// Widget views from the last widgets rebuild, one per component
-    /// reachable from an open root.
-    pub fn widgets(&self) -> &[WidgetView] {
-        &self.widgets
-    }
-
-    /// Side-tab views (all 14 slots) from the last side-tabs rebuild.
-    pub fn side_tabs(&self) -> &[SideTabView] {
-        &self.side_tabs
+    /// The open bank's Note (on) / Item (off) toggle pair; None when the
+    /// bank is shut or the buttons are not on the main modal tree.
+    pub fn bank_note_controls(&self) -> Option<&ToggleControlsView> {
+        self.bank_note_controls.as_ref()
     }
 }

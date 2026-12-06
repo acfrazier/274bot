@@ -1,28 +1,6 @@
 use super::*;
 
 impl<'a> ReadContext<'a> {
-    /// Identity of the current bank open/close session.
-    pub fn bank_session_generation(&self) -> u64 {
-        self.0.bank_session_generation()
-    }
-
-    /// Packet generation of the open bank's item snapshot, distinct from
-    /// its open/close session identity. `None` while closed.
-    pub fn bank_snapshot_generation(&self) -> Option<u64> {
-        self.0.bank_snapshot_generation()
-    }
-
-    /// The open puzzle board (identity, slot count, session generation and
-    /// the identified widget's rows). `component_id` is -1 when closed.
-    pub fn puzzle_board(&self) -> PuzzleBoardView<'_> {
-        self.0.puzzle_board()
-    }
-
-    /// Whether the current bank component has fresh, transmitting full data.
-    pub fn bank_loaded(&self) -> bool {
-        self.0.bank_loaded()
-    }
-
     /// The full chat ring, newest first (the snapshot's `chat()` head
     /// accessor stays the single most recent line).
     pub fn chat(&self) -> &[ChatLineView] {
@@ -48,11 +26,6 @@ impl<'a> ReadContext<'a> {
     /// Main-modal skill-multi rows (anvil Make-N).
     pub fn main_make(&self) -> &[ItemView] {
         self.0.main_make()
-    }
-
-    /// Quest-journal entries.
-    pub fn quest_statuses(&self) -> &[QuestStatusView] {
-        self.0.quest_statuses()
     }
 
     /// Widgets of the open roots' trees.
@@ -107,5 +80,55 @@ impl<'a> ReadContext<'a> {
     /// The trade offer screen's own items.
     pub fn trade_my_offer(&self) -> &[ItemView] {
         &self.0.trade().my_offer
+    }
+
+    /// The trade partner's offered items.
+    pub fn trade_their_offer(&self) -> &[ItemView] {
+        &self.0.trade().their_offer
+    }
+
+    /// The side pack of tradeables.
+    pub fn trade_side_pack(&self) -> &[ItemView] {
+        &self.0.trade().side_pack
+    }
+
+    /// The open shop modal's stock (empty while the shop is down).
+    pub fn shop(&self) -> &ShopView {
+        self.0.shop()
+    }
+
+    /// The four open modal roots.
+    pub fn modals(&self) -> &ModalView {
+        self.0.modals()
+    }
+
+    /// Whether the enter-name/amount dialog is up.
+    pub fn count_dialog_open(&self) -> bool {
+        self.0.count_dialog_open()
+    }
+
+    /// The selected side tab.
+    pub fn active_side_tab(&self) -> i32 {
+        self.0.active_side_tab()
+    }
+
+    /// The login screen message.
+    pub fn login_message(&self) -> &str {
+        self.0.login_message()
+    }
+
+    /// The minimenu entries.
+    pub fn menu_entries(&self) -> &[String] {
+        self.0.menu_entries()
+    }
+
+    /// The main modal's TYPE_TEXT lines.
+    pub fn main_modal_texts(&self) -> &[String] {
+        self.0.main_modal_texts()
+    }
+
+    /// The chat modal's TYPE_TEXT lines.
+    pub fn chat_modal_texts(&self) -> &[String] {
+        self.0.chat_modal_texts()
     }
 }

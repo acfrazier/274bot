@@ -1,5 +1,22 @@
 use super::*;
 
+/// Packed combat-tab spec bar for one weapon interface root.
+#[derive(Debug, Deserialize, Clone)]
+pub struct SpecialBar {
+    pub root: String,
+    pub root_id: i32,
+    pub bar: i32,
+}
+
+/// Weapon that carries both `specwep` and a positive `sa_energy` cost.
+#[derive(Debug, Deserialize, Clone)]
+pub struct SpecialWeapon {
+    pub alias: String,
+    pub id: i32,
+    pub name: String,
+    pub cost: i32,
+}
+
 /// Packed special-attack varps, bars and weapon costs from the selected cache.
 #[derive(Debug, Deserialize, Clone)]
 pub struct SpecialControls {
@@ -260,30 +277,87 @@ pub struct MeleeWeaponTier {
     pub strength: u8,
 }
 
-/// One inclusive duel-area rectangle on level 0.
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-pub struct DuelAreaRect {
-    /// Minimum x (west edge).
-    pub x1: i32,
-    /// Minimum z (south edge).
-    pub z1: i32,
-    /// Maximum x (east edge).
-    pub x2: i32,
-    /// Maximum z (north edge).
-    pub z2: i32,
+#[derive(Debug, Deserialize, Clone, Copy)]
+pub struct StyleSequenceFact {
+    pub seq_id: i32,
+    pub style: u8,
 }
 
-/// One duel pen: a fight or obstacle arena rectangle.
+#[derive(Debug, Deserialize, Clone)]
+pub struct StyleSpotanimFact {
+    pub spotanim_id: i32,
+    pub style: u8,
+    #[serde(rename = "where")]
+    pub location: String,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy)]
+pub struct CombatTabFact {
+    pub tab: u8,
+    pub root_id: i32,
+}
+
+/// One source-joined melee attack-style button.
+///
+/// `slot` is the attackstyle index passed by `player_attackstyles.rs2`;
+/// `mode` is the semantic `combat_damagestyles.constant` code for that slot.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-pub struct DuelPenFact {
-    /// Minimum x (west edge).
-    pub x1: i32,
-    /// Minimum z (south edge).
-    pub z1: i32,
-    /// Maximum x (east edge).
-    pub x2: i32,
-    /// Maximum z (north edge).
-    pub z2: i32,
-    /// True for the three `duel_arena_obstacle_fight_zones` pens.
-    pub obstacles: bool,
+pub struct MeleeModeFact {
+    pub tab: u8,
+    pub slot: u8,
+    pub mode: u8,
+    pub button: i32,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RangedAmmoFamily {
+    Arrow,
+    OgreArrow,
+    Bolt,
+    Thrown,
+    Javelin,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub struct RangedWeaponFact {
+    pub obj_id: i32,
+    pub attackrange: u8,
+    pub levelrequire: u8,
+    pub ammo_family: RangedAmmoFamily,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub struct RangedAmmoFact {
+    pub obj_id: i32,
+    pub levelrequire: u8,
+    pub family: RangedAmmoFamily,
+}
+
+/// One source-joined ranged attack-style button (`mode`: accurate 0, rapid 1, long-range 2).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub struct RangedModeFact {
+    pub tab: u8,
+    pub slot: u8,
+    pub mode: u8,
+    pub button: i32,
+}
+
+/// One selected-content style slot per weapon, preserving table order. Damage
+/// type/style codes come from C `combat_damagetypes.constant:1-6` and
+/// `combat_damagestyles.constant:1-9`, with slot order from the selected
+/// `combat_style_table` (C `combat.dbtable:1-3`, `combat.dbrow`); `style_bonus`
+/// is attack/strength/defence from C `scripts/skill_combat/scripts/combat.rs2:51-61`.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponStyleFact {
+    pub obj_id: i32,
+    pub style: u8,
+    pub attackrate: u8,
+    pub category: u8,
+    #[serde(default)]
+    pub tab: Option<u8>,
+    pub style_slot: u8,
+    pub damagetype: u8,
+    pub damagestyle: u8,
+    pub style_bonus: (u8, u8, u8),
 }

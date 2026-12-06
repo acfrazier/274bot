@@ -7,6 +7,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub struct ReadContext<'a>(&'a GameSnapshot);
 
-mod read_a;
-mod read_b;
-mod read_c;
+mod read_chat;
+mod read_inventory;
+mod read_state;
+mod read_world;

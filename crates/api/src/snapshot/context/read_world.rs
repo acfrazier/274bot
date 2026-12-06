@@ -1,56 +1,6 @@
 use super::*;
 
 impl<'a> ReadContext<'a> {
-    /// The trade partner's offered items.
-    pub fn trade_their_offer(&self) -> &[ItemView] {
-        &self.0.trade().their_offer
-    }
-
-    /// The side pack of tradeables.
-    pub fn trade_side_pack(&self) -> &[ItemView] {
-        &self.0.trade().side_pack
-    }
-
-    /// The open shop modal's stock (empty while the shop is down).
-    pub fn shop(&self) -> &ShopView {
-        self.0.shop()
-    }
-
-    /// The four open modal roots.
-    pub fn modals(&self) -> &ModalView {
-        self.0.modals()
-    }
-
-    /// Whether the enter-name/amount dialog is up.
-    pub fn count_dialog_open(&self) -> bool {
-        self.0.count_dialog_open()
-    }
-
-    /// The selected side tab.
-    pub fn active_side_tab(&self) -> i32 {
-        self.0.active_side_tab()
-    }
-
-    /// The login screen message.
-    pub fn login_message(&self) -> &str {
-        self.0.login_message()
-    }
-
-    /// The minimenu entries.
-    pub fn menu_entries(&self) -> &[String] {
-        self.0.menu_entries()
-    }
-
-    /// The main modal's TYPE_TEXT lines.
-    pub fn main_modal_texts(&self) -> &[String] {
-        self.0.main_modal_texts()
-    }
-
-    /// The chat modal's TYPE_TEXT lines.
-    pub fn chat_modal_texts(&self) -> &[String] {
-        self.0.chat_modal_texts()
-    }
-
     /// The run toggle pair.
     pub fn run_controls(&self) -> Option<&ToggleControlsView> {
         self.0.run_controls()

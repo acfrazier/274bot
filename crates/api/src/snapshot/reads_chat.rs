@@ -1,6 +1,22 @@
 use super::*;
 
 impl GameSnapshot {
+    /// The most recent chat line from the last chat rebuild.
+    pub fn chat(&self) -> Option<&str> {
+        self.chat.as_deref()
+    }
+
+    /// Widget views from the last widgets rebuild, one per component
+    /// reachable from an open root.
+    pub fn widgets(&self) -> &[WidgetView] {
+        &self.widgets
+    }
+
+    /// Side-tab views (all 14 slots) from the last side-tabs rebuild.
+    pub fn side_tabs(&self) -> &[SideTabView] {
+        &self.side_tabs
+    }
+
     /// Chat history from the last chat rebuild, newest first (ring order).
     pub fn chat_lines(&self) -> &[ChatLineView] {
         &self.chat_lines
@@ -27,32 +43,6 @@ impl GameSnapshot {
     /// while no main modal is open or the open modal has no Make TYPE_INV.
     pub fn main_make(&self) -> &[ItemView] {
         &self.main_make
-    }
-
-    /// Quest-journal entries from the last quest-statuses rebuild.
-    pub fn quest_statuses(&self) -> &[QuestStatusView] {
-        &self.quest_statuses
-    }
-
-    /// Whether the native quest-tab root was loaded for the last rebuild.
-    pub fn quest_statuses_available(&self) -> bool {
-        self.quest_statuses_available
-    }
-
-    /// The run-toggle pair from the last controls rebuild.
-    pub fn run_controls(&self) -> Option<&ToggleControlsView> {
-        self.run_controls.as_ref()
-    }
-
-    /// The auto-retaliate toggle pair from the last controls rebuild.
-    pub fn retaliate_controls(&self) -> Option<&ToggleControlsView> {
-        self.retaliate_controls.as_ref()
-    }
-
-    /// The open bank's Note (on) / Item (off) toggle pair; None when the
-    /// bank is shut or the buttons are not on the main modal tree.
-    pub fn bank_note_controls(&self) -> Option<&ToggleControlsView> {
-        self.bank_note_controls.as_ref()
     }
 
     /// The four open modal roots from the last modals rebuild.

@@ -1,45 +1,51 @@
 use super::*;
 
 impl SelectedGameData {
-    pub fn loc_by_config(&self, config: &str) -> Option<&LocNameRow> {
-        self.loc_names
-            .as_ref()?
-            .rows
+    pub fn herbs(&self) -> &[HerbFact] {
+        &self.herbs
+    }
+
+    pub fn drop_tables(&self) -> &[DropTable] {
+        &self.drop_tables
+    }
+
+    pub fn drop_table(&self, name: &str) -> Option<&DropTable> {
+        let wanted = name.trim();
+        self.drop_tables
             .iter()
-            .find(|row| row.config == config)
+            .find(|row| row.name.eq_ignore_ascii_case(wanted))
     }
 
-    pub fn karamja(&self) -> Option<&KaramjaFacts> {
-        self.karamja.as_ref()
+    pub fn prayers(&self) -> &[PrayerFact] {
+        &self.prayers
     }
 
-    /// The loc op dialogues derived from the content scripts, shared without a copy.
-    /// `None` is family absence (a revision the generator does not cover), not an empty extract.
-    pub fn crossing_dialogues(&self) -> Option<Arc<[crate::crossing_dialogue::CrossingDialogue]>> {
-        self.crossing_dialogues
-            .as_ref()
-            .map(crate::crossing_dialogue::CrossingDialogueFacts::rows)
+    pub fn prayer_by_name(&self, name: &str) -> Option<&PrayerFact> {
+        let wanted = name.trim();
+        self.prayers
+            .iter()
+            .find(|row| row.name.eq_ignore_ascii_case(wanted))
     }
 
-    /// Trail inventory and challenge answers. `None` is family absence, not an empty extract.
-    pub fn trails(&self) -> Option<&TrailFacts> {
-        self.trails.as_ref()
+    pub fn nurmof_essence(&self) -> Option<&NurmofEssenceFacts> {
+        self.nurmof_essence.as_ref()
     }
 
-    /// Talk steps and key keepers. `None` is family absence, not an empty extract.
-    pub fn talk_key(&self) -> Option<&TalkKeyFacts> {
-        self.talk_key.as_ref()
+    pub fn flour_six(&self) -> Option<&FlourSixFacts> {
+        self.flour_six.as_ref()
     }
 
-    pub fn trio_givers(&self) -> Option<&TrioGiverFacts> {
-        self.trio_givers.as_ref()
+    pub fn equipment_names(&self) -> Option<&EquipmentNamesFacts> {
+        self.equipment_names.as_ref()
     }
 
-    /// The selected held-item alias's content-derived direction-seeking facts.
-    pub fn direction_seek(&self, held: &str) -> Option<&DirectionSeekFacts> {
-        self.direction_seek
-            .as_ref()
-            .filter(|facts| facts.held == held)
+    /// Roster identity. `None` is family absence, not an empty extract.
+    pub fn quest_identity(&self) -> Option<&QuestIdentityFacts> {
+        self.quest_identity.as_ref()
+    }
+
+    pub fn quest_starts(&self) -> Option<&QuestStartFacts> {
+        self.quest_starts.as_ref()
     }
 
     /// The four-dial combination locks (Tribal Totem door, Seer's door). `None`
@@ -114,4 +120,47 @@ impl SelectedGameData {
             .iter()
             .filter(move |row| row.skill.eq_ignore_ascii_case(wanted))
     }
+
+    /// One generated gather option by skill and selectable key or legacy alias
+    /// (both trimmed, ASCII case-insensitive). Used by prepare to resolve a
+    /// setting value to its method group.
+    pub fn gather_option(&self, skill: &str, key: &str) -> Option<&GatherResourceOption> {
+        let skill = skill.trim();
+        let key = key.trim();
+        self.gather_resources
+            .iter()
+            .find(|row| gather_row_matches(row, skill, key))
+    }
+
+    /// Named sites in generator order, without decoding the gathering family.
+    pub fn gather_sites(&self) -> &[GatherSiteOption] {
+        &self.gather_sites
+    }
+
+    pub fn gather_sites_for<'a>(
+        &'a self,
+        skill: &'a str,
+    ) -> impl Iterator<Item = &'a GatherSiteOption> {
+        let wanted = skill.trim();
+        self.gather_sites
+            .iter()
+            .filter(move |row| row.skill.eq_ignore_ascii_case(wanted))
+    }
+
+    pub fn gather_site(&self, skill: &str, id: &str) -> Option<&GatherSiteOption> {
+        let skill = skill.trim();
+        let id = id.trim();
+        self.gather_sites
+            .iter()
+            .find(|row| row.skill.eq_ignore_ascii_case(skill) && row.id.eq_ignore_ascii_case(id))
+    }
+}
+
+fn gather_row_matches(row: &GatherResourceOption, skill: &str, key: &str) -> bool {
+    row.skill.eq_ignore_ascii_case(skill)
+        && (row.key.eq_ignore_ascii_case(key)
+            || row
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(key)))
 }

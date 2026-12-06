@@ -38,15 +38,17 @@ use login_quest_colours::LoginQuestColours;
 pub use varbit::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
 mod context;
 pub use context::ReadContext;
-mod reads_ui_a;
-mod reads_ui_b;
-mod reads_ui_c;
-mod reads_ui_d;
+mod reads_bank;
+mod reads_chat;
+mod reads_inventory;
+mod reads_quests;
+mod reads_scene;
 mod reads_world;
 mod rebuild;
-mod seed_a;
-mod seed_b;
-mod seed_c;
+mod seed_actors;
+mod seed_core;
+mod seed_inventory;
+mod seed_ui;
 
 /// Side root an open [`GameSnapshot::seed_bank_observation`] fixture raises.
 const FIXTURE_BANK_SIDE_ROOT: i32 = 1;

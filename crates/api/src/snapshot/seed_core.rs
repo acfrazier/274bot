@@ -10,6 +10,7 @@ impl GameSnapshot {
     pub fn set_loc_projection_wanted(&mut self, wanted: bool) {
         self.projection_locs_wanted = wanted;
     }
+
     /// Offline fixture seed: an in-game frame. Production rebuilds never
     /// call this; readiness getters then observe empty families instead of
     /// treating a disconnected default as an empty world.
@@ -97,35 +98,92 @@ impl GameSnapshot {
         self.varps = rows;
     }
 
-    /// Offline fixture seed for inventory rows.
-    pub fn seed_inventory(&mut self, rows: Vec<ItemView>, size: i32) {
-        self.inv = rows
-            .iter()
-            .filter(|item| item.def.id >= 0)
-            .map(|item| (item.def.id, item.count))
-            .collect();
-        self.inventory = rows;
-        self.inventory_size = size;
+    /// Drop every session-derived view while retaining the client-owned
+    /// generation watermark. The client intentionally keeps some decoded
+    /// actor/interface tables across `logout()`; the host must not publish
+    /// those as current, and must not reinterpret the logout invalidation as
+    /// fresh data. A later packet moves its family beyond this watermark and
+    /// republishes only that family.
+    pub fn reset_session(&mut self, gens: ClientGens) {
+        let inv_iface_gate = InvIfaceGate {
+            iface: gens.iface,
+            inv: gens.inv,
+        };
+        let mut tick_health = std::mem::take(&mut self.tick_health);
+        tick_health.observe(
+            gens.session,
+            gens.player_info,
+            gens.player_info,
+            std::time::Instant::now(),
+            None,
+        );
+        *self = Self {
+            gens,
+            tick_health,
+            loc_gen: gens.scene,
+            loc_varp_gen: gens.varp,
+            npc_varp_gen: gens.varp,
+            ground_item_gen: gens.scene,
+            inventory_gate: inv_iface_gate,
+            equipment_gate: inv_iface_gate,
+            bank_gate: inv_iface_gate,
+            bank_side_gate: inv_iface_gate,
+            trade_gate: inv_iface_gate,
+            shop_gate: inv_iface_gate,
+            widgets_gate: inv_iface_gate,
+            side_tabs_gate: inv_iface_gate,
+            chat_options_gate: gens.iface,
+            make_products_gate: gens.iface,
+            main_make_gate: inv_iface_gate,
+            quest_statuses_gate: gens.iface,
+            modals_gate: gens.iface,
+            controls_gate: gens.iface,
+            menu_gate: gens.iface,
+            inv_session_current: false,
+            session_start: Some(gens),
+            ..Self::default()
+        };
     }
 
-    /// Offline fixture seed for the `(obj id, count)` inventory view that
-    /// `inv()` and `inv_count()` read.
-    pub fn seed_inv(&mut self, rows: Vec<(i32, i32)>) {
-        self.inv = rows;
+    pub(super) fn refresh_event_watermarks(&mut self, client: &Client) {
+        self.local_player_teleport_watermark = client.local_player_teleport_watermark;
+        self.gens.invalidations = client.gens.invalidations;
     }
 
-    /// Offline fixture observation of main-inventory and bank-side packet revisions.
-    pub fn seed_inventory_packet_generations(&mut self, main: Option<u64>, side: Option<u64>) {
-        self.inventory_packet_generation = main;
-        self.bank_side_packet_generation = side;
+    /// The published generation counters. Family counters describe their
+    /// rebuilt views. Actor-packet counters follow the latest drain; `session`
+    /// and `invalidations` retain the session-reset watermark. The current
+    /// invalidation watermark is exposed separately by the native snapshot view.
+    pub fn gens(&self) -> ClientGens {
+        let (session, invalidations) = self
+            .session_start
+            .as_ref()
+            .map_or((0, 0), |start| (start.session, start.invalidations));
+        ClientGens {
+            session,
+            invalidations,
+            ..self.gens
+        }
     }
-    /// Offline fixture observation of inventory and bank-side transmission readiness.
-    pub fn seed_transmission_ready(&mut self, inventory: bool, bank_side: bool) {
-        self.inventory_ready = inventory;
-        self.bank_side_ready = bank_side;
+
+    pub(crate) fn native_menu_scope(&self) -> Option<(u64, u64)> {
+        self.native_menu_scope_published
+            .then_some((self.gens.session, self.gens.invalidations))
     }
-    /// Offline fixture observation of the equipment packet revision.
-    pub fn seed_equipment_packet_generation(&mut self, generation: Option<u64>) {
-        self.equipment_packet_generation = generation;
+
+    /// Scene-family generation this snapshot last rebuilt the collision grid at.
+    pub fn scene_generation(&self) -> u64 {
+        self.gens.scene
+    }
+
+    /// Loc/static-scenery generation that last recopied collision flags.
+    pub fn loc_static_generation(&self) -> u64 {
+        self.loc_static_gen
+    }
+
+    /// Loc model stamp mixed into collision identity, stored separately from
+    /// [`Self::loc_static_generation`] so the two cannot XOR-alias.
+    pub fn loc_model_stamp(&self) -> u64 {
+        self.loc_model_stamp
     }
 }

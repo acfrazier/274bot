@@ -56,15 +56,6 @@ impl GameSnapshot {
         self.count_dialog_open = open;
     }
 
-    pub fn seed_equipment(&mut self, rows: Vec<ItemView>) {
-        self.equipment = rows;
-        self.equipment_available = true;
-    }
-
-    pub fn seed_stats(&mut self, rows: Vec<StatView>) {
-        self.stats = rows;
-    }
-
     pub fn seed_chat_lines(&mut self, rows: Vec<ChatLineView>) {
         self.chat_lines = rows;
     }
@@ -104,38 +95,14 @@ impl GameSnapshot {
         self.puzzle_session_generation = generation;
     }
 
-    pub fn seed_npcs(&mut self, rows: Vec<NpcView>) {
-        self.npc = rows;
-    }
-
     pub fn seed_locs(&mut self, rows: Vec<LocView>) {
         self.loc = rows;
     }
 
-    pub fn seed_ground_items(&mut self, rows: Vec<GroundItemView>) {
-        self.ground_item = rows;
-    }
-
-    pub fn seed_runenergy(&mut self, energy: i32) {
-        self.runenergy = energy;
-    }
-
-    pub fn seed_local_player(&mut self, player: LocalPlayerView) {
-        self.player = Some(player);
-        self.players_available = true;
-    }
-
-    /// Offline fixture seed for the raw local hitmark observation.
-    pub fn seed_hitmarks(&mut self, marks: HitmarksView) {
-        self.taking_damage = marks
-            .marks
-            .iter()
-            .any(|mark| mark.kind == 1 && mark.value > 0 && mark.cycle > marks.loop_cycle);
-        self.hitmarks = Some(marks);
-    }
-
-    /// Offline fixture seed for the current projectile family.
-    pub fn seed_projectiles(&mut self, rows: Vec<ProjectileView>) {
-        self.projectiles = rows;
+    /// Offline fixture seed for posted side-tab rows and selection.
+    pub fn seed_side_tabs(&mut self, rows: Vec<SideTabView>, active: i32) {
+        self.side_tabs = rows;
+        self.active_side_tab = active;
+        self.side_tabs_available = true;
     }
 }

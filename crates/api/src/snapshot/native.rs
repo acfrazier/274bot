@@ -153,7 +153,7 @@ pub struct CombatView {
     pub target: Option<ActorTargetView>,
 }
 
-mod view_a;
-mod view_b;
-mod view_c;
-mod view_d;
+mod view_actors;
+mod view_bank;
+mod view_lifecycle;
+mod view_ui;

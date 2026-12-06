@@ -69,33 +69,8 @@ impl<'a> ReadContext<'a> {
         self.0.ground_items()
     }
 
-    /// Inventory item views.
-    pub fn inventory(&self) -> &[ItemView] {
-        self.0.inventory()
-    }
-
-    /// Worn-items views.
-    pub fn equipment(&self) -> &[ItemView] {
-        self.0.equipment()
-    }
-
-    /// The inv tab's slot count.
-    pub fn inventory_capacity(&self) -> i32 {
-        self.0.inventory_size()
-    }
-
-    /// Bank (withdraw) item views.
-    pub fn bank(&self) -> &[ItemView] {
-        self.0.bank()
-    }
-
-    /// Bank-side (deposit) item views.
-    pub fn bank_side_items(&self) -> &[ItemView] {
-        self.0.bank_side()
-    }
-
-    /// The open main modal's withdraw component, -1 while no bank is open.
-    pub fn bank_component_id(&self) -> i32 {
-        self.0.bank_component_id()
+    /// Quest-journal entries.
+    pub fn quest_statuses(&self) -> &[QuestStatusView] {
+        self.0.quest_statuses()
     }
 }

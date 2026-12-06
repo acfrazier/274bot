@@ -1,5 +1,62 @@
 use super::*;
 
+/// One jm2 `==== NPC ====` spawn in world coordinates. `plane` is the scene
+/// plane, never the `level` field of a coordinate triple.
+#[derive(Debug, Deserialize, Clone)]
+pub struct TalkKeySpawn {
+    pub x: i32,
+    pub z: i32,
+    pub plane: i32,
+}
+
+/// The named NPC one talk step (or one type keeper) speaks to.
+#[derive(Debug, Deserialize, Clone)]
+pub struct TalkKeyNpcRef {
+    pub alias: String,
+    pub id: i32,
+    pub name: String,
+}
+
+/// One keeper matcher, discriminated on `kind`. `type` is one packed npc id and
+/// carries the `.npc` display name; `category` and `name` match many npcs and
+/// never carry an alias or an id. `decode` refuses any other combination.
+#[derive(Debug, Deserialize, Clone)]
+pub struct TalkKeyKeeper {
+    pub kind: String,
+    #[serde(default)]
+    pub alias: Option<String>,
+    #[serde(default)]
+    pub id: Option<i32>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+}
+
+/// One opnpc1 talk step: the membership clue that anchors it and the NPC it names.
+/// `spawn` is omitted when the jm2 spawn is not unique; a present-but-null spawn
+/// is a decode error, not an absent one.
+#[derive(Debug, Deserialize, Clone)]
+pub struct TalkKeyTalkRow {
+    pub alias: String,
+    pub id: i32,
+    pub npc: TalkKeyNpcRef,
+    #[serde(default, deserialize_with = "deserialize_present_spawn")]
+    pub spawn: Option<TalkKeySpawn>,
+}
+
+/// One key-keeper step: the membership clue, its key object, and the matcher.
+#[derive(Debug, Deserialize, Clone)]
+pub struct TalkKeyKeyRow {
+    pub alias: String,
+    pub id: i32,
+    pub key_alias: String,
+    pub key_id: i32,
+    pub keeper: TalkKeyKeeper,
+    #[serde(default, deserialize_with = "deserialize_present_spawn")]
+    pub spawn: Option<TalkKeySpawn>,
+}
+
 /// Why one step publishes no spawn. A coverage record is a sibling, not a row.
 #[derive(Debug, Deserialize, Clone)]
 pub struct TalkKeyCoverageRecord {
@@ -61,40 +118,6 @@ pub struct TrioGiverFacts {
     pub coverage: Vec<TrioGiverCoverageRecord>,
 }
 
-/// One content-defined delta-sign branch of a held-item seek.
-#[derive(Debug, Deserialize, Clone)]
-pub struct SeekDirection {
-    /// The exact message emitted for this delta sign.
-    pub message: String,
-    /// The signed direction on the world x axis (`-1`, `0`, or `1`).
-    pub dx: i32,
-    /// The signed direction on the world z axis (`-1`, `0`, or `1`).
-    pub dz: i32,
-}
-
-/// Content-derived direction-seeking facts for one held item.
-#[derive(Debug, Deserialize, Clone)]
-pub struct DirectionSeekFacts {
-    /// The held-item object config alias whose handler locates the target.
-    pub held: String,
-    /// The selected content's operation label for the held item.
-    pub op: String,
-    /// The NPC config alias spawned when the player is within reveal distance.
-    pub npc: String,
-    /// The eight exact messages and their delta-sign vectors.
-    pub directions: Vec<SeekDirection>,
-    /// The exact message emitted when the target is found nearby.
-    pub found_message: String,
-    /// World-space `[x, z, plane]` centres selected by the random spawn cases.
-    pub spawn_centres: Vec<[i32; 3]>,
-    /// Maximum radius passed to the spawn procedure's `map_findsquare`.
-    pub placement_radius: u16,
-    /// Strict NPC appearance threshold from `distance(coord, npc_coord) < N`.
-    pub reveal_distance: u16,
-    /// Target lifetime passed to the near-branch `npc_add`, in game ticks.
-    pub lifetime_ticks: u32,
-}
-
 /// A row either publishes a spawn or omits the key. `null` is neither, so it is
 /// refused instead of silently decoding as an absent spawn.
 pub(super) fn deserialize_present_spawn<'de, D>(
@@ -130,78 +153,6 @@ where
     T::deserialize(value)
         .map(Some)
         .map_err(serde::de::Error::custom)
-}
-
-/// A content state that refuses a gather method while it holds. Wire names
-/// are the extractor's `forbidden_states` strings.
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum GatherForbiddenState {
-    /// The memberfish guard `~mm_wearing_greegree = true`: refused while the
-    /// player wears a greegree (`mm_greegree` category).
-    MonkeyForm,
-}
-
-/// One generated `gather_resources` row. `key` is the selectable setting value;
-/// `aliases` keeps pre-group fishing ids resolvable; `selectable == false` rows carry a `gap` code.
-#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct GatherResourceOption {
-    pub skill: String,
-    /// First method id, retained as the representative method for consumers
-    /// that need one (e.g. resource-level rows).
-    pub method: String,
-    pub methods: Vec<String>,
-    pub aliases: Vec<String>,
-    pub key: String,
-    pub resources: Vec<String>,
-    pub label: String,
-    #[serde(default)]
-    pub level: u16,
-    pub selectable: bool,
-    #[serde(default)]
-    pub gap: Option<String>,
-    /// Content states that refuse this row's methods while they hold.
-    #[serde(default)]
-    pub forbidden_states: Vec<GatherForbiddenState>,
-}
-
-/// A build-time named gathering camp. Its box selects a resource anchor;
-/// runtime gathering still uses the operator's radius around that anchor.
-#[derive(Debug, Deserialize, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct GatherSiteOption {
-    pub id: String,
-    pub skill: String,
-    pub label: String,
-    pub region: crate::gather_methods::SceneRegionInput,
-    pub keys: Vec<GatherSiteKey>,
-    /// Walk requirements the Gatherer already enforces through nav. The label
-    /// names them; no gate reads this list. Empty when nothing gates the site.
-    #[serde(default)]
-    pub requires: Vec<GatherSiteRequirement>,
-    /// User-facing reason that Bank mode cannot use this site. Other dispositions remain available.
-    #[serde(default)]
-    pub banking_unavailable: Option<String>,
-}
-
-/// One requirement a published gather site names. `kind` selects the variant.
-#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum GatherSiteRequirement {
-    /// A skill at or above `level` (`stat(skill) >= level`).
-    Skill { skill: String, level: u16 },
-    /// A quest that must be complete.
-    Quest { name: String },
-    /// An item that must be worn (`inv_total(worn, item) > 0`), named for the label.
-    Worn { item: i32, name: String },
-}
-
-#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct GatherSiteKey {
-    pub key: String,
-    pub count: usize,
 }
 
 /// Source-proven identities for generic, quest-completion, and chapter scrolls and book continuation.

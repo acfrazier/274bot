@@ -85,33 +85,39 @@ pub const fn local_game_data_available() -> bool {
     cfg!(all(feature = "embedded-game-data", not(no_local_game_data)))
 }
 
+mod combat;
+mod dialogue;
+mod duel;
+mod equipment;
+mod gathering;
 mod indexes;
-mod selected_a;
-mod selected_b;
-mod selected_c;
-mod selected_d;
-mod selected_e;
-mod selected_f;
+mod items;
+mod npcs;
+mod quests;
+mod selected_combat;
+mod selected_core;
+mod selected_dialogue;
+mod selected_gathering;
+mod selected_items;
+mod selected_npcs;
+mod selected_spells;
+mod selected_world;
+mod spells;
 mod tail;
-mod types_1;
-mod types_2;
-mod types_3;
-mod types_4;
-mod types_5;
-mod types_6;
-mod types_7;
-mod types_8;
 mod validate;
+mod world;
 
+pub use combat::*;
+pub use dialogue::*;
+pub use duel::*;
+pub use equipment::*;
+pub use gathering::*;
+pub use items::*;
+pub use npcs::*;
+pub use quests::*;
+pub use spells::*;
 pub use tail::*;
-pub use types_1::*;
-pub use types_2::*;
-pub use types_3::*;
-pub use types_4::*;
-pub use types_5::*;
-pub use types_6::*;
-pub use types_7::*;
-pub use types_8::*;
+pub use world::*;
 
 /// Generated immutable facts for one client/cache revision.
 #[derive(Debug, Deserialize)]

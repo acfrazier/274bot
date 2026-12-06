@@ -1,38 +1,31 @@
 use super::*;
 
 impl SelectedGameData {
-    /// One generated gather option by skill and selectable key or legacy alias
-    /// (both trimmed, ASCII case-insensitive). Used by prepare to resolve a
-    /// setting value to its method group.
-    pub fn gather_option(&self, skill: &str, key: &str) -> Option<&GatherResourceOption> {
-        let skill = skill.trim();
-        let key = key.trim();
-        self.gather_resources
-            .iter()
-            .find(|row| gather_row_matches(row, skill, key))
+    pub fn spells(&self) -> &[SpellFact] {
+        &self.spells
     }
 
-    /// Named sites in generator order, without decoding the gathering family.
-    pub fn gather_sites(&self) -> &[GatherSiteOption] {
-        &self.gather_sites
+    pub fn staves(&self) -> &[StaffFact] {
+        &self.staves
     }
 
-    pub fn gather_sites_for<'a>(
-        &'a self,
-        skill: &'a str,
-    ) -> impl Iterator<Item = &'a GatherSiteOption> {
-        let wanted = skill.trim();
-        self.gather_sites
-            .iter()
-            .filter(move |row| row.skill.eq_ignore_ascii_case(wanted))
+    /// Selected `failedspell_impact` cache id for the shared miss splash.
+    /// `None` when the selected cache does not publish it. Per-spell
+    /// `impact_spotanim` excludes this shared splash, so consumers can distinguish
+    /// failed casts from successful spell impacts without a style-fact join.
+    pub fn failed_spell_impact(&self) -> Option<i32> {
+        self.failed_spell_impact
     }
 
-    pub fn gather_site(&self, skill: &str, id: &str) -> Option<&GatherSiteOption> {
-        let skill = skill.trim();
-        let id = id.trim();
-        self.gather_sites
-            .iter()
-            .find(|row| row.skill.eq_ignore_ascii_case(skill) && row.id.eq_ignore_ascii_case(id))
+    /// Packed choose/grid/toggle identities from the selected cache.
+    pub fn autocast_controls(&self) -> Option<&AutocastControls> {
+        self.autocast
+            .as_ref()
+            .filter(|controls| controls.available())
+    }
+
+    pub fn teleports(&self) -> &[TeleportSpell] {
+        &self.teleports
     }
 
     pub fn herb_by_key(&self, key: &str) -> Option<&HerbFact> {
@@ -237,54 +230,6 @@ impl SelectedGameData {
             .map(|spell| base + spell.ssb)
             .unwrap_or(-1)
     }
-
-    pub fn item_by_id(&self, id: i32) -> Option<&GameItem> {
-        let index = self
-            .item_id_index
-            .get(usize::try_from(id).ok()?)
-            .copied()
-            .flatten()?;
-        self.items.get(index)
-    }
-
-    /// Bounded slot search over generated wearpos facts. Empty query still
-    /// returns only a capped page so the editor never serializes the table.
-    pub fn search_slot_items(&self, slot: &str, query: &str, limit: usize) -> Vec<ItemSearchHit> {
-        let Some(pos) = WornSlot::from_id(slot).map(WornSlot::wearpos) else {
-            return Vec::new();
-        };
-        search_items(
-            self.items.iter().filter(|item| {
-                !item.is_certificate() && item.wear_position == pos && item.name.is_some()
-            }),
-            query,
-            limit,
-        )
-    }
-
-    /// Bounded name search for supply rows. Requires a query so the full
-    /// object table is not copied into the UI.
-    pub fn search_named_items(&self, query: &str, limit: usize) -> Vec<ItemSearchHit> {
-        if query.trim().is_empty() {
-            return Vec::new();
-        }
-        search_items(
-            self.items
-                .iter()
-                .filter(|item| !item.is_certificate() && item.name.is_some()),
-            query,
-            limit,
-        )
-    }
-}
-
-fn gather_row_matches(row: &GatherResourceOption, skill: &str, key: &str) -> bool {
-    row.skill.eq_ignore_ascii_case(skill)
-        && (row.key.eq_ignore_ascii_case(key)
-            || row
-                .aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(key)))
 }
 
 fn teleport_spell_matches(spell: &TeleportSpell, wanted: &str) -> bool {

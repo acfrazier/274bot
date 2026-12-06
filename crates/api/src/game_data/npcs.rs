@@ -1,31 +1,92 @@
 use super::*;
 
-/// One source-joined ranged attack-style button (`mode`: accurate 0, rapid 1, long-range 2).
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-pub struct RangedModeFact {
-    pub tab: u8,
-    pub slot: u8,
-    pub mode: u8,
-    pub button: i32,
+/// One selected pickpocket spawn target, with the NPC's own respawn window.
+#[derive(Debug, Deserialize)]
+pub(super) struct PickpocketNpc {
+    pub(super) id: i32,
+    pub(super) name: String,
+    /// `NpcType.respawnrate` in game ticks. The generator writes the engine
+    /// default 100 when the config declares none (`NpcType.ts:105`).
+    pub(super) respawn_ticks: u32,
 }
 
-/// One selected-content style slot per weapon, preserving table order. Damage
-/// type/style codes come from C `combat_damagetypes.constant:1-6` and
-/// `combat_damagestyles.constant:1-9`, with slot order from the selected
-/// `combat_style_table` (C `combat.dbtable:1-3`, `combat.dbrow`); `style_bonus`
-/// is attack/strength/defence from C `scripts/skill_combat/scripts/combat.rs2:51-61`.
+#[derive(Debug, Deserialize)]
+pub(super) struct PickpocketFact {
+    pub(super) npcs: Vec<PickpocketNpc>,
+    pub(super) level: i32,
+}
+
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-pub struct WeaponStyleFact {
-    pub obj_id: i32,
-    pub style: u8,
-    pub attackrate: u8,
-    pub category: u8,
-    #[serde(default)]
-    pub tab: Option<u8>,
-    pub style_slot: u8,
-    pub damagetype: u8,
-    pub damagestyle: u8,
-    pub style_bonus: (u8, u8, u8),
+#[serde(rename_all = "lowercase")]
+pub enum NpcAttackKind {
+    Ranged,
+    Magic,
+    Mixed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragonfireKind {
+    Elvarg,
+    Chromatic,
+    Metal,
+    Other,
+}
+
+impl DragonfireKind {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "elvarg" => Some(Self::Elvarg),
+            "chromatic" => Some(Self::Chromatic),
+            "metal" => Some(Self::Metal),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn deserialize_dragonfire<'de, D>(
+    deserializer: D,
+) -> Result<Option<DragonfireKind>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct DragonfireVisitor;
+    impl<'de> serde::de::Visitor<'de> for DragonfireVisitor {
+        type Value = Option<DragonfireKind>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a dragonfire kind, null, or a legacy boolean")
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+            Ok(value.then_some(DragonfireKind::Other))
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            DragonfireKind::parse(value)
+                .map(Some)
+                .ok_or_else(|| E::custom(format!("unknown dragonfire kind {value}")))
+        }
+
+        fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            self.visit_str(&value)
+        }
+    }
+    deserializer.deserialize_any(DragonfireVisitor)
 }
 
 fn deserialize_required_max_dealt<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
@@ -182,119 +243,6 @@ pub(super) fn preflight_combat_facts_version(reader: impl Read) -> Result<(), Ga
     }))
 }
 
-/// Pack-joined loc identity for Path compile (`loc:hopper_lumbridge`).
-#[derive(Debug, Deserialize, Clone)]
-pub struct LocNameRow {
-    pub id: i32,
-    pub config: String,
-    pub display: Option<String>,
-    pub ops: Vec<String>,
-    /// Approach-trigger facts; absent for almost every loc. Boxed so a row
-    /// without them pays one pointer.
-    #[serde(default)]
-    pub ap_triggers: Option<Box<ApTriggers>>,
-}
-
-/// The approach-trigger (`[aploc…]`, `[apnpc…]`) facts of one loc or NPC config.
-///
-/// The engine runs a click's operate script when the player stands at the target and
-/// its approach script from anywhere inside the approach range with line of sight
-/// (`engine/src/engine/entity/Player.ts:1168-1217` `tryInteract`,
-/// `PathingEntity.ts:422-436` `inApproachDistance`). The generator lists a slot
-/// by the operation text of that slot's `opN` config line.
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct ApTriggers {
-    /// Operations whose slot has an approach script and no operate script.
-    #[serde(default)]
-    pub ops: Vec<String>,
-    /// Operations whose slot has both scripts.
-    #[serde(default)]
-    pub ops_also_op: Vec<String>,
-    /// The item-on-target slot (`[aplocu,…]`, `[apnpcu,…]`).
-    #[serde(default)]
-    pub use_item: Option<ApUse>,
-    /// The smallest constant `p_aprange(n)` an approach script of this config calls: the
-    /// range at which the script serves the click when its first run asks for a closer
-    /// one (`death_barman.rs2:1-4`). Absent: the engine default
-    /// ([`crate::query::loc_approach::APPROACH_RANGE`]).
-    #[serde(default)]
-    pub range: Option<u8>,
-}
-
-/// Whether an item-on-target approach script stands alone or beside an operate script.
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum ApUse {
-    /// No `[oploc…u]` or `[opnpc…u]` script exists.
-    Only,
-    /// An operate script exists as well.
-    Also,
-}
-
-/// How the Quester treats an operation whose slot has an approach script. The
-/// payload is the range the script serves the click at, in tiles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ApproachMode {
-    /// No approach script: the player stands at the target.
-    #[default]
-    Never,
-    /// Only an approach script: it serves the click from range, never from a stand.
-    Always(u8),
-    /// Both scripts: the operate script serves a player at a reachable stand, so the
-    /// approach script serves the click only when no stand is reachable.
-    Unreachable(u8),
-}
-
-impl ApproachMode {
-    /// Whether the approach rule governs a target with this reachability.
-    pub fn applies(self, reachable: bool) -> bool {
-        match self {
-            Self::Never => false,
-            Self::Always(_) => true,
-            Self::Unreachable(_) => !reachable,
-        }
-    }
-
-    /// The range the approach script serves the click at.
-    pub fn range(self) -> i32 {
-        match self {
-            Self::Never => crate::query::loc_approach::APPROACH_RANGE,
-            Self::Always(range) | Self::Unreachable(range) => i32::from(range),
-        }
-    }
-}
-
-impl ApTriggers {
-    fn range(&self) -> u8 {
-        self.range
-            .unwrap_or(crate::query::loc_approach::APPROACH_RANGE as u8)
-    }
-
-    /// The mode of `op` (any letter case).
-    pub fn mode_for_op(&self, op: &str) -> ApproachMode {
-        if ops_contain(&self.ops, op) {
-            ApproachMode::Always(self.range())
-        } else if ops_contain(&self.ops_also_op, op) {
-            ApproachMode::Unreachable(self.range())
-        } else {
-            ApproachMode::Never
-        }
-    }
-
-    /// The mode of an item used on the target.
-    pub fn mode_for_use(&self) -> ApproachMode {
-        match self.use_item {
-            Some(ApUse::Only) => ApproachMode::Always(self.range()),
-            Some(ApUse::Also) => ApproachMode::Unreachable(self.range()),
-            None => ApproachMode::Never,
-        }
-    }
-}
-
-fn ops_contain(ops: &[String], op: &str) -> bool {
-    ops.iter().any(|name| name.eq_ignore_ascii_case(op))
-}
-
 impl NpcNameRow {
     /// The approach mode of `op`.
     pub fn approach_op(&self, op: &str) -> ApproachMode {
@@ -311,28 +259,6 @@ impl NpcNameRow {
     }
 }
 
-impl LocNameRow {
-    /// The approach mode of `op`.
-    pub fn approach_op(&self, op: &str) -> ApproachMode {
-        match self.ap_triggers.as_ref() {
-            Some(ap) => ap.mode_for_op(op),
-            None => ApproachMode::Never,
-        }
-    }
-
-    /// The approach mode of an item used on this loc.
-    pub fn approach_use(&self) -> ApproachMode {
-        self.ap_triggers
-            .as_ref()
-            .map_or(ApproachMode::Never, |ap| ap.mode_for_use())
-    }
-}
-
-#[derive(Debug, Deserialize, Clone)]
-pub struct LocNameFacts {
-    pub rows: Vec<LocNameRow>,
-}
-
 /// Salvaged jm2 NPC placements.
 #[derive(Debug, Deserialize, Clone)]
 pub struct NpcPlacementRow {
@@ -346,24 +272,4 @@ pub struct NpcPlacementRow {
 #[derive(Debug, Deserialize, Clone)]
 pub struct NpcPlacementFacts {
     pub rows: Vec<NpcPlacementRow>,
-}
-
-/// One `OBJ` row of a map file: a ground item that the engine places at load.
-/// The generator writes these in map order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ObjSpawn {
-    /// The object config id placed on the tile.
-    pub obj_id: i32,
-    /// World x of the tile.
-    pub x: i32,
-    /// World z of the tile.
-    pub z: i32,
-    /// The level (plane) of the tile, 0..=3.
-    pub plane: i32,
-    /// The stack size the engine places (one byte in the map file).
-    pub count: u8,
-    /// The engine loads this row on a free world (`GameMap.ts` `isFreeToPlay`
-    /// ignores the level, so the zone is looked up at level 0).
-    pub free: bool,
 }
