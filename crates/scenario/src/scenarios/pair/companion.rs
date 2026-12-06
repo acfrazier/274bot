@@ -225,7 +225,7 @@ fn pair_companion_relog_wait(
     // Sending logout or sleeping is therefore not release evidence.
     // Require the successful new session to publish scene2 and the
     // inventory tab before seeding.
-    let flags = PairRelogFlags {
+    let mut flags = PairRelogFlags {
         logout_sent: slot.logout_sent,
         saw_logout: slot.saw_logout,
         ingame: snap.ingame(),
@@ -234,6 +234,7 @@ fn pair_companion_relog_wait(
     let logout_observed = pair_relog_seen(&flags, slot.logout_session, c.gens.session);
     if logout_observed {
         slot.saw_logout = true;
+        flags.saw_logout = true;
         if !snap.ingame() {
             return false;
         }

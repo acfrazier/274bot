@@ -49,6 +49,7 @@ pub(super) const KQ_WATCHDOG: Duration = Duration::from_secs(2_596);
 /// legitimate kills can bank no listed item (JIVE-KQ-1024 round 3).
 const KQ_LOOT_IDS: &[i32] = &[
     1245, 565, 1452, 560, 3140, 1249, 554, 985, 987, 3053, 379, 561, 1462, 413, 1359, 1113, 830,
+    1247, 1347, 2366, 1617, 1621, 1619, 1623, 246,
 ];
 
 /// Ropes the leader's bank holds; it withdraws two for every descent. With

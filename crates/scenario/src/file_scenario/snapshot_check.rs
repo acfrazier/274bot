@@ -32,18 +32,20 @@ pub(super) fn snapshot_proof_check(
 /// "no such ids nearby" absence checks.
 fn snapshot_item_checks(proof: &SnapshotProof, snapshot: &GameSnapshot) -> Option<bool> {
     match proof {
-        SnapshotProof::ItemIdAny { ids, count } => {
-            let items = Container::Inventory.items(snapshot)?;
-            Some(item_ids_total(items, ids) >= i64::from(*count))
-        }
-        SnapshotProof::BankItemIdAny { ids, count } => {
-            let items = Container::Bank.items(snapshot)?;
-            Some(item_ids_total(items, ids) >= i64::from(*count))
-        }
+        SnapshotProof::ItemIdAny { ids, count } => Some(
+            Container::Inventory
+                .items(snapshot)
+                .is_some_and(|items| item_ids_total(items, ids) >= i64::from(*count)),
+        ),
+        SnapshotProof::BankItemIdAny { ids, count } => Some(
+            Container::Bank
+                .items(snapshot)
+                .is_some_and(|items| item_ids_total(items, ids) >= i64::from(*count)),
+        ),
         SnapshotProof::NpcIdsAbsentNear { ids, radius } => {
-            let (x, z, level) = snapshot.tile()?;
-            let here = WorldTile { x, z, level };
-            Some(!npcs_near_absent(snapshot, here, ids, *radius))
+            Some(snapshot.tile().is_some_and(|(x, z, level)| {
+                !npcs_near_absent(snapshot, WorldTile { x, z, level }, ids, *radius)
+            }))
         }
         SnapshotProof::GroundItemIdsAbsentNear {
             ids,
