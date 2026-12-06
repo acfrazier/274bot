@@ -1,7 +1,13 @@
 #[cfg(any(feature = "js", feature = "luau"))]
 use crate::command::{CommandFailure, Completion, FailureKind, Subject};
 use crate::operations::OperationId;
-use crate::scripts::{CardRuntime, CardSource, CompiledCardId, ScriptChoice, Scripts, SettingRef};
+#[cfg(any(feature = "js", feature = "luau"))]
+use crate::scripts::CardRuntime;
+#[cfg(any(feature = "js", feature = "luau"))]
+use crate::scripts::CardSource;
+#[cfg(any(feature = "js", feature = "luau"))]
+use crate::scripts::SettingRef;
+use crate::scripts::{CompiledCardId, ScriptChoice, Scripts};
 use crate::session::OperatorSession;
 #[cfg(any(feature = "js", feature = "luau"))]
 use api::identity::{RequestId, Settlement};

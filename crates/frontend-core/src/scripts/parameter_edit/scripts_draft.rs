@@ -1,6 +1,8 @@
-use crate::scripts::{
-    is_luau_identity, LoadedCard, ScriptChoice, Scripts, SettingView, StagedParameterValidation,
-};
+#[cfg(feature = "luau")]
+use crate::scripts::is_luau_identity;
+#[cfg(feature = "js")]
+use crate::scripts::LoadedCard;
+use crate::scripts::{ScriptChoice, Scripts, SettingView, StagedParameterValidation};
 use crate::session::OperatorSession;
 #[cfg(any(feature = "js", feature = "luau"))]
 use serde_json::Map;

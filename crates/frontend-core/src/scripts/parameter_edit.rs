@@ -8,8 +8,10 @@ mod resolve;
 mod scripts_commit;
 mod scripts_draft;
 
+#[cfg(any(feature = "js", feature = "luau"))]
+pub(in crate::scripts) use edit::OperatorSave;
 pub use edit::ParameterCommit;
-pub(in crate::scripts) use edit::{OperatorSave, ParameterEdit};
+pub(in crate::scripts) use edit::ParameterEdit;
 pub use key::ParameterEditKey;
 #[cfg(feature = "luau")]
 pub(in crate::scripts) use manifest::validate_manifest_profile_settings_for_schema;

@@ -1,5 +1,9 @@
 use crate::operations::OperationId;
-use crate::scripts::{is_luau_identity, LoadedCard, SettingView};
+#[cfg(feature = "luau")]
+use crate::scripts::is_luau_identity;
+#[cfg(feature = "js")]
+use crate::scripts::LoadedCard;
+use crate::scripts::SettingView;
 #[cfg(any(feature = "js", feature = "luau"))]
 use api::identity::RequestId;
 use serde_json::Value;
