@@ -10,8 +10,13 @@ use std::rc::Rc;
 use std::time::Duration;
 use std::time::Instant;
 
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+use api::identity::PublishSequence;
 use client::render::backend::gpu::{SceneAdmission, SceneSubmit};
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+use std::sync::atomic::Ordering;
 
+use super::super::head::{GpuFrame, GPU_FRAME};
 use super::*;
 
 thread_local! {

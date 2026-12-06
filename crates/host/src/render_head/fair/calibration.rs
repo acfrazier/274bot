@@ -9,6 +9,9 @@ use std::sync::Mutex;
 use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "render-test-hooks")]
+use super::super::head::GpuFrame;
+use super::super::process::{RENDER_GRANT_TTL, RENDER_SCENE_QUANTUM};
 use super::*;
 
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]

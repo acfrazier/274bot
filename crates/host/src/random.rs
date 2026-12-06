@@ -22,7 +22,9 @@ pub use detect::{
     detect, detect_ignoring_plants, event_npc_targets_player, featureless_pickable_plant,
     is_evade_npc, owned_pickable_plant,
 };
-pub use guardian::{EscapeIntent, Guardian, GuardianLiveContext, RandomStatus, SentEscape};
+pub use guardian::{
+    EscapeIntent, Guardian, GuardianLiveContext, LiveTick, RandomStatus, SentEscape,
+};
 pub use solvers::{
     is_lamp_skill, lamp_count, lamp_held, lamp_skill_button, mime_answer, on_mime_square,
     reward_landed, solve_cube, stat_by_name,

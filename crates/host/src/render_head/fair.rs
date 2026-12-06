@@ -3,8 +3,29 @@
 use client::render::backend::SceneProgress;
 use std::num::NonZeroU64;
 
-use super::*;
-use crate::render::{ReservationState, SceneEligibility};
+use std::sync::Arc;
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+use std::time::Duration;
+use std::time::Instant;
+
+use api::host_log;
+use api::hostlog::{Category, Level};
+use api::identity::Deadline;
+#[cfg(feature = "render-test-hooks")]
+use api::identity::SlotKey;
+use client::client::Client;
+use client::render::backend::{BackendKind, FrameOutput};
+
+use crate::render::{
+    FrameLease, HeadIdentity, HeadLease, RenderError, RenderService, RequestOutcome,
+    ReservationIdentity, ReservationState, SceneEligibility, SceneHandle,
+};
+
+use super::head::Head;
+use super::process::PROCESS;
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+use super::wake::lock;
+use super::wake::HeadWake;
 
 mod calibration;
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]

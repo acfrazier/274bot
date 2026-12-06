@@ -246,6 +246,24 @@ impl Default for Guardian {
         Self::new()
     }
 }
+/// The per-frame inputs of [`Guardian::tick_with_live_policies`]. The two
+/// mutable references carry independent lifetimes: `&mut` is invariant over
+/// its target, so one shared lifetime would force the driver and the knock
+/// arm to outlive each other.
+pub struct LiveTick<'d, 's, 'c, 'k, D> {
+    /// The send-side driver the pass acts through.
+    pub driver: &'d mut D,
+    /// This frame's snapshot.
+    pub snap: &'s GameSnapshot,
+    /// The slot's static profile settings.
+    pub settings: &'s ProfileSettings,
+    /// The live policy map and selected content.
+    pub context: &'c GuardianLiveContext<'c>,
+    /// Wall-clock milliseconds for this frame.
+    pub now_ms: u64,
+    /// The script's rising-edge `on_random` arm.
+    pub knock: Option<&'k mut dyn RandomClaimSource>,
+}
 
 impl Guardian {
     pub fn new() -> Self {
@@ -429,53 +447,61 @@ impl Guardian {
         now_ms: u64,
         knock: Option<&mut dyn RandomClaimSource>,
     ) -> RandomStatus {
-        self.tick_with_live_policies(
+        self.tick_with_live_policies(LiveTick {
             driver,
             snap,
             settings,
-            &GuardianLiveContext {
+            context: &GuardianLiveContext {
                 event_policies: &settings.random_event_policies,
                 game_data: None,
             },
             now_ms,
             knock,
-        )
+        })
     }
 
     /// Host-play supplies the live policy map and selected content through
     /// this context, without copying either into the static profile.
     pub fn tick_with_live_policies<D: Driver>(
         &mut self,
-        driver: &mut D,
-        snap: &GameSnapshot,
-        settings: &ProfileSettings,
-        context: &GuardianLiveContext<'_>,
-        now_ms: u64,
-        knock: Option<&mut dyn RandomClaimSource>,
+        tick: LiveTick<'_, '_, '_, '_, D>,
     ) -> RandomStatus {
-        let tick = snap.tick() as u64;
-        let fresh = self.last_tick != tick;
-        let active = snap.ingame() && snap.scene_state() == SCENE_READY;
+        let LiveTick { driver, knock, .. } = tick;
+        let game_tick = tick.snap.tick() as u64;
+        let fresh = self.last_tick != game_tick;
+        let active = tick.snap.ingame() && tick.snap.scene_state() == SCENE_READY;
         let ctx = pass::Ctx {
-            snap,
-            settings,
-            context,
-            now_ms,
+            snap: tick.snap,
+            settings: tick.settings,
+            context: tick.context,
+            now_ms: tick.now_ms,
             fresh,
             active,
         };
         let mut port = knock;
         pass::open_phase(self, &ctx);
         #[cfg(feature = "live-probe")]
-        let fight_outcome = self.fight_fold(snap, &mut port, settings, context, fresh && active);
+        let fight_outcome = self.fight_fold(
+            tick.snap,
+            &mut port,
+            tick.settings,
+            tick.context,
+            fresh && active,
+        );
         #[cfg(not(feature = "live-probe"))]
-        let _ = self.fight_fold(snap, &mut port, settings, context, fresh && active);
+        let _ = self.fight_fold(
+            tick.snap,
+            &mut port,
+            tick.settings,
+            tick.context,
+            fresh && active,
+        );
         let mut ev = pass::detect_phase(self, &ctx);
         if fresh && active {
             pass::fresh_chat_all(self, &ctx, &mut port, &mut ev);
         }
         pass::episode_fight_enforce(self, ev.as_ref());
-        let gates = pass::family_gates(self, &ctx, ev.as_ref(), tick);
+        let gates = pass::family_gates(self, &ctx, ev.as_ref(), game_tick);
         let ent_hold = pass::ent_phase(self, &ctx, driver);
         pass::act_phase(
             self,
@@ -488,9 +514,15 @@ impl Guardian {
                 ent_hold,
             },
         );
-        self.pin_plant_event(snap, &mut ev);
+        self.pin_plant_event(tick.snap, &mut ev);
         self.fight_close_orphan(&mut port);
-        let status = self.finish_pass(tick, ev.as_ref(), gates.family_gates(), settings, now_ms);
+        let status = self.finish_pass(
+            game_tick,
+            ev.as_ref(),
+            gates.family_gates(),
+            tick.settings,
+            tick.now_ms,
+        );
         #[cfg(feature = "live-probe")]
         let status = {
             let mut status = status;

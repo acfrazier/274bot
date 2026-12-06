@@ -3,6 +3,14 @@ use super::calibration::{
     fair_process_static_bytes, head_thread_local_bytes, process_budget_scalar_receipt,
     validate_calibration, CALIBRATION, CONFIG,
 };
+use std::sync::LazyLock;
+
+use client::render::Renderer;
+
+use crate::FrameBuf;
+
+use super::super::head::{HeadBuild, SlotRender};
+use super::super::process::ProcessRender;
 use super::*;
 
 mod receipt;
@@ -127,7 +135,13 @@ impl CaptureFixture {
         let output = FrameBuf::new();
         let (wake, park) = crate::wake_channel();
         let render = SlotRender::new(slot, output, Arc::new(wake));
-        let head = Head::attach(&render, options.prefer_cpu, options.lowmem)?;
+        let head = Head::attach(
+            &render,
+            HeadBuild {
+                prefer_cpu: options.prefer_cpu,
+                lowmem: options.lowmem,
+            },
+        )?;
         Ok(Self {
             head,
             render,
