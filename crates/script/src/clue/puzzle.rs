@@ -112,13 +112,10 @@ impl ClueRuntime {
             // closing a board it is done with while the step stays held.
             return self.emit("wait");
         }
-        let Some(page) = posted_board(pages) else {
-            // No posted board page at all: the frozen `boardNow()` cannot read
-            // one either, so the held box is opened again — or the attempt is
-            // over — exactly as a closed board is.
-            return self.puzzle_closed(box_id, name);
-        };
-        let Some(live) = live_board(selected, &page) else {
+        let Some((page, live)) = Self::posted_live(pages, selected) else {
+            // No posted board page, or no live board read from one: the frozen
+            // `boardNow()` cannot read one either, so the held box is opened
+            // again — or the attempt is over — exactly as a closed board is.
             return self.puzzle_closed(box_id, name);
         };
         {
@@ -135,27 +132,58 @@ impl ClueRuntime {
             // only says whether this page is the session in hand.
             return self.puzzle_close();
         }
-        let outstanding = self.puzzle.as_ref().and_then(|puzzle| puzzle.want);
-        if let Some(want) = outstanding {
-            if live == want {
-                // Landed: the live board is the one the click was expected to
-                // produce, so the frozen loop's own counters advance and this
-                // call plans again from that board.
-                if let Some(state) = self.puzzle.as_mut() {
-                    state.want = None;
-                    state.moved += 1;
-                    state.stall = 0;
-                }
-            } else if self.clock.bound_reached() {
-                // The settle bound ran out with the board unmoved: the click
-                // was refused or the engine dropped the stale slot.
-                return self.puzzle_stall(observed_tick);
-            } else {
-                // Sent is not observed: wait, and read the board again next
-                // call rather than replaying anything.
-                return self.emit("wait");
-            }
+        if let Some(early) = self.settle_outstanding(&live, observed_tick) {
+            return early;
         }
+        self.plan_move(&page, live, observed_tick)
+    }
+
+    /// The posted board and its live read, when the page posted both.
+    fn posted_live(
+        pages: &dyn Pages,
+        selected: Option<&SelectedGameData>,
+    ) -> Option<(PostedBoard, Board)> {
+        let page = posted_board(pages)?;
+        let live = live_board(selected, &page)?;
+        Some((page, live))
+    }
+
+    /// Settles the click the previous call sent. A board that moved to the one
+    /// the click was expected to produce advances the counters and plans again;
+    /// a board that stayed put past the settle bound is a stall; any other
+    /// unmoved board waits. `None` falls through to planning the next move.
+    fn settle_outstanding(&mut self, live: &Board, observed_tick: Option<u64>) -> Option<Value> {
+        let outstanding = self.puzzle.as_ref().and_then(|puzzle| puzzle.want)?;
+        if *live == outstanding {
+            // Landed: the live board is the one the click was expected to
+            // produce, so the frozen loop's own counters advance and this
+            // call plans again from that board.
+            if let Some(state) = self.puzzle.as_mut() {
+                state.want = None;
+                state.moved += 1;
+                state.stall = 0;
+            }
+            None
+        } else if self.clock.bound_reached() {
+            // The settle bound ran out with the board unmoved: the click
+            // was refused or the engine dropped the stale slot.
+            Some(self.puzzle_stall(observed_tick))
+        } else {
+            // Sent is not observed: wait, and read the board again next
+            // call rather than replaying anything.
+            Some(self.emit("wait"))
+        }
+    }
+
+    /// The first slot of the solver's plan over the live board, when the board
+    /// is solvable.
+    fn next_slot(live: &Board) -> Option<usize> {
+        clue_puzzle::solve_puzzle(live)?.first().copied()
+    }
+
+    /// Plans the next click from the live board: the solver's first slot, the
+    /// posted row that slot sits in, and the board's own generation.
+    fn plan_move(&mut self, page: &PostedBoard, live: Board, observed_tick: Option<u64>) -> Value {
         let (moved, stall) = self
             .puzzle
             .as_ref()
@@ -165,13 +193,10 @@ impl ClueRuntime {
             // The frozen loop's own condition, read before the next plan.
             return self.puzzle_close();
         }
-        let Some(plan) = clue_puzzle::solve_puzzle(&live) else {
+        let Some(slot) = Self::next_slot(&live) else {
             // Unsolvable as read: a mixed picture set, a plan that does not
             // converge. The frozen branch retries from a fresh read and counts
             // a refusal.
-            return self.puzzle_stall(observed_tick);
-        };
-        let Some(&slot) = plan.first() else {
             return self.puzzle_stall(observed_tick);
         };
         // The posted row the click rides: its own id, the slot it sits in and

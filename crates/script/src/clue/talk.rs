@@ -135,47 +135,57 @@ impl ClueRuntime {
                     z: spawn.z,
                     level: spawn.plane,
                 };
-                match arrival(tile, pages) {
-                    Arrival::Unknown => self.emit("wait"),
-                    Arrival::Walking => self.walk(tile, None),
-                    Arrival::Arrived => {
-                        let npc = NpcIdentity::Talk {
-                            id: talk.npc.id,
-                            name: &talk.npc.name,
-                        };
-                        match pick_at_spawn(&npc, pages, tile, pages.here()) {
-                            Some(pick) => self.npc_verb(&pick),
-                            // Arrived with no posted row of this identity on the
-                            // tile: stay there and wait, never chase a wanderer and
-                            // never take a second target.
-                            None => self.emit("wait"),
-                        }
-                    }
-                }
+                self.talk_at_spawn(talk, tile, pages)
             }
-            None => {
-                let Some(here) = pages.here() else {
-                    // No posted tile: there is no arrival claim to make and no
-                    // distance to measure a posted row by, so this tick waits
-                    // rather than walking blind.
-                    return self.emit("wait");
-                };
+            None => self.talk_nearest(talk, pages),
+        }
+    }
+
+    /// The step with a published spawn: walk to that tile, and Talk-to only the
+    /// posted npc of this identity once it stands on it.
+    fn talk_at_spawn(&mut self, talk: &TalkKeyTalkRow, tile: Tile, pages: &dyn Pages) -> Value {
+        match arrival(tile, pages) {
+            Arrival::Unknown => self.emit("wait"),
+            Arrival::Walking => self.walk(tile, None),
+            Arrival::Arrived => {
                 let npc = NpcIdentity::Talk {
                     id: talk.npc.id,
                     name: &talk.npc.name,
                 };
-                match pick_talk(&npc, pages, here) {
-                    Some(pick) if pick.distance <= i64::from(ARRIVE_RADIUS) => self.npc_verb(&pick),
-                    // Posted but out of reach: walk to the row's own posted
-                    // tile and re-pick from the arrival. A row that posted no
-                    // tile is unmeasured, so this tick waits.
-                    Some(pick) => match pick.tile {
-                        Some(tile) => self.walk(tile, None),
-                        None => self.emit("wait"),
-                    },
+                match pick_at_spawn(&npc, pages, tile, pages.here()) {
+                    Some(pick) => self.npc_verb(&pick),
+                    // Arrived with no posted row of this identity on the
+                    // tile: stay there and wait, never chase a wanderer and
+                    // never take a second target.
                     None => self.emit("wait"),
                 }
             }
+        }
+    }
+
+    /// The step without a published spawn: Talk-to the nearest posted npc of this
+    /// identity, or walk to its posted tile when it is out of reach.
+    fn talk_nearest(&mut self, talk: &TalkKeyTalkRow, pages: &dyn Pages) -> Value {
+        let Some(here) = pages.here() else {
+            // No posted tile: there is no arrival claim to make and no
+            // distance to measure a posted row by, so this tick waits
+            // rather than walking blind.
+            return self.emit("wait");
+        };
+        let npc = NpcIdentity::Talk {
+            id: talk.npc.id,
+            name: &talk.npc.name,
+        };
+        match pick_talk(&npc, pages, here) {
+            Some(pick) if pick.distance <= i64::from(ARRIVE_RADIUS) => self.npc_verb(&pick),
+            // Posted but out of reach: walk to the row's own posted
+            // tile and re-pick from the arrival. A row that posted no
+            // tile is unmeasured, so this tick waits.
+            Some(pick) => match pick.tile {
+                Some(tile) => self.walk(tile, None),
+                None => self.emit("wait"),
+            },
+            None => self.emit("wait"),
         }
     }
 }

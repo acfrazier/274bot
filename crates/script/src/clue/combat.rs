@@ -250,31 +250,42 @@ impl Outcome {
     }
 
     fn reason_str(self) -> Option<&'static str> {
-        Some(match self.reason {
-            REASON_NO_FOOD => "no_food",
-            REASON_DRAGONFIRE => "dragonfire",
-            REASON_NO_AMMO => "no_ammo",
-            REASON_NO_RUNES => "no_runes",
-            REASON_UNATTACKABLE => "unattackable",
-            REASON_PREP_FAILED => "prep_failed",
-            REASON_PREP_COMBAT_ROOT_MISSING => "prep-readiness:combat-root-missing",
-            REASON_PREP_COMBAT_ROOT_WRONG => "prep-readiness:combat-root-wrong",
-            REASON_PREP_STYLE_ECHO_MISSING => "prep-readiness:style-echo-missing",
-            REASON_UNRESPONSIVE => "unresponsive",
-            REASON_RETREATED => "retreated",
-            REASON_RETREAT_FAILED => "retreat_failed",
-            REASON_SAFESPOT_BROKEN => "safespot_broken",
-            _ => return None,
-        })
+        REASON_LABELS
+            .iter()
+            .find(|(code, _)| *code == self.reason)
+            .map(|(_, label)| *label)
     }
 }
 
+/// The label the driver report carries for each abort reason code.
+const REASON_LABELS: [(u8, &str); 13] = [
+    (REASON_NO_FOOD, "no_food"),
+    (REASON_DRAGONFIRE, "dragonfire"),
+    (REASON_NO_AMMO, "no_ammo"),
+    (REASON_NO_RUNES, "no_runes"),
+    (REASON_UNATTACKABLE, "unattackable"),
+    (REASON_PREP_FAILED, "prep_failed"),
+    (
+        REASON_PREP_COMBAT_ROOT_MISSING,
+        "prep-readiness:combat-root-missing",
+    ),
+    (
+        REASON_PREP_COMBAT_ROOT_WRONG,
+        "prep-readiness:combat-root-wrong",
+    ),
+    (
+        REASON_PREP_STYLE_ECHO_MISSING,
+        "prep-readiness:style-echo-missing",
+    ),
+    (REASON_UNRESPONSIVE, "unresponsive"),
+    (REASON_RETREATED, "retreated"),
+    (REASON_RETREAT_FAILED, "retreat_failed"),
+    (REASON_SAFESPOT_BROKEN, "safespot_broken"),
+];
+
 fn abort_reason(reason: AbortReason) -> u8 {
     match reason {
-        AbortReason::Unprotected(Unprotected::NoFood) => REASON_NO_FOOD,
-        AbortReason::Unprotected(Unprotected::Dragonfire) => REASON_DRAGONFIRE,
-        AbortReason::Unprotected(Unprotected::NoAmmo) => REASON_NO_AMMO,
-        AbortReason::Unprotected(Unprotected::NoRunes) => REASON_NO_RUNES,
+        AbortReason::Unprotected(unprotected) => unprotected_reason(unprotected),
         // A player intruder that stops being attackable, or an NPC that
         // single-way combat will not let the bot attack, ends the fight like
         // any target that cannot be attacked.
@@ -282,17 +293,28 @@ fn abort_reason(reason: AbortReason) -> u8 {
             REASON_UNATTACKABLE
         }
         AbortReason::PrepFailed(_) => REASON_PREP_FAILED,
-        AbortReason::PrepReadiness(PrepReadiness::CombatRootMissing) => {
-            REASON_PREP_COMBAT_ROOT_MISSING
-        }
-        AbortReason::PrepReadiness(PrepReadiness::CombatRootWrong) => REASON_PREP_COMBAT_ROOT_WRONG,
-        AbortReason::PrepReadiness(PrepReadiness::StyleEchoMissing) => {
-            REASON_PREP_STYLE_ECHO_MISSING
-        }
+        AbortReason::PrepReadiness(readiness) => prep_readiness_reason(readiness),
         AbortReason::Unresponsive => REASON_UNRESPONSIVE,
         AbortReason::Retreated => REASON_RETREATED,
         AbortReason::RetreatFailed => REASON_RETREAT_FAILED,
         AbortReason::SafespotBroken => REASON_SAFESPOT_BROKEN,
+    }
+}
+
+fn unprotected_reason(reason: Unprotected) -> u8 {
+    match reason {
+        Unprotected::NoFood => REASON_NO_FOOD,
+        Unprotected::Dragonfire => REASON_DRAGONFIRE,
+        Unprotected::NoAmmo => REASON_NO_AMMO,
+        Unprotected::NoRunes => REASON_NO_RUNES,
+    }
+}
+
+fn prep_readiness_reason(readiness: PrepReadiness) -> u8 {
+    match readiness {
+        PrepReadiness::CombatRootMissing => REASON_PREP_COMBAT_ROOT_MISSING,
+        PrepReadiness::CombatRootWrong => REASON_PREP_COMBAT_ROOT_WRONG,
+        PrepReadiness::StyleEchoMissing => REASON_PREP_STYLE_ECHO_MISSING,
     }
 }
 
@@ -306,6 +328,16 @@ fn combat_report(combat: Option<&Outcome>, id: u32) -> Option<&Outcome> {
 /// failed verb path always named.
 fn aborted_combat(report: &Outcome) -> String {
     format!("combat-{}", report.reason_str().unwrap_or("failed"))
+}
+
+/// The npc id the selected npc table gives the named config, when it lists one.
+fn named_npc_id(selected: Option<&SelectedGameData>, config: &str) -> Option<i32> {
+    let facts = selected?.npc_names()?;
+    facts
+        .rows
+        .iter()
+        .find(|npc| npc.config == config)
+        .map(|npc| npc.id)
 }
 
 impl ClueRuntime {
@@ -342,11 +374,7 @@ impl ClueRuntime {
             _ => return None,
         };
         if *slot == 0 {
-            *slot = selected
-                .and_then(|data| data.npc_names())
-                .and_then(|facts| facts.rows.iter().find(|npc| npc.config == alias))
-                .map(|npc| npc.id)
-                .unwrap_or(-1);
+            *slot = named_npc_id(selected, alias).unwrap_or(-1);
         }
         (*slot > 0).then_some(*slot)
     }
@@ -512,6 +540,27 @@ impl ClueRuntime {
         }
     }
 
+    /// The key row this call walks to, with its tile and its keeper's type. A
+    /// held key, an unpublished spawn or a keeper with no type waits.
+    fn keeper_walk<'a>(
+        selected: Option<&'a SelectedGameData>,
+        row: &TrailMembershipRow,
+        pages: &dyn Pages,
+    ) -> Option<(&'a TalkKeyKeyRow, Tile, i32, &'a str)> {
+        let key = key_step(selected, row.id)?;
+        if holds(pages, key.key_id) {
+            return None;
+        }
+        let spawn = key.spawn.as_ref()?;
+        let (keeper_id, keeper_name) = keeper_type(&key.keeper)?;
+        let tile = Tile {
+            x: spawn.x,
+            z: spawn.z,
+            level: spawn.plane,
+        };
+        Some((key, tile, keeper_id, keeper_name))
+    }
+
     /// `Steady` on an identified key-keeper row: walk, delegate the fight,
     /// then Take the key.
     pub(super) fn keys(
@@ -522,92 +571,101 @@ impl ClueRuntime {
         selected: Option<&SelectedGameData>,
         combat: Option<&Outcome>,
     ) -> Value {
-        let Some(key) = key_step(selected, row.id) else {
-            return self.emit("wait");
-        };
-        if holds(pages, key.key_id) {
-            return self.emit("wait");
-        }
-        let Some(spawn) = key.spawn.as_ref() else {
-            return self.emit("wait");
-        };
-        let Some((keeper_id, keeper_name)) = keeper_type(&key.keeper) else {
+        let Some((key, tile, keeper_id, keeper_name)) = Self::keeper_walk(selected, row, pages)
+        else {
             return self.emit("wait");
         };
         if let Some(abandon) = self.driver_gate(input) {
             return abandon;
         }
-        let tile = Tile {
-            x: spawn.x,
-            z: spawn.z,
-            level: spawn.plane,
-        };
         if let Some(id) = self.keeper.as_ref().and_then(|keeper| keeper.delegation) {
-            if let Some(report) = combat_report(combat, id) {
-                match report.end_str() {
-                    "killed" => {
-                        if let Some(keeper) = self.keeper.as_mut() {
-                            keeper.delegation = None;
-                            keeper.post_kill = true;
-                        }
-                    }
-                    "died" => return self.dead(),
-                    "target_gone" | "no_target" | "cancelled" | "user_input" => {
-                        if let Some(keeper) = self.keeper.as_mut() {
-                            keeper.delegation = None;
-                        }
-                        return self.emit("wait");
-                    }
-                    "budget" => return self.aborted("combat-budget"),
-                    "aborted" => return self.aborted(&aborted_combat(report)),
-                    "failed" => return self.aborted("combat-failed"),
-                    _ => return self.emit("wait"),
-                }
-            } else {
-                return self.emit("wait");
+            if let Some(early) = self.keeper_delegation(combat, id) {
+                return early;
             }
         }
         let after_kill = self.keeper.as_ref().is_some_and(|keeper| keeper.post_kill);
         match arrival(tile, pages) {
             Arrival::Unknown => self.emit("wait"),
             Arrival::Walking => self.walk(tile, None),
-            Arrival::Arrived if after_kill => match pick_key(pages, key.key_id, tile) {
-                Some(drop) => {
-                    let Some(size) = pages.inv_size() else {
-                        return self.emit("wait");
-                    };
-                    if occupied(pages) >= i64::from(size) {
-                        return self.emit("wait");
-                    }
-                    json!({
-                        "kind": "obj",
-                        "token": self.token,
-                        "x": drop.tile.x,
-                        "z": drop.tile.z,
-                        "level": drop.tile.level,
-                        "id": drop.id,
-                        "name": drop.name,
-                        "action": TAKE,
-                    })
+            Arrival::Arrived if after_kill => self.take_key(pages, key.key_id, tile),
+            Arrival::Arrived => self.delegate_keeper(pages, keeper_id, keeper_name, tile),
+        }
+    }
+
+    /// The keeper's live delegation, read from this pass's driver report. `None`
+    /// is the killed report: the fight is over and the walk carries on.
+    fn keeper_delegation(&mut self, combat: Option<&Outcome>, id: u32) -> Option<Value> {
+        let Some(report) = combat_report(combat, id) else {
+            return Some(self.emit("wait"));
+        };
+        match report.end_str() {
+            "killed" => {
+                if let Some(keeper) = self.keeper.as_mut() {
+                    keeper.delegation = None;
+                    keeper.post_kill = true;
                 }
-                None => self.emit("wait"),
-            },
-            Arrival::Arrived => {
-                if !pages.has_npcs() {
+                None
+            }
+            "died" => Some(self.dead()),
+            "target_gone" | "no_target" | "cancelled" | "user_input" => {
+                if let Some(keeper) = self.keeper.as_mut() {
+                    keeper.delegation = None;
+                }
+                Some(self.emit("wait"))
+            }
+            "budget" => Some(self.aborted("combat-budget")),
+            "aborted" => Some(self.aborted(&aborted_combat(report))),
+            "failed" => Some(self.aborted("combat-failed")),
+            _ => Some(self.emit("wait")),
+        }
+    }
+
+    /// The keeper is dead and dropped its key: take the key once the pack has room.
+    fn take_key(&self, pages: &dyn Pages, key_id: i32, tile: Tile) -> Value {
+        match pick_key(pages, key_id, tile) {
+            Some(drop) => {
+                let Some(size) = pages.inv_size() else {
+                    return self.emit("wait");
+                };
+                if occupied(pages) >= i64::from(size) {
                     return self.emit("wait");
                 }
-                match pick_keeper(keeper_id, keeper_name, pages, tile, pages.here()) {
-                    Some(_) => {
-                        let id = self.alloc_delegation();
-                        self.keeper = Some(Keeper {
-                            delegation: Some(id),
-                            post_kill: false,
-                        });
-                        self.combat_verb(id, keeper_id, tile, Encounter::Keeper)
-                    }
-                    None => self.emit("wait"),
-                }
+                json!({
+                    "kind": "obj",
+                    "token": self.token,
+                    "x": drop.tile.x,
+                    "z": drop.tile.z,
+                    "level": drop.tile.level,
+                    "id": drop.id,
+                    "name": drop.name,
+                    "action": TAKE,
+                })
             }
+            None => self.emit("wait"),
+        }
+    }
+
+    /// The keeper stands on its tile with no kill yet: delegate the fight to the driver.
+    fn delegate_keeper(
+        &mut self,
+        pages: &dyn Pages,
+        keeper_id: i32,
+        keeper_name: &str,
+        tile: Tile,
+    ) -> Value {
+        if !pages.has_npcs() {
+            return self.emit("wait");
+        }
+        match pick_keeper(keeper_id, keeper_name, pages, tile, pages.here()) {
+            Some(_) => {
+                let id = self.alloc_delegation();
+                self.keeper = Some(Keeper {
+                    delegation: Some(id),
+                    post_kill: false,
+                });
+                self.combat_verb(id, keeper_id, tile, Encounter::Keeper)
+            }
+            None => self.emit("wait"),
         }
     }
 }

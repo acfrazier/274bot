@@ -33,15 +33,17 @@ pub(super) struct TrioGivers<'a> {
 
 pub(super) fn trio_givers(selected: &SelectedGameData) -> Option<TrioGivers<'_>> {
     let rows = &selected.trio_givers()?.rows;
-    let spawned = |alias: &str| {
-        rows.iter()
-            .find(|row| row.alias == alias && row.spawn.is_some())
-    };
     Some(TrioGivers {
-        professor: spawned(OBSERVATORY_PROFESSOR)?,
-        murphy: spawned(MURPHY)?,
-        kojo: spawned(BROTHER_KOJO)?,
+        professor: spawned_giver(rows, OBSERVATORY_PROFESSOR)?,
+        murphy: spawned_giver(rows, MURPHY)?,
+        kojo: spawned_giver(rows, BROTHER_KOJO)?,
     })
+}
+
+/// The published giver row for `alias`, when that row publishes a spawn.
+fn spawned_giver<'a>(rows: &'a [TrioGiverRow], alias: &str) -> Option<&'a TrioGiverRow> {
+    rows.iter()
+        .find(|row| row.alias == alias && row.spawn.is_some())
 }
 
 /// This row's own trio-acquire entry: the published givers and the first tool
@@ -71,12 +73,15 @@ pub(super) fn trio_plan<'a>(
 /// The display names are corroboration and never a second identity: the join is
 /// the id.
 pub(super) fn first_missing_tool(selected: &SelectedGameData, pages: &dyn Pages) -> Option<Tool> {
-    let held = TRIO_ITEMS.map(|alias| {
-        selected
-            .item_by_alias(alias)
-            .is_some_and(|item| pack_holds(pages, item.id))
-    });
+    let held = TRIO_ITEMS.map(|alias| trio_item_held(selected, pages, alias));
     Tool::first_missing(held)
+}
+
+/// Whether the posted pack holds the item that `alias` names in the selected pin.
+fn trio_item_held(selected: &SelectedGameData, pages: &dyn Pages, alias: &str) -> bool {
+    selected
+        .item_by_alias(alias)
+        .is_some_and(|item| pack_holds(pages, item.id))
 }
 
 /// Frozen `trailKit` (`toolAcquire.ts:8-13`); `cluedb.ts:83` is this revision's
@@ -122,7 +127,7 @@ fn js_truthy(value: Option<&Value>) -> bool {
 pub(super) fn pack_holds(pages: &dyn Pages, id: i32) -> bool {
     let mut found = false;
     pages.for_each_inv(&mut |row| {
-        found = row.id == Some(id) && row.count.is_some_and(|count| count > 0);
+        found = row.id == Some(id) && positive_count(row.count);
         if found {
             ControlFlow::Break(())
         } else {
@@ -185,10 +190,7 @@ pub(super) fn last_stop(tool: Tool) -> usize {
 pub(super) fn professor_option(pages: &dyn Pages) -> Option<i32> {
     let mut found = None;
     pages.for_each_chat_option(&mut |slot, text| {
-        if PROFESSOR_OPTIONS
-            .iter()
-            .any(|known| text.eq_ignore_ascii_case(known))
-        {
+        if is_professor_option(text) {
             if let Some(slot) = slot {
                 found = Some(slot);
                 return ControlFlow::Break(());
@@ -197,6 +199,14 @@ pub(super) fn professor_option(pages: &dyn Pages) -> Option<i32> {
         ControlFlow::Continue(())
     });
     found
+}
+
+/// Whether a posted option's text ASCII-folds to one of the professor's two
+/// selected closed-handler literals.
+fn is_professor_option(text: &str) -> bool {
+    PROFESSOR_OPTIONS
+        .iter()
+        .any(|known| text.eq_ignore_ascii_case(known))
 }
 
 /// Whether this call's page posted an option list with at least one row: what a
@@ -259,23 +269,8 @@ impl ClueRuntime {
         // has watched the earlier tool's item land, so the stop index rebases to
         // that tool's first giver rather than carrying the old position over.
         let ready = dialog_ready(pages);
-        let mut state = match self.acquire {
-            Some(state) if state.tool == tool => state,
-            _ => Acquire {
-                tool,
-                stop: 0,
-                open: false,
-            },
-        };
-        if state.open && !ready {
-            // The stop's own chat closed after it was posted open: this stop is
-            // done, so the chain moves to that tool's next giver — its own last
-            // one once the list is exhausted.
-            state.stop = (state.stop + 1).min(last_stop(tool));
-        }
-        state.open = ready;
-        self.acquire = Some(state);
-        let stop = stop_of(givers, tool, state.stop);
+        let stop_index = self.advance_stop(tool, ready);
+        let stop = stop_of(givers, tool, stop_index);
         let Some(spawn) = stop.row.spawn.as_ref() else {
             // The entry filter publishes a spawn for every giver this arm walks;
             // a selected family that stops doing so waits rather than walking to
@@ -294,20 +289,47 @@ impl ClueRuntime {
             // Arrived behind an open chat: the answer, the continue, or nothing
             // this arm may send.
             Arrival::Arrived if ready => self.chat(&stop, pages),
-            Arrival::Arrived => match pages.has_npcs() {
-                true => {
-                    match pick_at_spawn(&NpcIdentity::Giver(stop.row), pages, tile, pages.here()) {
-                        Some(pick) => self.npc_verb(&pick),
-                        // Arrived with no posted row of this giver's identity on the
-                        // tile: stay there and wait, never chase a wanderer, never
-                        // Clear and never take a second target.
-                        None => self.emit("wait"),
-                    }
-                }
-                // No posted npc page this call: no giver can be observed, so
-                // there is nothing to Talk-to.
-                false => self.emit("wait"),
+            Arrival::Arrived => self.talk_giver_at_spawn(&stop, tile, pages),
+        }
+    }
+
+    /// Moves the chain to the stop this call works on. A stop whose own chat
+    /// closed after it was posted open is done, so the chain moves on to that
+    /// tool's next giver, its own last one once the list is exhausted.
+    fn advance_stop(&mut self, tool: Tool, ready: bool) -> usize {
+        let mut state = match self.acquire {
+            Some(state) if state.tool == tool => state,
+            _ => Acquire {
+                tool,
+                stop: 0,
+                open: false,
             },
+        };
+        if state.open && !ready {
+            // The stop's own chat closed after it was posted open: this stop is
+            // done, so the chain moves to that tool's next giver — its own last
+            // one once the list is exhausted.
+            state.stop = (state.stop + 1).min(last_stop(tool));
+        }
+        state.open = ready;
+        self.acquire = Some(state);
+        state.stop
+    }
+
+    /// Talks to the posted npc that is this giver, once it stands on the spawn
+    /// tile with no chat open.
+    fn talk_giver_at_spawn(&mut self, stop: &Stop<'_>, tile: Tile, pages: &dyn Pages) -> Value {
+        if !pages.has_npcs() {
+            // No posted npc page this call: no giver can be observed, so
+            // there is nothing to Talk-to.
+            return self.emit("wait");
+        }
+        match pick_at_spawn(&NpcIdentity::Giver(stop.row), pages, tile, pages.here()) {
+            Some(pick) => self.npc_verb(&pick),
+            // Arrived with no posted row of this giver's identity on the
+            // tile: stay there and wait, never chase a wanderer, never
+            // Clear and never take a second target.
+            None => self.emit("wait"),
         }
     }
 
