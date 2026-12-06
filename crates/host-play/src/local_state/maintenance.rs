@@ -23,6 +23,9 @@ use super::root_use::RootUse;
 use super::sql::{self, Frontend, SqlFailure};
 use crate::servers::{LaunchProfile, LaunchTransport, LaunchWorld, LoginKey};
 
+mod parse;
+use parse::*;
+
 /// Field updates for `state servers edit <target>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServerEditPatch {
@@ -153,229 +156,6 @@ pub fn maintenance_help(frontend: Frontend) -> String {
     )
 }
 
-fn parse_world_spec(spec: &str) -> Result<LaunchWorld, String> {
-    let parts: Vec<&str> = spec.split(':').collect();
-    let parse_u16 = |value: &str, label: &str| {
-        value
-            .parse::<u16>()
-            .ok()
-            .filter(|n| *n > 0)
-            .ok_or_else(|| format!("--world {label} must be an integer from 1 to 65535"))
-    };
-    match parts.as_slice() {
-        [num, host, port] => {
-            let number = parse_u16(num, "number")?;
-            let port = parse_u16(port, "port")?;
-            Ok(LaunchWorld {
-                number,
-                host: (*host).to_string(),
-                port,
-                node_id: i32::from(number),
-                asset_host: (*host).to_string(),
-                asset_port: port,
-            })
-        }
-        [num, host, port, node] => {
-            let number = parse_u16(num, "number")?;
-            let port = parse_u16(port, "port")?;
-            let node_id = node
-                .parse::<i32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| "--world node_id must be a positive integer".to_string())?;
-            Ok(LaunchWorld {
-                number,
-                host: (*host).to_string(),
-                port,
-                node_id,
-                asset_host: (*host).to_string(),
-                asset_port: port,
-            })
-        }
-        [num, host, port, node, asset_host, asset_port] => {
-            let number = parse_u16(num, "number")?;
-            let port = parse_u16(port, "port")?;
-            let node_id = node
-                .parse::<i32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| "--world node_id must be a positive integer".to_string())?;
-            let asset_port = parse_u16(asset_port, "asset_port")?;
-            Ok(LaunchWorld {
-                number,
-                host: (*host).to_string(),
-                port,
-                node_id,
-                asset_host: (*asset_host).to_string(),
-                asset_port,
-            })
-        }
-        _ => Err(format!(
-            "invalid --world {spec:?}; expected number:host:port[:node_id[:asset_host:asset_port]]"
-        )),
-    }
-}
-
-fn parse_login_key_spec(spec: &str) -> Result<LoginKey, String> {
-    if spec == "served" {
-        return Ok(LoginKey::Named("served".into()));
-    }
-    if spec == "engine-dir" {
-        return Ok(LoginKey::EngineDir { engine_dir: None });
-    }
-    if let Some(path) = spec.strip_prefix("engine-dir:") {
-        let engine_dir = if path.is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(path))
-        };
-        return Ok(LoginKey::EngineDir { engine_dir });
-    }
-    if let Some(rest) = spec.strip_prefix("inline:") {
-        let Some((modulus, exponent)) = rest.split_once(':') else {
-            return Err("--login-key inline requires inline:<modulus>:<exponent>".into());
-        };
-        if modulus.is_empty() || exponent.is_empty() {
-            return Err("--login-key inline requires nonempty modulus and exponent".into());
-        }
-        return Ok(LoginKey::Inline {
-            modulus: modulus.to_string(),
-            exponent: exponent.to_string(),
-        });
-    }
-    Err(format!(
-        "invalid --login-key {spec:?}; expected served, engine-dir[:path], or inline:modulus:exponent"
-    ))
-}
-
-fn parse_bool_flag(flag: &str, value: &str) -> Result<bool, String> {
-    match value {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("{flag} requires true or false")),
-    }
-}
-
-fn parse_members_flag(value: &str) -> Result<Option<bool>, String> {
-    match value {
-        "true" => Ok(Some(true)),
-        "false" => Ok(Some(false)),
-        "auto" | "none" | "null" => Ok(None),
-        _ => Err("--members requires true, false, or auto".into()),
-    }
-}
-
-fn parse_server_fields(args: &[&str]) -> Result<ServerEditPatch, String> {
-    let mut patch = ServerEditPatch::default();
-    let mut worlds = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        let flag = args[index];
-        let value = *args
-            .get(index + 1)
-            .ok_or_else(|| format!("{flag} requires a value"))?;
-        match flag {
-            "--name" => patch.name = Some(value.to_string()),
-            "--revision" => {
-                let rev = value
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|r| matches!(r, 274 | 289 | 377))
-                    .ok_or_else(|| {
-                        format!("unsupported --revision {value:?}; use 274, 289, or 377")
-                    })?;
-                patch.revision = Some(rev);
-            }
-            "--transport" => {
-                patch.transport = Some(match value {
-                    "tcp" => LaunchTransport::Tcp,
-                    "wss" => LaunchTransport::Wss,
-                    _ => return Err(format!("invalid --transport {value:?}; use tcp or wss")),
-                });
-            }
-            "--vault" => patch.vault = Some(value.to_string()),
-            "--world" => worlds.push(parse_world_spec(value)?),
-            "--login-key" => patch.login_key = Some(parse_login_key_spec(value)?),
-            "--members" => patch.members = Some(parse_members_flag(value)?),
-            "--allow-plaintext-offhost" => {
-                patch.allow_plaintext_offhost = Some(parse_bool_flag(flag, value)?);
-            }
-            other => return Err(format!("unknown state servers flag {other:?}")),
-        }
-        index += 2;
-    }
-    if !worlds.is_empty() {
-        patch.worlds = Some(worlds);
-    }
-    Ok(patch)
-}
-
-fn parse_servers_command(rest: &[&str], frontend: Frontend) -> Result<MaintenanceAction, String> {
-    match rest {
-        ["show"] => Ok(MaintenanceAction::ServersShow { json: false }),
-        ["show", "--json"] => Ok(MaintenanceAction::ServersShow { json: true }),
-        ["add", "--preset", name] => Ok(MaintenanceAction::ServersAddPreset((*name).to_string())),
-        ["add", flags @ ..] => {
-            if flags.contains(&"--preset") {
-                return Err(format!(
-                    "--preset cannot be combined with custom server fields\n{}",
-                    maintenance_help(frontend)
-                ));
-            }
-            let patch = parse_server_fields(flags)?;
-            let name = patch.name.ok_or_else(|| {
-                "state servers add requires --name <name> (or --preset <name>)".to_string()
-            })?;
-            let revision = patch
-                .revision
-                .ok_or_else(|| "state servers add requires --revision <274|289|377>".to_string())?;
-            let transport = patch
-                .transport
-                .ok_or_else(|| "state servers add requires --transport <tcp|wss>".to_string())?;
-            let vault = patch
-                .vault
-                .ok_or_else(|| "state servers add requires --vault <component>".to_string())?;
-            let worlds = patch.worlds.ok_or_else(|| {
-                "state servers add requires at least one --world <spec>".to_string()
-            })?;
-            let login_key = patch.login_key.unwrap_or_else(|| match transport {
-                LaunchTransport::Wss => LoginKey::Named("served".into()),
-                LaunchTransport::Tcp => LoginKey::EngineDir { engine_dir: None },
-            });
-            Ok(MaintenanceAction::ServersAddCustom(LaunchProfile {
-                name,
-                revision,
-                transport,
-                worlds,
-                login_key,
-                vault,
-                members: patch.members.flatten(),
-                allow_plaintext_offhost: patch.allow_plaintext_offhost.unwrap_or(false),
-            }))
-        }
-        ["edit", target, flags @ ..] if !target.starts_with("--") => {
-            let patch = parse_server_fields(flags)?;
-            if patch.is_empty() {
-                return Err(format!(
-                    "state servers edit requires at least one field flag\n{}",
-                    maintenance_help(frontend)
-                ));
-            }
-            Ok(MaintenanceAction::ServersEdit {
-                target: (*target).to_string(),
-                patch,
-            })
-        }
-        ["remove", target] if !target.starts_with("--") => {
-            Ok(MaintenanceAction::ServersRemove((*target).to_string()))
-        }
-        _ => Err(format!(
-            "invalid state servers command\n{}",
-            maintenance_help(frontend)
-        )),
-    }
-}
-
 /// Parse a maintenance command line (the arguments after the binary
 /// name). `None` when the arguments are not a maintenance command (they do
 /// not start with `state`); `Some(Err)` with the usage error for a bad or
@@ -493,22 +273,30 @@ pub fn run_vault_recover(
         frontend,
         Some(lease.clone()),
     );
-    let result = (|| {
-        let roster = service
-            .wait_server_roster(std::time::Duration::from_secs(30))
-            .map_err(|error| MaintenanceError(error.to_string()))?;
-        let profile = roster.servers().resolve(server).map_err(MaintenanceError)?;
-        let target = crate::profile_vault::VaultTarget::new(
-            &profile.name,
-            &state_root.path().join(&profile.vault),
-        )
-        .map_err(|error| MaintenanceError(format!("vault {}: {error}", profile.vault)))?;
-        crate::profile_vault::recover_defaults(&service, &target, passphrase, confirm)
-            .map_err(|error| MaintenanceError(error.to_string()))
-    })();
+    let result = recover_vault_rows(&service, &state_root, server, passphrase, confirm);
     drop(service);
     drop(lease);
     result
+}
+
+fn recover_vault_rows(
+    service: &super::LocalStateService,
+    state_root: &StateRoot,
+    server: &str,
+    passphrase: &str,
+    confirm: &dyn Fn(&str) -> bool,
+) -> Result<String, MaintenanceError> {
+    let roster = service
+        .wait_server_roster(std::time::Duration::from_secs(30))
+        .map_err(|error| MaintenanceError(error.to_string()))?;
+    let profile = roster.servers().resolve(server).map_err(MaintenanceError)?;
+    let target = crate::profile_vault::VaultTarget::new(
+        &profile.name,
+        &state_root.path().join(&profile.vault),
+    )
+    .map_err(|error| MaintenanceError(format!("vault {}: {error}", profile.vault)))?;
+    crate::profile_vault::recover_defaults(service, &target, passphrase, confirm)
+        .map_err(|error| MaintenanceError(error.to_string()))
 }
 
 /// Run `action` at `root` for the `frontend` binary. `Ok` is the report
@@ -586,60 +374,68 @@ fn run_servers_show(
     let roster = service
         .wait_server_roster(std::time::Duration::from_secs(30))
         .map_err(|error| MaintenanceError(error.to_string()))?;
-    let available = roster.servers().available_presets();
-    let output = if as_json {
-        serde_json::to_string_pretty(&serde_json::json!({
-            "version": roster.version().get(),
-            "servers": roster.servers().servers,
-            "available_presets": available.iter().map(|preset| &preset.name).collect::<Vec<_>>(),
-        }))
-        .map_err(|error| MaintenanceError(error.to_string()))?
+    if as_json {
+        roster_json(&roster)
     } else {
-        let mut out = format!("server roster version {}\n", roster.version().get());
-        for profile in &roster.servers().servers {
-            let transport = match profile.transport {
-                LaunchTransport::Tcp => "tcp",
-                LaunchTransport::Wss => "wss",
-            };
-            let members = match profile.members {
-                Some(true) => "true",
-                Some(false) => "false",
-                None => "auto",
-            };
-            let worlds = profile
-                .worlds
-                .iter()
-                .map(|w| {
-                    format!(
-                        "w{} {}:{} (node {}, assets {}:{})",
-                        w.number, w.host, w.port, w.node_id, w.asset_host, w.asset_port
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.push_str(&format!(
-                "  {}  rev={} transport={} vault={} members={} login_key={} plaintext={} worlds=[{}]\n",
-                profile.name,
-                profile.revision,
-                transport,
-                profile.vault,
-                members,
-                format_login_key(&profile.login_key),
-                profile.allow_plaintext_offhost,
-                worlds
-            ));
-        }
-        if !available.is_empty() {
-            let names = available
-                .iter()
-                .map(|preset| preset.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.push_str(&format!("available shipped presets: {names}\n"));
-        }
-        out.trim_end_matches('\n').to_string()
-    };
-    Ok(output)
+        Ok(roster_text(&roster))
+    }
+}
+
+fn roster_json(roster: &super::ServerRoster) -> Result<String, MaintenanceError> {
+    let available = roster.servers().available_presets();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "version": roster.version().get(),
+        "servers": roster.servers().servers,
+        "available_presets": available.iter().map(|preset| &preset.name).collect::<Vec<_>>(),
+    }))
+    .map_err(|error| MaintenanceError(error.to_string()))
+}
+
+fn roster_text(roster: &super::ServerRoster) -> String {
+    let available = roster.servers().available_presets();
+    let mut out = format!("server roster version {}\n", roster.version().get());
+    for profile in &roster.servers().servers {
+        let transport = match profile.transport {
+            LaunchTransport::Tcp => "tcp",
+            LaunchTransport::Wss => "wss",
+        };
+        let members = match profile.members {
+            Some(true) => "true",
+            Some(false) => "false",
+            None => "auto",
+        };
+        let worlds = profile
+            .worlds
+            .iter()
+            .map(|w| {
+                format!(
+                    "w{} {}:{} (node {}, assets {}:{})",
+                    w.number, w.host, w.port, w.node_id, w.asset_host, w.asset_port
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!(
+            "  {}  rev={} transport={} vault={} members={} login_key={} plaintext={} worlds=[{}]\n",
+            profile.name,
+            profile.revision,
+            transport,
+            profile.vault,
+            members,
+            format_login_key(&profile.login_key),
+            profile.allow_plaintext_offhost,
+            worlds
+        ));
+    }
+    if !available.is_empty() {
+        let names = available
+            .iter()
+            .map(|preset| preset.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("available shipped presets: {names}\n"));
+    }
+    out.trim_end_matches('\n').to_string()
 }
 
 fn run_servers_mutation(
@@ -659,54 +455,66 @@ fn run_servers_mutation(
     };
     let service =
         super::LocalStateService::open_process_with(root.clone(), frontend, Some(lease.clone()));
-    let timeout = std::time::Duration::from_secs(30);
-    let result = (|| {
-        let roster = service
-            .wait_server_roster(timeout)
-            .map_err(|error| MaintenanceError(error.to_string()))?;
-        let old_version = roster.version();
-        let edit = match action {
-            MaintenanceAction::ServersAddPreset(name) => {
-                super::ServerRosterEdit::AddPreset(name.clone())
-            }
-            MaintenanceAction::ServersAddCustom(profile) => {
-                super::ServerRosterEdit::Add(profile.clone())
-            }
-            MaintenanceAction::ServersEdit { target, patch } => {
-                let existing = roster
-                    .servers()
-                    .servers
-                    .iter()
-                    .find(|profile| profile.name.eq_ignore_ascii_case(target))
-                    .ok_or_else(|| {
-                        MaintenanceError(crate::servers::Servers::unknown_profile_error(target))
-                    })?;
-                super::ServerRosterEdit::Edit {
-                    target: target.clone(),
-                    profile: patch.apply(existing),
-                }
-            }
-            MaintenanceAction::ServersRemove(target) => super::ServerRosterEdit::Remove {
-                target: target.clone(),
-            },
-            _ => unreachable!("non-server action dispatched to run_servers_mutation"),
-        };
-        let label = edit.action_label();
-        let target = edit.target_label().to_string();
-        let updated = service
-            .edit_server_roster(old_version, edit, timeout)
-            .map_err(|error| MaintenanceError(error.to_string()))?;
-        Ok(format!(
-            "server roster {label} {target:?} committed (version {} -> {}, {} profiles). \
-             Edits take effect on next selection.",
-            old_version.get(),
-            updated.version().get(),
-            updated.servers().servers.len()
-        ))
-    })();
+    let result = commit_server_edit(&service, action);
     drop(service);
     drop(lease);
     result
+}
+
+fn commit_server_edit(
+    service: &super::LocalStateService,
+    action: &MaintenanceAction,
+) -> Result<String, MaintenanceError> {
+    let timeout = std::time::Duration::from_secs(30);
+    let roster = service
+        .wait_server_roster(timeout)
+        .map_err(|error| MaintenanceError(error.to_string()))?;
+    let old_version = roster.version();
+    let edit = roster_edit(&roster, action)?;
+    let label = edit.action_label();
+    let target = edit.target_label().to_string();
+    let updated = service
+        .edit_server_roster(old_version, edit, timeout)
+        .map_err(|error| MaintenanceError(error.to_string()))?;
+    Ok(format!(
+        "server roster {label} {target:?} committed (version {} -> {}, {} profiles). \
+         Edits take effect on next selection.",
+        old_version.get(),
+        updated.version().get(),
+        updated.servers().servers.len()
+    ))
+}
+
+fn roster_edit(
+    roster: &super::ServerRoster,
+    action: &MaintenanceAction,
+) -> Result<super::ServerRosterEdit, MaintenanceError> {
+    Ok(match action {
+        MaintenanceAction::ServersAddPreset(name) => {
+            super::ServerRosterEdit::AddPreset(name.clone())
+        }
+        MaintenanceAction::ServersAddCustom(profile) => {
+            super::ServerRosterEdit::Add(profile.clone())
+        }
+        MaintenanceAction::ServersEdit { target, patch } => {
+            let existing = roster
+                .servers()
+                .servers
+                .iter()
+                .find(|profile| profile.name.eq_ignore_ascii_case(target))
+                .ok_or_else(|| {
+                    MaintenanceError(crate::servers::Servers::unknown_profile_error(target))
+                })?;
+            super::ServerRosterEdit::Edit {
+                target: target.clone(),
+                profile: patch.apply(existing),
+            }
+        }
+        MaintenanceAction::ServersRemove(target) => super::ServerRosterEdit::Remove {
+            target: target.clone(),
+        },
+        _ => unreachable!("non-server action dispatched to run_servers_mutation"),
+    })
 }
 
 /// Ask on the terminal: `true` only for the answer `yes` typed on a

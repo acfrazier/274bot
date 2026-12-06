@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use super::sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause};
 use super::*;
 
+mod read;
+mod write;
+
 const DOMAIN: LocalStateDomain = LocalStateDomain::LoadoutsReferences;
 const OPERATOR: &str = "operator-presets";
 const MAX_ACCOUNT_LISTS: usize = 256;
@@ -521,162 +524,6 @@ fn write_rows(
     Ok(())
 }
 
-pub(super) fn load(
-    conn: &Connection,
-    name: &str,
-    known: Option<&Cached>,
-) -> Result<Loaded<Cached>, SqlFailure> {
-    let head = conn
-        .query_row(
-            "SELECT version,digest,unreadable,lossy FROM loadout_head WHERE store=?1",
-            [name],
-            |row| {
-                Ok((
-                    row.get::<_, Vec<u8>>(0)?,
-                    row.get::<_, Option<Vec<u8>>>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(|error| db_error(error, "reading the loadout head"))?;
-    let Some((version, digest, unreadable, lossy)) = head else {
-        return Ok(Loaded {
-            head: StoreVersion::INITIAL,
-            observed: None,
-        });
-    };
-    let version = StoreVersion::from_durable(sql::decode_u64(&version).ok_or_else(damaged)?);
-    let digest: Option<ContentDigest> = digest
-        .map(|bytes| bytes.try_into().map_err(|_| damaged()))
-        .transpose()?;
-    let (unreadable, lossy) = (
-        usize::try_from(unreadable).map_err(|_| damaged())?,
-        usize::try_from(lossy).map_err(|_| damaged())?,
-    );
-    let rewrite = if unreadable == 0 && lossy == 0 {
-        Rewrite::Lossless
-    } else {
-        Rewrite::Refused { unreadable, lossy }
-    };
-    if known.is_some_and(|known| {
-        known.version == version && known.digest == digest && known.rewrite == rewrite
-    }) {
-        return Ok(Loaded {
-            head: version,
-            observed: None,
-        });
-    }
-    let mut query = conn
-        .prepare(
-            "SELECT position,name FROM loadout_row WHERE store=?1 AND chunk=0 ORDER BY position",
-        )
-        .map_err(|error| db_error(error, "reading loadout rows"))?;
-    let mut stored = query
-        .query([name])
-        .map_err(|error| db_error(error, "reading loadout rows"))?;
-    let mut rows = Vec::new();
-    let mut chunks = conn
-        .prepare("SELECT chunk,body FROM loadout_row WHERE store=?1 AND position=?2 ORDER BY chunk")
-        .map_err(|error| db_error(error, "reading loadout body chunks"))?;
-    let mut buffer = Vec::with_capacity(BODY_CHUNK_BYTES);
-    while let Some(row) = stored
-        .next()
-        .map_err(|error| db_error(error, "reading loadout rows"))?
-    {
-        let position =
-            usize::try_from(row.get::<_, i64>(0).map_err(|_| damaged())?).map_err(|_| damaged())?;
-        if position != rows.len() || rows.len() == files::MAX_LOADOUT_ROWS {
-            return Err(damaged());
-        }
-        let row_name = row.get(1).map_err(|_| damaged())?;
-        buffer.clear();
-        let mut reader = BodyReader {
-            rows: chunks
-                .query(params![name, position as i64])
-                .map_err(|error| db_error(error, "reading loadout body chunks"))?,
-            buffer: &mut buffer,
-            offset: 0,
-            chunk: 0,
-            error: None,
-        };
-        let gear = serde_json::from_reader::<_, Gear>(&mut reader);
-        if let Some(error) = reader.error {
-            return Err(db_error(error, "reading loadout body chunks"));
-        }
-        let gear = gear.map_err(|_| damaged())?;
-        rows.push(Loadout {
-            name: row_name,
-            worn: gear.worn,
-            unassigned: gear.unassigned,
-            carry: gear.carry,
-        });
-    }
-    let (written_len, actual_digest) = files::loadouts_fingerprint(&rows).map_err(|_| damaged())?;
-    validate_rows(&rows).map_err(|_| damaged())?;
-    if digest.is_some_and(|digest| digest != actual_digest)
-        || (digest.is_none() && !rows.is_empty())
-    {
-        return Err(damaged());
-    }
-    Ok(Loaded {
-        head: version,
-        observed: Some(Cached {
-            version,
-            at: DurableTimestamp::now(),
-            snapshot: LeaseSnapshot::loadouts(rows),
-            preferences: None,
-            refreshed_at: Instant::now(),
-            digest,
-            durable: true,
-            written_len,
-            rewrite,
-        }),
-    })
-}
-
-impl Db {
-    fn read_loadout_list(
-        &mut self,
-        key: &StoreKey,
-        known: Option<&Cached>,
-    ) -> Result<Option<Cached>, SqlFailure> {
-        self.open_for_domain()?;
-        let mut result = self.read_loadout_open(key, known);
-        self.after_failure(&mut result);
-        result
-    }
-
-    fn read_loadout_open(
-        &mut self,
-        key: &StoreKey,
-        known: Option<&Cached>,
-    ) -> Result<Option<Cached>, SqlFailure> {
-        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)
-            .map_err(|error| db_error(error, "starting a loadout read"))?;
-        let loaded = load(&tx, &key.loadout_name(), known)?;
-        tx.commit()
-            .map_err(|error| db_error(error, "ending a loadout read"))?;
-        if loaded.head != StoreVersion::INITIAL || known.is_some_and(|known| !known.durable) {
-            return Ok(loaded.observed);
-        }
-        Ok(Some(Cached {
-            version: StoreVersion::INITIAL,
-            at: DurableTimestamp::now(),
-            snapshot: LeaseSnapshot::loadouts(Vec::new()),
-            preferences: None,
-            refreshed_at: Instant::now(),
-            digest: None,
-            durable: false,
-            written_len: 0,
-            rewrite: Rewrite::Lossless,
-        }))
-    }
-}
-
 struct LoadoutStaged<'a> {
     name: &'a str,
     staged: Staged,
@@ -796,191 +643,29 @@ impl Shared {
         state.readback_done(key);
         None
     }
-
-    pub(super) fn write_loadouts(
-        &self,
-        db: &mut Db,
-        key: &StoreKey,
-        queued: &Queued,
-    ) -> Option<WaitCause> {
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            let stall = self.state.lock().write_stall.clone();
-            if let Some(stall) = stall {
-                stall();
-            }
-            let fault = self.state.lock().write_fault.clone();
-            if fault.is_some_and(|fault| fault()) {
-                self.finish(key, queued, io_failure(DOMAIN), false);
-                return None;
-            }
-            let unknown = self.state.lock().write_unknown.clone();
-            if unknown.is_some_and(|unknown| unknown()) {
-                self.finish_unresolved(
-                    key,
-                    queued,
-                    io_failure(DOMAIN),
-                    sql::unresolved_detail(
-                        &"disk I/O error (test fault)",
-                        Some("the test's fault"),
-                    ),
-                );
-                return None;
-            }
-        }
-        let (known, rejection, external, clock) = {
-            let state = self.state.lock();
-            let store = state.stores.get(key).expect("queued loadout store");
-            match &store.file {
-                FileState::Read(known) => (Some(known.clone()), None, store.external, state.clock),
-                FileState::Rejected(rejection) => (
-                    None,
-                    Some((rejection.reason, Arc::clone(&rejection.detail))),
-                    store.external,
-                    state.clock,
-                ),
-                FileState::Cold => (None, None, store.external, state.clock),
-            }
-        };
-        let Some(known) = known else {
-            if let Some((reason, detail)) = rejection {
-                self.finish_with_detail(
-                    key,
-                    queued,
-                    Settlement::Failed(ErrorCode::Failed {
-                        domain: DOMAIN,
-                        reason,
-                    }),
-                    Some(detail),
-                );
-            } else {
-                self.finish(key, queued, dirty(DOMAIN), false);
-            }
-            return None;
-        };
-        let name = key.loadout_name();
-        let committed = db.commit(
-            queued.request,
-            clock,
-            Some(&known),
-            || self.begin_sql_write(key),
-            |conn| load(conn, &name, Some(&known)),
-            |current| {
-                let file = CachedDecision::from_cached(current, DOMAIN);
-                let external = external
-                    + u64::from(current.version != known.version || current.digest != known.digest);
-                let staged =
-                    decide(key, &file, external, queued).map_err(
-                        |settlement| match settlement {
-                            Settlement::Failed(code) => code,
-                            _ => ErrorCode::Failed {
-                                domain: DOMAIN,
-                                reason: FailureReason::Dirty,
-                            },
-                        },
-                    )?;
-                validate_rows(staged.snapshot.as_loadouts().expect("loadout snapshot"))?;
-                Ok(LoadoutStaged {
-                    name: &name,
-                    staged,
-                    old: current.snapshot.clone(),
-                })
-            },
-        );
-        let (settlement, changed) = match committed {
-            Err(SqlFailure::Wait(cause)) => return Some(cause),
-            Err(SqlFailure::Refused { reason, detail }) => {
-                self.notice(Level::Warn, format_args!("{detail}"));
-                if let Some(store) = self.state.lock().stores.get_mut(key) {
-                    store.file = FileState::Rejected(Rejection { reason, detail });
-                }
-                (
-                    Settlement::Failed(ErrorCode::Failed {
-                        domain: DOMAIN,
-                        reason,
-                    }),
-                    false,
-                )
-            }
-            Ok(Commit::Declined { code, observed, .. }) => {
-                self.state.lock().adopt_loadouts(key, observed);
-                (Settlement::Failed(code), false)
-            }
-            Ok(Commit::Unresolved { detail, observed }) => {
-                self.state.lock().adopt_loadouts(key, observed);
-                self.finish_unresolved(key, queued, io_failure(DOMAIN), detail);
-                return None;
-            }
-            Ok(Commit::Abandoned) => (Settlement::Cancelled(Cancellation::Shutdown), false),
-            Ok(Commit::Unchanged { staged, observed }) => {
-                self.state.lock().adopt_loadouts(key, observed);
-                (
-                    Settlement::Completed(DurableReceipt::new(
-                        queued.intent.identity().clone(),
-                        staged.staged.previous,
-                        DurableTimestamp::now(),
-                        Some(queued.request),
-                    )),
-                    false,
-                )
-            }
-            Ok(Commit::Committed {
-                staged,
-                durable,
-                truncate_due,
-                ..
-            }) => {
-                let version = durable.version;
-                let now = durable.at;
-                {
-                    let mut state = self.state.lock();
-                    state.observe_version(version);
-                    state.truncate.due |= truncate_due;
-                    if let Some(store) = state.stores.get_mut(key) {
-                        store.file = FileState::Read(durable);
-                    }
-                }
-                self.audit(AuditCommit::after_commit(
-                    queued.intent.identity().clone(),
-                    CommitAction::LoadoutWrite,
-                    staged.staged.previous,
-                    version,
-                    AuditOrigin::Submitted {
-                        request: queued.request,
-                    },
-                    now,
-                ));
-                (
-                    Settlement::Completed(DurableReceipt::new(
-                        queued.intent.identity().clone(),
-                        version,
-                        now,
-                        Some(queued.request),
-                    )),
-                    true,
-                )
-            }
-        };
-        self.finish(key, queued, settlement, changed);
-        None
-    }
 }
 
 impl State {
     fn adopt_loadouts(&mut self, key: &StoreKey, observed: Option<Cached>) {
-        if let Some(cached) = observed {
-            self.observe_version(cached.version);
-            if let Some(store) = self.stores.get_mut(key) {
-                if matches!(&store.file, FileState::Read(known) if known.version != cached.version || known.digest != cached.digest)
-                {
-                    store.external += 1;
-                }
-                store.file = FileState::Read(cached);
+        adopt_read(self, key, observed);
+    }
+}
+
+/// Adopt what a read found for a cached store: a changed version or digest is
+/// an outside change, and an unchanged read only refreshes the cache's age.
+pub(super) fn adopt_read(state: &mut State, key: &StoreKey, observed: Option<Cached>) {
+    if let Some(cached) = observed {
+        state.observe_version(cached.version);
+        if let Some(store) = state.stores.get_mut(key) {
+            if matches!(&store.file, FileState::Read(known) if known.version != cached.version || known.digest != cached.digest)
+            {
+                store.external += 1;
             }
-        } else if let Some(FileState::Read(cached)) =
-            self.stores.get_mut(key).map(|store| &mut store.file)
-        {
-            cached.refreshed_at = Instant::now();
+            store.file = FileState::Read(cached);
         }
+    } else if let Some(FileState::Read(cached)) =
+        state.stores.get_mut(key).map(|store| &mut store.file)
+    {
+        cached.refreshed_at = Instant::now();
     }
 }

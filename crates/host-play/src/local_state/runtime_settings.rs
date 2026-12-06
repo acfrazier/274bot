@@ -127,13 +127,23 @@ fn db_error(error: rusqlite::Error, what: &str) -> SqlFailure {
     sql::wait_of(&error).map_or_else(|| sql::refused_by(error, what), SqlFailure::Wait)
 }
 
+fn read_error(error: rusqlite::Error) -> SqlFailure {
+    db_error(error, "reading a script runtime settings scope")
+}
+
+fn damaged_row() -> SqlFailure {
+    SqlFailure::refused(
+        FailureReason::Checksum,
+        "damaged script runtime settings row",
+    )
+}
+
 fn load(
     conn: &Connection,
     key: &StoreKey,
     known: Option<&Cached>,
 ) -> Result<Loaded<Cached>, SqlFailure> {
     let scope = Scope::of(key);
-    let map_err = |error| db_error(error, "reading a script runtime settings scope");
     let mut query = conn
         .prepare(
             "SELECT version, digest, omitted,
@@ -141,7 +151,7 @@ fn load(
          FROM script_runtime_settings
          WHERE profile = ?1 AND account = ?2 AND revision = ?3 AND content = ?4",
         )
-        .map_err(map_err)?;
+        .map_err(read_error)?;
     let mut rows = query
         .query(params![
             scope.profile,
@@ -149,10 +159,12 @@ fn load(
             scope.revision,
             scope.content,
             known.map(|cached| sql::be(cached.version.get())),
-            known.and_then(|cached| cached.digest.as_ref().map(|digest| digest.as_slice())),
+            known
+                .and_then(|cached| cached.digest.as_ref())
+                .map(|digest| digest.as_slice()),
         ])
-        .map_err(map_err)?;
-    let Some(row) = rows.next().map_err(map_err)? else {
+        .map_err(read_error)?;
+    let Some(row) = rows.next().map_err(read_error)? else {
         return Ok(Loaded {
             head: StoreVersion::INITIAL,
             observed: known
@@ -160,43 +172,47 @@ fn load(
                 .then(empty),
         });
     };
-    let damaged = || {
-        SqlFailure::refused(
-            FailureReason::Checksum,
-            "damaged script runtime settings row",
-        )
-    };
+    decode_row(key, row)
+}
+
+fn decode_row(key: &StoreKey, row: &rusqlite::Row<'_>) -> Result<Loaded<Cached>, SqlFailure> {
     let version = row
         .get_ref(0)
-        .map_err(map_err)?
+        .map_err(read_error)?
         .as_blob()
-        .map_err(|_| damaged())?;
-    let head = StoreVersion::from_durable(sql::decode_u64(version).ok_or_else(damaged)?);
+        .map_err(|_| damaged_row())?;
+    let head = StoreVersion::from_durable(sql::decode_u64(version).ok_or_else(damaged_row)?);
     let digest = row
         .get_ref(1)
-        .map_err(map_err)?
+        .map_err(read_error)?
         .as_blob()
-        .map_err(|_| damaged())?;
-    let stored_omitted: i64 = row.get(2).map_err(map_err)?;
-    let observed = match row.get_ref(3).map_err(map_err)? {
+        .map_err(|_| damaged_row())?;
+    let stored_omitted: i64 = row.get(2).map_err(read_error)?;
+    let observed = match row.get_ref(3).map_err(read_error)? {
         rusqlite::types::ValueRef::Null => None,
-        body => {
-            let bytes = body.as_blob().map_err(|_| damaged())?;
-            if bytes.len() as u64 > MAX_SCRIPT_RUNTIME_SETTINGS_BYTES {
-                return Err(damaged());
-            }
-            let raw = std::str::from_utf8(bytes).map_err(|_| damaged())?;
-            let document = files::decode_runtime_settings(key, raw, DurableTimestamp::now())
-                .map_err(|_| damaged())?;
-            if document.digest.as_slice() != digest
-                || omitted(document.rewrite) as i64 != stored_omitted
-            {
-                return Err(damaged());
-            }
-            Some(cached(document, head))
-        }
+        body => Some(decode_body(key, body, digest, stored_omitted, head)?),
     };
     Ok(Loaded { head, observed })
+}
+
+fn decode_body(
+    key: &StoreKey,
+    body: rusqlite::types::ValueRef<'_>,
+    digest: &[u8],
+    stored_omitted: i64,
+    head: StoreVersion,
+) -> Result<Cached, SqlFailure> {
+    let bytes = body.as_blob().map_err(|_| damaged_row())?;
+    if bytes.len() as u64 > MAX_SCRIPT_RUNTIME_SETTINGS_BYTES {
+        return Err(damaged_row());
+    }
+    let raw = std::str::from_utf8(bytes).map_err(|_| damaged_row())?;
+    let document = files::decode_runtime_settings(key, raw, DurableTimestamp::now())
+        .map_err(|_| damaged_row())?;
+    if document.digest.as_slice() != digest || omitted(document.rewrite) as i64 != stored_omitted {
+        return Err(damaged_row());
+    }
+    Ok(cached(document, head))
 }
 
 impl Db {
@@ -206,18 +222,24 @@ impl Db {
         known: Option<&Cached>,
     ) -> Result<Option<Cached>, SqlFailure> {
         self.open_for_domain()?;
-        let mut result = (|| {
-            let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Deferred)
-                .map_err(|error| db_error(error, "starting a runtime settings read"))?;
-            let observed = load(&tx, key, known)?.observed;
-            tx.commit()
-                .map_err(|error| db_error(error, "ending a runtime settings read"))?;
-            Ok(observed)
-        })();
+        let mut result = self.read_runtime_transaction(key, known);
         self.after_failure(&mut result);
         result
+    }
+
+    fn read_runtime_transaction(
+        &mut self,
+        key: &StoreKey,
+        known: Option<&Cached>,
+    ) -> Result<Option<Cached>, SqlFailure> {
+        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(|error| db_error(error, "starting a runtime settings read"))?;
+        let observed = load(&tx, key, known)?.observed;
+        tx.commit()
+            .map_err(|error| db_error(error, "ending a runtime settings read"))?;
+        Ok(observed)
     }
 }
 
@@ -329,20 +351,7 @@ fn stage<'a>(
 
 impl State {
     fn adopt_runtime(&mut self, key: &StoreKey, observed: Option<Cached>) {
-        if let Some(cached) = observed {
-            self.observe_version(cached.version);
-            if let Some(store) = self.stores.get_mut(key) {
-                if matches!(&store.file, FileState::Read(known) if known.version != cached.version || known.digest != cached.digest)
-                {
-                    store.external += 1;
-                }
-                store.file = FileState::Read(cached);
-            }
-        } else if let Some(FileState::Read(cached)) =
-            self.stores.get_mut(key).map(|store| &mut store.file)
-        {
-            cached.refreshed_at = Instant::now();
-        }
+        super::loadouts::adopt_read(self, key, observed);
     }
 
     fn reject_runtime(&mut self, key: &StoreKey, rejection: Rejection) {
@@ -382,6 +391,23 @@ impl Shared {
         None
     }
 
+    fn runtime_base(
+        &self,
+        key: &StoreKey,
+    ) -> (Result<Cached, FailureReason>, u64, Option<StoreVersion>) {
+        let state = self.state.lock();
+        let store = state
+            .stores
+            .get(key)
+            .expect("queued runtime settings scope");
+        let known = match &store.file {
+            FileState::Read(known) => Ok(known.clone()),
+            FileState::Rejected(rejection) => Err(rejection.reason),
+            FileState::Cold => unreachable!("the writer hydrates before taking a write"),
+        };
+        (known, store.external, state.clock)
+    }
+
     pub(super) fn write_runtime(
         &self,
         db: &mut Db,
@@ -391,20 +417,7 @@ impl Shared {
         let WriteIntent::Port(DomainEdit::ScriptRuntimeSettings(edit)) = &queued.intent else {
             unreachable!("runtime settings write");
         };
-        let (known, external, clock) = {
-            let state = self.state.lock();
-            let store = state
-                .stores
-                .get(key)
-                .expect("queued runtime settings scope");
-            match &store.file {
-                FileState::Read(known) => (Ok(known.clone()), store.external, state.clock),
-                FileState::Rejected(rejection) => {
-                    (Err(rejection.reason), store.external, state.clock)
-                }
-                FileState::Cold => unreachable!("the writer hydrates before taking a write"),
-            }
-        };
+        let (known, external, clock) = self.runtime_base(key);
         let known = match known {
             Ok(known) => known,
             Err(reason) => {
@@ -421,8 +434,8 @@ impl Shared {
             }
         };
         let request = queued.request;
-        let committed = db.open_for_domain().and_then(|()| {
-            db.commit(
+        let committed = match db.open_for_domain() {
+            Ok(()) => db.commit(
                 request,
                 clock,
                 Some(&known),
@@ -439,8 +452,20 @@ impl Shared {
                         queued.accepted_at,
                     )
                 },
-            )
-        });
+            ),
+            Err(error) => Err(error),
+        };
+        self.settle_runtime(key, queued, edit, committed)
+    }
+
+    fn settle_runtime(
+        &self,
+        key: &StoreKey,
+        queued: &Queued,
+        edit: &RuntimeSettingsEdit,
+        committed: Result<Commit<Staged<'_>>, SqlFailure>,
+    ) -> Option<WaitCause> {
+        let request = queued.request;
         let (settlement, changed) = match committed {
             Err(SqlFailure::Wait(cause)) => return Some(cause),
             Err(SqlFailure::Refused { reason, detail }) => {
@@ -482,38 +507,43 @@ impl Shared {
                 durable,
                 truncate_due,
                 ..
-            }) => {
-                let version = durable.version;
-                let now = durable.at;
-                {
-                    let mut state = self.state.lock();
-                    state.observe_version(version);
-                    state.truncate.due |= truncate_due;
-                    if let Some(store) = state.stores.get_mut(key) {
-                        store.file = FileState::Read(durable);
-                    }
-                }
-                let identity = edit.identity().clone();
-                self.audit(AuditCommit::after_commit(
-                    identity.clone(),
-                    CommitAction::ScriptRuntimeSettingsWrite,
-                    staged.previous,
-                    version,
-                    AuditOrigin::Submitted { request },
-                    now,
-                ));
-                (
-                    Settlement::Completed(DurableReceipt::new(
-                        identity,
-                        version,
-                        now,
-                        Some(request),
-                    )),
-                    true,
-                )
-            }
+            }) => self.commit_runtime(key, edit, request, staged.previous, durable, truncate_due),
         };
         self.finish(key, queued, settlement, changed);
         None
+    }
+
+    fn commit_runtime(
+        &self,
+        key: &StoreKey,
+        edit: &RuntimeSettingsEdit,
+        request: api::identity::RequestId,
+        previous: StoreVersion,
+        durable: Cached,
+        truncate_due: bool,
+    ) -> (api::local_state::WriteSettlement, bool) {
+        let version = durable.version;
+        let now = durable.at;
+        {
+            let mut state = self.state.lock();
+            state.observe_version(version);
+            state.truncate.due |= truncate_due;
+            if let Some(store) = state.stores.get_mut(key) {
+                store.file = FileState::Read(durable);
+            }
+        }
+        let identity = edit.identity().clone();
+        self.audit(AuditCommit::after_commit(
+            identity.clone(),
+            CommitAction::ScriptRuntimeSettingsWrite,
+            previous,
+            version,
+            AuditOrigin::Submitted { request },
+            now,
+        ));
+        (
+            Settlement::Completed(DurableReceipt::new(identity, version, now, Some(request))),
+            true,
+        )
     }
 }
