@@ -248,14 +248,18 @@ pub fn help_rows(app: &TuiApp) -> Vec<HelpRow> {
 /// Rows matching every term of `query` (context, keys or description).
 pub fn filter_rows(rows: Vec<HelpRow>, query: &str) -> Vec<HelpRow> {
     rows.into_iter()
-        .filter(|row| {
-            query.split_whitespace().all(|term| {
-                contains_ci(row.context, term)
-                    || contains_ci(&row.keys, term)
-                    || contains_ci(&row.what, term)
-            })
-        })
+        .filter(|row| row_matches(row, query))
         .collect()
+}
+
+/// Whether every term of `query` appears in the row's context, keys or
+/// description.
+fn row_matches(row: &HelpRow, query: &str) -> bool {
+    query.split_whitespace().all(|term| {
+        contains_ci(row.context, term)
+            || contains_ci(&row.keys, term)
+            || contains_ci(&row.what, term)
+    })
 }
 
 pub fn help_rect(area: Rect) -> Rect {
@@ -281,36 +285,16 @@ pub fn render_help(state: &mut HelpState, rows: &[HelpRow], area: Rect, buf: &mu
         return popup;
     }
     let dim = Style::default().add_modifier(Modifier::DIM);
-    let mut query = String::from("search: ");
-    query.push_str(&state.query);
-    query.push('_');
-    buf.set_stringn(inner.x, inner.y, &query, usize::from(inner.width), dim);
+    buf.set_stringn(
+        inner.x,
+        inner.y,
+        search_line(state),
+        usize::from(inner.width),
+        dim,
+    );
     let rows_h = usize::from(inner.height - 1);
     state.scroll = state.scroll.min(rows.len().saturating_sub(rows_h));
-    let keys_w = 26usize.min(usize::from(inner.width) / 3);
-    let mut last_context = "";
-    let text_x = inner.x + 12.min(inner.width);
-    let text_w = usize::from(inner.x + inner.width - text_x);
-    for (line, row) in rows.iter().skip(state.scroll).take(rows_h).enumerate() {
-        let y = inner.y + 1 + line as u16;
-        if row.context != last_context {
-            buf.set_stringn(
-                inner.x,
-                y,
-                row.context,
-                12.min(usize::from(inner.width)),
-                Style::default().add_modifier(Modifier::BOLD),
-            );
-        }
-        last_context = row.context;
-        let mut text = String::with_capacity(text_w);
-        text.push_str(&row.keys);
-        let used = text.chars().count();
-        text.extend(std::iter::repeat_n(' ', keys_w.saturating_sub(used)));
-        text.push(' ');
-        text.push_str(&row.what);
-        buf.set_stringn(text_x, y, &text, text_w, Style::default());
-    }
+    draw_help_rows(rows, state.scroll, inner, buf);
     if rows.is_empty() {
         buf.set_stringn(
             inner.x,
@@ -321,4 +305,52 @@ pub fn render_help(state: &mut HelpState, rows: &[HelpRow], area: Rect, buf: &mu
         );
     }
     popup
+}
+
+/// The key rows: the context headings and the rows themselves.
+fn draw_help_rows(rows: &[HelpRow], scroll: usize, inner: Rect, buf: &mut Buffer) {
+    let rows_h = usize::from(inner.height - 1);
+    let keys_w = 26usize.min(usize::from(inner.width) / 3);
+    let mut last_context = "";
+    let text_x = inner.x + 12.min(inner.width);
+    let text_w = usize::from(inner.x + inner.width - text_x);
+    for (line, row) in rows.iter().skip(scroll).take(rows_h).enumerate() {
+        let y = inner.y + 1 + line as u16;
+        if row.context != last_context {
+            context_heading(buf, inner, y, row);
+        }
+        last_context = row.context;
+        let text = row_text(row, keys_w, text_w);
+        buf.set_stringn(text_x, y, &text, text_w, Style::default());
+    }
+}
+
+/// The search line: the prompt, the typed query and the cursor.
+fn search_line(state: &HelpState) -> String {
+    let mut query = String::from("search: ");
+    query.push_str(&state.query);
+    query.push('_');
+    query
+}
+
+/// A row's context heading, bold, over the first column.
+fn context_heading(buf: &mut Buffer, inner: Rect, y: u16, row: &HelpRow) {
+    buf.set_stringn(
+        inner.x,
+        y,
+        row.context,
+        12.min(usize::from(inner.width)),
+        Style::default().add_modifier(Modifier::BOLD),
+    );
+}
+
+/// One row's text: its keys padded to `keys_w`, then its description.
+fn row_text(row: &HelpRow, keys_w: usize, text_w: usize) -> String {
+    let mut text = String::with_capacity(text_w);
+    text.push_str(&row.keys);
+    let used = text.chars().count();
+    text.extend(std::iter::repeat_n(' ', keys_w.saturating_sub(used)));
+    text.push(' ');
+    text.push_str(&row.what);
+    text
 }

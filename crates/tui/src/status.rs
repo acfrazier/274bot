@@ -103,94 +103,149 @@ impl<'a> StatusPane<'a> {
                 Line::from("state: no bot selected"),
                 Line::from(format!("walk: {}", self.walk)),
             ],
-            Some(d) => {
-                let mut lines = vec![Line::from(format!("state: {}", d.state()))];
-                if let Some(script) = d.script_phase() {
-                    lines.push(Line::from(format!("script: {}", script.label())));
-                    if let Some(phase) = script.phase() {
-                        lines.push(Line::from(format!("phase: {phase}")));
-                    }
-                    if let Some(reason) = script.reason() {
-                        // One row: at most `SUMMARY_MAX` characters, then
-                        // the cells left. The whole text is one click away.
-                        const LABEL: &str = "reason: ";
-                        let room = usize::from(width).saturating_sub(LABEL.len());
-                        if reason.is_cut() {
-                            cut_reason = Some(lines.len());
-                        }
-                        lines.push(Line::from(format!(
-                            "{LABEL}{}",
-                            crate::text::ellipsize(&reason.as_str(), room)
-                        )));
-                    }
-                }
-                // The current login notice takes the history row's place
-                // while it stands (the panel's status rows do the same).
-                if let Some(notice) = d.login_notice_line() {
-                    lines.push(Line::styled(notice, Style::default().fg(Color::Red)));
-                } else if let Some(error) = d.row().last_error() {
-                    lines.push(Line::from(format!("last error: {error}")));
-                }
-                if let Some(op) = d.row().last_op() {
-                    lines.push(Line::from(format!("operation: {op}")));
-                }
-                if let Some(random) = d.random() {
-                    lines.push(Line::from(format!("random: {random}")));
-                }
-                if let Some(survival) = d.survival() {
-                    lines.push(Line::from(format!("survival: {survival}")));
-                }
-                if let Some(welcome) = d.welcome() {
-                    lines.push(Line::from(format!("welcome: {welcome}")));
-                }
-                let player = if d.player().is_empty() {
-                    "?"
-                } else {
-                    d.player()
-                };
-                let world = match d.row().world() {
-                    Some(number) => format!("w{number}"),
-                    None => "local".to_string(),
-                };
-                let queue = match d.row().queue() {
-                    Some(place) => place.to_string(),
-                    None => "—".to_string(),
-                };
-                lines.push(Line::from(format!("player: {player} · world: {world}")));
-                lines.push(Line::from(format!(
-                    "tile: {} {} · walk: {}",
-                    d.tile().0,
-                    d.tile().1,
-                    self.walk
-                )));
-                if let Some(reason) = d.manual_walk_risk() {
-                    lines.push(Line::from(format!("Walk risk: {reason}")));
-                }
-                lines.push(Line::from(format!(
-                    "queue: {queue} · modals: {} · mem: {}",
-                    d.modal(),
-                    self.mem
-                )));
-                if let Some(note) = self.mem_notice {
-                    lines.push(Line::from(format!("mem: {note}")));
-                }
-                lines
-            }
+            Some(d) => detail_lines(
+                d,
+                self.walk,
+                self.mem,
+                self.mem_notice,
+                width,
+                &mut cut_reason,
+            ),
         };
         if let Some(view) = self.resources {
-            let mut bots = format!("bots: {}", format_bots(view.bots(), view.ingame()));
-            if view.background() > 0 {
-                bots.push_str(" · ");
-                bots.push_str(&format_background(view.background()));
-            }
-            lines.push(Line::from(bots));
-            lines.push(Line::from(format!("cpu: {}", view.cpu().text())));
-            lines.push(Line::from(format!("ram: {}", view.ram().text())));
-            lines.push(Line::from(format!("traffic: {}", view.traffic().text())));
+            lines.extend(resource_lines(view));
         }
         if let Some(notice) = self.background_notice {
             lines.push(Line::from(format!("notice: {notice}")));
         }
         (lines, cut_reason)
     }
+}
+
+/// The detail rows for slot `d`: script, phase, reason, the login notice
+/// or error, the operation and the slot's own cells. `cut_reason` records
+/// the reason line's index when it is cut.
+fn detail_lines<'b>(
+    d: &'b SlotDetail,
+    walk: &str,
+    mem: &str,
+    mem_notice: Option<&str>,
+    width: u16,
+    cut_reason: &mut Option<usize>,
+) -> Vec<Line<'b>> {
+    let mut lines = vec![Line::from(format!("state: {}", d.state()))];
+    script_lines(d, width, &mut lines, cut_reason);
+    slot_facts(d, &mut lines);
+    slot_cells(d, walk, mem, mem_notice, &mut lines);
+    lines
+}
+
+/// The login notice or last error, the last operation, random, survival
+/// and welcome rows.
+fn slot_facts<'b>(d: &'b SlotDetail, lines: &mut Vec<Line<'b>>) {
+    // The current login notice takes the history row's place
+    // while it stands (the panel's status rows do the same).
+    if let Some(notice) = d.login_notice_line() {
+        lines.push(Line::styled(notice, Style::default().fg(Color::Red)));
+    } else if let Some(error) = d.row().last_error() {
+        lines.push(Line::from(format!("last error: {error}")));
+    }
+    if let Some(op) = d.row().last_op() {
+        lines.push(Line::from(format!("operation: {op}")));
+    }
+    if let Some(random) = d.random() {
+        lines.push(Line::from(format!("random: {random}")));
+    }
+    if let Some(survival) = d.survival() {
+        lines.push(Line::from(format!("survival: {survival}")));
+    }
+    if let Some(welcome) = d.welcome() {
+        lines.push(Line::from(format!("welcome: {welcome}")));
+    }
+}
+
+/// The player, world, tile, walk-risk, queue, modal and mem rows.
+fn slot_cells<'b>(
+    d: &'b SlotDetail,
+    walk: &str,
+    mem: &str,
+    mem_notice: Option<&str>,
+    lines: &mut Vec<Line<'b>>,
+) {
+    let player = if d.player().is_empty() {
+        "?"
+    } else {
+        d.player()
+    };
+    let world = match d.row().world() {
+        Some(number) => format!("w{number}"),
+        None => "local".to_string(),
+    };
+    let queue = match d.row().queue() {
+        Some(place) => place.to_string(),
+        None => "—".to_string(),
+    };
+    lines.push(Line::from(format!("player: {player} · world: {world}")));
+    lines.push(Line::from(format!(
+        "tile: {} {} · walk: {}",
+        d.tile().0,
+        d.tile().1,
+        walk
+    )));
+    if let Some(reason) = d.manual_walk_risk() {
+        lines.push(Line::from(format!("Walk risk: {reason}")));
+    }
+    lines.push(Line::from(format!(
+        "queue: {queue} · modals: {} · mem: {}",
+        d.modal(),
+        mem
+    )));
+    if let Some(note) = mem_notice {
+        lines.push(Line::from(format!("mem: {note}")));
+    }
+}
+
+/// The script rows: the script's label, its phase and its reason (the
+/// reason cut to the room, with its index recorded in `cut_reason`).
+fn script_lines<'b>(
+    d: &'b SlotDetail,
+    width: u16,
+    lines: &mut Vec<Line<'b>>,
+    cut_reason: &mut Option<usize>,
+) {
+    let Some(script) = d.script_phase() else {
+        return;
+    };
+    lines.push(Line::from(format!("script: {}", script.label())));
+    if let Some(phase) = script.phase() {
+        lines.push(Line::from(format!("phase: {phase}")));
+    }
+    if let Some(reason) = script.reason() {
+        // One row: at most `SUMMARY_MAX` characters, then
+        // the cells left. The whole text is one click away.
+        const LABEL: &str = "reason: ";
+        let room = usize::from(width).saturating_sub(LABEL.len());
+        if reason.is_cut() {
+            *cut_reason = Some(lines.len());
+        }
+        lines.push(Line::from(format!(
+            "{LABEL}{}",
+            crate::text::ellipsize(&reason.as_str(), room)
+        )));
+    }
+}
+
+/// The resource rows: bots, cpu, ram and traffic.
+fn resource_lines(view: &ResourceView) -> Vec<Line<'static>> {
+    let mut bots = format!("bots: {}", format_bots(view.bots(), view.ingame()));
+    if view.background() > 0 {
+        bots.push_str(" · ");
+        bots.push_str(&format_background(view.background()));
+    }
+    vec![
+        Line::from(bots),
+        Line::from(format!("cpu: {}", view.cpu().text())),
+        Line::from(format!("ram: {}", view.ram().text())),
+        Line::from(format!("traffic: {}", view.traffic().text())),
+    ]
 }

@@ -14,7 +14,7 @@ use ratatui::style::{Modifier, Style};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use frontend_core::views::run_state_label;
+use frontend_core::views::{run_state_label, FleetRow};
 use frontend_core::{
     state_label, FleetModel, FleetOrder, Placement, ProfileIdentity, ReorderOp, OWN_CARD_LABEL,
 };
@@ -107,6 +107,13 @@ fn note_segment(
     });
 }
 
+/// The header row under construction: its text and the cells it uses.
+#[derive(Debug, Default)]
+struct HeaderRow {
+    text: String,
+    used: usize,
+}
+
 /// Lay the header `parts` out in rows of at most `width` cells: parts
 /// share a row while they fit and move whole to the next row when they do
 /// not; a part wider than a row wraps at its spaces (a word wider than a
@@ -120,59 +127,101 @@ fn wrap_header(
     lines.clear();
     segments.clear();
     let width = width.max(1);
-    let sep = HEADER_SEP.chars().count();
-    let mut line = String::new();
-    let mut used = 0usize;
+    let mut row = HeaderRow::default();
     for (part, kind) in parts.iter().zip(PART_KINDS) {
-        let part_width = part.chars().count();
-        if used > 0 && used + sep + part_width <= width {
-            note_segment(segments, kind, lines.len(), used + sep, part_width);
-            line.push_str(HEADER_SEP);
-            line.push_str(part);
-            used += sep + part_width;
-            continue;
-        }
-        if used > 0 {
-            lines.push(std::mem::take(&mut line));
-            used = 0;
-        }
-        if part_width <= width {
-            note_segment(segments, kind, lines.len(), 0, part_width);
-            line.push_str(part);
-            used = part_width;
-            continue;
-        }
-        for word in part.split(' ') {
-            let mut word_width = word.chars().count();
-            if used > 0 && used + 1 + word_width <= width {
-                note_segment(segments, kind, lines.len(), used + 1, word_width);
-                line.push(' ');
-                line.push_str(word);
-                used += 1 + word_width;
-                continue;
-            }
-            if used > 0 {
-                lines.push(std::mem::take(&mut line));
-            }
-            let mut rest = word;
-            while word_width > width {
-                let cut = rest
-                    .char_indices()
-                    .nth(width)
-                    .map_or(rest.len(), |(at, _)| at);
-                note_segment(segments, kind, lines.len(), 0, width);
-                lines.push(rest[..cut].to_owned());
-                rest = &rest[cut..];
-                word_width -= width;
-            }
-            note_segment(segments, kind, lines.len(), 0, word_width);
-            line.push_str(rest);
-            used = word_width;
-        }
+        wrap_part(part, kind, width, &mut row, lines, segments);
     }
-    if used > 0 {
-        lines.push(line);
+    if row.used > 0 {
+        lines.push(row.text);
     }
+}
+
+/// Put `part` on the row under construction: after the separator while it
+/// fits the current row, else on a fresh row. A part wider than a row
+/// wraps at its spaces.
+fn wrap_part(
+    part: &str,
+    kind: Option<HeaderPart>,
+    width: usize,
+    row: &mut HeaderRow,
+    lines: &mut Vec<String>,
+    segments: &mut Vec<HeaderSegment>,
+) {
+    let sep = HEADER_SEP.chars().count();
+    let part_width = part.chars().count();
+    if row.used > 0 && row.used + sep + part_width <= width {
+        note_segment(segments, kind, lines.len(), row.used + sep, part_width);
+        row.text.push_str(HEADER_SEP);
+        row.text.push_str(part);
+        row.used += sep + part_width;
+        return;
+    }
+    if row.used > 0 {
+        lines.push(std::mem::take(&mut row.text));
+        row.used = 0;
+    }
+    if part_width <= width {
+        note_segment(segments, kind, lines.len(), 0, part_width);
+        row.text.push_str(part);
+        row.used = part_width;
+        return;
+    }
+    for word in part.split(' ') {
+        wrap_word(word, kind, width, row, lines, segments);
+    }
+}
+
+/// Put one word of an oversized part on the row under construction: after
+/// a space while it fits, else on a fresh row. A word wider than a row is
+/// cut at row boundaries.
+fn wrap_word(
+    word: &str,
+    kind: Option<HeaderPart>,
+    width: usize,
+    row: &mut HeaderRow,
+    lines: &mut Vec<String>,
+    segments: &mut Vec<HeaderSegment>,
+) {
+    let word_width = word.chars().count();
+    if row.used > 0 && row.used + 1 + word_width <= width {
+        note_segment(segments, kind, lines.len(), row.used + 1, word_width);
+        row.text.push(' ');
+        row.text.push_str(word);
+        row.used += 1 + word_width;
+        return;
+    }
+    if row.used > 0 {
+        lines.push(std::mem::take(&mut row.text));
+        row.used = 0;
+    }
+    let rest = cut_word(word, width, kind, lines, segments);
+    let rest_width = rest.chars().count();
+    note_segment(segments, kind, lines.len(), 0, rest_width);
+    row.text.push_str(rest);
+    row.used = rest_width;
+}
+
+/// Cut `word` into rows of at most `width` chars: every full row is
+/// pushed and recorded, and the tail that stays on the row under
+/// construction is returned.
+fn cut_word<'a>(
+    word: &'a str,
+    width: usize,
+    kind: Option<HeaderPart>,
+    lines: &mut Vec<String>,
+    segments: &mut Vec<HeaderSegment>,
+) -> &'a str {
+    let mut rest = word;
+    while rest.chars().count() > width {
+        let cut = rest
+            .char_indices()
+            .nth(width)
+            .map_or(rest.len(), |(at, _)| at);
+        note_segment(segments, kind, lines.len(), 0, width);
+        lines.push(rest[..cut].to_owned());
+        rest = &rest[cut..];
+    }
+    rest
 }
 
 /// The order after `order` in the Sort choices, wrapping at the end.
@@ -388,6 +437,34 @@ fn push_fitted(out: &mut String, text: &str, width: usize) {
     }
 }
 
+/// The frame context the fleet table draws into: pane, buffer, style and
+/// the scratch cell the draw steps share.
+struct FleetFrame<'a> {
+    area: Rect,
+    buf: &'a mut Buffer,
+    dim: Style,
+    right: u16,
+    bottom: u16,
+    cell: &'a mut String,
+}
+
+/// What one drawn fleet row needs beyond the model and state.
+struct RowDraw<'a> {
+    selected: Option<ProfileIdentity>,
+    restart_badges: &'a HashSet<ProfileIdentity>,
+    keys: bool,
+    wide: bool,
+    name_w: usize,
+}
+
+/// How a drawn row reads: loaded or not, under the cursor, the selected bot.
+#[derive(Clone, Copy)]
+struct RowFlags {
+    loaded: bool,
+    cursor: bool,
+    selected: bool,
+}
+
 impl FleetTable<'_> {
     /// Draw into `area` (the pane's inner rect): the card / sort / marks
     /// header, the filter line while a filter is set or edited, the column
@@ -407,210 +484,312 @@ impl FleetTable<'_> {
         if area.height == 0 || area.width < 12 {
             return FleetHits::default();
         }
-        let right = area.x + area.width;
-        let dim = Style::default().add_modifier(Modifier::DIM);
-        let bottom = area.y + area.height;
-        let mut y = area.y;
-        for line in state.header(model, usize::from(area.width)) {
-            if y >= bottom {
-                break;
-            }
-            let mut x = area.x;
-            put(buf, &mut x, y, right, line, dim);
-            y += 1;
-        }
-        for segment in state.header_segments() {
-            let line_y = area.y.saturating_add(segment.line);
-            if line_y < y {
-                header_parts.push((
-                    Rect::new(
-                        area.x + segment.x.min(area.width),
-                        line_y,
-                        segment.width.min(area.width.saturating_sub(segment.x)),
-                        1,
-                    ),
-                    segment.part,
-                ));
-            }
-        }
-        let filter = model.filter();
-        if state.editing || !filter.text().is_empty() {
-            let mut x = area.x;
-            put(buf, &mut x, y, right, "/filter: ", dim);
-            // The field shows what is typed while it is edited, the
-            // applied filter otherwise.
-            let line = if state.editing {
-                filter.staged()
-            } else {
-                filter.text()
-            };
-            put(buf, &mut x, y, right, line, Style::default());
-            if state.editing {
-                put(
-                    buf,
-                    &mut x,
-                    y,
-                    right,
-                    "_",
-                    Style::default().add_modifier(Modifier::BOLD),
-                );
-            }
-            y += 1;
-        }
-        let wide = class == SizeClass::Large;
-        let fixed = usize::from(PREFIX)
-            + 1
-            + WORLD
-            + 1
-            + STATE
-            + if wide { 1 + QUEUE + 1 + SCRIPT } else { 0 };
-        let name_w = usize::from(area.width).saturating_sub(fixed).max(4);
         let mut cell = String::with_capacity(usize::from(area.width) + 8);
-        if y < bottom {
-            cell.push_str("sel   ");
-            push_fitted(&mut cell, "name", name_w);
-            cell.push(' ');
-            push_fitted(&mut cell, "wrld", WORLD);
-            cell.push(' ');
-            push_fitted(&mut cell, "state", STATE);
-            if wide {
-                cell.push(' ');
-                push_fitted(&mut cell, "queue", QUEUE);
-                cell.push_str(" script");
-            }
-            let mut x = area.x;
-            put(buf, &mut x, y, right, &cell, dim);
-            y += 1;
-        }
-        let rows_h = bottom.saturating_sub(y).saturating_sub(1 + reserve);
+        let mut frame = FleetFrame {
+            area,
+            buf,
+            dim: Style::default().add_modifier(Modifier::DIM),
+            right: area.x + area.width,
+            bottom: area.y + area.height,
+            cell: &mut cell,
+        };
+        let mut y = header_lines(state, model, &mut frame, header_parts);
+        y = filter_line(state, model, &mut frame, y);
+        let wide = class == SizeClass::Large;
+        let name_w = name_width(usize::from(area.width), wide);
+        y = column_header(&mut frame, y, wide, name_w);
+        let rows_h = frame.bottom.saturating_sub(y).saturating_sub(1 + reserve);
         state.scroll_into_view(usize::from(rows_h), model.shown().len());
         let rows = Rect::new(area.x, y, area.width, rows_h);
-        if rows_h > 0 && model.rows().is_empty() {
-            let mut x = area.x;
-            put(
-                buf,
-                &mut x,
-                y,
-                right,
-                "no profiles: press N to add one",
-                dim,
-            );
-        } else if rows_h > 0 && model.shown().is_empty() {
-            let mut x = area.x;
-            put(
-                buf,
-                &mut x,
-                y,
-                right,
-                "no profile matches (Esc clears the filter)",
-                dim,
-            );
-        }
-        for line in 0..rows_h {
-            let position = state.scroll + usize::from(line);
-            let Some(&index) = model.shown().get(position) else {
-                break;
-            };
-            let row = &model.rows()[index];
-            let identity = model.identities()[index];
-            let loaded = row.loaded();
-            let is_cursor = position == state.cursor;
-            let is_selected = loaded && selected == Some(identity);
-            let mut style = Style::default();
-            if !loaded {
-                style = style.add_modifier(Modifier::DIM);
-            }
-            if is_selected {
-                style = style.add_modifier(Modifier::BOLD);
-            }
-            if is_cursor && keys {
-                style = style.add_modifier(Modifier::REVERSED);
-            }
-            cell.clear();
-            cell.push_str(if model.is_marked(index) { "[x]" } else { "[ ]" });
-            cell.push_str(if is_cursor { " >" } else { "  " });
-            cell.push(if is_selected { '*' } else { ' ' });
-            let restart_required = restart_badges.contains(&identity);
-            push_fitted(
-                &mut cell,
-                row.name(),
-                name_w.saturating_sub(usize::from(restart_required)),
-            );
-            if restart_required {
-                cell.push('!');
-            }
-            cell.push(' ');
-            let world_at = cell.len();
-            match row.world() {
-                _ if !loaded => cell.push('-'),
-                Some(world) => {
-                    let _ = write!(cell, "w{world}");
-                }
-                None => cell.push_str("loc"),
-            }
-            let world_len = cell.len() - world_at;
-            cell.extend(std::iter::repeat_n(' ', WORLD.saturating_sub(world_len)));
-            cell.push(' ');
-            push_fitted(&mut cell, state_label(Some(row)), STATE);
-            if wide {
-                cell.push(' ');
-                let queue_at = cell.len();
-                match row.queue() {
-                    Some(place) if loaded => {
-                        let _ = write!(cell, "{}/{}", place.position, place.total);
-                    }
-                    _ => cell.push('-'),
-                }
-                let queue_len = cell.len() - queue_at;
-                cell.extend(std::iter::repeat_n(' ', QUEUE.saturating_sub(queue_len)));
-                cell.push(' ');
-                cell.push_str(if loaded {
-                    run_state_label(row.script())
-                } else {
-                    "-"
-                });
-            }
-            if is_cursor && keys {
-                let used = cell.chars().count();
-                cell.extend(std::iter::repeat_n(
-                    ' ',
-                    usize::from(area.width).saturating_sub(used),
-                ));
-            }
-            let mut x = area.x;
-            put(buf, &mut x, rows.y + line, right, &cell, style);
-        }
-        let count_y = rows.y + rows_h;
-        if count_y < bottom {
-            cell.clear();
-            let counts = model.counts();
-            let _ = write!(
-                cell,
-                "{}/{} shown · marked {}",
-                counts.shown(),
-                counts.rows(),
-                counts.marked()
-            );
-            if counts.hidden_marked() > 0 {
-                let _ = write!(cell, " ({} not shown)", counts.hidden_marked());
-            }
-            // The focused bot also heads the detail pane; name it here only
-            // when it fits whole.
-            if let Some(row) = selected
-                .and_then(|identity| model.index_of(identity))
-                .map(|index| &model.rows()[index])
-            {
-                let name = row.name();
-                if cell.chars().count() + 7 + name.chars().count() <= usize::from(area.width) {
-                    let _ = write!(cell, " · BOT {name}");
-                }
-            }
-            let mut x = area.x;
-            put(buf, &mut x, count_y, right, &cell, dim);
-        }
+        empty_notice(&mut frame, model, rows);
+        let paint = RowDraw {
+            selected,
+            restart_badges,
+            keys,
+            wide,
+            name_w,
+        };
+        row_lines(model, state, &paint, &mut frame, rows);
+        count_line(&mut frame, model, paint.selected, rows);
         FleetHits {
             rows,
             first: state.scroll,
         }
     }
+}
+
+/// Draw the header lines and record the clickable parts' rects; returns
+/// the row below the header.
+fn header_lines(
+    state: &mut FleetState,
+    model: &FleetModel,
+    frame: &mut FleetFrame<'_>,
+    header_parts: &mut Vec<(Rect, HeaderPart)>,
+) -> u16 {
+    let mut y = frame.area.y;
+    for line in state.header(model, usize::from(frame.area.width)) {
+        if y >= frame.bottom {
+            break;
+        }
+        let mut x = frame.area.x;
+        put(frame.buf, &mut x, y, frame.right, line, frame.dim);
+        y += 1;
+    }
+    for segment in state.header_segments() {
+        let line_y = frame.area.y.saturating_add(segment.line);
+        if line_y < y {
+            header_parts.push((
+                Rect::new(
+                    frame.area.x + segment.x.min(frame.area.width),
+                    line_y,
+                    segment
+                        .width
+                        .min(frame.area.width.saturating_sub(segment.x)),
+                    1,
+                ),
+                segment.part,
+            ));
+        }
+    }
+    y
+}
+
+/// Draw the filter line while a filter is set or edited; returns the row
+/// below it.
+fn filter_line(state: &FleetState, model: &FleetModel, frame: &mut FleetFrame<'_>, y: u16) -> u16 {
+    let filter = model.filter();
+    if !state.editing && filter.text().is_empty() {
+        return y;
+    }
+    let mut x = frame.area.x;
+    put(frame.buf, &mut x, y, frame.right, "/filter: ", frame.dim);
+    // The field shows what is typed while it is edited, the
+    // applied filter otherwise.
+    let line = if state.editing {
+        filter.staged()
+    } else {
+        filter.text()
+    };
+    put(frame.buf, &mut x, y, frame.right, line, Style::default());
+    if state.editing {
+        put(
+            frame.buf,
+            &mut x,
+            y,
+            frame.right,
+            "_",
+            Style::default().add_modifier(Modifier::BOLD),
+        );
+    }
+    y + 1
+}
+
+/// The name column's width: the pane's cells minus the fixed columns.
+fn name_width(pane_w: usize, wide: bool) -> usize {
+    let fixed =
+        usize::from(PREFIX) + 1 + WORLD + 1 + STATE + if wide { 1 + QUEUE + 1 + SCRIPT } else { 0 };
+    pane_w.saturating_sub(fixed).max(4)
+}
+
+/// Draw the column header when a row is left; returns the row below it.
+fn column_header(frame: &mut FleetFrame<'_>, y: u16, wide: bool, name_w: usize) -> u16 {
+    if y >= frame.bottom {
+        return y;
+    }
+    frame.cell.push_str("sel   ");
+    push_fitted(frame.cell, "name", name_w);
+    frame.cell.push(' ');
+    push_fitted(frame.cell, "wrld", WORLD);
+    frame.cell.push(' ');
+    push_fitted(frame.cell, "state", STATE);
+    if wide {
+        frame.cell.push(' ');
+        push_fitted(frame.cell, "queue", QUEUE);
+        frame.cell.push_str(" script");
+    }
+    let mut x = frame.area.x;
+    put(frame.buf, &mut x, y, frame.right, frame.cell, frame.dim);
+    y + 1
+}
+
+/// The empty-fleet notices over the row area.
+fn empty_notice(frame: &mut FleetFrame<'_>, model: &FleetModel, rows: Rect) {
+    if rows.height == 0 {
+        return;
+    }
+    let text = if model.rows().is_empty() {
+        "no profiles: press N to add one"
+    } else if model.shown().is_empty() {
+        "no profile matches (Esc clears the filter)"
+    } else {
+        return;
+    };
+    let mut x = frame.area.x;
+    put(frame.buf, &mut x, rows.y, frame.right, text, frame.dim);
+}
+
+/// Draw the visible rows, newest window first, into the row area.
+fn row_lines(
+    model: &FleetModel,
+    state: &FleetState,
+    paint: &RowDraw<'_>,
+    frame: &mut FleetFrame<'_>,
+    rows: Rect,
+) {
+    for line in 0..rows.height {
+        let position = state.scroll + usize::from(line);
+        let Some(&index) = model.shown().get(position) else {
+            break;
+        };
+        let row = &model.rows()[index];
+        let identity = model.identities()[index];
+        let is_loaded = row.loaded();
+        let flags = RowFlags {
+            loaded: is_loaded,
+            cursor: position == state.cursor,
+            selected: is_loaded && paint.selected == Some(identity),
+        };
+        let style = row_style(paint, flags);
+        frame.cell.clear();
+        row_marks(frame.cell, model, index, flags);
+        row_name(frame.cell, paint, row, identity);
+        row_world(frame.cell, row, is_loaded);
+        push_fitted(frame.cell, state_label(Some(row)), STATE);
+        if paint.wide {
+            row_queue(frame.cell, row, is_loaded);
+        }
+        if flags.cursor && paint.keys {
+            let used = frame.cell.chars().count();
+            frame.cell.extend(std::iter::repeat_n(
+                ' ',
+                usize::from(frame.area.width).saturating_sub(used),
+            ));
+        }
+        let mut x = frame.area.x;
+        put(
+            frame.buf,
+            &mut x,
+            rows.y + line,
+            frame.right,
+            frame.cell,
+            style,
+        );
+    }
+}
+
+/// A row's style: dim unloaded, bold selected, reversed cursor with keys.
+fn row_style(paint: &RowDraw<'_>, flags: RowFlags) -> Style {
+    let mut style = Style::default();
+    if !flags.loaded {
+        style = style.add_modifier(Modifier::DIM);
+    }
+    if flags.selected {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    if flags.cursor && paint.keys {
+        style = style.add_modifier(Modifier::REVERSED);
+    }
+    style
+}
+
+/// The row's mark columns: `[x]` / `[ ]`, the cursor `>` and the `*`.
+fn row_marks(cell: &mut String, model: &FleetModel, index: usize, flags: RowFlags) {
+    cell.push_str(if model.is_marked(index) { "[x]" } else { "[ ]" });
+    cell.push_str(if flags.cursor { " >" } else { "  " });
+    cell.push(if flags.selected { '*' } else { ' ' });
+}
+
+/// The row's name column, with the restart badge's `!` when needed.
+fn row_name(cell: &mut String, paint: &RowDraw<'_>, row: &FleetRow, identity: ProfileIdentity) {
+    let restart_required = paint.restart_badges.contains(&identity);
+    push_fitted(
+        cell,
+        row.name(),
+        paint.name_w.saturating_sub(usize::from(restart_required)),
+    );
+    if restart_required {
+        cell.push('!');
+    }
+    cell.push(' ');
+}
+
+/// The row's world column: `wN`, `loc` local, `-` unloaded.
+fn row_world(cell: &mut String, row: &FleetRow, loaded: bool) {
+    let world_at = cell.len();
+    match row.world() {
+        _ if !loaded => cell.push('-'),
+        Some(world) => {
+            let _ = write!(cell, "w{world}");
+        }
+        None => cell.push_str("loc"),
+    }
+    let world_len = cell.len() - world_at;
+    cell.extend(std::iter::repeat_n(' ', WORLD.saturating_sub(world_len)));
+    cell.push(' ');
+}
+
+/// The row's queue and script columns (the wide panes only).
+fn row_queue(cell: &mut String, row: &FleetRow, loaded: bool) {
+    cell.push(' ');
+    let queue_at = cell.len();
+    match row.queue() {
+        Some(place) if loaded => {
+            let _ = write!(cell, "{}/{}", place.position, place.total);
+        }
+        _ => cell.push('-'),
+    }
+    let queue_len = cell.len() - queue_at;
+    cell.extend(std::iter::repeat_n(' ', QUEUE.saturating_sub(queue_len)));
+    cell.push(' ');
+    cell.push_str(if loaded {
+        run_state_label(row.script())
+    } else {
+        "-"
+    });
+}
+
+/// The count line under the rows: shown / total, marked and the focused
+/// bot's name when it fits.
+fn count_line(
+    frame: &mut FleetFrame<'_>,
+    model: &FleetModel,
+    selected: Option<ProfileIdentity>,
+    rows: Rect,
+) {
+    let count_y = rows.y + rows.height;
+    if count_y >= frame.bottom {
+        return;
+    }
+    frame.cell.clear();
+    let counts = model.counts();
+    let _ = write!(
+        frame.cell,
+        "{}/{} shown · marked {}",
+        counts.shown(),
+        counts.rows(),
+        counts.marked()
+    );
+    if counts.hidden_marked() > 0 {
+        let _ = write!(frame.cell, " ({} not shown)", counts.hidden_marked());
+    }
+    // The focused bot also heads the detail pane; name it here only
+    // when it fits whole.
+    if let Some(row) = selected
+        .and_then(|identity| model.index_of(identity))
+        .map(|index| &model.rows()[index])
+    {
+        let name = row.name();
+        if frame.cell.chars().count() + 7 + name.chars().count() <= usize::from(frame.area.width) {
+            let _ = write!(frame.cell, " · BOT {name}");
+        }
+    }
+    let mut x = frame.area.x;
+    put(
+        frame.buf,
+        &mut x,
+        count_y,
+        frame.right,
+        frame.cell,
+        frame.dim,
+    );
 }

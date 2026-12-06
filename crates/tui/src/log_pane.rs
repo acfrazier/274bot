@@ -137,35 +137,12 @@ impl LogPaneState {
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
         if self.editing {
-            match key.code {
-                KeyCode::Enter | KeyCode::Esc => self.editing = false,
-                KeyCode::Backspace => {
-                    self.search.pop();
-                    self.apply_search();
-                }
-                KeyCode::Char(c) if text => {
-                    self.search.push(c);
-                    self.apply_search();
-                }
-                _ => return LogKey::Ignored,
-            }
-            return LogKey::Used;
+            return self.edit_key(key, text);
+        }
+        if let Some(key) = self.text_key(key.code, text) {
+            return key;
         }
         match key.code {
-            KeyCode::Char('/') if text => self.editing = true,
-            KeyCode::Char('v') if text => {
-                let next = next_level(self.view.filter().min_level());
-                self.view.edit_filter(|f| f.set_min_level(next));
-            }
-            KeyCode::Char('s') if text => {
-                let next = next_source(self.view.filter().single_source());
-                self.view.edit_filter(|f| f.set_source(next));
-            }
-            KeyCode::Char('b') if text => self.scope = self.scope.next(),
-            KeyCode::Char('f') if text => {
-                self.view.set_follow(!self.view.follow());
-                self.scroll = 0;
-            }
             KeyCode::Up | KeyCode::Char('k') => self.scroll_up(1),
             KeyCode::PageUp => self.scroll_up(10),
             KeyCode::Down | KeyCode::Char('j') => self.scroll_down(1),
@@ -175,8 +152,53 @@ impl LogPaneState {
                 self.scroll = 0;
                 self.view.set_follow(true);
             }
-            KeyCode::Char('w') if text => return LogKey::Save,
-            KeyCode::Char('F') if text => return LogKey::ToggleSessionFile,
+            _ => return LogKey::Ignored,
+        }
+        LogKey::Used
+    }
+
+    /// The keys that act on plain text: search, the level and source
+    /// filters, scope, follow and the two operator commands. Returns
+    /// `None` for any other key.
+    fn text_key(&mut self, code: KeyCode, text: bool) -> Option<LogKey> {
+        if !text {
+            return None;
+        }
+        match code {
+            KeyCode::Char('/') => self.editing = true,
+            KeyCode::Char('v') => {
+                let next = next_level(self.view.filter().min_level());
+                self.view.edit_filter(|f| f.set_min_level(next));
+            }
+            KeyCode::Char('s') => {
+                let next = next_source(self.view.filter().single_source());
+                self.view.edit_filter(|f| f.set_source(next));
+            }
+            KeyCode::Char('b') => self.scope = self.scope.next(),
+            KeyCode::Char('f') => {
+                self.view.set_follow(!self.view.follow());
+                self.scroll = 0;
+            }
+            KeyCode::Char('w') => return Some(LogKey::Save),
+            KeyCode::Char('F') => return Some(LogKey::ToggleSessionFile),
+            _ => return None,
+        }
+        Some(LogKey::Used)
+    }
+
+    /// One key while the search line is edited: Enter or Esc closes it,
+    /// Backspace and text keys edit the query.
+    fn edit_key(&mut self, key: KeyEvent, text: bool) -> LogKey {
+        match key.code {
+            KeyCode::Enter | KeyCode::Esc => self.editing = false,
+            KeyCode::Backspace => {
+                self.search.pop();
+                self.apply_search();
+            }
+            KeyCode::Char(c) if text => {
+                self.search.push(c);
+                self.apply_search();
+            }
             _ => return LogKey::Ignored,
         }
         LogKey::Used
@@ -297,25 +319,18 @@ pub fn render_rows(state: &LogPaneState, area: Rect, buf: &mut Buffer, scroll: u
         put(buf, right, &mut x, y, entry.clock().as_str(), dim);
         x += 1;
         if ticks {
-            let mut cursor = std::io::Cursor::new(&mut tick[..]);
-            let _ = match entry.tick() {
-                Some(t) => write!(cursor, "t{t:<7}"),
-                None => write!(cursor, "t-      "),
-            };
-            let len = cursor.position() as usize;
             put(
                 buf,
                 right,
                 &mut x,
                 y,
-                std::str::from_utf8(&tick[..len]).unwrap_or(""),
+                tick_text(entry.tick(), &mut tick),
                 dim,
             );
             x += 1;
         }
         if all {
-            put(buf, right, &mut x, y, entry.slot().unwrap_or("*"), accent);
-            x += 1;
+            slot_col(entry.slot(), &mut x, y, right, buf, accent);
         }
         put(buf, right, &mut x, y, entry.source().label(), dim);
         x += 1;
@@ -329,9 +344,31 @@ pub fn render_rows(state: &LogPaneState, area: Rect, buf: &mut Buffer, scroll: u
         );
     }
     if rows.is_empty() && area.height > 0 {
-        let mut x = area.x;
-        put(buf, right, &mut x, area.y, "(no lines match)", dim);
+        no_lines(area, right, buf, dim);
     }
+}
+
+/// The "(no lines match)" notice over an empty view.
+fn no_lines(area: Rect, right: u16, buf: &mut Buffer, dim: Style) {
+    let mut x = area.x;
+    put(buf, right, &mut x, area.y, "(no lines match)", dim);
+}
+
+/// The slot column's mark, or `*` when the entry has no slot.
+fn slot_col(slot: Option<&str>, x: &mut u16, y: u16, right: u16, buf: &mut Buffer, accent: Style) {
+    put(buf, right, x, y, slot.unwrap_or("*"), accent);
+    *x += 1;
+}
+
+/// The tick column's text (`t123    ` or `t-`), written into `scratch`.
+fn tick_text(tick: Option<u32>, scratch: &mut [u8; 16]) -> &str {
+    let mut cursor = std::io::Cursor::new(&mut scratch[..]);
+    let _ = match tick {
+        Some(t) => write!(cursor, "t{t:<7}"),
+        None => write!(cursor, "t-      "),
+    };
+    let len = cursor.position() as usize;
+    std::str::from_utf8(&scratch[..len]).unwrap_or("")
 }
 
 /// The full log view (the Logs tab). Returns nothing; the caller records
@@ -353,6 +390,27 @@ impl LogPane<'_> {
             inner.height.saturating_sub(3),
         )
     }
+
+    /// The header line: scope, level, source, follow, the stderr-drop count
+    /// and the session-file state.
+    fn header_line(&self, buf: &mut Buffer, right: u16, inner: Rect, accent: Style, dim: Style) {
+        let mut x = inner.x;
+        let y = inner.y;
+        put(
+            buf,
+            right,
+            &mut x,
+            y,
+            &self.state.header(self.focused),
+            accent,
+        );
+        if self.state.view.dropped() > 0 {
+            put(buf, right, &mut x, y, " +rolled off", dim);
+        }
+        if global().file_open() {
+            put(buf, right, &mut x, y, " file", dim);
+        }
+    }
 }
 
 impl Widget for LogPane<'_> {
@@ -369,33 +427,12 @@ impl Widget for LogPane<'_> {
         let accent = Style::default().fg(Color::Yellow);
         let right = inner.x + inner.width;
         // Header: scope, level, source, follow and stderr-drop count.
-        let mut x = inner.x;
-        let y = inner.y;
-        put(buf, right, &mut x, y, &state.header(self.focused), accent);
-        if state.view.dropped() > 0 {
-            put(buf, right, &mut x, y, " +rolled off", dim);
-        }
-        if global().file_open() {
-            put(buf, right, &mut x, y, " file", dim);
-        }
+        self.header_line(buf, right, inner, accent, dim);
         // Search line.
-        let y = inner.y + 1;
-        let mut x = inner.x;
-        put(
-            buf,
-            right,
-            &mut x,
-            y,
-            "/",
-            if state.editing { accent } else { dim },
-        );
-        put(buf, right, &mut x, y, &state.search, Style::default());
-        if state.editing {
-            put(buf, right, &mut x, y, "_", accent);
-        }
+        let x = search_line(buf, right, inner, state, accent, dim);
         if let Some(status) = &state.status {
             let mut sx = x.saturating_add(2).max(inner.x + inner.width / 2);
-            put(buf, right, &mut sx, y, status, dim);
+            put(buf, right, &mut sx, inner.y + 1, status, dim);
         }
         render_rows(state, Self::rows_area(area), buf, state.scroll);
         let help_y = inner.y + inner.height - 1;
@@ -409,4 +446,31 @@ impl Widget for LogPane<'_> {
             dim,
         );
     }
+}
+
+/// The search line: the `/` prompt, the query and the cursor while
+/// editing; returns the column after the query.
+fn search_line(
+    buf: &mut Buffer,
+    right: u16,
+    inner: Rect,
+    state: &LogPaneState,
+    accent: Style,
+    dim: Style,
+) -> u16 {
+    let y = inner.y + 1;
+    let mut x = inner.x;
+    put(
+        buf,
+        right,
+        &mut x,
+        y,
+        "/",
+        if state.editing { accent } else { dim },
+    );
+    put(buf, right, &mut x, y, &state.search, Style::default());
+    if state.editing {
+        put(buf, right, &mut x, y, "_", accent);
+    }
+    x
 }

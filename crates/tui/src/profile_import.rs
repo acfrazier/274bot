@@ -104,51 +104,71 @@ impl ImportView {
     /// One key: `None` keeps the overlay open with no action.
     pub fn on_key(&mut self, key: KeyEvent) -> Option<ImportAction> {
         match self.stage {
-            Stage::Path => match key.code {
-                KeyCode::Esc => Some(ImportAction::Close),
-                KeyCode::Enter => Some(ImportAction::Preview(self.path.clone())),
-                KeyCode::Backspace => {
-                    self.path.pop();
-                    None
-                }
-                KeyCode::Char(c) if is_text(&key) => {
-                    self.path.push(c);
-                    None
-                }
-                _ => None,
-            },
-            Stage::Preview => match key.code {
-                KeyCode::Esc | KeyCode::Char('b') => Some(ImportAction::Back),
-                KeyCode::Enter | KeyCode::Char('y') => Some(ImportAction::Confirm),
-                KeyCode::Char('o') => Some(ImportAction::Policy(match self.policy {
-                    ConflictPolicy::Skip => ConflictPolicy::Overwrite,
-                    ConflictPolicy::Overwrite => ConflictPolicy::Skip,
-                })),
-                KeyCode::Char('u') if self.unusable > 0 => {
-                    Some(ImportAction::IncludeUnusable(!self.include_unusable))
-                }
-                _ => {
-                    self.scroll_key(key.code);
-                    None
-                }
-            },
-            Stage::Report if self.delete_asked => match key.code {
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
-                    Some(ImportAction::ConfirmDelete)
-                }
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                    Some(ImportAction::CancelDelete)
-                }
-                _ => None,
-            },
-            Stage::Report => match key.code {
-                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => Some(ImportAction::Close),
-                KeyCode::Char('d') if self.can_delete => Some(ImportAction::AskDelete),
-                _ => {
-                    self.scroll_key(key.code);
-                    None
-                }
-            },
+            Stage::Path => self.path_key(key),
+            Stage::Preview => self.preview_key(key),
+            Stage::Report if self.delete_asked => self.delete_key(key),
+            Stage::Report => self.report_key(key),
+        }
+    }
+
+    /// One key while the path field is edited.
+    fn path_key(&mut self, key: KeyEvent) -> Option<ImportAction> {
+        match key.code {
+            KeyCode::Esc => Some(ImportAction::Close),
+            KeyCode::Enter => Some(ImportAction::Preview(self.path.clone())),
+            KeyCode::Backspace => {
+                self.path.pop();
+                None
+            }
+            KeyCode::Char(c) if is_text(&key) => {
+                self.path.push(c);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// One key on the preview stage.
+    fn preview_key(&mut self, key: KeyEvent) -> Option<ImportAction> {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('b') => Some(ImportAction::Back),
+            KeyCode::Enter | KeyCode::Char('y') => Some(ImportAction::Confirm),
+            KeyCode::Char('o') => Some(ImportAction::Policy(match self.policy {
+                ConflictPolicy::Skip => ConflictPolicy::Overwrite,
+                ConflictPolicy::Overwrite => ConflictPolicy::Skip,
+            })),
+            KeyCode::Char('u') if self.unusable > 0 => {
+                Some(ImportAction::IncludeUnusable(!self.include_unusable))
+            }
+            _ => {
+                self.scroll_key(key.code);
+                None
+            }
+        }
+    }
+
+    /// One key on the report stage while the delete question stands.
+    fn delete_key(&mut self, key: KeyEvent) -> Option<ImportAction> {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                Some(ImportAction::ConfirmDelete)
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                Some(ImportAction::CancelDelete)
+            }
+            _ => None,
+        }
+    }
+
+    /// One key on the report stage.
+    fn report_key(&mut self, key: KeyEvent) -> Option<ImportAction> {
+        match key.code {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => Some(ImportAction::Close),
+            KeyCode::Char('d') if self.can_delete => Some(ImportAction::AskDelete),
+            _ => {
+                self.scroll_key(key.code);
+                None
+            }
         }
     }
 
@@ -183,12 +203,7 @@ impl ImportView {
             area.height.saturating_sub(4).max(8),
         );
         Clear.render(popup, buf);
-        let title = match self.stage {
-            Stage::Path => " Import rs2b0t profiles ",
-            Stage::Preview => " Import rs2b0t profiles · preview (nothing written yet) ",
-            Stage::Report if self.settled => " Import rs2b0t profiles · report ",
-            Stage::Report => " Import rs2b0t profiles · saving… ",
-        };
+        let title = stage_title(self.stage, self.settled);
         let block = Block::default().borders(Borders::ALL).title(title);
         let inner = block.inner(popup);
         block.render(popup, buf);
@@ -196,35 +211,7 @@ impl ImportView {
             return popup;
         }
         let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 1);
-        let mut lines: Vec<Line> = Vec::new();
-        if let Some(error) = &self.error {
-            lines.push(Line::styled(
-                error.clone(),
-                Style::default().add_modifier(Modifier::BOLD),
-            ));
-            lines.push(Line::from(""));
-        }
-        match self.stage {
-            Stage::Path => {
-                lines.push(Line::from(format!(
-                    "Path of the {PROFILE_FILE_NAME} file rs2b0t exported (Settings → export):"
-                )));
-                lines.push(Line::styled(
-                    format!("> {}_", self.path),
-                    Style::default().add_modifier(Modifier::BOLD),
-                ));
-                lines.push(Line::from(""));
-                lines.push(Line::from(
-                    "The preview shows every account and setting before anything is written.",
-                ));
-                lines.push(Line::from(
-                    "That file holds your account passwords in plain text: keep it private.",
-                ));
-            }
-            Stage::Preview | Stage::Report => {
-                lines.extend(self.lines.iter().map(|line| Line::from(line.clone())));
-            }
-        }
+        let lines = import_lines(self.stage, self.error.as_deref(), &self.path, &self.lines);
         let scroll = if self.stage == Stage::Path {
             0
         } else {
@@ -247,5 +234,55 @@ impl ImportView {
             Style::default().add_modifier(Modifier::BOLD),
         );
         popup
+    }
+}
+
+/// The body lines: the error notice over the stage's lines.
+fn import_lines(
+    stage: Stage,
+    error: Option<&str>,
+    path: &str,
+    lines: &[String],
+) -> Vec<Line<'static>> {
+    let mut body: Vec<Line> = Vec::new();
+    if let Some(error) = error {
+        body.push(Line::styled(
+            error.to_owned(),
+            Style::default().add_modifier(Modifier::BOLD),
+        ));
+        body.push(Line::from(""));
+    }
+    body.extend(stage_lines(stage, path, lines));
+    body
+}
+
+/// The popup's title for the stage.
+fn stage_title(stage: Stage, settled: bool) -> &'static str {
+    match stage {
+        Stage::Path => " Import rs2b0t profiles ",
+        Stage::Preview => " Import rs2b0t profiles · preview (nothing written yet) ",
+        Stage::Report if settled => " Import rs2b0t profiles · report ",
+        Stage::Report => " Import rs2b0t profiles · saving… ",
+    }
+}
+
+/// The stage's body lines: the path prompt or the preview / report text.
+fn stage_lines(stage: Stage, path: &str, lines: &[String]) -> Vec<Line<'static>> {
+    match stage {
+        Stage::Path => vec![
+            Line::from(format!(
+                "Path of the {PROFILE_FILE_NAME} file rs2b0t exported (Settings → export):"
+            )),
+            Line::styled(
+                format!("> {path}_"),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Line::from(""),
+            Line::from("The preview shows every account and setting before anything is written."),
+            Line::from("That file holds your account passwords in plain text: keep it private."),
+        ],
+        Stage::Preview | Stage::Report => {
+            lines.iter().map(|line| Line::from(line.clone())).collect()
+        }
     }
 }

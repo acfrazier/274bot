@@ -121,57 +121,47 @@ impl LoadoutsState {
                 LoadoutsIntent::None
             }
             KeyCode::Char(c) if (1..=4).contains(&self.row) => {
-                match self.row {
-                    1 => self.name_scratch.push(c),
-                    2 => self.worn_scratch.push(c),
-                    3 => self.unassigned_scratch.push(c),
-                    _ => self.carry_scratch.push(c),
-                }
+                self.scratch(self.row).push(c);
                 LoadoutsIntent::None
             }
-            KeyCode::Up | KeyCode::Char('k') => {
+            KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
                 self.row = self.row.saturating_sub(1);
                 LoadoutsIntent::None
             }
-            KeyCode::Down | KeyCode::Char('j') => {
+            KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
                 self.row = (self.row + 1).min(8);
                 LoadoutsIntent::None
             }
-            KeyCode::Tab => {
-                self.row = (self.row + 1).min(8);
-                LoadoutsIntent::None
-            }
-            KeyCode::BackTab => {
-                self.row = self.row.saturating_sub(1);
-                LoadoutsIntent::None
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => match self.row {
-                0 if count > 0 => LoadoutsIntent::SelectNext,
-                1..=4 | 8 => LoadoutsIntent::Save,
-                5 => LoadoutsIntent::Create,
-                6 => LoadoutsIntent::Duplicate,
-                7 => LoadoutsIntent::Delete,
-                _ => LoadoutsIntent::None,
-            },
+            KeyCode::Enter | KeyCode::Char(' ') => enter_intent(self.row, count),
             KeyCode::Backspace if (1..=4).contains(&self.row) => {
-                match self.row {
-                    1 => {
-                        self.name_scratch.pop();
-                    }
-                    2 => {
-                        self.worn_scratch.pop();
-                    }
-                    3 => {
-                        self.unassigned_scratch.pop();
-                    }
-                    _ => {
-                        self.carry_scratch.pop();
-                    }
-                }
+                self.scratch(self.row).pop();
                 LoadoutsIntent::None
             }
             _ => LoadoutsIntent::None,
         }
+    }
+
+    /// The scratch text of row `row` (1..=4): name, worn, unassigned or
+    /// carry.
+    fn scratch(&mut self, row: usize) -> &mut String {
+        match row {
+            1 => &mut self.name_scratch,
+            2 => &mut self.worn_scratch,
+            3 => &mut self.unassigned_scratch,
+            _ => &mut self.carry_scratch,
+        }
+    }
+}
+
+/// What `Enter` on row `row` asks of the session.
+fn enter_intent(row: usize, count: usize) -> LoadoutsIntent {
+    match row {
+        0 if count > 0 => LoadoutsIntent::SelectNext,
+        1..=4 | 8 => LoadoutsIntent::Save,
+        5 => LoadoutsIntent::Create,
+        6 => LoadoutsIntent::Duplicate,
+        7 => LoadoutsIntent::Delete,
+        _ => LoadoutsIntent::None,
     }
 }
 
@@ -196,14 +186,14 @@ impl LoadoutsPane<'_> {
 }
 
 fn format_worn(loadout: &Loadout) -> String {
-    WornSlot::ALL
-        .iter()
-        .filter_map(|slot| {
-            let id = slot.id();
-            loadout.worn.get(id).map(|item| format!("{id}={item}"))
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+    let mut parts = Vec::new();
+    for slot in WornSlot::ALL {
+        let id = slot.id();
+        if let Some(item) = loadout.worn.get(id) {
+            parts.push(format!("{id}={item}"));
+        }
+    }
+    parts.join(", ")
 }
 
 fn parse_worn(raw: &str) -> std::collections::BTreeMap<String, String> {
@@ -238,19 +228,22 @@ fn parse_carry(raw: &str) -> Vec<CarryEntry> {
     raw.split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .filter_map(|part| {
-            if let Some((item, qty)) = part.split_once(':') {
-                let item = item.trim();
-                if item.is_empty() {
-                    return None;
-                }
-                let qty = qty.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
-                Some(CarryEntry::new(item, qty))
-            } else {
-                Some(CarryEntry::new(part, 1))
-            }
-        })
+        .filter_map(carry_entry)
         .collect()
+}
+
+/// One `item:qty` part as a CarryEntry; a part without a qty carries 1.
+fn carry_entry(part: &str) -> Option<CarryEntry> {
+    if let Some((item, qty)) = part.split_once(':') {
+        let item = item.trim();
+        if item.is_empty() {
+            return None;
+        }
+        let qty = qty.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
+        Some(CarryEntry::new(item, qty))
+    } else {
+        Some(CarryEntry::new(part, 1))
+    }
 }
 
 fn split_csv(raw: &str) -> Vec<String> {
@@ -276,40 +269,53 @@ impl Widget for LoadoutsPane<'_> {
             .selected_row()
             .map(|row| row.name.clone())
             .unwrap_or_else(|| "(none)".into());
-        let slot_hint = WornSlot::ALL
-            .iter()
-            .map(|slot| worn_slot_label(*slot))
-            .collect::<Vec<_>>()
-            .join("/");
-        let rows = [
-            ("selected", current),
-            ("name", self.state.name_scratch.clone()),
-            ("worn slot=item", self.state.worn_scratch.clone()),
-            ("unassigned", self.state.unassigned_scratch.clone()),
-            ("carry item:qty", self.state.carry_scratch.clone()),
-            ("", "[new]".into()),
-            ("", "[duplicate]".into()),
-            ("", "[delete selected]".into()),
-            ("", "[save]".into()),
-        ];
+        let rows = form_rows(current, self.state);
         let mut lines: Vec<Line> = rows
             .iter()
             .enumerate()
-            .map(|(i, (label, value))| {
-                let marker = if i == self.state.row { "> " } else { "  " };
-                if label.is_empty() {
-                    Line::from(format!("{marker}{value}"))
-                } else {
-                    Line::from(format!("{marker}{label}: {value}"))
-                }
-            })
+            .map(|(i, (label, value))| row_line(i, self.state.row, label, value))
             .collect();
         if !self.form.status().is_empty() {
             lines.push(Line::from(format!("  {}", self.form.status())));
         }
-        lines.push(Line::from(format!("  slots {slot_hint}")));
+        lines.push(Line::from(format!("  slots {}", slot_hint())));
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
             .render(inner, buf);
     }
+}
+
+/// The form's rows: the selected card and the typed scratches, then the
+/// action rows.
+fn form_rows(current: String, state: &LoadoutsState) -> [(&'static str, String); 9] {
+    [
+        ("selected", current),
+        ("name", state.name_scratch.clone()),
+        ("worn slot=item", state.worn_scratch.clone()),
+        ("unassigned", state.unassigned_scratch.clone()),
+        ("carry item:qty", state.carry_scratch.clone()),
+        ("", "[new]".into()),
+        ("", "[duplicate]".into()),
+        ("", "[delete selected]".into()),
+        ("", "[save]".into()),
+    ]
+}
+
+/// One form row as a line: the cursor marker, the label and the value.
+fn row_line(i: usize, row: usize, label: &str, value: &str) -> Line<'static> {
+    let marker = if i == row { "> " } else { "  " };
+    if label.is_empty() {
+        Line::from(format!("{marker}{value}"))
+    } else {
+        Line::from(format!("{marker}{label}: {value}"))
+    }
+}
+
+/// The worn-slot hint: every slot's label, `/`-joined.
+fn slot_hint() -> String {
+    WornSlot::ALL
+        .iter()
+        .map(|slot| worn_slot_label(*slot))
+        .collect::<Vec<_>>()
+        .join("/")
 }
