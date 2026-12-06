@@ -116,10 +116,29 @@ pub(super) fn q4_accountleveler_probe_source(
     arm: Q4FrameArm,
     cell: Q4FrameCell,
 ) -> Result<String, String> {
-    let listener_start = "        this.stopObserving = BotHost.addFrameListener(() => {\n";
     if cell.has_listener() != (arm == Q4FrameArm::Listener) {
         return Err("Q4 cell and listener arm do not match".into());
     }
+    let (listener_start_at, listener_end_at) = locate_listener_block()?;
+    let mut transformed = Q4_ACCOUNTLEVELER_PROBE_SOURCE.to_owned();
+    match cell {
+        Q4FrameCell::ZeroListeners => {
+            transformed.replace_range(listener_start_at..listener_end_at, "");
+        }
+        Q4FrameCell::Removal => insert_removal_guard(&mut transformed, listener_start_at)?,
+        Q4FrameCell::OneListener
+        | Q4FrameCell::Pause
+        | Q4FrameCell::Stop
+        | Q4FrameCell::BusyFullBankSampling => {}
+    }
+    Ok(transformed)
+}
+
+/// The byte range of the one pinned `BotHost.addFrameListener` block in the
+/// probe source, after checking it is the only registration and its body
+/// keeps the pinned call order.
+fn locate_listener_block() -> Result<(usize, usize), String> {
+    let listener_start = "        this.stopObserving = BotHost.addFrameListener(() => {\n";
     let listener_matches = Q4_ACCOUNTLEVELER_PROBE_SOURCE
         .matches(listener_start)
         .count();
@@ -145,52 +164,50 @@ pub(super) fn q4_accountleveler_probe_source(
         .map(|offset| listener_start_at + offset + end_marker.len())
         .ok_or("AccountLeveler-listener probe block was incomplete")?;
     let listener_source = &Q4_ACCOUNTLEVELER_PROBE_SOURCE[listener_start_at..listener_end_at];
-    if listener_source.matches("Bank.items()").count() != 1
-        || listener_source.matches("Bank.ready()").count() != 1
-        || listener_source
-            .find("this.stock.observe")
-            .unwrap_or(usize::MAX)
-            >= listener_source
-                .find("this.session.sampleWork")
-                .unwrap_or(usize::MAX)
-        || listener_source
-            .find("this.session.sampleWork")
-            .unwrap_or(usize::MAX)
-            >= listener_source.find("Game.tile()").unwrap_or(usize::MAX)
-    {
+    if !listener_has_pinned_calls(listener_source) {
         return Err(
             "AccountLeveler-listener probe body does not match the pinned call order".into(),
         );
     }
-    let mut transformed = Q4_ACCOUNTLEVELER_PROBE_SOURCE.to_owned();
-    match cell {
-        Q4FrameCell::ZeroListeners => {
-            transformed.replace_range(listener_start_at..listener_end_at, "");
-        }
-        Q4FrameCell::Removal => {
-            let removal_after_ms = Q4_REMOVAL_DELAY.as_millis();
-            let removal_at =
-                format!("        const memabRemovalAt = Date.now() + {removal_after_ms};\n");
-            transformed.insert_str(listener_start_at, &removal_at);
-            let guard_anchor = "            this.stock.observe";
-            let guard_at = transformed
-                .find(guard_anchor)
-                .ok_or("AccountLeveler-listener probe removal anchor was missing")?;
-            transformed.insert_str(
-                guard_at,
-                concat!(
-                    "            if (Date.now() >= memabRemovalAt) {\n",
-                    "                this.stopObserving?.();\n",
-                    "                this.log(\"MEMAB_LISTENER_REMOVED\");\n",
-                    "                return;\n",
-                    "            }\n",
-                ),
-            );
-        }
-        Q4FrameCell::OneListener
-        | Q4FrameCell::Pause
-        | Q4FrameCell::Stop
-        | Q4FrameCell::BusyFullBankSampling => {}
-    }
-    Ok(transformed)
+    Ok((listener_start_at, listener_end_at))
+}
+
+/// Whether the listener body calls `Bank.items()` and `Bank.ready()` once
+/// each, in the pinned order: stock observe, then sampleWork, then `Game.tile()`.
+fn listener_has_pinned_calls(listener_source: &str) -> bool {
+    listener_source.matches("Bank.items()").count() == 1
+        && listener_source.matches("Bank.ready()").count() == 1
+        && listener_source
+            .find("this.stock.observe")
+            .unwrap_or(usize::MAX)
+            < listener_source
+                .find("this.session.sampleWork")
+                .unwrap_or(usize::MAX)
+        && listener_source
+            .find("this.session.sampleWork")
+            .unwrap_or(usize::MAX)
+            < listener_source.find("Game.tile()").unwrap_or(usize::MAX)
+}
+
+/// Make the probe's listener removable: stop it once the removal delay has
+/// passed, checked before each stock observation.
+fn insert_removal_guard(transformed: &mut String, listener_start_at: usize) -> Result<(), String> {
+    let removal_after_ms = Q4_REMOVAL_DELAY.as_millis();
+    let removal_at = format!("        const memabRemovalAt = Date.now() + {removal_after_ms};\n");
+    transformed.insert_str(listener_start_at, &removal_at);
+    let guard_anchor = "            this.stock.observe";
+    let guard_at = transformed
+        .find(guard_anchor)
+        .ok_or("AccountLeveler-listener probe removal anchor was missing")?;
+    transformed.insert_str(
+        guard_at,
+        concat!(
+            "            if (Date.now() >= memabRemovalAt) {\n",
+            "                this.stopObserving?.();\n",
+            "                this.log(\"MEMAB_LISTENER_REMOVED\");\n",
+            "                return;\n",
+            "            }\n",
+        ),
+    );
+    Ok(())
 }

@@ -253,6 +253,19 @@ fn timeline_fields(
         "run_started_process_s".into(),
         (run_started_ns as f64 / 1e9).into(),
     );
+    insert_startup_marks(&mut fields, marks);
+    insert_render_gaps(&mut fields, gaps, interval_max_ns);
+    let (record, selections) = adapter;
+    fields.insert(
+        "adapter".into(),
+        record.as_ref().map_or(Value::Null, AdapterRecord::to_json),
+    );
+    fields.insert("adapter_selections".into(), selections.into());
+    fields
+}
+
+/// Seconds at which each startup stage was first marked.
+fn insert_startup_marks(fields: &mut Map<String, Value>, marks: &StartupMarks) {
     for (key, mark) in [
         ("startup_window_created_s", StartupMark::WindowCreated),
         ("startup_gpu_ready_s", StartupMark::GpuReady),
@@ -268,6 +281,15 @@ fn timeline_fields(
     ] {
         fields.insert(key.into(), marks.seconds(mark).into());
     }
+}
+
+/// Render-gap samples: cumulative maximum, the current interval's maximum,
+/// and the count of gaps at or beyond five seconds.
+fn insert_render_gaps(
+    fields: &mut Map<String, Value>,
+    gaps: &RenderGapTracker,
+    interval_max_ns: Option<u64>,
+) {
     let measured = gaps.gaps.load(Relaxed);
     fields.insert("render_gap_samples".into(), measured.into());
     let cumulative = (measured > 0).then(|| gaps.max_ns.load(Relaxed));
@@ -283,13 +305,6 @@ fn timeline_fields(
         "render_gaps_ge_5s".into(),
         (measured > 0).then(|| gaps.over_hang.load(Relaxed)).into(),
     );
-    let (record, selections) = adapter;
-    fields.insert(
-        "adapter".into(),
-        record.as_ref().map_or(Value::Null, AdapterRecord::to_json),
-    );
-    fields.insert("adapter_selections".into(), selections.into());
-    fields
 }
 
 /// Add the startup timeline to one sample row. Takes the render-gap interval

@@ -489,6 +489,23 @@ pub(super) fn qualify_duel_arena_fleet(
     if scenario.name != "duel_arena" {
         return Ok(());
     }
+    let gate = checked_duel_gate(n, slot, gate)?;
+    let start = scenario
+        .steps
+        .iter()
+        .position(|step| matches!(step.kind, scenario::StepKind::StartScript))
+        .ok_or("duel fleet qualification is missing StartScript")?;
+    stage_admission(scenario, start, slot, Arc::clone(gate));
+    stage_completion(scenario, start + 3, slot, Arc::clone(gate));
+    Ok(())
+}
+
+/// The pair gate a duel fleet slot must share, after the fleet shape checks.
+fn checked_duel_gate(
+    n: usize,
+    slot: usize,
+    gate: Option<&Arc<DuelPairGate>>,
+) -> Result<&Arc<DuelPairGate>, String> {
     if n < 2 || !n.is_multiple_of(2) {
         return Err(format!(
             "the duel_arena benchmark pairs its slots and needs an even fleet, got N={n}"
@@ -508,15 +525,17 @@ pub(super) fn qualify_duel_arena_fleet(
             gate.n
         ));
     }
-    let start = scenario
-        .steps
-        .iter()
-        .position(|step| matches!(step.kind, scenario::StepKind::StartScript))
-        .ok_or("duel fleet qualification is missing StartScript")?;
+    Ok(gate)
+}
 
-    let hold_gate = Arc::clone(gate);
-    let park_gate = Arc::clone(gate);
-
+/// Hold this slot until its pair is admitted, then tele the pair into the
+/// challenge area for Start.
+fn stage_admission(
+    scenario: &mut scenario::Scenario,
+    start: usize,
+    slot: usize,
+    hold_gate: Arc<DuelPairGate>,
+) {
     scenario.steps.insert(
         start,
         duel_tele_step(
@@ -551,7 +570,16 @@ pub(super) fn qualify_duel_arena_fleet(
             200,
         ),
     );
-    let start = start + 3;
+}
+
+/// After the Start, let the pair fight, then park this slot out of the lobby
+/// until every pair has fought.
+fn stage_completion(
+    scenario: &mut scenario::Scenario,
+    start: usize,
+    slot: usize,
+    park_gate: Arc<DuelPairGate>,
+) {
     debug_assert!(matches!(
         scenario.steps[start].kind,
         scenario::StepKind::StartScript
@@ -601,5 +629,4 @@ pub(super) fn qualify_duel_arena_fleet(
             },
         },
     );
-    Ok(())
 }

@@ -45,16 +45,15 @@ impl PanelCallbackCounters {
     }
 
     pub(super) fn write_snapshot(&self, value: &mut serde_json::Value) {
-        let histogram = |buckets: &[AtomicU64]| {
-            buckets
-                .iter()
-                .map(|bucket| bucket.load(Relaxed))
-                .collect::<Vec<_>>()
-        };
-        value["panel_frame_histogram_ms"] = serde_json::json!(histogram(&self.all_ms));
-        value["presenting_callback_ms"] = serde_json::json!(histogram(&self.presenting_ms));
+        value["panel_frame_histogram_ms"] = serde_json::json!(bucket_values(&self.all_ms));
+        value["presenting_callback_ms"] = serde_json::json!(bucket_values(&self.presenting_ms));
         value["nonpresenting_callback_count"] = self.nonpresenting.load(Relaxed).into();
     }
+}
+
+/// The current count in each histogram bucket, in bucket order.
+fn bucket_values(buckets: &[AtomicU64]) -> Vec<u64> {
+    buckets.iter().map(|bucket| bucket.load(Relaxed)).collect()
 }
 
 pub(super) fn q4_run_record_metadata(value: &mut serde_json::Value) {
@@ -135,15 +134,7 @@ impl Q4FrameCell {
             Q4FrameArm::NoListener => Self::ZeroListeners,
         };
         let cell = match std::env::var("BOT_MEMORY_Q4_CELL") {
-            Ok(value) => match value.as_str() {
-                "zero_listeners" => Self::ZeroListeners,
-                "one_listener" => Self::OneListener,
-                "removal" => Self::Removal,
-                "pause" => Self::Pause,
-                "stop" => Self::Stop,
-                "busy_bank_65_row_sampling" => Self::BusyFullBankSampling,
-                _ => return Err(format!("unknown BOT_MEMORY_Q4_CELL {value}")),
-            },
+            Ok(value) => Self::from_cell_name(&value)?,
             Err(std::env::VarError::NotPresent) => default,
             Err(error) => return Err(format!("BOT_MEMORY_Q4_CELL: {error}")),
         };
@@ -155,6 +146,19 @@ impl Q4FrameCell {
             ));
         }
         Ok(cell)
+    }
+
+    /// The cell named by a `BOT_MEMORY_Q4_CELL` value.
+    fn from_cell_name(value: &str) -> Result<Self, String> {
+        match value {
+            "zero_listeners" => Ok(Self::ZeroListeners),
+            "one_listener" => Ok(Self::OneListener),
+            "removal" => Ok(Self::Removal),
+            "pause" => Ok(Self::Pause),
+            "stop" => Ok(Self::Stop),
+            "busy_bank_65_row_sampling" => Ok(Self::BusyFullBankSampling),
+            _ => Err(format!("unknown BOT_MEMORY_Q4_CELL {value}")),
+        }
     }
 
     pub(super) fn has_listener(self) -> bool {
@@ -392,7 +396,12 @@ pub(super) fn frame_delivery_pending_zero() -> bool {
         .lock()
         .expect("FRAME_DELIVERY mutex poisoned")
         .as_ref()
-        .is_none_or(|slots| slots.values().all(|counters| counters.pending == 0))
+        .is_none_or(all_slots_settled)
+}
+
+/// Whether every slot has no frame still pending.
+fn all_slots_settled(slots: &HashMap<String, FrameDeliveryCounters>) -> bool {
+    slots.values().all(|counters| counters.pending == 0)
 }
 
 pub(super) fn frame_delivery_bank_rows(names: &[String]) -> Option<usize> {

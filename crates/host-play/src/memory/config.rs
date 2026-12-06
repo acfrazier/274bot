@@ -50,41 +50,36 @@ impl Config {
                 )
             }
         };
-        let duration = |key: &str, default: u64| -> Result<Duration, String> {
-            let secs = match std::env::var(key) {
-                Ok(s) => s.parse::<u64>().map_err(|_| format!("invalid {key}"))?,
-                Err(_) => default,
-            };
-            if secs == 0 {
-                return Err(format!("{key} must be positive"));
-            }
-            Ok(Duration::from_secs(secs))
-        };
         Ok(Some(Self {
             n,
             workload,
-            warmup: duration("BOT_MEMORY_WARMUP_S", 120)?,
-            observe: duration("BOT_MEMORY_OBSERVE_S", 600)?,
-            teardown: duration("BOT_MEMORY_TEARDOWN_S", 60)?,
+            warmup: duration_from_env("BOT_MEMORY_WARMUP_S", 120)?,
+            observe: duration_from_env("BOT_MEMORY_OBSERVE_S", 600)?,
+            teardown: duration_from_env("BOT_MEMORY_TEARDOWN_S", 60)?,
         }))
     }
 }
 
-pub fn parse_n(n: &str) -> Result<usize, String> {
-    match n {
-        "1" => Ok(1),
-        "10" => Ok(10),
-        "11" => Ok(11),
-        "12" => Ok(12),
-        "13" => Ok(13),
-        "14" => Ok(14),
-        "15" => Ok(15),
-        "16" => Ok(16),
-        "32" => Ok(32),
-        "50" => Ok(50),
-        "128" => Ok(128),
-        _ => Err("BOT_MEMORY_N must be 1, 10 through 16, 32, 50, or 128".into()),
+/// A positive whole-second duration from `key`, or `default` when unset.
+fn duration_from_env(key: &str, default: u64) -> Result<Duration, String> {
+    let secs = match std::env::var(key) {
+        Ok(s) => s.parse::<u64>().map_err(|_| format!("invalid {key}"))?,
+        Err(_) => default,
+    };
+    if secs == 0 {
+        return Err(format!("{key} must be positive"));
     }
+    Ok(Duration::from_secs(secs))
+}
+
+/// Accepts exactly the spellings the harness documents (`"1"`, `"10"` through
+/// `"16"`, `"32"`, `"50"`, `"128"`); `"01"` or `"+1"` are rejected.
+pub fn parse_n(n: &str) -> Result<usize, String> {
+    const ALLOWED: [usize; 11] = [1, 10, 11, 12, 13, 14, 15, 16, 32, 50, 128];
+    ALLOWED
+        .into_iter()
+        .find(|allowed| allowed.to_string() == n)
+        .ok_or_else(|| "BOT_MEMORY_N must be 1, 10 through 16, 32, 50, or 128".into())
 }
 
 pub(super) fn parse_raster_plan(value: &str, n: usize) -> Result<Vec<vault::RasterMode>, String> {
@@ -157,16 +152,23 @@ pub fn parse_render_policy(frontend: &str) -> Result<RenderPolicy, String> {
     match (single, policy) {
         (false, None) => Ok(RenderPolicy::RotatingAll),
         (true, None) => Ok(RenderPolicy::FixedOne),
-        (false, Some("fixed-one")) => Ok(RenderPolicy::FixedOne),
-        (false, Some("focused-one")) => Ok(RenderPolicy::FocusedOne),
-        (false, Some("focused-plus-background")) => Ok(RenderPolicy::FocusedPlusBackground),
-        (false, Some("stress50")) => Ok(RenderPolicy::Stress50),
-        (false, Some("stress50-full")) => Ok(RenderPolicy::Stress50Full),
-        (false, Some("rotating-all")) => Ok(RenderPolicy::RotatingAll),
-        (true, Some(_)) => Err(
-            "BOT_MEMORY_SINGLE_RENDERER conflicts with BOT_MEMORY_RENDER_POLICY".into(),
-        ),
-        (false, Some(other)) => Err(format!(
+        (true, Some(_)) => {
+            Err("BOT_MEMORY_SINGLE_RENDERER conflicts with BOT_MEMORY_RENDER_POLICY".into())
+        }
+        (false, Some(name)) => parse_named_render_policy(name),
+    }
+}
+
+/// The panel policy named by `BOT_MEMORY_RENDER_POLICY` (single renderer unset).
+fn parse_named_render_policy(name: &str) -> Result<RenderPolicy, String> {
+    match name {
+        "fixed-one" => Ok(RenderPolicy::FixedOne),
+        "focused-one" => Ok(RenderPolicy::FocusedOne),
+        "focused-plus-background" => Ok(RenderPolicy::FocusedPlusBackground),
+        "stress50" => Ok(RenderPolicy::Stress50),
+        "stress50-full" => Ok(RenderPolicy::Stress50Full),
+        "rotating-all" => Ok(RenderPolicy::RotatingAll),
+        other => Err(format!(
             "BOT_MEMORY_RENDER_POLICY must be rotating-all, fixed-one, focused-one, focused-plus-background, stress50, or stress50-full; got {other}"
         )),
     }
