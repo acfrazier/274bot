@@ -1,6 +1,6 @@
 //! Separate, full canonical NPR proof/original search workload. Not a W4 case.
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -9,7 +9,7 @@ use api::quest_progress::{EvidenceProvider, EvidenceStamp};
 use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use api::snapshot::WorldTile;
 use nav::quest_gates::QuestEvidence;
-use nav::router::{find_with, FindOptions, Leg, RouteError, NODE_BUDGET};
+use nav::router::{find_with, FindOptions, Leg, Route, RouteError, NODE_BUDGET};
 use nav::world::NavWorld;
 use nav::world_state::WorldState;
 use nav::zones::ZoneExempt;
@@ -153,6 +153,201 @@ fn nearest_rank(sorted: &[u128], percent: usize) -> u128 {
     sorted[(sorted.len() * percent).div_ceil(100) - 1]
 }
 
+fn count_proof_edges(world: &NavWorld) -> [usize; 2] {
+    let mut proof_edges = [0_usize; 2];
+    for edge in world.graph.edges() {
+        if let Some(target) = proof_target(edge.to_owned().loc_id) {
+            proof_edges[target] += 1;
+        }
+    }
+    proof_edges
+}
+
+fn transport_uses(route: &Result<Route, RouteError>) -> [usize; 2] {
+    let mut proof_transport_uses = [0_usize; 2];
+    if let Ok(route) = route {
+        for leg in &route.legs {
+            let Leg::Transport { edge } = leg else {
+                continue;
+            };
+            if let Some(target) = proof_target(edge.loc_id) {
+                proof_transport_uses[target] += 1;
+            }
+        }
+    }
+    proof_transport_uses
+}
+
+struct TimedQuery<'a> {
+    world: &'a NavWorld,
+    state: &'a WorldState,
+    provider: &'a Arc<dyn EvidenceProvider>,
+    required_after: EvidenceStamp,
+    pair: &'a Pair,
+    opts: FindOptions,
+    label: &'static str,
+    sequence: usize,
+}
+
+fn timed_query(spec: TimedQuery<'_>) -> QueryResult {
+    // The canonical adapter clones the raw state and attaches the same
+    // provider before each search. These operations are outside its clock.
+    let mut overlaid = spec.state.clone();
+    overlaid.quest_evidence = Some(QuestEvidence::new(Arc::clone(spec.provider), spec.required_after));
+    let started = Instant::now();
+    let route = find_with(
+        &spec.world.collision,
+        &spec.world.graph,
+        tile(spec.pair[0]),
+        tile(spec.pair[1]),
+        spec.opts,
+        &overlaid,
+    );
+    let elapsed_ns = started.elapsed().as_nanos();
+    let (outcome, ticks, legs) = match &route {
+        Ok(route) => ("Route", Some(route.ticks), Some(route.legs.len())),
+        Err(RouteError::NoPath) => ("NoPath", None, None),
+        Err(RouteError::BudgetExhausted) => ("BudgetExhausted", None, None),
+    };
+    QueryResult {
+        sequence: spec.sequence,
+        options: spec.label,
+        from: spec.pair[0],
+        to: spec.pair[1],
+        elapsed_ns,
+        outcome,
+        ticks,
+        legs,
+        proof_transport_uses: transport_uses(&route),
+    }
+}
+
+fn receipt(
+    pack: PathBuf,
+    proof_edges: [usize; 2],
+    proof_transport_uses: [usize; 2],
+    memory_window: bool,
+    times: &[u128],
+    results: &[QueryResult],
+) -> serde_json::Value {
+    json!({
+        "schema": "274bot-npr-proof-v2",
+        "name": "npr_proof_original_full_corpus",
+        "profile": "proof",
+        "pack": pack,
+        "proof_edges_a1_a2": proof_edges,
+        "proof_transport_uses_a1_a2": proof_transport_uses,
+        "memory_window": memory_window,
+        "timing_eligible": !memory_window,
+        "input_trace_sha256": INPUT_SHA256,
+        "query_fixture_sha256": FIXTURE_SHA256,
+        "node_budget": NODE_BUDGET,
+        "query_pairs": QUERY_PAIRS,
+        "searches": results.len(),
+        "measurement": "one complete ordered corpus pass; pack decoding, provider attachment, result extraction and serialization excluded from each search clock; not repeated warm searches",
+        "stage_facts": [{"quest":"priestperil","signal":"priestperil","value":61}, {"quest":"druidspirit","signal":"druidspirit","value":1}],
+        "stage_source": "explicit canonical corpus fixture; not live account observations",
+        "unrelated_gates": "Unknown; raw input has no original quest evidence",
+        "mixed_query_find_ns": {
+            "total": times.iter().sum::<u128>(),
+            "p50": nearest_rank(times, 50),
+            "p95": nearest_rank(times, 95),
+            "samples": times.len(),
+            "first_query": results[0].elapsed_ns,
+        },
+        "results": results,
+    })
+}
+
+fn search_setup(pack: &Path) -> Result<(NavWorld, Arc<dyn EvidenceProvider>, WorldState), String> {
+    let world = NavWorld::load_pack(pack).map_err(|error| format!("load pack: {error:?}"))?;
+    let provider: Arc<dyn EvidenceProvider> = Arc::new(ProofEvidence);
+    let state = canonical_state();
+    Ok((world, provider, state))
+}
+
+fn required_stamp() -> EvidenceStamp {
+    EvidenceStamp {
+        run: RunKey {
+            slot: 0,
+            run: 0,
+            session: 0,
+        },
+        tick: 0,
+        sequence: 0,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn memory_sampling(memory_window: bool) -> Result<(Option<footprint::Sampler>, Option<u64>), String> {
+    let mut sampler = if memory_window {
+        Some(footprint::Sampler::start()?)
+    } else {
+        None
+    };
+    let baseline = if memory_window {
+        Some(footprint::bytes()?)
+    } else {
+        None
+    };
+    if let Some(sampler) = sampler.as_mut() {
+        sampler.begin()?;
+    }
+    Ok((sampler, baseline))
+}
+
+fn run_queries(
+    world: &NavWorld,
+    state: &WorldState,
+    provider: &Arc<dyn EvidenceProvider>,
+    required_after: EvidenceStamp,
+    pairs: &[Pair],
+) -> Vec<QueryResult> {
+    let mut results = Vec::with_capacity(QUERY_PAIRS * 3);
+    for (label, opts) in options() {
+        for pair in pairs {
+            results.push(timed_query(TimedQuery {
+                world,
+                state,
+                provider,
+                required_after,
+                pair,
+                opts,
+                label,
+                sequence: results.len(),
+            }));
+        }
+    }
+    results
+}
+
+fn print_transport_totals(
+    pack: PathBuf,
+    proof_edges: [usize; 2],
+    memory_window: bool,
+    results: &[QueryResult],
+) {
+    let proof_transport_uses = results.iter().fold([0_usize; 2], |sum, row| {
+        [
+            sum[0] + row.proof_transport_uses[0],
+            sum[1] + row.proof_transport_uses[1],
+        ]
+    });
+    let mut times: Vec<_> = results.iter().map(|row| row.elapsed_ns).collect();
+    times.sort_unstable();
+    println!(
+        "{}",
+        receipt(
+            pack,
+            proof_edges,
+            proof_transport_uses,
+            memory_window,
+            &times,
+            results,
+        )
+    );
+}
+
 fn main() -> Result<(), String> {
     let pack = parse_args(std::env::args().skip(1))?;
     if NODE_BUDGET != 4_000_000 {
@@ -161,95 +356,20 @@ fn main() -> Result<(), String> {
         ));
     }
     let pairs = fixture()?;
-    let world = NavWorld::load_pack(&pack).map_err(|error| format!("load pack: {error:?}"))?;
-    let mut proof_edges = [0_usize; 2];
-    for edge in &world.graph.edges {
-        if let Some(target) = proof_target(edge.loc_id) {
-            proof_edges[target] += 1;
-        }
-    }
-    let required_after = EvidenceStamp {
-        run: RunKey {
-            slot: 0,
-            run: 0,
-            session: 0,
-        },
-        tick: 0,
-        sequence: 0,
-    };
-    let provider: Arc<dyn EvidenceProvider> = Arc::new(ProofEvidence);
-    let state = canonical_state();
-    let mut results = Vec::with_capacity(QUERY_PAIRS * 3);
+    let (world, provider, state) = search_setup(&pack)?;
+    let proof_edges = count_proof_edges(&world);
+    let required_after = required_stamp();
     let memory_window = std::env::var_os("MEMORY_WINDOW").is_some();
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     if memory_window {
         return Err("committed-memory protocol supports Linux and macOS only".into());
     }
     #[cfg(target_os = "macos")]
-    let mut sampler = if memory_window {
-        Some(footprint::Sampler::start()?)
-    } else {
-        None
-    };
-    #[cfg(target_os = "macos")]
-    let baseline = if memory_window {
-        Some(footprint::bytes()?)
-    } else {
-        None
-    };
+    let (sampler, baseline) = memory_sampling(memory_window)?;
     if memory_window {
         memory_pause("MEMORY_BEFORE")?;
     }
-    #[cfg(target_os = "macos")]
-    if let Some(sampler) = sampler.as_mut() {
-        sampler.begin()?;
-    }
-    for (label, opts) in options() {
-        for pair in &pairs {
-            // The canonical adapter clones the raw state and attaches the same
-            // provider before each search. These operations are outside its clock.
-            let mut overlaid = state.clone();
-            overlaid.quest_evidence =
-                Some(QuestEvidence::new(Arc::clone(&provider), required_after));
-            let started = Instant::now();
-            let route = find_with(
-                &world.collision,
-                &world.graph,
-                tile(pair[0]),
-                tile(pair[1]),
-                opts,
-                &overlaid,
-            );
-            let elapsed_ns = started.elapsed().as_nanos();
-            let (outcome, ticks, legs) = match &route {
-                Ok(route) => ("Route", Some(route.ticks), Some(route.legs.len())),
-                Err(RouteError::NoPath) => ("NoPath", None, None),
-                Err(RouteError::BudgetExhausted) => ("BudgetExhausted", None, None),
-            };
-            let mut proof_transport_uses = [0_usize; 2];
-            if let Ok(route) = &route {
-                for leg in &route.legs {
-                    let Leg::Transport { edge } = leg else {
-                        continue;
-                    };
-                    if let Some(target) = proof_target(edge.loc_id) {
-                        proof_transport_uses[target] += 1;
-                    }
-                }
-            }
-            results.push(QueryResult {
-                sequence: results.len(),
-                options: label,
-                from: pair[0],
-                to: pair[1],
-                elapsed_ns,
-                outcome,
-                ticks,
-                legs,
-                proof_transport_uses,
-            });
-        }
-    }
+    let results = run_queries(&world, &state, &provider, required_after, &pairs);
     #[cfg(target_os = "macos")]
     let measurement = sampler.map(footprint::Sampler::finish).transpose()?;
     if memory_window {
@@ -266,44 +386,7 @@ fn main() -> Result<(), String> {
             })
         );
     }
-    let mut times: Vec<_> = results.iter().map(|row| row.elapsed_ns).collect();
-    times.sort_unstable();
-    let proof_transport_uses = results.iter().fold([0_usize; 2], |sum, row| {
-        [
-            sum[0] + row.proof_transport_uses[0],
-            sum[1] + row.proof_transport_uses[1],
-        ]
-    });
-    println!(
-        "{}",
-        json!({
-            "schema": "274bot-npr-proof-v2",
-            "name": "npr_proof_original_full_corpus",
-            "profile": "proof",
-            "pack": pack,
-            "proof_edges_a1_a2": proof_edges,
-            "proof_transport_uses_a1_a2": proof_transport_uses,
-            "memory_window": memory_window,
-            "timing_eligible": !memory_window,
-            "input_trace_sha256": INPUT_SHA256,
-            "query_fixture_sha256": FIXTURE_SHA256,
-            "node_budget": NODE_BUDGET,
-            "query_pairs": QUERY_PAIRS,
-            "searches": results.len(),
-            "measurement": "one complete ordered corpus pass; pack decoding, provider attachment, result extraction and serialization excluded from each search clock; not repeated warm searches",
-            "stage_facts": [{"quest":"priestperil","signal":"priestperil","value":61}, {"quest":"druidspirit","signal":"druidspirit","value":1}],
-            "stage_source": "explicit canonical corpus fixture; not live account observations",
-            "unrelated_gates": "Unknown; raw input has no original quest evidence",
-            "mixed_query_find_ns": {
-                "total": times.iter().sum::<u128>(),
-                "p50": nearest_rank(&times, 50),
-                "p95": nearest_rank(&times, 95),
-                "samples": times.len(),
-                "first_query": results[0].elapsed_ns,
-            },
-            "results": results,
-        })
-    );
+    print_transport_totals(pack, proof_edges, memory_window, &results);
     Ok(())
 }
 

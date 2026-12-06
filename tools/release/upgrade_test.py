@@ -202,6 +202,19 @@ PROFILE = 'upgrade-289'
 
 def check_writer(state, profile, account, since):
     saved_snapshot(state, 8)
+    rows, stamp = check_database(state, profile, account, since)
+    opened = closed = False
+    for path in (state / 'logs').glob('session-*.log*'):
+        with path.open(errors='replace') as log:
+            for line in log:
+                opened |= 'bank memory observed rows=' in line
+                closed |= ('bank hints: saved rows=' in line and ' why=close ' in line
+                           and f'bank-hints/{profile}/{account}.json' in line)
+    require(opened and closed, 'missing live bank open or durable close observation')
+    return f'bank hints: loaded rows={len(rows) // 8} observed_at_unix={stamp}'
+
+
+def check_database(state, profile, account, since):
     with closing(database(state)) as db:
         require(db.execute('SELECT 1 FROM server_profile WHERE name_key=?', (profile,)).fetchone(),
                 'missing server profile')
@@ -224,15 +237,7 @@ def check_writer(state, profile, account, since):
                               AND account=? AND revision=289 AND content=?''', (profile, account, content)).fetchone()
         require(runtime and {'namespace': 'UpgradeProbe', 'key': 'sentinel', 'raw': RAW} in json.loads(runtime[0])['rows'],
                 'missing scoped runtime setting')
-    opened = closed = False
-    for path in (state / 'logs').glob('session-*.log*'):
-        with path.open(errors='replace') as log:
-            for line in log:
-                opened |= 'bank memory observed rows=' in line
-                closed |= ('bank hints: saved rows=' in line and ' why=close ' in line
-                           and f'bank-hints/{profile}/{account}.json' in line)
-    require(opened and closed, 'missing live bank open or durable close observation')
-    return f'bank hints: loaded rows={len(rows) // 8} observed_at_unix={stamp}'
+    return rows, stamp
 
 
 
@@ -367,15 +372,17 @@ class Pane:
         raise Failure(f'{self.phase}: TUI did not exit cleanly')
 
 
-def live(args, work):
+def digest(path):
+    h = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024*1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def require_producer(args):
     # The checksum comes from the selected release package, not a version
     # printed by a build under test. Never run a candidate as the producer.
-    def digest(path):
-        h = hashlib.sha256()
-        with path.open('rb') as stream:
-            for chunk in iter(lambda: stream.read(1024*1024), b''):
-                h.update(chunk)
-        return h.hexdigest()
     shipped = digest(args.shipped)
     candidate = digest(args.candidate)
     require(shipped == args.shipped_sha256 and candidate != shipped, 'incorrect producer or identical candidate')
@@ -383,6 +390,69 @@ def live(args, work):
     require(all(re.fullmatch(r'[a-z0-9]+', u) for u in (args.account, args.shared_account))
             and args.account != args.shared_account, 'supply two distinct disposable accounts')
     require(not os.environ.get('RS2B0T'), 'unset RS2B0T; only the persisted catalog root may supply the card')
+    return shipped, candidate
+
+
+def register_server(args, state):
+    subprocess.run([str(args.shipped.resolve(strict=True)), 'state', 'servers', 'edit',
+                    'local-289', '--name', PROFILE], check=True, timeout=60,
+                   env=dict(os.environ, HOME=str(state.parent)))
+    with closing(database(state)) as db:
+        host, port = db.execute('SELECT host, port FROM server_world WHERE profile=? ORDER BY position LIMIT 1', (PROFILE,)).fetchone()
+    return f'{PROFILE} · {host}:{port} · revision 289'
+
+
+def configure_panel(args, state, password, profile):
+    # The TUI has no editor for settings without a focused profile.
+    # Only the shipped panel can produce this global override.
+    subprocess.run(tui(args.shipped_panel, state, profile, args.cache), input=password+b'\n',
+                   env=dict(os.environ, HOME=str(state.parent)), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, check=True, timeout=900)
+
+
+def writer_phase(sock, args, state, work, password, since):
+    writer = Pane(sock, state, args.shipped, PROFILE, None, password, work, 'writer', args.cache)
+    print('Configure the writer as described in README.md. Detach without quitting.', flush=True)
+    subprocess.run([*writer.tmux, 'attach-session', '-t', 'writer'], check=True, timeout=1800)
+    writer.probe('profile', json.dumps(RAW))
+    writer.cards()
+    writer.quit()
+    return check_writer(state, PROFILE, args.account, since)
+
+
+def deferred_phase(sock, args, state, work, password):
+    # Import and defer are mutually exclusive. Exercise the real pre-import HOME on a copy.
+    deferred_dir = work/'deferred'
+    deferred_dir.mkdir()
+    deferred = fresh_home(deferred_dir)
+    copy_stores(state, deferred)
+    before = Pane(sock, deferred, args.candidate, PROFILE, args.shared_account, password,
+                  work, 'deferred', args.cache)
+    before.script_pane()
+    before.key('b')
+    before.until(lambda s: '[Import catalog…]' in s, 'catalog defer was lost')
+    before.key('Escape')
+    before.until(lambda s: 'script — browse' not in s, 'deferred picker did not close')
+    before.probe('shared', 'undefined')
+    before.quit()
+    saved_snapshot(deferred, 9)
+
+
+def reader_phase(sock, args, state, work, password, *, hint, label):
+    saved_snapshot(state, 8)
+    reader = Pane(sock, state, args.candidate, PROFILE, args.account, password, work, 'candidate', args.cache)
+    reader.until(lambda s: label in s, 'custom server name and endpoint not restored')
+    reader.logged(hint)
+    reader.saved_ui('Lobster:7')
+    reader.probe('profile', json.dumps(RAW))
+    reader.probe('default', json.dumps(RAW), catalog=True)
+    reader.cards()
+    reader.quit()
+    saved_snapshot(state, 9)
+
+
+def live(args, work):
+    shipped, candidate = require_producer(args)
     since = int(time.time())
     state = fresh_home(work)
     password = secrets.token_hex(32).encode()
@@ -390,54 +460,14 @@ def live(args, work):
     with tempfile.TemporaryDirectory(prefix='ug-', dir='/tmp') as socket_dir:
         sock = Path(socket_dir)/'s'
         try:
-            subprocess.run([str(args.shipped.resolve(strict=True)), 'state', 'servers', 'edit',
-                            'local-289', '--name', PROFILE], check=True, timeout=60,
-                           env=dict(os.environ, HOME=str(state.parent)))
-            with closing(database(state)) as db:
-                host, port = db.execute('SELECT host, port FROM server_world WHERE profile=? ORDER BY position LIMIT 1', (PROFILE,)).fetchone()
-            label = f'{PROFILE} · {host}:{port} · revision 289'
-            # The TUI has no editor for settings without a focused profile.
-            # Only the shipped panel can produce this global override.
-            def panel(profile):
-                subprocess.run(tui(args.shipped_panel, state, profile, args.cache), input=password+b'\n',
-                               env=dict(os.environ, HOME=str(state.parent)), stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, check=True, timeout=900)
+            label = register_server(args, state)
             print(f'In Browse choose Not now. Load {PROBE}, set global mode=shared, enable logging and quit.', flush=True)
-            panel(PROFILE)
-            writer = Pane(sock, state, args.shipped, PROFILE, None, password, work, 'writer', args.cache)
-            print('Configure the writer as described in README.md. Detach without quitting.', flush=True)
-            subprocess.run([*writer.tmux, 'attach-session', '-t', 'writer'], check=True, timeout=1800)
-            writer.probe('profile', json.dumps(RAW))
-            writer.cards()
-            writer.quit()
-            hint = check_writer(state, PROFILE, args.account, since)
-            # Import and defer are mutually exclusive. Exercise the real pre-import HOME on a copy.
-            deferred_dir = work/'deferred'
-            deferred_dir.mkdir()
-            deferred = fresh_home(deferred_dir)
-            copy_stores(state, deferred)
-            before = Pane(sock, deferred, args.candidate, PROFILE, args.shared_account, password,
-                          work, 'deferred', args.cache)
-            before.script_pane()
-            before.key('b')
-            before.until(lambda s: '[Import catalog…]' in s, 'catalog defer was lost')
-            before.key('Escape')
-            before.until(lambda s: 'script — browse' not in s, 'deferred picker did not close')
-            before.probe('shared', 'undefined')
-            before.quit()
-            saved_snapshot(deferred, 9)
+            configure_panel(args, state, password, PROFILE)
+            hint = writer_phase(sock, args, state, work, password, since)
+            deferred_phase(sock, args, state, work, password)
             print(f'In the shipped panel import catalog {CATALOG}, then quit.', flush=True)
-            panel(PROFILE)
-            saved_snapshot(state, 8)
-            reader = Pane(sock, state, args.candidate, PROFILE, args.account, password, work, 'candidate', args.cache)
-            reader.until(lambda s: label in s, 'custom server name and endpoint not restored')
-            reader.logged(hint)
-            reader.saved_ui('Lobster:7')
-            reader.probe('profile', json.dumps(RAW))
-            reader.probe('default', json.dumps(RAW), catalog=True)
-            reader.cards()
-            reader.quit()
-            saved_snapshot(state, 9)
+            configure_panel(args, state, password, PROFILE)
+            reader_phase(sock, args, state, work, password, hint=hint, label=label)
             print(f'writer_sha256={shipped}\ncandidate_sha256={candidate}')
         finally:
             close_server(sock)

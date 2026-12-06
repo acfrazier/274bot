@@ -13,14 +13,21 @@
 use api::snapshot::WorldTile;
 use nav_planner::router::{
     find_blocking_zones, find_first_with, find_many_with, FindOptions, SearchCapacities,
+    TargetCost, TargetError,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;
-use nav_planner::zones::ZoneExempt;
+use nav_planner::zones::{ZoneExempt, ZoneKey, ZoneTable};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+#[path = "router_timing/rich_state.rs"]
+mod rich_state;
+use rich_state::rich_state;
+#[path = "router_timing/live_state.rs"]
+mod live_state;
+use live_state::live_state;
 
 #[derive(Clone, Copy, Default)]
 struct PeakScratch {
@@ -116,33 +123,6 @@ fn measure_case(name: &str, iterations: usize, mut run: impl FnMut() -> Observat
     })
 }
 
-fn rich_289_state() -> WorldState {
-    WorldState {
-        map_members: true,
-        combat_level: Some(126),
-        quests: HashSet::from([
-            "Prince Ali Rescue".into(),
-            "Rune Mysteries".into(),
-            "Lost City".into(),
-            "Shilo Village".into(),
-            "Tree Gnome Village".into(),
-            "The Grand Tree".into(),
-        ]),
-        inv: HashMap::from([
-            (995, 10_000),
-            (554, 1_000),
-            (555, 1_000),
-            (556, 1_000),
-            (557, 1_000),
-            (558, 1_000),
-            (561, 1_000),
-            (563, 1_000),
-        ]),
-        stats: (0..21).map(|skill| (skill, 99)).collect(),
-        ..WorldState::empty()
-    }
-}
-
 fn parse_args() -> Result<(PathBuf, usize), String> {
     let mut args = std::env::args().skip(1);
     let mut pack = None;
@@ -166,312 +146,230 @@ fn parse_args() -> Result<(PathBuf, usize), String> {
     Ok((pack.ok_or("--pack is required")?, iterations))
 }
 
-fn main() -> Result<(), String> {
-    let (pack, iterations) = parse_args()?;
-    let decode_started = (!counters_only()).then(Instant::now);
-    let mut world = NavWorld::load_pack(&pack).map_err(|error| format!("load pack: {error:?}"))?;
-    let decode_ms = decode_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
-    let game_data = api::game_data::for_revision(client::io::ClientRevision::R289)
-        .map_err(|error| format!("game data: {error}"))?;
-    world
-        .bind_named_bank_facts(&game_data)
-        .map_err(|error| format!("bind named bank facts: {error:?}"))?;
-    // The original FLOOR corpus predates zone policy. Keep those five
-    // controls zone-free rather than using a danger grant as a bypass.
-    let zones = world.graph.zones.take();
-    let empty = WorldState::empty();
-    let rich = rich_289_state();
-    let legacy = FindOptions {
-        zones: ZoneExempt::all(),
-        ..FindOptions::default()
-    };
+struct QuerySpec<'a> {
+    world: &'a NavWorld,
+    from: WorldTile,
+    targets: &'a [WorldTile],
+    opts: FindOptions,
+    state: &'a WorldState,
+}
 
-    let reachable_target = [tile(2965, 3379, 0)];
-    let reachable = measure_case("reachable_lumbridge_falador", iterations, || {
+fn many_result_case(iterations: usize, name: &str, spec: QuerySpec<'_>) -> Value {
+    measure_case(name, iterations, || {
         let search = find_many_with(
-            &world.collision,
-            &world.graph,
-            tile(3222, 3218, 0),
-            &reachable_target,
-            legacy,
-            &empty,
+            &spec.world.collision,
+            &spec.world.graph,
+            spec.from,
+            spec.targets,
+            spec.opts,
+            spec.state,
         );
         Observation {
             outcome: format!("{:?}", search.results()[0]),
             settled: search.settled(),
             scratch: search.scratch_capacities(),
         }
-    });
+    })
+}
 
-    let bank_targets: Vec<_> = world
-        .named_bank_facts()
-        .ok_or("named bank facts unavailable after binding")?
-        .banks()
-        .iter()
-        .filter(|bank| bank.routable)
-        .map(|bank| bank.tile)
-        .collect();
-    if bank_targets.is_empty() {
-        return Err("289 corpus has no routable bank stands".into());
-    }
-    let bank_pick = measure_case("bank_pick_all_stands", iterations, || {
+fn bank_case(
+    world: &NavWorld,
+    iterations: usize,
+    name: &str,
+    bank_targets: &[WorldTile],
+    opts: FindOptions,
+    state: &WorldState,
+) -> Value {
+    measure_case(name, iterations, || {
         let search = find_many_with(
             &world.collision,
             &world.graph,
             tile(3016, 9840, 0),
-            &bank_targets,
-            legacy,
-            &rich,
+            bank_targets,
+            opts,
+            state,
         );
-        let reached = search
-            .results()
-            .iter()
-            .filter(|result| result.is_ok())
-            .count();
+        let reached = count_reached(search.results());
         Observation {
             outcome: format!("reached:{reached}/{}", bank_targets.len()),
             settled: search.settled(),
             scratch: search.scratch_capacities(),
         }
-    });
+    })
+}
 
-    let radius_center = tile(2553, 3406, 0);
-    let mut radius_targets = Vec::new();
-    for x in radius_center.x - 10..=radius_center.x + 10 {
-        for z in radius_center.z - 10..=radius_center.z + 10 {
-            let candidate = tile(x, z, 0);
-            if world.collision.standable(candidate) {
-                radius_targets.push(candidate);
-            }
+fn bank_zones_case(
+    world: &NavWorld,
+    iterations: usize,
+    name: &str,
+    bank_targets: &[WorldTile],
+    state: &WorldState,
+) -> Value {
+    measure_case(name, iterations, || {
+        let search = find_many_with(
+            &world.collision,
+            &world.graph,
+            tile(3016, 9840, 0),
+            bank_targets,
+            FindOptions::default(),
+            state,
+        );
+        let reached = count_reached(search.results());
+        Observation {
+            outcome: format!(
+                "reached:{reached}/{} partitions:{}",
+                bank_targets.len(),
+                search.completion_partitions()
+            ),
+            settled: search.settled(),
+            scratch: search.scratch_capacities(),
         }
-    }
-    let radius = measure_case("radius_walk_candidates", iterations, || {
+    })
+}
+
+fn radius_case(
+    world: &NavWorld,
+    iterations: usize,
+    name: &str,
+    radius_targets: &[WorldTile],
+    opts: FindOptions,
+    state: &WorldState,
+) -> Value {
+    measure_case(name, iterations, || {
         let search = find_first_with(
             &world.collision,
             &world.graph,
             tile(2615, 3332, 0),
-            &radius_targets,
-            legacy,
-            &rich,
+            radius_targets,
+            opts,
+            state,
         );
         Observation {
             outcome: format!("{:?}", search.route().map(|route| route.dest)),
             settled: search.settled(),
             scratch: search.scratch_capacities(),
         }
-    });
+    })
+}
 
-    let teleport_target = [tile(2817, 3443, 0)];
-    let teleport = measure_case("teleports_on_real_state", iterations, || {
-        let search = find_many_with(
+fn refusal_witness_case(world: &NavWorld, iterations: usize, state: &WorldState) -> Value {
+    measure_case("lumbridge_rellekka_refused_zones_l126", iterations, || {
+        let from = tile(3222, 3218, 0);
+        let to = tile(2664, 3664, 0);
+        let search = find_first_with(
             &world.collision,
             &world.graph,
-            tile(3222, 3218, 0),
-            &teleport_target,
-            FindOptions {
-                allow_teleports: true,
-                ..legacy
-            },
-            &rich,
+            from,
+            &[to],
+            FindOptions::default(),
+            state,
         );
+        // Correctness of the refusal and its witness is held by
+        // `perf_corpus_tests` in the nav-planner test lane; this case
+        // only records what the search reported.
+        let refusal = search.route().err();
+        let blocked = find_blocking_zones(
+            &world.collision,
+            &world.graph,
+            from,
+            to,
+            FindOptions::default(),
+            state,
+            &[],
+        );
+        let names = blocked_zone_names(&blocked, world.graph.zones.as_ref());
         Observation {
-            outcome: format!("{:?}", search.results()[0]),
+            outcome: format!("{refusal:?} blocked:{names:?}"),
             settled: search.settled(),
             scratch: search.scratch_capacities(),
         }
-    });
+    })
+}
 
-    let unreachable_target = [tile(2817, 3443, 0)];
-    let unreachable = measure_case("unreachable_fail_closed", iterations, || {
+fn taverley_case(world: &NavWorld, iterations: usize, state: &WorldState) -> Value {
+    measure_case("taverley_catherby_zones_l126", iterations, || {
+        let target = [tile(2809, 3440, 0)];
         let search = find_many_with(
             &world.collision,
             &world.graph,
-            tile(3222, 3218, 0),
-            &unreachable_target,
-            legacy,
-            &empty,
+            tile(2895, 3450, 0),
+            &target,
+            FindOptions::default(),
+            state,
         );
+        // Route length is reported, not asserted: the monotone-in-
+        // permissions invariant lives in `perf_corpus_tests`.
+        let tiles = search.route(0).ok().map(route_tile_count);
         Observation {
-            outcome: format!("{:?}", search.results()[0]),
+            outcome: format!("{:?} tiles:{tiles:?}", search.results()[0]),
             settled: search.settled(),
             scratch: search.scratch_capacities(),
         }
-    });
+    })
+}
 
-    world.graph.zones = zones;
+fn route_tile_count(route: nav_planner::router::Route) -> usize {
+    route
+        .legs
+        .iter()
+        .map(|leg| match leg {
+            nav_planner::router::Leg::Walk { tiles } => tiles.len(),
+            nav_planner::router::Leg::Transport { .. } => 1,
+            nav_planner::router::Leg::Operate { .. } => 0,
+        })
+        .sum::<usize>()
+}
+
+fn count_reached(results: &[Result<TargetCost, TargetError>]) -> usize {
+    results.iter().filter(|result| result.is_ok()).count()
+}
+
+fn blocked_zone_names(blocked: &Option<Vec<ZoneKey>>, zones: Option<&ZoneTable>) -> Vec<String> {
+    let mut names: Vec<_> = match (blocked, zones) {
+        (Some(keys), Some(table)) => keys.iter().map(|&key| table.name(key)).collect(),
+        _ => Vec::new(),
+    };
+    names.sort_unstable();
+    names
+}
+
+fn danger_cases(
+    world: &NavWorld,
+    iterations: usize,
+    legacy: FindOptions,
+    empty: &WorldState,
+    low: &WorldState,
+    live: &WorldState,
+) -> Vec<Value> {
     let mut zone_cases = Vec::new();
-    for level in [126, 3] {
-        let mut state = rich_289_state();
-        state.combat_level = Some(level);
-        zone_cases.push(measure_case(
-            &format!("reachable_lumbridge_falador_zones_l{level}"),
-            iterations,
-            || {
-                let search = find_many_with(
-                    &world.collision,
-                    &world.graph,
-                    tile(3222, 3218, 0),
-                    &reachable_target,
-                    FindOptions::default(),
-                    &state,
-                );
-                Observation {
-                    outcome: format!("{:?}", search.results()[0]),
-                    settled: search.settled(),
-                    scratch: search.scratch_capacities(),
-                }
-            },
-        ));
-    }
-    let mut low = rich_289_state();
-    low.combat_level = Some(3);
-    zone_cases.push(measure_case(
-        "bank_pick_all_stands_zones_l3",
-        iterations,
-        || {
-            let search = find_many_with(
-                &world.collision,
-                &world.graph,
-                tile(3016, 9840, 0),
-                &bank_targets,
-                FindOptions::default(),
-                &low,
-            );
-            let reached = search.results().iter().filter(|r| r.is_ok()).count();
-            Observation {
-                outcome: format!(
-                    "reached:{reached}/{} partitions:{}",
-                    bank_targets.len(),
-                    search.completion_partitions()
-                ),
-                settled: search.settled(),
-                scratch: search.scratch_capacities(),
-            }
-        },
-    ));
-    zone_cases.push(measure_case(
-        "radius_walk_candidates_zones_l3",
-        iterations,
-        || {
-            let search = find_first_with(
-                &world.collision,
-                &world.graph,
-                tile(2615, 3332, 0),
-                &radius_targets,
-                FindOptions::default(),
-                &low,
-            );
-            Observation {
-                outcome: format!("{:?}", search.route().map(|route| route.dest)),
-                settled: search.settled(),
-                scratch: search.scratch_capacities(),
-            }
-        },
-    ));
-    zone_cases.push(measure_case(
-        "lumbridge_rellekka_refused_zones_l126",
-        iterations,
-        || {
-            let from = tile(3222, 3218, 0);
-            let to = tile(2664, 3664, 0);
-            let search = find_first_with(
-                &world.collision,
-                &world.graph,
-                from,
-                &[to],
-                FindOptions::default(),
-                &rich,
-            );
-            // Correctness of the refusal and its witness is held by
-            // `perf_corpus_tests` in the nav-planner test lane; this case
-            // only records what the search reported.
-            let refusal = search.route().err();
-            let blocked = find_blocking_zones(
-                &world.collision,
-                &world.graph,
-                from,
-                to,
-                FindOptions::default(),
-                &rich,
-                &[],
-            );
-            let mut names: Vec<_> = match (&blocked, world.graph.zones.as_ref()) {
-                (Some(keys), Some(table)) => keys.iter().map(|&key| table.name(key)).collect(),
-                _ => Vec::new(),
-            };
-            names.sort_unstable();
-            Observation {
-                outcome: format!("{refusal:?} blocked:{names:?}"),
-                settled: search.settled(),
-                scratch: search.scratch_capacities(),
-            }
-        },
-    ));
-    zone_cases.push(measure_case(
-        "taverley_catherby_zones_l126",
-        iterations,
-        || {
-            let target = [tile(2809, 3440, 0)];
-            let search = find_many_with(
-                &world.collision,
-                &world.graph,
-                tile(2895, 3450, 0),
-                &target,
-                FindOptions::default(),
-                &rich,
-            );
-            // Route length is reported, not asserted: the monotone-in-
-            // permissions invariant lives in `perf_corpus_tests`.
-            let tiles = search.route(0).ok().map(|route| {
-                route
-                    .legs
-                    .iter()
-                    .map(|leg| match leg {
-                        nav_planner::router::Leg::Walk { tiles } => tiles.len(),
-                        nav_planner::router::Leg::Transport { .. } => 1,
-                        nav_planner::router::Leg::Operate { .. } => 0,
-                    })
-                    .sum::<usize>()
-            });
-            Observation {
-                outcome: format!("{:?} tiles:{tiles:?}", search.results()[0]),
-                settled: search.settled(),
-                scratch: search.scratch_capacities(),
-            }
-        },
-    ));
-    let mut live = WorldState::empty();
-    live.map_members = true;
-    live.combat_level = Some(50);
-    live.inv.insert(995, 60);
     for (name, from, to, opts, state) in [
         (
             "danger_live_off",
             tile(2809, 3441, 0),
             tile(3103, 3163, 2),
             FindOptions::default(),
-            &live,
+            live,
         ),
         (
             "danger_live_grant",
             tile(2809, 3441, 0),
             tile(3103, 3163, 2),
             legacy,
-            &live,
+            live,
         ),
         (
             "falador_lumbridge_zones_l3",
             tile(2965, 3379, 0),
             tile(3222, 3218, 0),
             FindOptions::default(),
-            &low,
+            low,
         ),
         (
             "deep_zone_goal_teles_off",
             tile(2895, 3450, 0),
             tile(2852, 3493, 0),
             FindOptions::default(),
-            &low,
+            low,
         ),
         (
             "deep_zone_goal_teles_on",
@@ -481,14 +379,14 @@ fn main() -> Result<(), String> {
                 allow_teleports: true,
                 ..FindOptions::default()
             },
-            &low,
+            low,
         ),
         (
             "all_off_control",
             tile(3222, 3218, 0),
             tile(2965, 3379, 0),
             FindOptions::default(),
-            &empty,
+            empty,
         ),
     ] {
         zone_cases.push(measure_case(name, iterations, || {
@@ -503,9 +401,115 @@ fn main() -> Result<(), String> {
             }
         }));
     }
-    let mut cases = vec![reachable, bank_pick, radius, teleport, unreachable];
-    cases.extend(zone_cases);
+    zone_cases
+}
 
+struct ZoneCorpus<'a> {
+    world: &'a NavWorld,
+    iterations: usize,
+    rich: &'a WorldState,
+    low: &'a WorldState,
+    bank_targets: &'a [WorldTile],
+    radius_targets: &'a [WorldTile],
+    reachable_target: &'a [WorldTile],
+}
+
+fn zone_cases(corpus: ZoneCorpus<'_>) -> Vec<Value> {
+    let mut cases = Vec::new();
+    for level in [126, 3] {
+        let mut state = rich_state();
+        state.combat_level = Some(level);
+        cases.push(many_result_case(
+            corpus.iterations,
+            &format!("reachable_lumbridge_falador_zones_l{level}"),
+            QuerySpec {
+                world: corpus.world,
+                from: tile(3222, 3218, 0),
+                targets: corpus.reachable_target,
+                opts: FindOptions::default(),
+                state: &state,
+            },
+        ));
+    }
+    cases.push(bank_zones_case(
+        corpus.world,
+        corpus.iterations,
+        "bank_pick_all_stands_zones_l3",
+        corpus.bank_targets,
+        corpus.low,
+    ));
+    cases.push(radius_case(
+        corpus.world,
+        corpus.iterations,
+        "radius_walk_candidates_zones_l3",
+        corpus.radius_targets,
+        FindOptions::default(),
+        corpus.low,
+    ));
+    cases.push(refusal_witness_case(
+        corpus.world,
+        corpus.iterations,
+        corpus.rich,
+    ));
+    cases.push(taverley_case(corpus.world, corpus.iterations, corpus.rich));
+    cases
+}
+
+fn legacy_options() -> FindOptions {
+    FindOptions {
+        zones: ZoneExempt::all(),
+        ..FindOptions::default()
+    }
+}
+
+fn load_world(pack: &Path) -> Result<NavWorld, String> {
+    NavWorld::load_pack(pack).map_err(|error| format!("load pack: {error:?}"))
+}
+
+fn bind_bank_facts(world: &mut NavWorld) -> Result<(), String> {
+    let game_data = api::game_data::for_revision(client::io::ClientRevision::R289)
+        .map_err(|error| format!("game data: {error}"))?;
+    world
+        .bind_named_bank_facts(&game_data)
+        .map_err(|error| format!("bind named bank facts: {error:?}"))
+}
+
+fn bank_targets(world: &NavWorld) -> Result<Vec<WorldTile>, String> {
+    let targets: Vec<_> = world
+        .named_bank_facts()
+        .ok_or("named bank facts unavailable after binding")?
+        .banks()
+        .iter()
+        .filter(|bank| bank.routable)
+        .map(|bank| bank.tile)
+        .collect();
+    if targets.is_empty() {
+        return Err("289 corpus has no routable bank stands".into());
+    }
+    Ok(targets)
+}
+
+fn radius_targets(world: &NavWorld) -> Vec<WorldTile> {
+    let center = tile(2553, 3406, 0);
+    let mut targets = Vec::new();
+    for x in center.x - 10..=center.x + 10 {
+        for z in center.z - 10..=center.z + 10 {
+            let candidate = tile(x, z, 0);
+            if world.collision.standable(candidate) {
+                targets.push(candidate);
+            }
+        }
+    }
+    targets
+}
+
+fn low_state(rich: &WorldState) -> WorldState {
+    let mut low = rich.clone();
+    low.combat_level = Some(3);
+    low
+}
+
+fn print_receipt(pack: PathBuf, decode_ms: Option<f64>, cases: Vec<Value>) {
     println!(
         "{}",
         json!({
@@ -517,6 +521,123 @@ fn main() -> Result<(), String> {
             "cases": cases,
         })
     );
+}
+
+struct FloorCorpus<'a> {
+    world: &'a NavWorld,
+    iterations: usize,
+    empty: &'a WorldState,
+    rich: &'a WorldState,
+    legacy: FindOptions,
+    bank_targets: &'a [WorldTile],
+    radius_targets: &'a [WorldTile],
+    reachable_target: &'a [WorldTile],
+}
+
+fn floor_cases(corpus: FloorCorpus<'_>) -> Vec<Value> {
+    let reachable = many_result_case(
+        corpus.iterations,
+        "reachable_lumbridge_falador",
+        QuerySpec {
+            world: corpus.world,
+            from: tile(3222, 3218, 0),
+            targets: corpus.reachable_target,
+            opts: corpus.legacy,
+            state: corpus.empty,
+        },
+    );
+    let bank_pick = bank_case(
+        corpus.world,
+        corpus.iterations,
+        "bank_pick_all_stands",
+        corpus.bank_targets,
+        corpus.legacy,
+        corpus.rich,
+    );
+    let radius = radius_case(
+        corpus.world,
+        corpus.iterations,
+        "radius_walk_candidates",
+        corpus.radius_targets,
+        corpus.legacy,
+        corpus.rich,
+    );
+    let teleport_target = [tile(2817, 3443, 0)];
+    let teleport = many_result_case(
+        corpus.iterations,
+        "teleports_on_real_state",
+        QuerySpec {
+            world: corpus.world,
+            from: tile(3222, 3218, 0),
+            targets: &teleport_target,
+            opts: FindOptions {
+                allow_teleports: true,
+                ..corpus.legacy
+            },
+            state: corpus.rich,
+        },
+    );
+    let unreachable_target = [tile(2817, 3443, 0)];
+    let unreachable = many_result_case(
+        corpus.iterations,
+        "unreachable_fail_closed",
+        QuerySpec {
+            world: corpus.world,
+            from: tile(3222, 3218, 0),
+            targets: &unreachable_target,
+            opts: corpus.legacy,
+            state: corpus.empty,
+        },
+    );
+    vec![reachable, bank_pick, radius, teleport, unreachable]
+}
+
+fn main() -> Result<(), String> {
+    let (pack, iterations) = parse_args()?;
+    let decode_started = (!counters_only()).then(Instant::now);
+    let mut world = load_world(&pack)?;
+    let decode_ms = decode_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
+    bind_bank_facts(&mut world)?;
+    // The original FLOOR corpus predates zone policy. Keep those five
+    // controls zone-free rather than using a danger grant as a bypass.
+    let zones = world.graph.zones.take();
+    let empty = WorldState::empty();
+    let rich = rich_state();
+    let legacy = legacy_options();
+    let bank_targets = bank_targets(&world)?;
+    let radius_targets = radius_targets(&world);
+    let reachable_target = [tile(2965, 3379, 0)];
+    let mut cases = floor_cases(FloorCorpus {
+        world: &world,
+        iterations,
+        empty: &empty,
+        rich: &rich,
+        legacy,
+        bank_targets: &bank_targets,
+        radius_targets: &radius_targets,
+        reachable_target: &reachable_target,
+    });
+    world.graph.zones = zones;
+    let low = low_state(&rich);
+    let mut zone_cases = zone_cases(ZoneCorpus {
+        world: &world,
+        iterations,
+        rich: &rich,
+        low: &low,
+        bank_targets: &bank_targets,
+        radius_targets: &radius_targets,
+        reachable_target: &reachable_target,
+    });
+    zone_cases.extend(danger_cases(
+        &world,
+        iterations,
+        legacy,
+        &empty,
+        &low,
+        &live_state(),
+    ));
+    cases.extend(zone_cases);
+    print_receipt(pack, decode_ms, cases);
     Ok(())
 }
 

@@ -391,6 +391,8 @@ globs = [
   "crates/nav-bake/src/transport/stage_doors_forced.rs",
   "crates/nav-bake/src/transport/stage_doors_obstacles.rs",
   "crates/nav-bake/src/transport/vertical.rs",
+  "crates/nav-planner/examples/route_parity/**",
+  # Deleted by the route_parity example split; retained for deletion diffs.
   "crates/nav-planner/examples/route_parity.rs",
   "crates/host-play/Cargo.toml",
   "crates/host/Cargo.toml",
@@ -408,7 +410,7 @@ globs = [
   "crates/nav-planner/examples/perf_corpus.rs",
   # Offline router timing gate and statistics; no live client or engine session.
   "crates/nav-planner/examples/router_timing.rs",
-  "crates/nav-planner/examples/router_timing/timing.rs",
+  "crates/nav-planner/examples/router_timing/**",
   # deleted by script split S3; its code moved to `script-js`
   # S3 commit: 6831a262cbb35272e6a596b14a1239901b1ea90b.
   "crates/script/src/shim/mod.rs",
@@ -505,6 +507,8 @@ globs = [
   "crates/host-play/src/map_cache.rs",
   # Cargo stages already-baked navigation files; it runs no game session.
   "crates/host-play/build.rs",
+  # Compile-time navigation build script; it runs no game session.
+  "crates/nav-planner/build.rs",
   "crates/host-play/src/nav_assets.rs",
   "crates/host-play/src/public_worlds.rs",
   "crates/host/src/slot.rs",
@@ -614,7 +618,7 @@ globs = [
   "**/test_support/**",
   # Offline real-pack diagnostic example, not a product runtime. Its release
   # corpus and combined-pack qualification remain mandatory separate proofs.
-  "crates/nav-planner/examples/route_parity.rs",
+  "crates/nav-planner/examples/route_parity/**",
   "crates/panel/src/test_support.rs",
   "crates/tui/src/test_support.rs",
   "**/fixtures/**",

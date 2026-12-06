@@ -78,48 +78,7 @@ impl Sampler {
         let (ready_tx, ready_rx) = mpsc::sync_channel(0);
         let worker = thread::Builder::new()
             .name("npr-footprint".into())
-            .spawn(move || {
-                // Fault the native sampling path and worker stack before baseline.
-                let initial = bytes();
-                let supported = initial.is_ok();
-                ready_tx.send(initial).map_err(|error| error.to_string())?;
-                if !supported || start_rx.recv().is_err() {
-                    return Err("footprint sampler did not start".into());
-                }
-                let started = Instant::now();
-                let mut previous = None;
-                let mut interval_total = Duration::ZERO;
-                let mut count = 0_u64;
-                let mut peak = 0;
-                loop {
-                    let at = Instant::now();
-                    peak = peak.max(bytes()?);
-                    count += 1;
-                    if let Some(previous) = previous {
-                        interval_total += at.saturating_duration_since(previous);
-                    }
-                    previous = Some(at);
-                    if worker_stop.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let wait = (at + INTERVAL).saturating_duration_since(Instant::now());
-                    if !wait.is_zero() {
-                        thread::park_timeout(wait);
-                    }
-                }
-                Ok(Measurement {
-                    api: "TASK_VM_INFO",
-                    flavor: TASK_VM_INFO,
-                    metric: "phys_footprint",
-                    retention: "constant-memory peak and count; no retained per-sample vector",
-                    nominal_interval_ns: INTERVAL.as_nanos(),
-                    window_ns: started.elapsed().as_nanos(),
-                    mean_sample_interval_ns: (count > 1)
-                        .then(|| interval_total.as_nanos() / u128::from(count - 1)),
-                    sample_count: count,
-                    peak_bytes: peak,
-                })
-            })
+            .spawn(move || sample_worker(ready_tx, start_rx, worker_stop))
             .map_err(|error| error.to_string())?;
         match ready_rx.recv() {
             Ok(Ok(_)) => Ok(Self {
@@ -152,6 +111,64 @@ impl Sampler {
         worker.thread().unpark();
         worker.join().map_err(|_| "footprint worker panicked")?
     }
+}
+
+fn sample_worker(
+    ready_tx: mpsc::SyncSender<Result<u64, String>>,
+    start_rx: mpsc::Receiver<()>,
+    worker_stop: Arc<AtomicBool>,
+) -> Result<Measurement, String> {
+    // Fault the native sampling path and worker stack before baseline.
+    let initial = bytes();
+    let supported = initial.is_ok();
+    ready_tx
+        .send(initial)
+        .map_err(|error| error.to_string())?;
+    if !supported || start_rx.recv().is_err() {
+        return Err("footprint sampler did not start".into());
+    }
+    let started = Instant::now();
+    let (count, peak, interval_total) = sample_until_stop(&worker_stop)?;
+    let mean_sample_interval_ns = if count > 1 {
+        Some(interval_total.as_nanos() / u128::from(count - 1))
+    } else {
+        None
+    };
+    Ok(Measurement {
+        api: "TASK_VM_INFO",
+        flavor: TASK_VM_INFO,
+        metric: "phys_footprint",
+        retention: "constant-memory peak and count; no retained per-sample vector",
+        nominal_interval_ns: INTERVAL.as_nanos(),
+        window_ns: started.elapsed().as_nanos(),
+        mean_sample_interval_ns,
+        sample_count: count,
+        peak_bytes: peak,
+    })
+}
+
+fn sample_until_stop(worker_stop: &AtomicBool) -> Result<(u64, u64, Duration), String> {
+    let mut previous = None;
+    let mut interval_total = Duration::ZERO;
+    let mut count = 0_u64;
+    let mut peak = 0;
+    loop {
+        let at = Instant::now();
+        peak = peak.max(bytes()?);
+        count += 1;
+        if let Some(previous) = previous {
+            interval_total += at.saturating_duration_since(previous);
+        }
+        previous = Some(at);
+        if worker_stop.load(Ordering::Acquire) {
+            break;
+        }
+        let wait = (at + INTERVAL).saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            thread::park_timeout(wait);
+        }
+    }
+    Ok((count, peak, interval_total))
 }
 
 impl Drop for Sampler {

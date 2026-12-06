@@ -24,16 +24,7 @@ fn client_revision(revision: u16) -> Result<ClientRevision, String> {
     }
 }
 
-fn check(base: &Path, revision: u16) -> Result<serde_json::Value, String> {
-    let selected = client_revision(revision)?;
-    let pack = base.join(format!("nav/{revision}/274bot.navpack"));
-    let world = Arc::new(
-        NavWorld::load_pack(&pack).map_err(|error| format!("load navigation pack: {error}"))?,
-    );
-    let services = Arc::new(
-        host_play::load_navpois(&pack, &world)
-            .map_err(|error| format!("decode service POIs: {error}"))?,
-    );
+fn load_description(base: &Path, revision: u16) -> Result<ShippedCatalogue, String> {
     let map_root = base.join(format!("map/{revision}"));
     let description_path = map_root.join(host_play::map_cache::SHIPPED_CATALOGUE_NAME);
     let description: ShippedCatalogue = serde_json::from_slice(&read_file(&description_path)?)
@@ -47,17 +38,57 @@ fn check(base: &Path, revision: u16) -> Result<serde_json::Value, String> {
     description
         .validate()
         .map_err(|error| format!("validate shipped catalogue description: {error}"))?;
-    let catalogue_dir = map_root
+    Ok(description)
+}
+
+fn load_client(
+    base: &Path,
+    revision: u16,
+    description: &ShippedCatalogue,
+) -> Result<Arc<nav_planner::map::formats::ClientPois>, String> {
+    let catalogue_dir = base
+        .join(format!("map/{revision}"))
         .join("catalogues")
         .join(description.key.0.to_string());
     let manifest = description
         .read_manifest(&read_file(&catalogue_dir.join("manifest.json"))?)
         .map_err(|error| format!("read shipped catalogue manifest: {error}"))?;
-    let client = Arc::new(
-        manifest
-            .read_payload(&read_file(&catalogue_dir.join("client-pois.json"))?)
-            .map_err(|error| format!("read client POIs: {error}"))?,
+    let client = manifest
+        .read_payload(&read_file(&catalogue_dir.join("client-pois.json"))?)
+        .map_err(|error| format!("read client POIs: {error}"))?;
+    Ok(Arc::new(client))
+}
+
+fn run_searches(
+    catalogue: &Catalogue,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let mut searches = serde_json::Map::new();
+    let mut search = Search::default();
+    for query in ["bank", "lum", "Nulo", "Cook"] {
+        search
+            .update(catalogue, query)
+            .map_err(|error| format!("search {query:?}: {error}"))?;
+        let hits = search.results().len();
+        if hits == 0 {
+            return Err(format!("search {query:?} has no results"));
+        }
+        searches.insert(query.into(), serde_json::json!(hits));
+    }
+    Ok(searches)
+}
+
+fn check(base: &Path, revision: u16) -> Result<serde_json::Value, String> {
+    let selected = client_revision(revision)?;
+    let pack = base.join(format!("nav/{revision}/274bot.navpack"));
+    let world = Arc::new(
+        NavWorld::load_pack(&pack).map_err(|error| format!("load navigation pack: {error}"))?,
     );
+    let services = Arc::new(
+        host_play::load_navpois(&pack, &world)
+            .map_err(|error| format!("decode service POIs: {error}"))?,
+    );
+    let description = load_description(base, revision)?;
+    let client = load_client(base, revision, &description)?;
     let game_data = api::game_data::for_revision(selected)
         .map_err(|error| format!("load revision {revision} game data: {error}"))?;
     let catalogue = Catalogue::new(world, description.identity, Some(client), Some(services))
@@ -68,19 +99,7 @@ fn check(base: &Path, revision: u16) -> Result<serde_json::Value, String> {
     if entries == 0 {
         return Err("map catalogue has no entries".into());
     }
-
-    let mut searches = serde_json::Map::new();
-    let mut search = Search::default();
-    for query in ["bank", "lum", "Nulo", "Cook"] {
-        search
-            .update(&catalogue, query)
-            .map_err(|error| format!("search {query:?}: {error}"))?;
-        let hits = search.results().len();
-        if hits == 0 {
-            return Err(format!("search {query:?} has no results"));
-        }
-        searches.insert(query.into(), serde_json::json!(hits));
-    }
+    let searches = run_searches(&catalogue)?;
     Ok(serde_json::json!({
         "revision": revision,
         "entries": entries,

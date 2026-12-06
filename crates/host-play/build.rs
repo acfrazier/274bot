@@ -2,7 +2,7 @@
 
 #[path = "src/nav_assets.rs"]
 mod nav_assets;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const ENV_KEYS: [&str; 4] = [
     "BOT_NAV_BUILD",
@@ -33,44 +33,48 @@ fn main() {
         .unwrap_or_else(|error| fail(&error));
 
     for revision in revisions {
-        let layout = nav_assets::artifact_layout(revision);
-        let payloads = nav_assets::staged_payloads(&layout);
-        for (relative, kind) in payloads.iter().copied() {
-            let source = source_root.join(relative);
-            println!("cargo:rerun-if-changed={}", source.display());
-            if !source.is_file() {
-                fail(&format!(
-                    "local navigation {kind} {} is missing for revision {revision}; run `python tools/local-data/build.py` before building, or set BOT_NAV_BUILD=skip to omit navigation staging",
-                    source.display()
-                ));
-            }
-        }
+        stage_revision(revision, &source_root, &resource_root);
+    }
+}
 
-        let staged_dir = resource_root.join(&layout.dir);
-        std::fs::create_dir_all(&staged_dir).unwrap_or_else(|error| {
+fn stage_revision(revision: u16, source_root: &Path, resource_root: &Path) {
+    let layout = nav_assets::artifact_layout(revision);
+    let payloads = nav_assets::staged_payloads(&layout);
+    for (relative, kind) in payloads.iter().copied() {
+        let source = source_root.join(relative);
+        println!("cargo:rerun-if-changed={}", source.display());
+        if !source.is_file() {
             fail(&format!(
-                "resource directory {}: {error}",
-                staged_dir.display()
-            ))
-        });
-        for (relative, kind) in payloads.iter().copied() {
-            let source = source_root.join(relative);
-            let destination = resource_root.join(relative);
-            nav_assets::stage_payload(&source, &destination).unwrap_or_else(|error| {
-                fail(&format!(
-                    "stage local navigation {kind} {} to {}: {error}",
-                    source.display(),
-                    destination.display()
-                ))
-            });
+                "local navigation {kind} {} is missing for revision {revision}; run `python tools/local-data/build.py` before building, or set BOT_NAV_BUILD=skip to omit navigation staging",
+                source.display()
+            ));
         }
-        nav_assets::remove_legacy_sidecars(&layout, &resource_root).unwrap_or_else(|error| {
+    }
+
+    let staged_dir = resource_root.join(&layout.dir);
+    std::fs::create_dir_all(&staged_dir).unwrap_or_else(|error| {
+        fail(&format!(
+            "resource directory {}: {error}",
+            staged_dir.display()
+        ))
+    });
+    for (relative, kind) in payloads.iter().copied() {
+        let source = source_root.join(relative);
+        let destination = resource_root.join(relative);
+        nav_assets::stage_payload(&source, &destination).unwrap_or_else(|error| {
             fail(&format!(
-                "remove stale navigation sidecars under {}: {error}",
-                staged_dir.display()
+                "stage local navigation {kind} {} to {}: {error}",
+                source.display(),
+                destination.display()
             ))
         });
     }
+    nav_assets::remove_legacy_sidecars(&layout, resource_root).unwrap_or_else(|error| {
+        fail(&format!(
+            "remove stale navigation sidecars under {}: {error}",
+            staged_dir.display()
+        ))
+    });
 }
 
 fn parse_revision(raw: &str, key: &str) -> u16 {

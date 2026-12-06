@@ -10,19 +10,21 @@
 #[path = "router_timing/timing.rs"]
 mod timing;
 
+#[path = "router_timing/rich_state.rs"]
+mod rich_state;
+
 use nav_planner::transport::EdgeFacts;
 
 use api::snapshot::WorldTile;
 use nav_planner::router::{
     find_blocking_zones, find_first_with, find_many_with, find_with, FindOptions, Leg, Route,
-    RouteError, TargetError,
+    RouteError, RoutesToTargets, TargetError,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;
 use nav_planner::zones::ZoneExempt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -94,33 +96,6 @@ fn tile(x: i32, z: i32, level: i32) -> WorldTile {
     WorldTile { x, z, level }
 }
 
-fn rich_state() -> WorldState {
-    WorldState {
-        map_members: true,
-        combat_level: Some(126),
-        quests: HashSet::from([
-            "Prince Ali Rescue".into(),
-            "Rune Mysteries".into(),
-            "Lost City".into(),
-            "Shilo Village".into(),
-            "Tree Gnome Village".into(),
-            "The Grand Tree".into(),
-        ]),
-        inv: HashMap::from([
-            (995, 10_000),
-            (554, 1_000),
-            (555, 1_000),
-            (556, 1_000),
-            (557, 1_000),
-            (558, 1_000),
-            (561, 1_000),
-            (563, 1_000),
-        ]),
-        stats: (0..21).map(|skill| (skill, 99)).collect(),
-        ..WorldState::empty()
-    }
-}
-
 fn validate_route(route: &Route, from: WorldTile, to: WorldTile) -> Result<(), String> {
     if route.dest != to || !route.ticks.is_finite() || route.ticks < 0.0 {
         return Err("invalid route destination or cost".into());
@@ -153,74 +128,90 @@ fn validate_route(route: &Route, from: WorldTile, to: WorldTile) -> Result<(), S
 }
 
 fn run_case(world: &NavWorld, case: &Case<'_>) -> Result<(f64, Outcome), String> {
+    match case.kind {
+        Kind::First => first_case(world, case),
+        Kind::Many | Kind::Unreachable => many_case(world, case),
+    }
+}
+
+fn first_case(world: &NavWorld, case: &Case<'_>) -> Result<(f64, Outcome), String> {
+    let started = Instant::now();
+    let search = find_first_with(
+        &world.collision,
+        &world.graph,
+        case.from,
+        &case.targets,
+        case.options,
+        case.state,
+    );
+    let elapsed = started.elapsed();
+    let route = search.route().map_err(|error| format!("{error:?}"))?;
+    if !case.targets.contains(&route.dest) {
+        return Err("first search reached a non-target".into());
+    }
+    validate_route(route, case.from, route.dest)?;
+    let outcome = Outcome {
+        reached: 1,
+        refused: 0,
+        ticks: route.ticks,
+        settled: search.settled(),
+    };
+    Ok((elapsed.as_secs_f64() * 1000.0, outcome))
+}
+
+fn many_case(world: &NavWorld, case: &Case<'_>) -> Result<(f64, Outcome), String> {
+    let started = Instant::now();
+    let search = find_many_with(
+        &world.collision,
+        &world.graph,
+        case.from,
+        &case.targets,
+        case.options,
+        case.state,
+    );
+    let elapsed = started.elapsed();
+    if !search.complete() || search.results().len() != case.targets.len() {
+        return Err("incomplete many-target search".into());
+    }
     let mut outcome = Outcome {
         reached: 0,
         refused: 0,
         ticks: 0.0,
         settled: 0,
     };
-    let elapsed;
-    match case.kind {
-        Kind::First => {
-            let started = Instant::now();
-            let search = find_first_with(
-                &world.collision,
-                &world.graph,
-                case.from,
-                &case.targets,
-                case.options,
-                case.state,
-            );
-            elapsed = started.elapsed();
-            let route = search.route().map_err(|error| format!("{error:?}"))?;
-            if !case.targets.contains(&route.dest) {
-                return Err("first search reached a non-target".into());
-            }
-            validate_route(route, case.from, route.dest)?;
-            outcome.reached = 1;
-            outcome.ticks = route.ticks;
-            outcome.settled = search.settled();
+    settle_many_results(&search, case, &mut outcome)?;
+    if matches!(case.kind, Kind::Unreachable) {
+        if outcome.reached != 0 || outcome.refused != case.targets.len() {
+            return Err("unreachable goal was not refused with NoPath".into());
         }
-        Kind::Many | Kind::Unreachable => {
-            let started = Instant::now();
-            let search = find_many_with(
-                &world.collision,
-                &world.graph,
-                case.from,
-                &case.targets,
-                case.options,
-                case.state,
-            );
-            elapsed = started.elapsed();
-            if !search.complete() || search.results().len() != case.targets.len() {
-                return Err("incomplete many-target search".into());
-            }
-            for (index, result) in search.results().iter().enumerate() {
-                match result {
-                    Ok(cost) => {
-                        let route = search.route(index).map_err(|error| format!("{error:?}"))?;
-                        validate_route(&route, case.from, case.targets[index])?;
-                        if cost.ticks != route.ticks {
-                            return Err("route cost differs from settled cost".into());
-                        }
-                        outcome.reached += 1;
-                        outcome.ticks += cost.ticks;
-                    }
-                    Err(TargetError::NoPath) => outcome.refused += 1,
-                    Err(error) => return Err(format!("unexpected search refusal: {error:?}")),
-                }
-            }
-            outcome.settled = search.settled();
-            if matches!(case.kind, Kind::Unreachable) {
-                if outcome.reached != 0 || outcome.refused != case.targets.len() {
-                    return Err("unreachable goal was not refused with NoPath".into());
-                }
-            } else if outcome.reached == 0 {
-                return Err("no representative target is reachable".into());
-            }
-        }
+    } else if outcome.reached == 0 {
+        return Err("no representative target is reachable".into());
     }
     Ok((elapsed.as_secs_f64() * 1000.0, outcome))
+}
+
+fn settle_many_results(
+    search: &RoutesToTargets<'_>,
+    case: &Case<'_>,
+    outcome: &mut Outcome,
+) -> Result<(), String> {
+    for (index, result) in search.results().iter().enumerate() {
+        match result {
+            Ok(cost) => {
+                let route = search.route(index).map_err(|error| format!("{error:?}"))?;
+                validate_route(&route, case.from, case.targets[index])?;
+                if cost.ticks != route.ticks {
+                    return Err("route cost differs from settled cost".into());
+                }
+                outcome.reached += 1;
+                outcome.ticks += cost.ticks;
+            }
+            Err(TargetError::NoPath) => outcome.refused += 1,
+            Err(error) => return Err(format!("unexpected search refusal: {error:?}")),
+        }
+    }
+    outcome.settled = search.settled();
+    Ok(())
 }
 
 fn corpus<'a>(
@@ -232,41 +223,13 @@ fn corpus<'a>(
         zones: ZoneExempt::all(),
         ..FindOptions::default()
     };
-    let banks: Vec<_> = world
-        .named_bank_facts()
-        .ok_or("named bank facts are not bound")?
-        .banks()
-        .iter()
-        .filter(|bank| bank.routable)
-        .map(|bank| bank.tile)
-        .collect();
-    if banks.is_empty() || world.graph.zones.is_none() {
+    let banks = corpus_banks(world)?;
+    if world.graph.zones.is_none() {
         return Err("corpus requires bank stands and zone facts".into());
     }
-    let mut radius = Vec::new();
-    for x in 2543..=2563 {
-        for z in 3396..=3416 {
-            let candidate = tile(x, z, 0);
-            if world.collision.standable(candidate) {
-                radius.push(candidate);
-            }
-        }
-    }
-    if radius.is_empty() {
-        return Err("corpus radius has no standable targets".into());
-    }
+    let radius = corpus_radius(world)?;
     let from = tile(3222, 3218, 0);
-    let blocked = (0..100)
-        .flat_map(|dx| (0..100).map(move |dz| tile(from.x + dx, from.z + dz, 0)))
-        .find(|&candidate| {
-            !world.collision.standable(candidate)
-                && !world
-                    .graph
-                    .edges()
-                    .chain(world.graph.teleports())
-                    .any(|edge| edge.to() == candidate)
-        })
-        .ok_or("no pack-proven unreachable goal near the corpus origin")?;
+    let blocked = find_blocked_goal(world, from)?;
     let single = |name, from, to, options, state, kind| Case {
         name,
         from,
@@ -338,6 +301,57 @@ fn corpus<'a>(
     ])
 }
 
+fn corpus_banks(world: &NavWorld) -> Result<Vec<WorldTile>, String> {
+    let banks: Vec<_> = world
+        .named_bank_facts()
+        .ok_or("named bank facts are not bound")?
+        .banks()
+        .iter()
+        .filter(|bank| bank.routable)
+        .map(|bank| bank.tile)
+        .collect();
+    if banks.is_empty() {
+        return Err("corpus requires bank stands and zone facts".into());
+    }
+    Ok(banks)
+}
+
+fn corpus_radius(world: &NavWorld) -> Result<Vec<WorldTile>, String> {
+    let mut radius = Vec::new();
+    for x in 2543..=2563 {
+        for z in 3396..=3416 {
+            let candidate = tile(x, z, 0);
+            if world.collision.standable(candidate) {
+                radius.push(candidate);
+            }
+        }
+    }
+    if radius.is_empty() {
+        return Err("corpus radius has no standable targets".into());
+    }
+    Ok(radius)
+}
+
+fn find_blocked_goal(world: &NavWorld, from: WorldTile) -> Result<WorldTile, String> {
+    for dx in 0..100 {
+        for dz in 0..100 {
+            let candidate = tile(from.x + dx, from.z + dz, 0);
+            if world.collision.standable(candidate) {
+                continue;
+            }
+            let reachable = world
+                .graph
+                .edges()
+                .chain(world.graph.teleports())
+                .any(|edge| edge.to() == candidate);
+            if !reachable {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err("no pack-proven unreachable goal near the corpus origin".into())
+}
+
 fn validate_oracles(world: &NavWorld, cases: &[Case<'_>]) -> Result<(), String> {
     // Bank many-target costs must agree with independent single-target searches.
     let bank = &cases[1];
@@ -407,41 +421,16 @@ fn pack_identity(path: &Path) -> Result<Value, String> {
 }
 
 fn run(receipt: &mut Value) -> Result<(), String> {
-    let mut ceiling = None;
     let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--max-p95-ms" => {
-                ceiling = Some(timing::parse_ceiling(
-                    &args.next().ok_or("--max-p95-ms needs a value")?,
-                )?)
-            }
-            _ => return Err(format!("unknown argument {arg}")),
-        }
-    }
+    let ceiling = parse_ceiling(&mut args)?;
     receipt["ceiling_source"] = json!(if ceiling.is_some() {
         "override"
     } else {
         "calibrated"
     });
     receipt["max_p95_override_ms"] = json!(ceiling);
-    // A configured pack must never become a hosted skip, even if it is missing.
-    let path = match std::env::var_os("BOT_NAV_PACK") {
-        Some(path) => {
-            if path.is_empty() {
-                return Err("BOT_NAV_PACK is configured but empty".into());
-            }
-            std::path::PathBuf::from(path)
-        }
-        None => {
-            if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-                return Err("BOT_NAV_PACK is unset; configure a local revision-289 pack".into());
-            }
-            eprintln!("Skipping router timing pack: BOT_NAV_PACK is unset (GITHUB_ACTIONS=true)");
-            receipt["verdict"] = json!("skip");
-            receipt["reason"] = json!("BOT_NAV_PACK is unset; no hosted local asset");
-            return Ok(());
-        }
+    let Some(path) = pack_path(receipt)? else {
+        return Ok(());
     };
     receipt["pack"] = pack_identity(&path)?;
     if receipt["pack"]["sha256"].as_str() != Some(REFERENCE_PACK_SHA256) {
@@ -455,38 +444,36 @@ fn run(receipt: &mut Value) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     world.bind_named_bank_facts(&data).map_err(str::to_owned)?;
     let empty = WorldState::empty();
-    let rich = rich_state();
+    let rich = rich_state::rich_state();
     let cases = corpus(&world, &empty, &rich)?;
     validate_oracles(&world, &cases)?;
     receipt["route_count"] = json!(cases.len());
+    let (summaries, verdict) = measure_all(&world, &cases, ceiling)?;
+    record_aggregate_totals(receipt, &summaries);
+    receipt["cases"] = json!(summaries);
+    receipt["verdict"] = json!(verdict);
+    if verdict == timing::Verdict::Fail {
+        return Err("router timing ceiling exceeded".into());
+    }
+    Ok(())
+}
+
+fn measure_all(
+    world: &NavWorld,
+    cases: &[Case<'_>],
+    ceiling: Option<f64>,
+) -> Result<(Vec<Value>, timing::Verdict), String> {
     let mut summaries = Vec::with_capacity(cases.len());
     let mut verdict = timing::Verdict::Pass;
     for (case, calibrated) in cases.iter().zip(CALIBRATED_BANDS) {
-        let (_, expected) =
-            run_case(&world, case).map_err(|error| format!("{}: {error}", case.name))?;
-        let mut batches = Vec::with_capacity(BATCHES);
-        for _ in 0..BATCHES {
-            let mut samples = Vec::with_capacity(ITERATIONS);
-            for _ in 0..ITERATIONS {
-                let (ms, outcome) =
-                    run_case(&world, case).map_err(|error| format!("{}: {error}", case.name))?;
-                if outcome != expected {
-                    return Err(format!("{}: route outcome changed after warmup", case.name));
-                }
-                samples.push(ms);
-            }
-            batches.push(samples);
-        }
-        let summary = timing::summarize(&batches);
-        let band = ceiling.map_or(calibrated, timing::Band::strict);
-        let case_verdict = band.verdict(summary.p95_ms);
+        let (summary, case_verdict) = measure_band(world, case, calibrated, ceiling)?;
         verdict = verdict.max(case_verdict);
-        summaries.push(json!({"name": case.name, "target_count": case.targets.len(), "reached": expected.reached,
-            "refused": expected.refused, "settled": expected.settled, "timing": summary,
-            "baseline_max_ms": calibrated.baseline_max_ms, "baseline_spread_ms": calibrated.baseline_spread_ms,
-            "max_p95_ms": band.baseline_max_ms, "spread_ms": band.baseline_spread_ms,
-            "verdict": case_verdict, "samples_ms": batches}));
+        summaries.push(summary);
     }
+    Ok((summaries, verdict))
+}
+
+fn record_aggregate_totals(receipt: &mut Value, summaries: &[Value]) {
     receipt["median_ms"] = json!(summaries
         .iter()
         .filter_map(|case| case["timing"]["median_ms"].as_f64())
@@ -499,12 +486,73 @@ fn run(receipt: &mut Value) -> Result<(), String> {
         .iter()
         .filter_map(|case| case["timing"]["max_ms"].as_f64())
         .fold(0.0, f64::max));
-    receipt["cases"] = json!(summaries);
-    receipt["verdict"] = json!(verdict);
-    if verdict == timing::Verdict::Fail {
-        return Err("router timing ceiling exceeded".into());
+}
+
+fn parse_ceiling(args: &mut impl Iterator<Item = String>) -> Result<Option<f64>, String> {
+    let mut ceiling = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--max-p95-ms" => {
+                ceiling = Some(timing::parse_ceiling(
+                    &args.next().ok_or("--max-p95-ms needs a value")?,
+                )?)
+            }
+            _ => return Err(format!("unknown argument {arg}")),
+        }
     }
-    Ok(())
+    Ok(ceiling)
+}
+
+fn pack_path(receipt: &mut Value) -> Result<Option<std::path::PathBuf>, String> {
+    // A configured pack must never become a hosted skip, even if it is missing.
+    match std::env::var_os("BOT_NAV_PACK") {
+        Some(path) => {
+            if path.is_empty() {
+                return Err("BOT_NAV_PACK is configured but empty".into());
+            }
+            Ok(Some(std::path::PathBuf::from(path)))
+        }
+        None => {
+            if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+                return Err("BOT_NAV_PACK is unset; configure a local revision-289 pack".into());
+            }
+            eprintln!("Skipping router timing pack: BOT_NAV_PACK is unset (GITHUB_ACTIONS=true)");
+            receipt["verdict"] = json!("skip");
+            receipt["reason"] = json!("BOT_NAV_PACK is unset; no hosted local asset");
+            Ok(None)
+        }
+    }
+}
+
+fn measure_band(
+    world: &NavWorld,
+    case: &Case<'_>,
+    calibrated: timing::Band,
+    ceiling: Option<f64>,
+) -> Result<(Value, timing::Verdict), String> {
+    let (_, expected) = run_case(world, case).map_err(|error| format!("{}: {error}", case.name))?;
+    let mut batches = Vec::with_capacity(BATCHES);
+    for _ in 0..BATCHES {
+        let mut samples = Vec::with_capacity(ITERATIONS);
+        for _ in 0..ITERATIONS {
+            let (ms, outcome) =
+                run_case(world, case).map_err(|error| format!("{}: {error}", case.name))?;
+            if outcome != expected {
+                return Err(format!("{}: route outcome changed after warmup", case.name));
+            }
+            samples.push(ms);
+        }
+        batches.push(samples);
+    }
+    let summary = timing::summarize(&batches);
+    let band = ceiling.map_or(calibrated, timing::Band::strict);
+    let case_verdict = band.verdict(summary.p95_ms);
+    let row = json!({"name": case.name, "target_count": case.targets.len(), "reached": expected.reached,
+        "refused": expected.refused, "settled": expected.settled, "timing": summary,
+        "baseline_max_ms": calibrated.baseline_max_ms, "baseline_spread_ms": calibrated.baseline_spread_ms,
+        "max_p95_ms": band.baseline_max_ms, "spread_ms": band.baseline_spread_ms,
+        "verdict": case_verdict, "samples_ms": batches});
+    Ok((row, case_verdict))
 }
 
 fn main() -> std::process::ExitCode {
