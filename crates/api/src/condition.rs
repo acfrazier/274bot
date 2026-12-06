@@ -237,25 +237,9 @@ impl PoisonMemory {
         }
     }
 
-    fn credit_immunity(&mut self, credit: u16, origin: u16) {
-        let existing = match self.state {
-            PoisonState::Immune { until_lower } => Some(until_lower),
-            _ => None,
-        };
-        self.state = PoisonState::Immune {
-            until_lower: ImmunityCredit::until_lower(credit, origin, existing),
-        };
-        self.death_seen = false;
-    }
-
-    /// Apply one explicit event to the current poison memory.
-    ///
-    /// Silence leaves a known reserve intact until its conservative timer
-    /// window expires. A latch completion records a pulse only while an onset
-    /// remains unlatched.
-    pub fn transition(mut self, event: PoisonEvent) -> Self {
+    /// A hitmark event: record poison onset, extend it, or fail closed.
+    fn apply_hitmark(&mut self, event: PoisonEvent) {
         match event {
-            PoisonEvent::None => {}
             PoisonEvent::Hitmark {
                 kind: 2,
                 value,
@@ -307,7 +291,14 @@ impl PoisonMemory {
                 self.session_invalid = true;
                 self.death_seen = false;
             }
-            PoisonEvent::PoisonChat { tick } if !self.session_invalid => {
+            _ => {}
+        }
+    }
+
+    /// The server reported the player was poisoned: start an onset.
+    fn apply_poison_chat(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::PoisonChat { tick } = event {
+            if !self.session_invalid {
                 self.state = PoisonState::Onset {
                     since: tick,
                     q: None,
@@ -315,8 +306,13 @@ impl PoisonMemory {
                 };
                 self.death_seen = false;
             }
-            PoisonEvent::PoisonChat { .. } => {}
-            PoisonEvent::LatchComplete { q } if !self.session_invalid => {
+        }
+    }
+
+    /// The onset source-attribution window completed: record the pulse.
+    fn apply_latch(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::LatchComplete { q } = event {
+            if !self.session_invalid {
                 if let PoisonState::Onset {
                     since,
                     q: None,
@@ -330,16 +326,31 @@ impl PoisonMemory {
                     };
                 }
             }
-            PoisonEvent::LatchComplete { .. } => {}
-            PoisonEvent::ProvenDrink { origin } if !self.session_invalid => {
+        }
+    }
+
+    /// A proven antipoison drink credits its immunity interval.
+    fn apply_proven_drink(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::ProvenDrink { origin } = event {
+            if !self.session_invalid {
                 self.credit_immunity(ANTIPOISON_IMMUNITY_TICKS, origin);
             }
-            PoisonEvent::ProvenDrink { .. } => {}
-            PoisonEvent::ProvenSuperDrink { origin } if !self.session_invalid => {
+        }
+    }
+
+    /// A proven super-antipoison drink credits its immunity interval.
+    fn apply_proven_super(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::ProvenSuperDrink { origin } = event {
+            if !self.session_invalid {
                 self.credit_immunity(SUPER_ANTIPOISON_IMMUNITY_TICKS, origin);
             }
-            PoisonEvent::ProvenSuperDrink { .. } => {}
-            PoisonEvent::ProvenFruit { origin } if !self.session_invalid => {
+        }
+    }
+
+    /// A proven strange fruit credits a zero lower bound.
+    fn apply_proven_fruit(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::ProvenFruit { origin } = event {
+            if !self.session_invalid {
                 let existing = match self.state {
                     PoisonState::Immune { until_lower } => Some(until_lower),
                     _ => None,
@@ -349,30 +360,42 @@ impl PoisonMemory {
                 };
                 self.death_seen = false;
             }
-            PoisonEvent::ProvenFruit { .. } => {}
-            PoisonEvent::Tick { tick } if !self.session_invalid => match self.state {
-                PoisonState::Immune { until_lower } if tick_after(tick, until_lower) => {
-                    self.state = PoisonState::Clear;
-                }
-                PoisonState::Poisoned {
-                    per_tick,
-                    last_mark,
-                    hit_since_mark: false,
-                } => {
-                    // Include every remaining damage timer, then the callback
-                    // that sees zero and clears it (poison.rs2:20-30,72-75).
-                    let clear_after = poison_math::post_mark_fires(per_tick)
-                        .saturating_add(1)
-                        .saturating_mul(POISON_PERIOD);
-                    let clear_at = last_mark.wrapping_add(clear_after);
-                    if tick_at_or_after(tick, clear_at) {
+        }
+    }
+
+    /// A later tick without a stronger poison event: advance or clear.
+    fn apply_tick(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::Tick { tick } = event {
+            if !self.session_invalid {
+                match self.state {
+                    PoisonState::Immune { until_lower } if tick_after(tick, until_lower) => {
                         self.state = PoisonState::Clear;
                     }
+                    PoisonState::Poisoned {
+                        per_tick,
+                        last_mark,
+                        hit_since_mark: false,
+                    } => {
+                        // Include every remaining damage timer, then the callback
+                        // that sees zero and clears it (poison.rs2:20-30,72-75).
+                        let clear_after = poison_math::post_mark_fires(per_tick)
+                            .saturating_add(1)
+                            .saturating_mul(POISON_PERIOD);
+                        let clear_at = last_mark.wrapping_add(clear_after);
+                        if tick_at_or_after(tick, clear_at) {
+                            self.state = PoisonState::Clear;
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
-            PoisonEvent::Tick { .. } => {}
-            PoisonEvent::TimerPaused { tick } if !self.session_invalid => {
+            }
+        }
+    }
+
+    /// A busy modal while normal timers could not run: shift the poison anchor.
+    fn apply_timer_paused(&mut self, event: PoisonEvent) {
+        if let PoisonEvent::TimerPaused { tick } = event {
+            if !self.session_invalid {
                 if let PoisonState::Poisoned {
                     per_tick,
                     hit_since_mark,
@@ -392,13 +415,50 @@ impl PoisonMemory {
                     };
                 }
             }
-            PoisonEvent::TimerPaused { .. } => {}
+        }
+    }
+
+    /// Death and respawn observations of the session.
+    fn apply_session(&mut self, event: PoisonEvent) {
+        match event {
             PoisonEvent::DeathObserved => self.death_seen = true,
             PoisonEvent::RespawnObserved if self.death_seen && !self.session_invalid => {
                 self.state = PoisonState::Clear;
                 self.death_seen = false;
             }
             PoisonEvent::RespawnObserved => {}
+            _ => {}
+        }
+    }
+
+    fn credit_immunity(&mut self, credit: u16, origin: u16) {
+        let existing = match self.state {
+            PoisonState::Immune { until_lower } => Some(until_lower),
+            _ => None,
+        };
+        self.state = PoisonState::Immune {
+            until_lower: ImmunityCredit::until_lower(credit, origin, existing),
+        };
+        self.death_seen = false;
+    }
+
+    /// Apply one explicit event to the current poison memory.
+    ///
+    /// Silence leaves a known reserve intact until its conservative timer
+    /// window expires. A latch completion records a pulse only while an onset
+    /// remains unlatched.
+    pub fn transition(mut self, event: PoisonEvent) -> Self {
+        match event {
+            PoisonEvent::None => {}
+            PoisonEvent::Hitmark { .. } => self.apply_hitmark(event),
+            PoisonEvent::PoisonChat { .. } => self.apply_poison_chat(event),
+            PoisonEvent::LatchComplete { .. } => self.apply_latch(event),
+            PoisonEvent::ProvenDrink { .. } => self.apply_proven_drink(event),
+            PoisonEvent::ProvenSuperDrink { .. } => self.apply_proven_super(event),
+            PoisonEvent::ProvenFruit { .. } => self.apply_proven_fruit(event),
+            PoisonEvent::Tick { .. } => self.apply_tick(event),
+            PoisonEvent::TimerPaused { .. } => self.apply_timer_paused(event),
+            PoisonEvent::DeathObserved | PoisonEvent::RespawnObserved => self.apply_session(event),
         }
         self
     }

@@ -73,13 +73,17 @@ pub trait StaffSupply {
     fn supply(&self, staff: i32, rune: i32) -> Supply;
 }
 
+/// Whether the staff table's row for `staff` supplies `rune`.
+fn staff_provides_rune(data: &SelectedGameData, staff: i32, rune: i32) -> bool {
+    let Some(row) = data.staves().iter().find(|row| row.id == staff) else {
+        return false;
+    };
+    row.runes.iter().any(|provided| provided.id == rune)
+}
+
 impl StaffSupply for SelectedGameData {
     fn supply(&self, staff: i32, rune: i32) -> Supply {
-        let provides = self
-            .staves()
-            .iter()
-            .find(|row| row.id == staff)
-            .is_some_and(|row| row.runes.iter().any(|provided| provided.id == rune));
+        let provides = staff_provides_rune(self, staff, rune);
         match self.item_by_id(staff) {
             Some(item) if provides && item.members => Supply::MembersOnly,
             Some(_) if provides => Supply::Free,
@@ -192,6 +196,92 @@ impl fmt::Display for SpellUnmet<'_> {
     }
 }
 
+/// The rune phase of [`check`]: the staff supply, then the pack, for every
+/// required rune. `None` continues to the worn phase; `Some` is the verdict the
+/// rune phase decided. A members staff on a world of unknown type that the pack
+/// still covers sets the wait for the world type instead of deciding.
+fn rune_verdict<'a>(
+    runes: &'a [SpellRune],
+    staves: &(impl StaffSupply + ?Sized),
+    observer: &(impl SpellObserver + ?Sized),
+    world: Truth,
+) -> Option<SpellCheck<'a>> {
+    if runes.is_empty() {
+        return None;
+    }
+    let Some(right_hand) = observer.right_hand() else {
+        return Some(SpellCheck::Unobserved(Unobserved::Worn));
+    };
+    let mut waits_for_world = false;
+    for rune in runes {
+        // The staff's supply, then the pack.
+        let mut undecided = false;
+        match right_hand.map_or(Supply::None, |staff| staves.supply(staff, rune.id)) {
+            Supply::Free => continue,
+            Supply::MembersOnly => match world {
+                Truth::True => continue,
+                Truth::Unknown => undecided = true,
+                Truth::False => {}
+            },
+            Supply::None => {}
+        }
+        let Some(held) = observer.pack_count(rune.id) else {
+            return Some(SpellCheck::Unobserved(Unobserved::Pack));
+        };
+        if held < rune.count {
+            if undecided {
+                waits_for_world = true;
+                continue;
+            }
+            return Some(SpellCheck::Unmet(SpellUnmet::Runes { rune, held }));
+        }
+    }
+    waits_for_world.then_some(SpellCheck::Unobserved(Unobserved::Membership))
+}
+
+/// The worn-item phase of [`check`]: `None` when the item is worn or absent,
+/// the verdict otherwise.
+fn worn_verdict<'a>(
+    worn: WornNeed<'a>,
+    observer: &(impl SpellObserver + ?Sized),
+) -> Option<SpellCheck<'a>> {
+    let unmet = SpellCheck::Unmet(SpellUnmet::WornItem {
+        message: worn.message,
+    });
+    if worn.item_id < 0 {
+        return Some(unmet);
+    }
+    match observer.worn(worn.item_id) {
+        None => Some(SpellCheck::Unobserved(Unobserved::Worn)),
+        Some(false) => Some(unmet),
+        Some(true) => None,
+    }
+}
+
+/// The rune and worn phases of [`check`]: the first verdict either decides,
+/// or `None` when both hold or only wait on the world type. The bool reports
+/// the wait for the world type that the rune phase may set.
+fn later_phases<'a>(
+    need: &SpellNeed<'a>,
+    staves: &(impl StaffSupply + ?Sized),
+    observer: &(impl SpellObserver + ?Sized),
+    world: Truth,
+) -> (Option<SpellCheck<'a>>, bool) {
+    let mut waits_for_world = need.members && world == Truth::Unknown;
+    if let Some(verdict) = rune_verdict(need.runes, staves, observer, world) {
+        if verdict != SpellCheck::Unobserved(Unobserved::Membership) {
+            return (Some(verdict), waits_for_world);
+        }
+        waits_for_world = true;
+    }
+    if let Some(worn) = need.worn {
+        if let Some(verdict) = worn_verdict(worn, observer) {
+            return (Some(verdict), waits_for_world);
+        }
+    }
+    (None, waits_for_world)
+}
+
 /// Check one cast against the caster's observation, in the content's order.
 pub fn check<'a>(
     need: &SpellNeed<'a>,
@@ -217,47 +307,9 @@ pub fn check<'a>(
     // A members staff on a world of unknown type may or may not pay a rune. That
     // rune is not decided yet. Every other requirement is still checked, and a
     // proved unmet one wins over the wait for the world type.
-    let mut waits_for_world = need.members && world == Truth::Unknown;
-    if !need.runes.is_empty() {
-        let Some(right_hand) = observer.right_hand() else {
-            return SpellCheck::Unobserved(Unobserved::Worn);
-        };
-        for rune in need.runes {
-            // The staff's supply, then the pack.
-            let mut undecided = false;
-            match right_hand.map_or(Supply::None, |staff| staves.supply(staff, rune.id)) {
-                Supply::Free => continue,
-                Supply::MembersOnly => match world {
-                    Truth::True => continue,
-                    Truth::Unknown => undecided = true,
-                    Truth::False => {}
-                },
-                Supply::None => {}
-            }
-            let Some(held) = observer.pack_count(rune.id) else {
-                return SpellCheck::Unobserved(Unobserved::Pack);
-            };
-            if held < rune.count {
-                if undecided {
-                    waits_for_world = true;
-                    continue;
-                }
-                return SpellCheck::Unmet(SpellUnmet::Runes { rune, held });
-            }
-        }
-    }
-    if let Some(worn) = need.worn {
-        let unmet = SpellCheck::Unmet(SpellUnmet::WornItem {
-            message: worn.message,
-        });
-        if worn.item_id < 0 {
-            return unmet;
-        }
-        match observer.worn(worn.item_id) {
-            None => return SpellCheck::Unobserved(Unobserved::Worn),
-            Some(false) => return unmet,
-            Some(true) => {}
-        }
+    let (verdict, waits_for_world) = later_phases(need, staves, observer, world);
+    if let Some(verdict) = verdict {
+        return verdict;
     }
     if waits_for_world {
         return SpellCheck::Unobserved(Unobserved::Membership);

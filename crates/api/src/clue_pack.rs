@@ -73,10 +73,19 @@ pub fn teleport_rune_target(per_cast: i32) -> i64 {
     i64::from(per_cast) * TELEPORT_CASTS
 }
 
+/// Where the caller's weapon is, as the frozen `weaponNeeded` reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponCarry {
+    /// The weapon sits in the pack, not yet worn.
+    pub in_backpack: bool,
+    /// The weapon is worn.
+    pub equipped: bool,
+}
+
 /// The frozen `weaponNeeded`: a weapon already worn or in the pack is a weapon
 /// we have, and an empty name never withdraws one.
-pub fn weapon_needed(weapon_name: &str, in_backpack: bool, equipped: bool) -> bool {
-    !weapon_name.is_empty() && !in_backpack && !equipped
+pub fn weapon_needed(weapon_name: &str, carry: WeaponCarry) -> bool {
+    !weapon_name.is_empty() && !carry.in_backpack && !carry.equipped
 }
 
 /// The frozen `casketRewardSlots`: hard before medium, and an unrecognised
@@ -112,8 +121,10 @@ pub fn pack_plan(input: &PackPlanInput<'_>) -> Result<Value, &'static str> {
     if let Some(weapon_name) = input.weapon_name {
         value["weaponNeeded"] = json!(weapon_needed(
             weapon_name,
-            input.weapon_in_backpack,
-            input.weapon_equipped,
+            WeaponCarry {
+                in_backpack: input.weapon_in_backpack,
+                equipped: input.weapon_equipped,
+            },
         ));
     }
     if let Some(casket_alias) = input.casket_alias {
@@ -164,19 +175,19 @@ pub struct HardKitInput<'a> {
     pub items: &'a [HardKitItem],
 }
 
+/// The dose count one item contributes from the frozen superantipoison table.
+fn superanti_dose_count(item: &HardKitItem) -> i64 {
+    let doses = SUPERANTI
+        .iter()
+        .find(|(id, _)| *id == item.id)
+        .map_or(0, |(_, doses)| *doses);
+    i64::from(item.count) * doses
+}
+
 /// The frozen `superantiDoses`, widened: `1073741824` of `2448` is `4294967296`
 /// doses, so it is not a wrapped `0`.
 pub fn superanti_doses(items: &[HardKitItem]) -> i64 {
-    items
-        .iter()
-        .map(|item| {
-            let doses = SUPERANTI
-                .iter()
-                .find(|(id, _)| *id == item.id)
-                .map_or(0, |(_, doses)| *doses);
-            i64::from(item.count) * doses
-        })
-        .sum()
+    items.iter().map(superanti_dose_count).sum()
 }
 
 /// The frozen shark reduce, widened: two `i32::MAX` stacks are `4294967294`,
