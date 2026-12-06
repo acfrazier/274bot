@@ -242,7 +242,7 @@ def _bank_start(tick: dict[str, Any]) -> bool:
 def _route_progress(tick: dict[str, Any], previous: dict[str, Any] | None,
                     bank_active: bool, label: str, failures: list[str]) -> bool:
     if previous is None:
-        raise InvalidEvidence(f"{label} movement has no preceding state")
+        raise InvalidEvidence(f"{label} movement has no preceding route state")
     target = tick["frozen_target_id"]
     if tick["guard_in_operable_range"] and (target in ALLOWED_GUARDS or not bank_active):
         failures.append(f"{label} moved while the Guard was in operable range")

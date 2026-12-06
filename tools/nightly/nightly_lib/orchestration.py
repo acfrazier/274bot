@@ -170,7 +170,7 @@ def _latency_names(st: dict) -> list[str]:
         return []
     names = _latency_source_names(st)
     _validate_latency_names(st, names)
-    st["latency_names"] = [cell for cell in names if not cell.startswith("quester_")]
+    st["latency_names"] = list(names)
     if st["only"]:
         # A hand run with --cells narrows the latency set the same way,
         # so the zero baseline and the band rows name the same cells.
@@ -627,15 +627,16 @@ def _resolve_cells(args) -> "tuple[list[str] | None, bool, str | None] | None":
     return only, only_exact, cells_file
 
 
-def _acquire_lock() -> bool:
-    """Create the runs/state dirs and take the run lock; False when another run holds it."""
+def _acquire_lock():
+    """Create the runs/state dirs and take the run lock; the held lock file, or None when another run holds it.
+
+    The caller keeps the returned file open for the whole run: closing or collecting it releases the flock."""
     run_nightly.runs_root().mkdir(parents=True, exist_ok=True)
     (run_nightly.ROOT / "state").mkdir(parents=True, exist_ok=True)
     lock = run_nightly.take_lock()
     if lock is None:
         run_nightly.log("another nightly run holds the lock; exiting")
-        return False
-    return True
+    return lock
 
 
 def _install_signal_handlers() -> None:
@@ -710,12 +711,16 @@ def main() -> int:
     if run_nightly.note_quiet_lock():
         run_nightly.log("nightly skipped before start because MAC-QUIET.lock is present")
         return 0
-    if not _acquire_lock():
+    lock = _acquire_lock()
+    if lock is None:
         return 1
-    _install_signal_handlers()
-    moment = run_nightly.now()
-    if args.catch_up:
-        _catch_up(args, moment, ctx)
-    else:
-        _start_night(args, moment, ctx)
+    try:
+        _install_signal_handlers()
+        moment = run_nightly.now()
+        if args.catch_up:
+            _catch_up(args, moment, ctx)
+        else:
+            _start_night(args, moment, ctx)
+    finally:
+        lock.close()
     return 0

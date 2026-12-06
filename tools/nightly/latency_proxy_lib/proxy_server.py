@@ -125,29 +125,32 @@ class ProxyServer:
         record = self._new_record(conn_id, addr, opened_epoch)
         _nodelay(client)
         self._register(client)
-        upstream: socket.socket | None = None
+        upstreams: list[socket.socket] = []
         try:
-            upstream = self._run_connection(client, record)
+            self._run_connection(client, record, upstreams)
         finally:
             record["closed_at_epoch"] = round(time.time(), 3)
             _close(client)
             self._unregister(client)
-            if upstream is not None:
+            for upstream in upstreams:
                 _close(upstream)
                 self._unregister(upstream)
             self._write_record(record)
 
-    def _run_connection(self, client: socket.socket, record: dict) -> socket.socket | None:
+    def _run_connection(self, client: socket.socket, record: dict, upstreams: list) -> None:
+        """Serve one connection; the upstream socket joins `upstreams` the moment it exists,
+        so the caller closes it even when pump setup or a pump thread start raises."""
         received = self._recv_first(client, record)
         if received is None:
-            return None
+            return
         first, first_client_at = received
         first_byte = first[0]
         record["first_byte"] = first_byte
         record["path"] = "direct" if first_byte == ONDEMAND_FIRST_BYTE else "delayed"
         upstream = self._connect_upstream(record)
         if upstream is None:
-            return None
+            return
+        upstreams.append(upstream)
         delay_s = 0.0 if record["path"] == "direct" else self.delay_s
         pump = _ConnectionPump(self, client, first, first_client_at, first_byte, delay_s)
         pump.upstream = upstream
@@ -155,7 +158,6 @@ class ProxyServer:
         self._register(upstream)
         pump.run_threads()
         pump.record_updates(record)
-        return upstream
 
     def _new_record(self, conn_id: int, addr, opened_epoch: float) -> dict:
         return {

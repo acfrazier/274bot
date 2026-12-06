@@ -237,6 +237,18 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def proxy_identity(proxy: Path) -> str:
+    """The latency proxy's identity: the sha256 of latency_proxy.py alone when it has no
+    latency_proxy_lib package beside it, else one digest over the file and every package module."""
+    modules = sorted((proxy.parent / "latency_proxy_lib").glob("*.py"))
+    if not modules:
+        return run_nightly.sha256(proxy)
+    digest = run_nightly.hashlib.sha256()
+    for path in [proxy, *modules]:
+        digest.update(f"{path.relative_to(proxy.parent).as_posix()}\0{run_nightly.sha256(path)}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
 def write_source_manifest(run_dir: Path) -> None:
     """Write hashes for every regular run file before publishing DONE."""
     files = sorted(

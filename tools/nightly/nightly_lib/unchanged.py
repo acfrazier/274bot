@@ -194,7 +194,7 @@ def _unchanged_proxy_sha256(latency_bands: list[int]) -> str | None | bool:
     if not latency_bands:
         return None
     try:
-        return run_nightly.sha256(run_nightly.LATENCY_PROXY)
+        return run_nightly.proxy_identity(run_nightly.LATENCY_PROXY)
     except OSError as error:
         run_nightly.log(f"unchanged-run latency check failed: {error}; running the branch")
         return False

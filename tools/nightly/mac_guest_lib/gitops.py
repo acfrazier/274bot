@@ -154,6 +154,7 @@ def self_check_candidate(candidate: Path, test_file: str = nightly_mac_guest.SEL
     sources = sorted(str(path) for name in nightly_mac_guest.RUNNER_PY_FILES if (path := nightly_dir / name).is_file())
     if not sources:
         return False, "candidate has no runner files"
+    sources += sorted(str(path) for name in nightly_mac_guest.RUNNER_LIB_DIRS for path in (nightly_dir / name).glob("*.py"))
     compiled = subprocess.run([sys.executable, "-m", "py_compile", *sources],
                               capture_output=True, text=True)
     if compiled.returncode:

@@ -69,5 +69,6 @@ def git_env() -> Dict[str, str]:
 
 def git(args: Sequence[str], *, check: bool = True,
         timeout: Optional[float] = None) -> subprocess.CompletedProcess:
-    return run_command(["git", "-c", "credential.helper=", *args], env=git_env(), check=check,
-                       timeout=timeout)
+    return nightly_mac_guest.run_command(
+        ["git", "-c", "credential.helper=", *args], env=nightly_mac_guest.git_env(), check=check,
+        timeout=timeout)

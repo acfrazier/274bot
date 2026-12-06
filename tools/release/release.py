@@ -198,20 +198,11 @@ def _prepared_expect(request, source_record, inputs_record):
 
 
 def _write_payload_archive(paths, repo):
-    release_tool = Path(repo) / "tools/release/release.py"
-    windows_tool = Path(repo) / "tools/release/windows-ssh.py"
-    with tarfile.open(paths["payload"], "w:gz") as archive:
-        for path in (
-            paths["source"],
-            paths["inputs"],
-            paths["expect"],
-            release_tool,
-            windows_tool,
-        ):
-            archive.add(
-                path,
-                arcname="release.py" if path == release_tool else path.name,
-            )
+    tools = Path(repo) / "tools/release"
+    transported = (paths["source"], paths["inputs"], paths["expect"], tools / "windows-ssh.py")
+    write_worker_archive(
+        paths["payload"], tools, [(path, path.name) for path in transported]
+    )
 
 
 def _prepare_create(repo, client_repo, request):
@@ -672,29 +663,27 @@ def _verify_native(args, platform, archive):
         worker.archive = archive
         verify_worker(worker)
         return
+    with tempfile.TemporaryDirectory(prefix="274bot-release-worker-") as temporary:
+        worker_archive = Path(temporary) / "worker.tar.gz"
+        write_worker_archive(worker_archive, Path(__file__).resolve().parent)
+        _verify_remote(args, platform, archive, worker_archive)
+
+
+def _verify_remote(args, platform, archive, worker_archive):
+    """Verify one archive on the Linux builder or Windows: stage the whole
+    release.py worker (facade plus release_lib), add the archive, run it."""
+    root = stage_payload(args, platform, None, worker_archive)
+    verify = ["-u", "release.py", "verify", "--commit", args.commit,
+              "--platform", platform, "--worker-root", ".", "--archive", archive.name]
     if platform == "linux":
-        root = linux_root(args, args.commit)
-        linux_run(args, f"mkdir -p {shlex.quote(root)}")
-        linux_put(args, Path(__file__), f"{root}/release.py")
         linux_put(args, archive, f"{root}/{archive.name}")
-        command = ["python3", "-u", "release.py", "verify", "--commit", args.commit,
-                   "--platform", platform, "--worker-root", ".", "--archive", archive.name]
-        linux_run(args, f"cd {shlex.quote(root)} && {shlex.join(command)}")
+        linux_run(args, f"cd {shlex.quote(root)} && {shlex.join(['python3', *verify])}")
         return
-    root = windows_root(args, args.commit)
-    create = (
-        f"{powershell_root_assignment(root)}; "
-        "New-Item -ItemType Directory -Force $root | Out-Null"
-    )
-    windows_transport(args, "run", create)
-    windows_transport(args, "put", Path(__file__), f"{root}/release.py")
     windows_transport(args, "put", archive, f"{root}/{archive.name}")
-    command = ["python", "-u", "release.py", "verify", "--commit", args.commit,
-               "--platform", platform, "--worker-root", ".", "--archive", archive.name]
     script = (
         f"{powershell_root_assignment(root)}; "
         "Set-Location $root; "
-        + "& " + " ".join(powershell_quote(value) for value in command)
+        + "& " + " ".join(powershell_quote(value) for value in ["python", *verify])
     )
     windows_transport(args, "run", script)
 

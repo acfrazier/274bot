@@ -355,18 +355,34 @@ class TartVM:
             lines.pop()
         return last_line, lines
 
+    def _poll_status_file_done(self) -> bool:
+        """Poll the guest for the active task's status file for up to 120 seconds."""
+        if not self.active_status_file:
+            return False
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            state = self.guest_sh(
+                "if [ -f " + nightly_mac_guest.shell_quote(self.active_status_file) + " ]; then echo done; "
+                "else echo running; fi"
+            )
+            if state.strip() == "done":
+                return True
+            time.sleep(5)
+        return False
+
     def terminate_active(self) -> bool:
         if self.session is None or not self.active_pid_file:
             return True
         pid_file = self.active_pid_file
+        completed = False
         try:
             self.guest_sh(
                 "if [ -f " + nightly_mac_guest.shell_quote(pid_file) + " ]; then kill -TERM "
                 "$(cat " + nightly_mac_guest.shell_quote(pid_file) + ") 2>/dev/null || true; fi"
             )
+            completed = self._poll_status_file_done()
         except Exception as error:
             nightly_mac_guest.log(f"could not stop the guest supervisor cleanly: {error}")
-        completed = self._await_guest_completion()
         self.active_pid_file = None
         self.active_status_file = None
         if completed:

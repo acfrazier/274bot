@@ -7,9 +7,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Callable
 
 import live_map
 import run_cells
@@ -58,15 +58,17 @@ class _PassLayout:
     panel_home: Path
 
 
-class _PreparedPass(NamedTuple):
-    """Environment and paths prepared for one pass."""
+@dataclass
+class _PreparedPass:
+    """Environment and paths prepared for one pass.
 
-    env: dict[str, str]
-    command: str
-    upstream_output: Path | None
-    unpack_record: str | None
-    pass_dir: Path
-    live_dir: Path
+    `_prepare_pass` fills it step by step, so a failure part-way keeps the
+    values already built and the pass receipt records them."""
+
+    env: dict[str, str] = field(default_factory=dict)
+    command: str = ""
+    upstream_output: Path | None = None
+    unpack_record: str | None = None
 
 
 @dataclass
@@ -132,6 +134,7 @@ def write_receipt(path: Path, fields: dict[str, str]) -> None:
         "evidence_dir",
         "catalog_root",
         "isohome_dir",
+        "unpack_source",
     )
     lines = [f"{key}={fields[key]}" for key in order if key in fields]
     for key in sorted(set(fields) - set(order)):
@@ -319,7 +322,8 @@ def _prepare_pass(
     index: int,
     cell: live_map.Cell,
     passed_pass: int,
-) -> _PreparedPass:
+    prepared: _PreparedPass,
+) -> None:
     pass_dir = context.evidence_root / cell.name / f"pass{passed_pass}"
     live_dir = pass_dir / "evidence"
     panel_home = pass_dir / "panel-home"
@@ -331,39 +335,29 @@ def _prepare_pass(
     (live_dir / "tui").mkdir(parents=True, exist_ok=True)
     (live_dir / "home").mkdir(parents=True, exist_ok=True)
     shutil.copytree(cache_dir, pass_cache_dir, symlinks=False)
-    unpack_record: str | None = None
     if context.unpack_source is not None and "PANEL_LIVE_HOME" in cell.command:
-        unpack_record = stage_panel_unpack(panel_home, context.unpack_source)
+        prepared.unpack_record = stage_panel_unpack(panel_home, context.unpack_source)
     layout = _PassLayout(live_dir, pass_cache_dir, client_dir, panel_home)
     request = _build_request(context, index, cell, layout)
-    env, command = build_cell_env(request)
-    upstream_output: Path | None = None
+    prepared.env, prepared.command = build_cell_env(request)
     if cell.name == live_map.UPSTREAM_RUNNER_CELL and context.upstream_ready:
         if context.upstream_manifest is None or context.upstream_archive is None:
             raise live_map.MapError(
                 "run-cells: upstream runner inputs were not resolved"
             )
-        upstream_output = Path(
+        prepared.upstream_output = Path(
             tempfile.mkdtemp(prefix="upstream-", dir=live_dir)
         )
-        env.update(
+        prepared.env.update(
             {
                 "UEP_CASES": ",".join(case.id for case in context.upstream_cases),
                 "UEP_UPSTREAM": str(context.upstream_archive),
-                "UEP_OUTPUT": str(upstream_output.resolve()),
+                "UEP_OUTPUT": str(prepared.upstream_output.resolve()),
                 "UEP_HOST_COMMIT": context.head,
             }
         )
     if index in context.precompile_failures:
         raise RuntimeError(context.precompile_failures[index])
-    return _PreparedPass(
-        env=env,
-        command=command,
-        upstream_output=upstream_output,
-        unpack_record=unpack_record,
-        pass_dir=pass_dir,
-        live_dir=live_dir,
-    )
 
 
 def _handle_upstream_verdict(
@@ -443,22 +437,17 @@ def _run_one_pass(context: _CellRunContext, index: int, passed_pass: int) -> Run
     live_dir = pass_dir / "evidence"
     log_path = pass_dir / "cell.log"
     receipt_path = pass_dir / "receipt.txt"
-    upstream_output: Path | None = None
-    unpack_record: str | None = None
+    prepared = _PreparedPass(command=cell.command)
     upstream_results: tuple[UpstreamCaseResult, ...] = ()
-    env: dict[str, str] = {}
-    command = cell.command
     start = _utc_now()
     exit_code, end, duration = 1, _utc_now(), 0
     try:
-        env, command, upstream_output, unpack_record, pass_dir, live_dir = (
-            _prepare_pass(context, index, cell, passed_pass)
-        )
+        _prepare_pass(context, index, cell, passed_pass, prepared)
         exit_code, start, end, duration = context.run_fn(
             cell=cell,
             repo=context.repo,
-            env=env,
-            command=command,
+            env=prepared.env,
+            command=prepared.command,
             log_path=log_path,
         )
     except Exception as error:  # Keep failures local to this pass.
@@ -468,14 +457,15 @@ def _run_one_pass(context: _CellRunContext, index: int, passed_pass: int) -> Run
             stream.write(f"\nrunner error: {error}\n")
     if cell.name == live_map.UPSTREAM_RUNNER_CELL and context.upstream_ready:
         exit_code, upstream_results = _handle_upstream_verdict(
-            context, exit_code, log_path, upstream_output
+            context, exit_code, log_path, prepared.upstream_output
         )
     receipt_fields = _receipt_fields(
         context, cell, cell_prefix, passed_pass,
         _PassRecord(
-            command=command, start=start, end=end, duration=duration,
+            command=prepared.command, start=start, end=end, duration=duration,
             exit_code=exit_code, log_path=log_path, live_dir=live_dir,
-            env=env, unpack_record=unpack_record, upstream_output=upstream_output,
+            env=prepared.env, unpack_record=prepared.unpack_record,
+            upstream_output=prepared.upstream_output,
         ),
     )
     write_receipt(receipt_path, receipt_fields)
@@ -486,7 +476,7 @@ def _run_one_pass(context: _CellRunContext, index: int, passed_pass: int) -> Run
         duration_seconds=duration,
         log_path=log_path,
         receipt_path=receipt_path,
-        command=command,
+        command=prepared.command,
         start_utc=start,
         end_utc=end,
         upstream_results=upstream_results,

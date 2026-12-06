@@ -289,7 +289,7 @@ def run_latency_pass(branch: str, binary: Path | None, cells: list[str], bands: 
     turns a proxy failure into a product verdict.
     """
     deadline = run_nightly.step_deadline("latency", run_nightly.time.monotonic())
-    proxy_sha = run_nightly.sha256(run_nightly.LATENCY_PROXY) if run_nightly.LATENCY_PROXY.is_file() else None
+    proxy_sha = run_nightly.proxy_identity(run_nightly.LATENCY_PROXY) if run_nightly.LATENCY_PROXY.is_file() else None
     frontend_sha = run_nightly.sha256(binary) if binary is not None and binary.is_file() else None
     ctx = {"branch": branch, "binary": binary, "cells": cells, "run_dir": run_dir, "work": args[0],
            "base": args[1], "skips": args[2], "parallel": args[3], "zero": args[4],

@@ -4,9 +4,17 @@ import hashlib
 import json
 import shlex
 import subprocess
+import tarfile
 from pathlib import Path
 
-__all__ = ["ReleaseError", "sha256_file", "write_json", "run"]
+__all__ = [
+    "ReleaseError",
+    "sha256_file",
+    "write_json",
+    "run",
+    "worker_sources",
+    "write_worker_archive",
+]
 
 
 class ReleaseError(RuntimeError):
@@ -43,3 +51,20 @@ def run(command, *, cwd=None, env=None, capture=False, timeout=None):
             "\n" + detail if detail else "",
         ))
     return result.stdout.strip() if capture else ""
+
+
+def worker_sources(tools_dir):
+    """The remote worker's code as (path, archive name) pairs: the release.py
+    facade plus every release_lib module it imports."""
+    tools = Path(tools_dir)
+    sources = [(tools / "release.py", "release.py")]
+    for path in sorted((tools / "release_lib").glob("*.py")):
+        sources.append((path, f"release_lib/{path.name}"))
+    return sources
+
+
+def write_worker_archive(destination, tools_dir, extra=()):
+    """Write a tar.gz holding the worker code, plus any extra (path, name) pairs."""
+    with tarfile.open(destination, "w:gz") as archive:
+        for path, arcname in [*extra, *worker_sources(tools_dir)]:
+            archive.add(path, arcname=arcname)

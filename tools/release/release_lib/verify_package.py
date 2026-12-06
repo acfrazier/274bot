@@ -25,9 +25,9 @@ def extracted_base(destination):
     return entries[0]
 
 
-def _run_help(base, manifest):
+def _run_help(base, manifest, run_help):
     help_results = {}
-    if not manifest.get("run_help"):
+    if not run_help:
         return help_results
     suffix = ".exe" if manifest["platform"] == "windows" else ""
     for name in ("panel-play", "tui-play"):
@@ -79,8 +79,7 @@ def verify_package_archive(archive, destination, *, expected_platform=None,
     for name, record in files.items():
         path = base / name
         verify_file_record(path, record, name)
-    manifest["run_help"] = run_help
-    help_results = _run_help(base, manifest)
+    help_results = _run_help(base, manifest, run_help)
     return base, manifest, help_results
 
 

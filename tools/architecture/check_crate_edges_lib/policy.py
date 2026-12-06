@@ -60,12 +60,12 @@ def _load_raw(path: Path) -> dict:
     return raw
 
 
-def _string_map(raw: object, label: str, path: Path) -> dict[str, str]:
+def _string_map(raw: object, label: str, path: Path, names: str = "names") -> dict[str, str]:
     if not isinstance(raw, dict) or any(
         not isinstance(k, str) or not isinstance(v, str) or not k.strip() or not v.strip()
         for k, v in raw.items()
     ):
-        raise ValueError(f"{path}: {label} must map names to relative paths")
+        raise ValueError(f"{path}: {label} must map {names} to relative paths")
     return dict(raw)
 
 
@@ -83,7 +83,7 @@ def _workspace_section(path: Path, raw: dict) -> tuple[frozenset[str], dict[str,
 
 
 def _root_patches_section(path: Path, raw: dict) -> dict[str, str]:
-    return _string_map(raw.get("root_patches", {}), "[root_patches]", path)
+    return _string_map(raw.get("root_patches", {}), "[root_patches]", path, "package names")
 
 
 def _feature_map(

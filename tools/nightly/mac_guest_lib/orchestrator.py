@@ -445,27 +445,27 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
             self.write_status(f"running branch {branch}")
             nightly_mac_guest.log(f"starting exact commit {self.pins[branch]} for {branch}")
             for job in self.settings.jobs:
-                if self.sync_nightly_stop():
+                if self._run_guest_job(branch, job, tools):
                     break
-                self._run_guest_job(branch, job, tools)
             self.clean_branch_targets(branch)
             if self.sync_nightly_stop():
                 break
 
-    def _run_guest_job(self, branch: str, job: str, tools: Dict[str, str]) -> None:
+    def _run_guest_job(self, branch: str, job: str, tools: Dict[str, str]) -> bool:
+        """Run one guest job; True when a nightly stop means no further job runs for this branch."""
         steps = self.guest_steps(job)
         if not steps:
-            return
+            return False
         if self.sync_nightly_stop():
             nightly_mac_guest.log(f"skipped guest {job} for {branch}; nightly stop requested")
-            return
+            return True
         self.active_job = f"{branch} {job}"
         self.write_status("running")
         nightly_mac_guest.log(f"starting guest {job} for {branch}")
         command = self.guest_command(branch, job, tools)
         if self.sync_nightly_stop():
             nightly_mac_guest.log(f"skipped guest {job} for {branch}; stop requested before cell batch")
-            return
+            return True
         code = self.vm.run_supervised(
             command, f"{nightly_mac_guest.branch_slug(branch)}-{job}", self.sync_quiet_lock,
         )
@@ -479,6 +479,8 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
             nightly_mac_guest.log(f"could not export {branch} {job} results yet: {export_error}")
         if self.sync_nightly_stop():
             nightly_mac_guest.log("not starting another guest job because a nightly stop was requested")
+            return True
+        return False
 
     def _run_teardown(self, outcome: _RunOutcome) -> None:
         blocked_signals = {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}

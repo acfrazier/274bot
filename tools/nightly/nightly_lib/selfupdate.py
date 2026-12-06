@@ -51,6 +51,7 @@ def self_check_candidate(candidate: Path, test_file: str = run_nightly.SELF_TEST
     sources = sorted(str(path) for name in run_nightly.RUNNER_PY_FILES if (path := nightly_dir / name).is_file())
     if not sources:
         return False, "candidate has no runner files"
+    sources += sorted(str(path) for name in run_nightly.RUNNER_LIB_DIRS for path in (nightly_dir / name).glob("*.py"))
     compile_ok, compile_reason = _compile_candidate(sources)
     if not compile_ok:
         return False, compile_reason
@@ -117,12 +118,25 @@ def _retry_after_kill(proc) -> tuple[bool, str, str]:
 
 
 def _force_cleanup(proc) -> None:
-    """Kill a candidate test process that outlived both communicate windows."""
+    """Kill a candidate test process that outlived both communicate windows.
+
+    A kill_tree failure still propagates, after the pipes are closed and a short wait."""
     try:
         run_nightly.kill_tree(proc.pid, proc)
-    except Exception:
-        pass
-    _close_pipes(proc)
+    finally:
+        _close_and_wait(proc)
+
+
+def _close_and_wait(proc) -> None:
+    """Close the process's pipes, then wait briefly for it."""
+    try:
+        _close_pipes(proc)
+    finally:
+        _wait_quietly(proc)
+
+
+def _wait_quietly(proc) -> None:
+    """Wait up to 5 seconds for the process; a wait failure is ignored."""
     try:
         proc.wait(timeout=5)
     except Exception:

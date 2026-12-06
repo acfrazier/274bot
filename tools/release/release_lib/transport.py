@@ -1,5 +1,6 @@
 """SSH/scp command builders, remote root layout, and the Windows transport."""
 
+import sys
 from pathlib import Path
 
 from release_lib.common import ReleaseError, run

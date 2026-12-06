@@ -260,7 +260,7 @@ def catalog_entry_sha256(catalog_root, picker_name):
         return None
     import_paths = _catalog_import_paths(index_text)
     entry_paths = _catalog_entry_paths(index_text, picker_name, import_paths)
-    if len(entry_paths) != 1:
+    if entry_paths is None or len(entry_paths) != 1:
         return None
     return _catalog_entry_file_sha256(scripts, entry_paths[0])
 

@@ -125,9 +125,9 @@ def _local_data_output_hashes(output_root: Path) -> dict[str, str] | None:
 def _restore_local_data_cache(entry: Path, tree: Path, identity: str) -> bool:
     try:
         manifest = run_nightly.json.loads((entry / "manifest.json").read_text(encoding="utf-8"))
+        if not _cache_outputs_match(entry, manifest, identity):
+            return False
     except (OSError, ValueError, RuntimeError, TypeError):
-        return False
-    if not _cache_outputs_match(entry, manifest, identity):
         return False
     output_root = entry / "outputs"
 

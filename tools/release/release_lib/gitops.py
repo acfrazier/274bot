@@ -21,19 +21,47 @@ def run_git(repo, *arguments):
     return run(["git", "-C", Path(repo), *arguments], capture=True)
 
 
+def _committed_bytes(repo, commit, relative):
+    result = subprocess.run(
+        ["git", "-C", str(repo), "show", f"{commit}:{relative}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if result.returncode:
+        raise ReleaseError(f"{commit} does not contain {relative}")
+    return result.stdout
+
+
+def _worker_tool_paths(repo, commit):
+    """The release facade, its Windows transport, and every release_lib module
+    committed at `commit`; the working tree must hold no extra module."""
+    committed = run_git(
+        repo, "ls-tree", "-r", "--name-only", commit, "tools/release/release_lib"
+    ).splitlines()
+    relatives = [
+        "tools/release/release.py",
+        "tools/release/windows-ssh.py",
+        *sorted(name for name in committed if name.endswith(".py")),
+    ]
+    working = sorted(
+        path.relative_to(repo).as_posix()
+        for path in (Path(repo) / "tools/release/release_lib").glob("*.py")
+    )
+    extra = sorted(set(working) - set(relatives))
+    if extra:
+        raise ReleaseError(
+            f"{extra[0]} is not in {commit}; run the release from the requested commit"
+        )
+    return relatives
+
+
 def require_committed_tools(repo, commit):
     """The controller and transported worker must be the requested commit's bytes."""
-    for relative in ("tools/release/release.py", "tools/release/windows-ssh.py"):
-        result = subprocess.run(
-            ["git", "-C", str(repo), "show", f"{commit}:{relative}"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-        if result.returncode:
-            raise ReleaseError(f"{commit} does not contain {relative}")
+    for relative in _worker_tool_paths(repo, commit):
+        expected = _committed_bytes(repo, commit, relative)
         working = Path(repo) / relative
-        if not working.is_file() or working.read_bytes() != result.stdout:
+        if not working.is_file() or working.read_bytes() != expected:
             raise ReleaseError(
                 f"{relative} differs from {commit}; run the release from the requested commit"
             )

@@ -58,6 +58,8 @@ SELF_CHECK_ACTIVE_ENV = "NIGHTLY_SELF_CHECK_ACTIVE"
 SELF_UPDATE_TIMEOUT_S = 55
 FETCH_TIMEOUT_S = 120
 RUNNER_PY_FILES = ("run_nightly.py", "nightly-mac-guest.py", "latency_proxy.py")
+# The packages those files import; the self-check compiles their modules too.
+RUNNER_LIB_DIRS = ("nightly_lib", "mac_guest_lib", "latency_proxy_lib")
 SELF_TEST_FILE = "test_nightly_mac_guest.py"
 
 if __name__ == "__main__" and "nightly_mac_guest" not in sys.modules:

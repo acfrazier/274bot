@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import urllib.parse
+from collections import Counter
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -355,12 +356,21 @@ class Doc:
             (index + 1, text) for index, line in enumerate(self.visible) if (text := heading_text(line)) is not None
         ]
         self.slugs: dict[str, int] = {}
+        used: dict[str, int] = {}
         for _, text in self.headings:
-            base = re.sub(r"[^\w -]", "", text.lower()).replace(" ", "-")
-            number = self.slugs.get(base, 0)
-            while f"{base}-{number}" in self.slugs:
-                number += 1
-            self.slugs[base if number == 0 else f"{base}-{number}"] = 1
+            # GitHub's heading slug: lowercase, keep letters/digits/space/-/_, spaces to -.
+            base = "".join(
+                char for char in text.lower() if char.isalpha() or char.isdigit() or char in " -_"
+            ).replace(" ", "-")
+            candidate = base
+            if base in used:
+                number = used[base] + 1
+                while f"{base}-{number}" in used:
+                    number += 1
+                used[base] = number
+                candidate = f"{base}-{number}"
+            used[candidate] = 0
+            self.slugs[candidate] = 1
 
 
 class Checker:
@@ -596,15 +606,14 @@ class Checker:
             self.check_avoid_words(rel, entries, glossary_rel)
 
 
-def _git_run(args: list[str]) -> subprocess.CompletedProcess:
-    """Run one git command, turning failure into a setup error."""
+def _git_run(args: list[str], failure: str) -> subprocess.CompletedProcess:
+    """Run one git command; a launch failure or non-zero exit is a setup error."""
     try:
         result = subprocess.run(args, capture_output=True, check=False)
     except OSError as exc:
         raise SetupError(f"cannot run git ({exc})") from exc
     if result.returncode != 0:
-        message = result.stderr.decode("utf-8", "replace").strip()
-        raise SetupError(f"git failed: {message}")
+        raise SetupError(f"{failure}: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result
 
 
@@ -631,17 +640,18 @@ def _write_baseline(path: Path, counts: dict[str, int]) -> None:
 
 def _run_check(root: Path | None) -> tuple[list, list, dict[str, int], int]:
     """Run every rule; return (findings, warnings, counts, file count) or raise SetupError."""
-    resolved = root.resolve() if root else Path(_git_run(["git", "-C", str(SCRIPT_DIR), "rev-parse", "--show-toplevel"]).stdout.decode("utf-8").strip()).resolve()
-    result = _git_run(["git", "-C", str(resolved), "ls-files", "-z"])
-    paths = result.stdout.split(b"\0")
-    tracked = [path.decode("utf-8", "surrogateescape") for path in paths if path]
-    checker = Checker(resolved, tracked)
+    resolved = root.resolve() if root else Path(_git_run(
+        ["git", "-C", str(SCRIPT_DIR), "rev-parse", "--show-toplevel"],
+        f"cannot find the repository root from {SCRIPT_DIR}",
+    ).stdout.decode("utf-8").strip()).resolve()
+    listing = _git_run(["git", "-C", str(resolved), "ls-files", "-z"], f"git ls-files failed in {resolved}")
+    checker = Checker(
+        resolved, [path.decode("utf-8", "surrogateescape") for path in listing.stdout.split(b"\0") if path]
+    )
     checker.run()
     findings = sorted(checker.findings, key=lambda item: (item[0], item[1], item[2], item[3]))
     warnings = sorted(checker.warnings, key=lambda item: (item[0], item[1], item[2], item[3]))
-    counts: dict[str, int] = {}
-    for rel, _, rule, _ in findings:
-        counts[f"{rel}|{rule}"] = counts.get(f"{rel}|{rule}", 0) + 1
+    counts = dict(Counter(f"{rel}|{rule}" for rel, _, rule, _ in findings))
     return findings, warnings, counts, len(set(checker.link_files) | set(checker.style_files))
 
 def _diff_baseline(counts: dict[str, int], baseline: dict[str, int]) -> tuple[list, list]:
