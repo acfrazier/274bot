@@ -136,6 +136,83 @@ def find_workspace_root() -> Path:
     raise SystemExit("lint-ratchet: cannot locate workspace root above " + str(SCRIPT_DIR))
 
 
+def _blank_line_comment(src: str, out: list[str], blank, i: int, n: int) -> int:
+    """Blank a `//` comment at `i`; return the resume index."""
+    j = src.find("\n", i)
+    if j == -1:
+        j = n
+    blank(i, j)
+    return j
+
+
+def _blank_block_comment(src: str, out: list[str], blank, i: int, n: int) -> int:
+    """Blank a nested `/* */` comment at `i`; return the resume index."""
+    depth = 1
+    j = i + 2
+    while j < n and depth > 0:
+        if src[j] == "/" and j + 1 < n and src[j + 1] == "*":
+            depth += 1
+            j += 2
+        elif src[j] == "*" and j + 1 < n and src[j + 1] == "/":
+            depth -= 1
+            j += 2
+        else:
+            j += 1
+    blank(i, j)
+    return j
+
+
+def _blank_raw_string(src: str, out: list[str], blank, marker: int, origin: int, n: int) -> int:
+    """Blank `r#"..."#` whose `r` sits at `marker`, blanking from `origin`.
+
+    Returns the resume index: past the literal, or one past `origin` when
+    the marker is not followed by a raw string.
+    """
+    j = marker + 1
+    hashes = 0
+    while j < n and src[j] == "#":
+        hashes += 1
+        j += 1
+    if j < n and src[j] == '"':
+        j += 1
+        closer = '"' + "#" * hashes
+        k = src.find(closer, j)
+        end = n if k == -1 else k + len(closer)
+        blank(origin, end)
+        return end
+    return origin + 1
+
+
+def _blank_byte_literal(src: str, out: list[str], blank, i: int, n: int, nxt: str) -> int:
+    """Blank `b".."`, `b'..'` or `br#".."#` at `i`; return the resume index."""
+    if nxt == "r":
+        return _blank_raw_string(src, out, blank, i + 1, i, n)
+    if nxt == '"':
+        return _blank_cooked(src, out, blank, i + 1, n)
+    if i + 3 < n and src[i + 3] == "'":
+        blank(i, i + 4)
+        return i + 4
+    if i + 2 < n and src[i + 1] == "\\":
+        k = src.find("'", i + 2)
+        end = n if k == -1 else k + 1
+        blank(i, end)
+        return end
+    return i + 1
+
+
+def _blank_char_literal(src: str, out: list[str], blank, i: int, n: int) -> int:
+    """Blank a `'x'` / `'\\..'` literal at `i`; lifetimes are left alone."""
+    if i + 2 < n and src[i + 2] == "'":
+        blank(i, i + 3)
+        return i + 3
+    if i + 1 < n and src[i + 1] == "\\":
+        k = src.find("'", i + 2)
+        end = n if k == -1 else k + 1
+        blank(i, end)
+        return end
+    return i + 1
+
+
 def blank_comments_and_strings(src: str) -> str:
     """Return `src` with comments/string literals replaced by spaces.
 
@@ -158,86 +235,19 @@ def blank_comments_and_strings(src: str) -> str:
         c = src[i]
         nxt = src[i + 1] if i + 1 < n else ""
         if c == "/" and nxt == "/":
-            j = src.find("\n", i)
-            if j == -1:
-                j = n
-            blank(i, j)
-            i = j
+            i = _blank_line_comment(src, out, blank, i, n)
         elif c == "/" and nxt == "*":
-            depth = 1
-            j = i + 2
-            while j < n and depth > 0:
-                if src[j] == "/" and j + 1 < n and src[j + 1] == "*":
-                    depth += 1
-                    j += 2
-                elif src[j] == "*" and j + 1 < n and src[j + 1] == "/":
-                    depth -= 1
-                    j += 2
-                else:
-                    j += 1
-            blank(i, j)
-            i = j
+            i = _blank_block_comment(src, out, blank, i, n)
         elif c == "r" and (nxt == '"' or nxt == "#"):
             # Raw string r"..." / r#"..."#. Byte raw strings (br#") are
             # handled via the 'b' branch below, which delegates here.
-            j = i + 1
-            hashes = 0
-            while j < n and src[j] == "#":
-                hashes += 1
-                j += 1
-            if j < n and src[j] == '"':
-                j += 1
-                closer = '"' + "#" * hashes
-                k = src.find(closer, j)
-                end = n if k == -1 else k + len(closer)
-                blank(i, end)
-                i = end
-            else:
-                i += 1
+            i = _blank_raw_string(src, out, blank, i, i, n)
         elif c == "b" and nxt in ("\"", "'", "r"):
-            if nxt == "r":
-                # br".." / br#".."#: same shape as a raw string starting at i+1.
-                j = i + 2
-                hashes = 0
-                while j < n and src[j] == "#":
-                    hashes += 1
-                    j += 1
-                if j < n and src[j] == '"':
-                    j += 1
-                    closer = '"' + "#" * hashes
-                    k = src.find(closer, j)
-                    end = n if k == -1 else k + len(closer)
-                    blank(i, end)
-                    i = end
-                else:
-                    i += 1
-            elif nxt == '"':
-                i = _blank_cooked(src, out, blank, i + 1, n)
-            else:  # b'x'
-                if i + 3 < n and src[i + 3] == "'":
-                    blank(i, i + 4)
-                    i += 4
-                elif i + 2 < n and src[i + 1] == "\\":
-                    k = src.find("'", i + 2)
-                    end = n if k == -1 else k + 1
-                    blank(i, end)
-                    i = end
-                else:
-                    i += 1
+            i = _blank_byte_literal(src, out, blank, i, n, nxt)
         elif c == '"':
             i = _blank_cooked(src, out, blank, i, n)
         elif c == "'":
-            # Char literal 'x' / '\n' / '\''; otherwise a lifetime, skip.
-            if i + 2 < n and src[i + 2] == "'":
-                blank(i, i + 3)
-                i += 3
-            elif i + 1 < n and src[i + 1] == "\\":
-                k = src.find("'", i + 2)
-                end = n if k == -1 else k + 1
-                blank(i, end)
-                i = end
-            else:
-                i += 1
+            i = _blank_char_literal(src, out, blank, i, n)
         else:
             i += 1
     return "".join(out)
@@ -262,6 +272,15 @@ def _blank_cooked(src: str, out: list[str], blank, start: int, n: int) -> int:
     return n
 
 
+def _match_closer(text: str, c: str, i: int, stack: list[str],
+                   closer_to_opener: dict[str, str]) -> bool:
+    """Handle one closer character; True when the opener at `i` closed the stack."""
+    if not stack or stack[-1] != closer_to_opener[c]:
+        raise ValueError(f"unbalanced {c!r} at offset {i}")
+    stack.pop()
+    return not stack
+
+
 def match_balanced(text: str, opener_index: int) -> int:
     """Return the index just past the bracket matching `text[opener_index]`.
 
@@ -276,13 +295,11 @@ def match_balanced(text: str, opener_index: int) -> int:
         c = text[i]
         if c in pairs:
             stack.append(c)
-        elif c in closer_to_opener:
-            if not stack or stack[-1] != closer_to_opener[c]:
-                raise ValueError(f"unbalanced {c!r} at offset {i}")
-            stack.pop()
-            if not stack:
-                return i + 1
-        i += 1
+            i += 1
+        elif c in closer_to_opener and _match_closer(text, c, i, stack, closer_to_opener):
+            return i + 1
+        else:
+            i += 1
     raise ValueError("unbalanced attribute")
 
 
@@ -505,6 +522,37 @@ def cmd_check(root: Path, baseline_path: Path) -> int:
     return 0
 
 
+def _crate_changes(crate: str, old_counts, counts) -> list[str]:
+    """Report lines for every lint/bucket count of one crate that moved."""
+    changes = []
+    for lint in sorted(set(old_counts.get(crate, {})) | set(counts.get(crate, {}))):
+        for bucket in (NON_TEST, TEST):
+            old = old_counts.get(crate, {}).get(lint, {}).get(bucket, 0)
+            new = counts.get(crate, {}).get(lint, {}).get(bucket, 0)
+            if old != new:
+                changes.append(f"lint-ratchet: [{crate}] {lint} [{bucket}]: {old} -> {new}")
+    return changes
+
+
+def _report_changes(old_counts, counts) -> None:
+    for crate in sorted(set(old_counts) | set(counts)):
+        for line in _crate_changes(crate, old_counts, counts):
+            print(line)
+
+
+def _ordered_counts(counts) -> dict:
+    """Counts with crates and lints sorted, and empty buckets dropped."""
+    return {
+        crate: {
+            lint: counts[crate][lint]
+            for lint in sorted(counts[crate])
+            if any(counts[crate][lint].values())
+        }
+        for crate in sorted(counts)
+        if any(any(buckets.values()) for buckets in counts[crate].values())
+    }
+
+
 def cmd_update(root: Path, baseline_path: Path) -> int:
     problems: list[str] = []
     hits = scan_tree(root, problems)
@@ -519,22 +567,8 @@ def cmd_update(root: Path, baseline_path: Path) -> int:
         )
         return 1
     old_counts = load_baseline(baseline_path) if baseline_path.is_file() else {}
-    for crate in sorted(set(old_counts) | set(counts)):
-        for lint in sorted(set(old_counts.get(crate, {})) | set(counts.get(crate, {}))):
-            for bucket in (NON_TEST, TEST):
-                old = old_counts.get(crate, {}).get(lint, {}).get(bucket, 0)
-                new = counts.get(crate, {}).get(lint, {}).get(bucket, 0)
-                if old != new:
-                    print(f"lint-ratchet: [{crate}] {lint} [{bucket}]: {old} -> {new}")
-    ordered = {
-        crate: {
-            lint: counts[crate][lint]
-            for lint in sorted(counts[crate])
-            if any(counts[crate][lint].values())
-        }
-        for crate in sorted(counts)
-        if any(any(buckets.values()) for buckets in counts[crate].values())
-    }
+    _report_changes(old_counts, counts)
+    ordered = _ordered_counts(counts)
     with open(baseline_path, "w", encoding="utf-8") as handle:
         json.dump({"version": BASELINE_VERSION, "counts": ordered}, handle, indent=2)
         handle.write("\n")

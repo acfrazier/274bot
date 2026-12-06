@@ -62,46 +62,85 @@ def bucket(row: dict) -> str:
     return f"other bespoke={bespoke} kind={kind} forced={forced}"
 
 
+def _first_class(row: dict, rules, default: str) -> str:
+    """First matching rule's class, or `default` when none match."""
+    for predicate, name in rules:
+        if predicate(row):
+            return name
+    return default
+
+
+# `facts.rs:103-158` while strength is absent, in that order.
+OLD_CLASS_RULES = (
+    (lambda row: row.get("poison_severity") is None, "MissingFacts"),
+    (lambda row: row.get("dragonfire") is not None, "Dragonfire"),
+    (lambda row: bool(row.get("counter_protect")), "CounterProtect"),
+    (lambda row: row.get("attack_kind") == "magic", "Magic"),
+    (lambda row: row.get("attack_kind") == "mixed", "Mixed"),
+    (lambda row: bool(row.get("bespoke")), "Bespoke"),
+    (lambda row: row.get("attack_kind") is None, "MissingStat"),
+)
+
+
 def old_class(row: dict) -> str:
     """Classification while strength is absent, mirroring `facts.rs:103-158`."""
-    if row.get("poison_severity") is None:
-        return "MissingFacts"
-    if row.get("dragonfire") is not None:
-        return "Dragonfire"
-    if row.get("counter_protect"):
-        return "CounterProtect"
-    if row.get("attack_kind") == "magic":
-        return "Magic"
-    if row.get("attack_kind") == "mixed":
-        return "Mixed"
-    if row.get("bespoke"):
-        return "Bespoke"
-    if row.get("attack_kind") is None:
-        return "MissingStat"
-    return "other"
+    return _first_class(row, OLD_CLASS_RULES, "other")
+
+
+# `facts.rs` after the engine strength default, in that order.
+NEW_CLASS_RULES = (
+    (lambda row: row.get("attack_kind") == "mixed", "Mixed"),
+    (lambda row: bool(row.get("bespoke")), "Bespoke"),
+    (lambda row: row.get("dragonfire") is not None, "Dragonfire"),
+    (lambda row: bool(row.get("counter_protect")), "CounterProtect"),
+    (lambda row: row.get("attack_kind") == "magic", "Magic"),
+    (lambda row: row.get("poison_severity") is None, "MissingFacts"),
+    (lambda row: row.get("attackrate") == 0, "ZeroRate"),
+    (lambda row: (row.get("poison_severity") or 0) > 0, "Poison"),
+)
 
 
 def new_class(row: dict) -> str:
     """Classification after the engine strength default, same order as `facts.rs`."""
-    if row.get("attack_kind") == "mixed":
-        return "Mixed"
-    if row.get("bespoke"):
-        return "Bespoke"
-    if row.get("dragonfire") is not None:
-        return "Dragonfire"
-    if row.get("counter_protect"):
-        return "CounterProtect"
-    if row.get("attack_kind") == "magic":
-        return "Magic"
-    if row.get("poison_severity") is None:
-        return "MissingFacts"
-    rate = row.get("attackrate")
-    if rate == 0:
-        return "ZeroRate"
-    poison = row.get("poison_severity") or 0
-    if poison > 0:
-        return "Poison"
-    return "Known"
+    return _first_class(row, NEW_CLASS_RULES, "Known")
+
+
+def _record_config(found: dict[str, dict], rel: str, current: str,
+                   strength_line: str | None, ranged_line: str | None) -> None:
+    found[current] = {
+        "file": rel,
+        "strength_line": strength_line,
+        "ranged_line": ranged_line,
+    }
+
+
+def _parse_npc_file(path: Path, rel: str, found: dict[str, dict]) -> None:
+    """Collect every [config] block's strength=/ranged= lines from one .npc file."""
+    current: str | None = None
+    strength_line: str | None = None
+    ranged_line: str | None = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("//"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if current is not None:
+                _record_config(found, rel, current, strength_line, ranged_line)
+            current = line[1:-1]
+            strength_line = None
+            ranged_line = None
+            if current in found:
+                raise SystemExit(f"duplicate config [{current}]")
+            continue
+        if current is None or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        if key == "strength":
+            strength_line = value
+        elif key == "ranged":
+            ranged_line = value
+    if current is not None:
+        _record_config(found, rel, current, strength_line, ranged_line)
 
 
 def scan_configs(content: Path) -> dict[str, dict]:
@@ -110,40 +149,7 @@ def scan_configs(content: Path) -> dict[str, dict]:
     if not scripts.is_dir():
         raise SystemExit(f"content scripts directory missing: {scripts}")
     for path in sorted(scripts.rglob("*.npc")):
-        rel = path.relative_to(content).as_posix()
-        current: str | None = None
-        strength_line: str | None = None
-        ranged_line: str | None = None
-        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("//"):
-                continue
-            if line.startswith("[") and line.endswith("]"):
-                if current is not None:
-                    found[current] = {
-                        "file": rel,
-                        "strength_line": strength_line,
-                        "ranged_line": ranged_line,
-                    }
-                current = line[1:-1]
-                strength_line = None
-                ranged_line = None
-                if current in found:
-                    raise SystemExit(f"duplicate config [{current}]")
-                continue
-            if current is None or "=" not in line:
-                continue
-            key, _, value = line.partition("=")
-            if key == "strength":
-                strength_line = value
-            elif key == "ranged":
-                ranged_line = value
-        if current is not None:
-            found[current] = {
-                "file": rel,
-                "strength_line": strength_line,
-                "ranged_line": ranged_line,
-            }
+        _parse_npc_file(path, path.relative_to(content).as_posix(), found)
     return found
 
 
@@ -242,42 +248,47 @@ def facts_flight(attackrange: int) -> int | None:
     return ticks
 
 
-def facts_class(row: dict, strength: int | None, ranged: int | None) -> str:
-    """`facts.rs` `from_npc` class, in that function's order."""
-    maximum = facts_max_hit(row, strength, ranged)
-    if row.get("poison_severity") is None:
-        return "MissingFacts"
-    poison = facts_poison(row.get("poison_severity"))
-    if (
+def _facts_missing_kind(row: dict, strength: int | None, ranged: int | None) -> bool:
+    """True when the stat the row's kind needs is absent."""
+    kind = row.get("attack_kind")
+    if kind == "ranged":
+        return ranged is None
+    if kind in ("magic", "mixed"):
+        return False
+    return strength is None
+
+
+def _facts_overflow(row: dict, maximum: int | None, poison: int | None) -> bool:
+    """The `facts.rs` range/poison overflow gate."""
+    return (
         facts_ranges(row) is None
         or poison is None
         or (maximum is None and row.get("forced_max_hit") is not None)
-    ):
-        return "Overflow"
-    if row.get("dragonfire") is not None:
-        return "Dragonfire"
-    if row.get("counter_protect"):
-        return "CounterProtect"
-    kind = row.get("attack_kind")
-    if kind == "magic":
-        return "Magic"
-    if kind == "mixed":
-        return "Mixed"
-    if maximum is None and row.get("bespoke"):
-        return "Bespoke"
-    if kind == "ranged":
-        missing = ranged is None
-    elif kind in ("magic", "mixed"):
-        missing = False
-    else:
-        missing = strength is None
-    if maximum is None and missing:
-        return "MissingStat"
-    if maximum is None:
-        return "Overflow"
-    # `npc_rate` defaults an absent rate to 4 and keeps an explicit 0.
-    rate = row.get("attackrate")
-    rate = 4 if rate is None else rate
+    )
+
+
+def _facts_head(row: dict, strength: int | None, ranged: int | None,
+                maximum: int | None, poison: int | None) -> str | None:
+    """Classes decided before the rate checks, in `facts.rs` order; None if none apply."""
+    rules = (
+        (row.get("poison_severity") is None, "MissingFacts"),
+        (_facts_overflow(row, maximum, poison), "Overflow"),
+        (row.get("dragonfire") is not None, "Dragonfire"),
+        (bool(row.get("counter_protect")), "CounterProtect"),
+        (row.get("attack_kind") == "magic", "Magic"),
+        (row.get("attack_kind") == "mixed", "Mixed"),
+        (maximum is None and bool(row.get("bespoke")), "Bespoke"),
+        (maximum is None and _facts_missing_kind(row, strength, ranged), "MissingStat"),
+        (maximum is None, "Overflow"),
+    )
+    for matched, name in rules:
+        if matched:
+            return name
+    return None
+
+
+def _facts_class_rate(row: dict, kind, rate: int, poison: int) -> str | None:
+    """Rate-decided classes: ZeroRate, FlightRate, Poison; None when the rate is fine."""
     if rate == 0:
         return "ZeroRate"
     if kind == "ranged":
@@ -286,7 +297,20 @@ def facts_class(row: dict, strength: int | None, ranged: int | None) -> str:
             return "FlightRate"
     if poison > 0:
         return "Poison"
-    return "Known"
+    return None
+
+
+def facts_class(row: dict, strength: int | None, ranged: int | None) -> str:
+    """`facts.rs` `from_npc` class, in that function's order."""
+    maximum = facts_max_hit(row, strength, ranged)
+    poison = facts_poison(row.get("poison_severity"))
+    head = _facts_head(row, strength, ranged, maximum, poison)
+    if head is not None:
+        return head
+    # `npc_rate` defaults an absent rate to 4 and keeps an explicit 0.
+    rate = row.get("attackrate")
+    rate = 4 if rate is None else rate
+    return _facts_class_rate(row, row.get("attack_kind"), rate, poison) or "Known"
 
 
 def absent_stat(row: dict, configs: dict[str, dict], key: str) -> int | None:
@@ -299,13 +323,16 @@ def absent_stat(row: dict, configs: dict[str, dict], key: str) -> int | None:
 
 def review_filter(row: dict, configs: dict[str, dict]) -> bool:
     """Rows the review counted without the range-overflow test."""
-    if row.get("poison_severity") is None or row.get("dragonfire") is not None:
-        return False
-    if row.get("forced_max_hit") is not None or row.get("counter_protect"):
-        return False
-    if row.get("bespoke") or row.get("attack_kind") in ("magic", "mixed"):
-        return False
-    if row["config"] not in configs:
+    excluded = (
+        row.get("poison_severity") is None
+        or row.get("dragonfire") is not None
+        or row.get("forced_max_hit") is not None
+        or row.get("counter_protect")
+        or row.get("bespoke")
+        or row.get("attack_kind") in ("magic", "mixed")
+        or row["config"] not in configs
+    )
+    if excluded:
         return False
     if row.get("attack_kind") == "ranged":
         return configs[row["config"]]["ranged_line"] is None
@@ -382,9 +409,10 @@ def census(rows: list[dict], configs: dict[str, dict]) -> dict:
     }
 
 
-def format_report(result: dict, configs: dict[str, dict]) -> str:
+def _report_summary_lines(result: dict) -> list[str]:
+    """Headline counts of the census, ending with the plain-rows header."""
     buckets = result["buckets"]
-    lines = [
+    return [
         "npc-stat-census",
         f"rows {result['rows']}",
         f"config blocks missing {result['missing_block']}",
@@ -407,25 +435,37 @@ def format_report(result: dict, configs: dict[str, dict]) -> str:
         f"source when the line is absent: {ENGINE_SOURCE}",
         "plain rows that leave MissingStat:",
     ]
+
+
+def _plain_row_line(row: dict, configs: dict[str, dict]) -> str:
+    bonus = row.get("strengthbonus") or 0
+    hit = stat_max(STAT_DEFAULT, bonus)
+    config = configs[row["config"]]
+    return (
+        f"{row['id']}\t{row['config']}\tMissingStat\tKnown\t"
+        f"strength={STAT_DEFAULT}\tmax_hit={hit}\tbonus={bonus}\t"
+        f"{config['file']}\tline=absent\t{ENGINE_SOURCE}"
+    )
+
+
+def _stay_row_line(row: dict, configs: dict[str, dict]) -> str:
+    config = configs[row["config"]]
+    return (
+        f"{row['id']}\t{row['config']}\t{old_class(row)}\t{new_class(row)}\t"
+        f"bespoke={str(bool(row.get('bespoke'))).lower()}\t"
+        f"attack_kind={row.get('attack_kind')}\t"
+        f"forced_max_hit={row.get('forced_max_hit')}\t"
+        f"{config['file']}\tline=absent\t{ENGINE_SOURCE}"
+    )
+
+
+def format_report(result: dict, configs: dict[str, dict]) -> str:
+    lines = _report_summary_lines(result)
     for row in sorted(result["plain"], key=lambda item: item["id"]):
-        bonus = row.get("strengthbonus") or 0
-        hit = stat_max(STAT_DEFAULT, bonus)
-        config = configs[row["config"]]
-        lines.append(
-            f"{row['id']}\t{row['config']}\tMissingStat\tKnown\t"
-            f"strength={STAT_DEFAULT}\tmax_hit={hit}\tbonus={bonus}\t"
-            f"{config['file']}\tline=absent\t{ENGINE_SOURCE}"
-        )
+        lines.append(_plain_row_line(row, configs))
     lines.append("rows that stay unknown:")
     for row in sorted(result["stay"], key=lambda item: item["id"]):
-        config = configs[row["config"]]
-        lines.append(
-            f"{row['id']}\t{row['config']}\t{old_class(row)}\t{new_class(row)}\t"
-            f"bespoke={str(bool(row.get('bespoke'))).lower()}\t"
-            f"attack_kind={row.get('attack_kind')}\t"
-            f"forced_max_hit={row.get('forced_max_hit')}\t"
-            f"{config['file']}\tline=absent\t{ENGINE_SOURCE}"
-        )
+        lines.append(_stay_row_line(row, configs))
     lines.append(
         "attackable, strength: null, huntrange > 0: "
         f"{len(result['hunt_attackable'])} "
