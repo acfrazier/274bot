@@ -171,37 +171,54 @@ impl PartialEntry {
         let mut total_bytes = 0u64;
         let mut completed = Vec::with_capacity(checkpoint.completed.as_slice().len());
         for unit in checkpoint.completed.as_slice() {
-            read_into(
-                &self.directory.join(unit.key.relative_path()?),
-                unit.key.byte_limit() as usize,
-                &mut buffer,
-            )?;
-            match (self.identity, unit.key) {
-                (ArtifactIdentity::Catalogue(_), UnitKey::ClientPois) => {
-                    ClientPois::decode(&buffer)?;
-                }
-                (_, UnitKey::Terrain { tile }) => {
-                    TileReceipt::validate_png_bytes(tile, &buffer)?;
-                }
-                _ => return Err(MapError::Invalid("checkpoint unit")),
-            }
-            total_bytes = total_bytes
-                .checked_add(buffer.len() as u64)
-                .ok_or(MapError::Limit("checkpoint disk bytes"))?;
-            if total_bytes > MAX_IMAGE_BYTES {
-                return Err(MapError::Limit("checkpoint disk bytes"));
-            }
-            completed.push(CompletedUnit {
-                key: unit.key,
-                payload: PayloadReceipt {
-                    bytes: u32::try_from(buffer.len())
-                        .map_err(|_| MapError::Limit("checkpoint unit bytes"))?,
-                    sha256: Digest::of(&buffer),
-                },
-            });
+            self.load_unit(unit.key, &mut buffer)?;
+            completed.push(Self::completed_unit(unit.key, &buffer, &mut total_bytes)?);
         }
         checkpoint.completed = Rows::new(completed)?;
         Ok(checkpoint)
+    }
+
+    fn verify_checkpoint_unit(&self, key: UnitKey, buffer: &[u8]) -> Result<(), MapError> {
+        match (self.identity, key) {
+            (ArtifactIdentity::Catalogue(_), UnitKey::ClientPois) => {
+                ClientPois::decode(buffer)?;
+            }
+            (_, UnitKey::Terrain { tile }) => {
+                TileReceipt::validate_png_bytes(tile, buffer)?;
+            }
+            _ => return Err(MapError::Invalid("checkpoint unit")),
+        }
+        Ok(())
+    }
+
+    fn load_unit(&self, key: UnitKey, buffer: &mut Vec<u8>) -> Result<(), MapError> {
+        read_into(
+            &self.directory.join(key.relative_path()?),
+            key.byte_limit() as usize,
+            buffer,
+        )?;
+        self.verify_checkpoint_unit(key, buffer)
+    }
+
+    fn completed_unit(
+        key: UnitKey,
+        buffer: &[u8],
+        total_bytes: &mut u64,
+    ) -> Result<CompletedUnit, MapError> {
+        *total_bytes = total_bytes
+            .checked_add(buffer.len() as u64)
+            .ok_or(MapError::Limit("checkpoint disk bytes"))?;
+        if *total_bytes > MAX_IMAGE_BYTES {
+            return Err(MapError::Limit("checkpoint disk bytes"));
+        }
+        Ok(CompletedUnit {
+            key,
+            payload: PayloadReceipt {
+                bytes: u32::try_from(buffer.len())
+                    .map_err(|_| MapError::Limit("checkpoint unit bytes"))?,
+                sha256: Digest::of(buffer),
+            },
+        })
     }
 }
 
@@ -249,6 +266,12 @@ impl ReadyImages {
         if self.manifest.tile(key).is_none() {
             return Ok(None);
         }
+        let bytes = self.read_tile_file(&key)?;
+        TileReceipt::validate_png_bytes(key, &bytes)?;
+        Ok(Some(bytes))
+    }
+
+    fn read_tile_file(&self, key: &TileKey) -> Result<Arc<[u8]>, MapError> {
         let path = self.directory.join(key.relative_path()?);
         let mut file = File::open(path)?;
         let metadata = file.metadata()?;
@@ -261,19 +284,12 @@ impl ReadyImages {
         let length = usize::try_from(metadata.len()).map_err(|_| MapError::Limit("file bytes"))?;
         let mut bytes: Arc<[u8]> = std::iter::repeat_n(0u8, length).collect();
         let output = Arc::get_mut(&mut bytes).expect("new Arc is uniquely owned");
-        file.read_exact(output).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::UnexpectedEof {
-                MapError::Truncated
-            } else {
-                error.into()
-            }
-        })?;
+        file.read_exact(output).map_err(read_exact_error)?;
         let mut trailing = [0u8; 1];
         if file.read(&mut trailing)? != 0 {
             return Err(MapError::Invalid("file changed while reading"));
         }
-        TileReceipt::validate_png_bytes(key, &bytes)?;
-        Ok(Some(bytes))
+        Ok(bytes)
     }
 }
 
@@ -335,15 +351,17 @@ fn read_into(path: &Path, limit: usize, buffer: &mut Vec<u8>) -> Result<(), MapE
         return Err(MapError::Limit("file bytes"));
     }
     buffer.resize(metadata.len() as usize, 0);
-    file.read_exact(buffer).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::UnexpectedEof {
-            MapError::Truncated
-        } else {
-            e.into()
-        }
-    })?;
+    file.read_exact(buffer).map_err(read_exact_error)?;
     if file.read(&mut [0])? != 0 {
         return Err(MapError::Invalid("file changed while reading"));
     }
     Ok(())
+}
+
+fn read_exact_error(error: std::io::Error) -> MapError {
+    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+        MapError::Truncated
+    } else {
+        error.into()
+    }
 }

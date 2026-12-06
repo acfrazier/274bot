@@ -41,6 +41,19 @@ pub enum MapError {
 impl fmt::Display for MapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Identity => f.write_str("map identity mismatch"),
+            Self::Digest => f.write_str("map payload digest mismatch"),
+            Self::NotReady => f.write_str("partial map entry is not ready"),
+            Self::Path => f.write_str("noncanonical map entry path"),
+            Self::Truncated => f.write_str("truncated map data"),
+            other => other.fmt_payload(f),
+        }
+    }
+}
+
+impl MapError {
+    fn fmt_payload(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::Io(e) => write!(f, "map I/O: {e}"),
             Self::Schema(e) => write!(f, "map schema: {e}"),
             Self::Unsupported { format, version } => {
@@ -48,12 +61,8 @@ impl fmt::Display for MapError {
             }
             Self::Limit(what) => write!(f, "map limit exceeded: {what}"),
             Self::Invalid(what) => write!(f, "invalid map {what}"),
-            Self::Identity => f.write_str("map identity mismatch"),
-            Self::Digest => f.write_str("map payload digest mismatch"),
             Self::Duplicate(what) => write!(f, "duplicate map {what}"),
-            Self::NotReady => f.write_str("partial map entry is not ready"),
-            Self::Path => f.write_str("noncanonical map entry path"),
-            Self::Truncated => f.write_str("truncated map data"),
+            _ => Ok(()),
         }
     }
 }

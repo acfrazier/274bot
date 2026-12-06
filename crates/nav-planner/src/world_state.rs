@@ -16,13 +16,20 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
-use api::prereq_steps::proves;
 use api::selected::{QuestGate, StageWindow, Truth};
 use api::snapshot::GameSnapshot;
 
 use crate::contract::{ContractError, NavLease, PackId};
 use crate::quest_gates::{test_gate_list, QuestEvidence};
 use crate::transport::{observe_values, Condition, EdgeFacts, StateVarId};
+
+mod requirements;
+mod snapshot;
+
+use snapshot::{
+    base_combat_level, establishable_proves, owned_table_storage_bound, snapshot_inventory,
+    worn_equipment_ids, ObservationReadiness,
+};
 
 /// The quest journal's "completed" green as the **client stores it**: the
 /// server sends `if_setcolour` as 15-bit 5-5-5 (`^green_rgb = 0xFF00` →
@@ -231,36 +238,8 @@ impl WorldState {
         let (arc_layout, _) = Layout::new::<[AtomicUsize; 2]>()
             .extend(Layout::new::<WorldState>())
             .ok()?;
-        let mut bytes = arc_layout.pad_to_align().size();
-        for table_bytes in [
-            map_storage_bound(
-                self.inv.capacity(),
-                std::mem::size_of::<(i32, i32)>(),
-                std::mem::align_of::<(i32, i32)>(),
-            ),
-            map_storage_bound(
-                self.worn.capacity(),
-                std::mem::size_of::<i32>(),
-                std::mem::align_of::<i32>(),
-            ),
-            map_storage_bound(
-                self.stats.capacity(),
-                std::mem::size_of::<(i32, i32)>(),
-                std::mem::align_of::<(i32, i32)>(),
-            ),
-            map_storage_bound(
-                self.varps.capacity(),
-                std::mem::size_of::<(i32, i32)>(),
-                std::mem::align_of::<(i32, i32)>(),
-            ),
-            map_storage_bound(
-                self.quests.capacity(),
-                std::mem::size_of::<String>(),
-                std::mem::align_of::<String>(),
-            ),
-        ] {
-            bytes = bytes.checked_add(table_bytes?)?;
-        }
+        let bytes = arc_layout.pad_to_align().size();
+        let bytes = bytes.checked_add(owned_table_storage_bound(self)?)?;
         let bytes = self
             .quests
             .iter()
@@ -331,39 +310,14 @@ impl WorldState {
     /// inv, an unopened quest tab, …) stay empty — edges needing them
     /// fail closed.
     pub fn from_snapshot(s: &GameSnapshot) -> Self {
-        let mut inv = HashMap::new();
-        for &(id, n) in s.inv() {
-            let held = inv.entry(id).or_insert(0i32);
-            *held = held.saturating_add(n);
-        }
-        let worn: HashSet<i32> = s
-            .equipment()
-            .iter()
-            .filter(|it| it.count > 0)
-            .map(|it| it.def.id)
-            .collect();
+        let inv = snapshot_inventory(s);
+        let worn = worn_equipment_ids(s);
         let stats: HashMap<i32, i32> = s
             .stats()
             .iter()
             .map(|st| (st.index, st.effective))
             .collect();
-        let mut base = [0i64; 7];
-        for stat in s.stats() {
-            if let Ok(index) = usize::try_from(stat.index) {
-                if index < base.len() {
-                    base[index] = i64::from(stat.base);
-                }
-            }
-        }
-        let combat_level = base.iter().all(|&level| level > 0).then(|| {
-            let [attack, defence, strength, hitpoints, ranged, prayer, magic] = base;
-            let style = (attack + strength)
-                .max(ranged / 2 + ranged)
-                .max(magic / 2 + magic);
-            // Integer arithmetic preserves the engine's floor, without
-            // rounding boosted/effective levels into this base-stat fact.
-            ((10 * (defence + hitpoints + prayer / 2) + 13 * style) / 40) as i32
-        });
+        let combat_level = base_combat_level(s);
         let varps: HashMap<i32, i32> = s.varps().iter().map(|v| (v.index, v.value)).collect();
         let quests: HashSet<String> = s
             .quest_statuses()
@@ -406,7 +360,7 @@ impl WorldState {
             && self
                 .establishable
                 .as_deref()
-                .is_some_and(|windows| windows.iter().any(|established| proves(established, gate)))
+                .is_some_and(|windows| establishable_proves(windows, gate))
     }
 
     /// Bind the WORLD `map_members` fact from the selected server profile.
@@ -479,51 +433,8 @@ impl WorldState {
     /// Strict tri-state admission. Unknown observations stay unknown.
     /// `allows` is the Allowed wrapper and still fails closed.
     pub fn admission<'a>(&self, e: impl EdgeFacts<'a>) -> EdgeAdmission {
-        if e.members_req() && !self.map_members {
-            return EdgeAdmission::Denied;
-        }
-        for condition in e.conditions() {
-            match condition {
-                Condition::State(term) => match self.state_value(term.var) {
-                    Some(value) if value == term.want => {}
-                    Some(_) => return EdgeAdmission::Denied,
-                    None => {
-                        return EdgeAdmission::Unknown(MissingRequirement::LocStateObservation {
-                            var: term.var,
-                        })
-                    }
-                },
-            }
-        }
-        if !e.item_req().is_empty() && !self.inventory_ready {
-            return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
-        }
-        if !e.consumed_req().is_empty() && !self.inventory_ready {
-            return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
-        }
-        if (!e.worn_req().is_empty()
-            || !e.worn_all_req().is_empty()
-            || !e.forbidden_worn().is_empty())
-            && !self.equipment_ready
-        {
-            return EdgeAdmission::Unknown(MissingRequirement::EquipmentObservation);
-        }
-        if !e.forbidden_held().is_empty() && !self.inventory_ready {
-            return EdgeAdmission::Unknown(MissingRequirement::InventoryObservation);
-        }
-        if let Some(&(skill, _)) = e
-            .skill_req()
-            .iter()
-            .find(|(skill, _)| !self.stats.contains_key(skill))
-        {
-            return EdgeAdmission::Unknown(MissingRequirement::SkillObservation { skill });
-        }
-        if let Some(&(varp, _)) = e
-            .varp_req()
-            .iter()
-            .find(|(varp, _)| !self.varps.contains_key(varp))
-        {
-            return EdgeAdmission::Unknown(MissingRequirement::VarpObservation { varp });
+        if let Some(admission) = self.admission_observations(e) {
+            return admission;
         }
         match self.quest_gates(e) {
             Truth::Unknown => {
@@ -537,6 +448,107 @@ impl WorldState {
         } else {
             EdgeAdmission::Denied
         }
+    }
+
+    /// First observation failure in the admission check order, or `None`
+    /// when every observed requirement family is complete.
+    fn admission_observations<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EdgeAdmission> {
+        if let Some(admission) = self.loc_condition_admission(e) {
+            return Some(admission);
+        }
+        if let Some(admission) = self.carry_observation_admission(e) {
+            return Some(admission);
+        }
+        if let Some(admission) = self.equipment_observation_admission(e) {
+            return Some(admission);
+        }
+        if let Some(admission) = self.forbidden_held_observation_admission(e) {
+            return Some(admission);
+        }
+        if let Some(admission) = self.skill_observation_admission(e) {
+            return Some(admission);
+        }
+        self.varp_observation_admission(e)
+    }
+
+    fn loc_condition_admission<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EdgeAdmission> {
+        if e.members_req() && !self.map_members {
+            return Some(EdgeAdmission::Denied);
+        }
+        for condition in e.conditions() {
+            match condition {
+                Condition::State(term) => match self.state_value(term.var) {
+                    Some(value) if value == term.want => {}
+                    Some(_) => return Some(EdgeAdmission::Denied),
+                    None => {
+                        return Some(EdgeAdmission::Unknown(
+                            MissingRequirement::LocStateObservation { var: term.var },
+                        ))
+                    }
+                },
+            }
+        }
+        None
+    }
+
+    fn carry_observation_admission<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EdgeAdmission> {
+        if (!e.item_req().is_empty() || !e.consumed_req().is_empty()) && !self.inventory_ready {
+            return Some(EdgeAdmission::Unknown(
+                MissingRequirement::InventoryObservation,
+            ));
+        }
+        None
+    }
+
+    fn equipment_observation_admission<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EdgeAdmission> {
+        if (!e.worn_req().is_empty()
+            || !e.worn_all_req().is_empty()
+            || !e.forbidden_worn().is_empty())
+            && !self.equipment_ready
+        {
+            return Some(EdgeAdmission::Unknown(
+                MissingRequirement::EquipmentObservation,
+            ));
+        }
+        None
+    }
+
+    fn forbidden_held_observation_admission<'a>(
+        &self,
+        e: impl EdgeFacts<'a>,
+    ) -> Option<EdgeAdmission> {
+        if !e.forbidden_held().is_empty() && !self.inventory_ready {
+            return Some(EdgeAdmission::Unknown(
+                MissingRequirement::InventoryObservation,
+            ));
+        }
+        None
+    }
+
+    fn skill_observation_admission<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EdgeAdmission> {
+        if let Some(&(skill, _)) = e
+            .skill_req()
+            .iter()
+            .find(|(skill, _)| !self.stats.contains_key(skill))
+        {
+            return Some(EdgeAdmission::Unknown(
+                MissingRequirement::SkillObservation { skill },
+            ));
+        }
+        None
+    }
+
+    fn varp_observation_admission<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EdgeAdmission> {
+        if let Some(&(varp, _)) = e
+            .varp_req()
+            .iter()
+            .find(|(varp, _)| !self.varps.contains_key(varp))
+        {
+            return Some(EdgeAdmission::Unknown(
+                MissingRequirement::VarpObservation { varp },
+            ));
+        }
+        None
     }
 
     /// The edge's quest-stage gates under [`Self::quest_evidence`]: `True`
@@ -558,65 +570,16 @@ impl WorldState {
     /// separately and remain strict.
     pub(crate) fn quest_gates_actionable<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         let gates = e.quest_gates();
-        gates.is_empty()
-            || gates.iter().all(|gate| {
-                self.quest_evidence
-                    .as_ref()
-                    .map_or(Truth::Unknown, |evidence| evidence.test(gate))
-                    == Truth::True
-                    || self.gate_actionable(gate)
-            })
+        gates.is_empty() || gates.iter().all(|gate| self.gate_is_actionable(gate))
     }
 
-    /// Every requirement except the quest-stage gates.
-    pub(crate) fn snapshot_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.fixed_reqs_allow(e)
-            && e.item_req()
-                .iter()
-                .all(|&(id, n)| self.inv.get(&id).is_some_and(|&c| c >= n))
-            && e.consumed_req().iter().all(|&(id, packed_count)| {
-                let carried = self.inv.get(&id).copied().unwrap_or(0);
-                carried >= e.consumption_count(id, packed_count, carried)
-            })
-            && self.worn_req_allows(e)
-            && self.worn_all_req_allows(e)
-    }
-    /// Check the snapshot gates used by entrance diagnosis. Exclusions and
-    /// conjunctive worn prerequisites are reported as typed failures, never
-    /// relaxed by ordinary routing or bank/item diagnostics.
-    pub(crate) fn snapshot_allows_ignoring_exclusions<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.fixed_reqs_allow_ignoring_exclusions(e)
-            && e.item_req()
-                .iter()
-                .all(|&(id, n)| self.inv.get(&id).is_some_and(|&c| c >= n))
-            && e.consumed_req().iter().all(|&(id, packed_count)| {
-                let carried = self.inv.get(&id).copied().unwrap_or(0);
-                carried >= e.consumption_count(id, packed_count, carried)
-            })
-            && self.worn_req_allows(e)
-    }
-
-    /// The legacy any-of gate also accepts items explicitly made available
-    /// to a BankBudget route probe. `worn_all_req` deliberately does not.
-    pub(crate) fn worn_req_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        e.worn_req().is_empty()
-            || e.worn_req().iter().any(|id| {
-                self.worn.contains(id)
-                    || (self.allow_fetchable_worn
-                        && self.inv.get(id).is_some_and(|&count| count > 0))
-            })
-    }
-
-    /// Every item in the conjunctive equipment gate must be currently worn.
-    #[inline(always)]
-    pub(crate) fn worn_all_req_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        e.worn_all_req().is_empty() || self.worn_all_items_allow(e.worn_all_req())
-    }
-
-    // Keep the equipment lookup loop out of the common ungated edge predicate.
-    #[inline(never)]
-    fn worn_all_items_allow(&self, ids: &[i32]) -> bool {
-        ids.iter().all(|id| self.worn.contains(id))
+    /// Whether a single gate is proven or can be established.
+    fn gate_is_actionable(&self, gate: &QuestGate) -> bool {
+        self.quest_evidence
+            .as_ref()
+            .map_or(Truth::Unknown, |evidence| evidence.test(gate))
+            == Truth::True
+            || self.gate_actionable(gate)
     }
 
     /// The first failed content exclusion, with the actual item and loc
@@ -625,8 +588,10 @@ impl WorldState {
     pub fn exclusion_failure<'a>(&self, e: impl EdgeFacts<'a>) -> Option<EntranceRequirement> {
         Self::exclusion_failure_with(
             e,
-            self.inventory_ready,
-            self.equipment_ready,
+            ObservationReadiness {
+                inventory_ready: self.inventory_ready,
+                equipment_ready: self.equipment_ready,
+            },
             self.inv
                 .iter()
                 .filter_map(|(&id, &count)| (count > 0).then_some(id)),
@@ -642,8 +607,10 @@ impl WorldState {
     ) -> Option<EntranceRequirement> {
         Self::exclusion_failure_with(
             e,
-            snapshot.inventory_packet_generation().is_some(),
-            snapshot.equipment_packet_generation().is_some(),
+            ObservationReadiness {
+                inventory_ready: snapshot.inventory_packet_generation().is_some(),
+                equipment_ready: snapshot.equipment_packet_generation().is_some(),
+            },
             snapshot
                 .inv()
                 .iter()
@@ -658,13 +625,12 @@ impl WorldState {
 
     fn exclusion_failure_with<'a>(
         e: impl EdgeFacts<'a>,
-        inventory_ready: bool,
-        equipment_ready: bool,
+        readiness: ObservationReadiness,
         held_ids: impl Iterator<Item = i32>,
         worn_ids: impl Iterator<Item = i32>,
     ) -> Option<EntranceRequirement> {
         if !e.forbidden_held().is_empty() {
-            if !inventory_ready {
+            if !readiness.inventory_ready {
                 return Some(EntranceRequirement::InventoryNotObserved { at: e.at() });
             }
             if let Some(id) = held_ids
@@ -675,7 +641,7 @@ impl WorldState {
             }
         }
         if !e.forbidden_worn().is_empty() {
-            if !equipment_ready {
+            if !readiness.equipment_ready {
                 return Some(EntranceRequirement::EquipmentNotObserved { at: e.at() });
             }
             if let Some(id) = worn_ids
@@ -704,44 +670,5 @@ impl WorldState {
         self.fixed_reqs_allow(e)
             && self.worn_all_req_allows(e)
             && self.quest_gates(e) == Truth::True
-    }
-
-    /// The fixed snapshot requirements neither a bank trip nor a journal
-    /// read can supply, plus the content exclusions. This excludes
-    /// `item_req`/`worn_req` and quest-stage gates.
-    // Keep this strict predicate flat in the hot edge path. Its entrance
-    // diagnosis sibling repeats these checks to omit exclusions.
-    #[inline(always)]
-    pub(crate) fn fixed_reqs_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.fixed_reqs_allow_without_loc_state(e) && self.conditions_hold(e.conditions())
-    }
-
-    /// Fixed requirements against the snapshot, except loc conditions that a
-    /// finished-route pass checks against the preceding route operations.
-    #[inline(always)]
-    pub(crate) fn fixed_reqs_allow_without_loc_state<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.fixed_reqs_common(e) && self.exclusions_allow(e)
-    }
-
-    #[inline(always)]
-    fn fixed_reqs_common<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.members_ok(e)
-            && e.skill_req()
-                .iter()
-                .all(|&(skill, level)| self.stats.get(&skill).is_some_and(|&l| l >= level))
-            && e.quest_req().iter().all(|q| self.quests.contains(q))
-            && e.varp_req()
-                .iter()
-                .all(|&(varp, min)| self.varps.get(&varp).is_some_and(|&v| v >= min))
-    }
-
-    /// The fixed snapshot requirements other than content exclusions.
-    #[inline(always)]
-    pub(crate) fn fixed_reqs_allow_ignoring_exclusions<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.fixed_reqs_common(e) && self.conditions_hold(e.conditions())
-    }
-
-    fn members_ok<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        !e.members_req() || self.map_members
     }
 }

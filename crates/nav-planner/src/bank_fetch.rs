@@ -103,10 +103,12 @@ impl MissingRequirementsView for MissingRequirements {
 
 mod cursor;
 mod overlay;
+mod plan;
 mod planning;
 
-pub use cursor::{BankFetchCursor, BankFetchPlan};
+pub use cursor::BankFetchCursor;
 pub use overlay::{FetchableCursorError, FetchableEdgeCursor, FetchableStateCursor};
+pub use plan::BankFetchPlan;
 pub use planning::PlanningRowsCursor;
 
 /// Packed stands within this Chebyshev of each other belong to one bank
@@ -136,11 +138,16 @@ fn bank_enabled_by_preferences(
                     .abs_diff(stand.tile.x)
                     .max(definition.tile.z.abs_diff(stand.tile.z))
                     <= SAME_BANK as u32
-                && definition
-                    .npc
-                    .is_some_and(|npc| npc.name.eq_ignore_ascii_case(name))
+                && matches_stand_npc(definition, name)
         })
         .all(|definition| definition.enabled_by_preferences(preferences))
+}
+
+/// Whether a catalog definition's NPC shares the stand's NPC name.
+fn matches_stand_npc(definition: &api::named_banks::BankDefinition, name: &str) -> bool {
+    definition
+        .npc
+        .is_some_and(|npc| npc.name.eq_ignore_ascii_case(name))
 }
 
 /// An account's bank rows as the host hands them to a planner: the memory's
@@ -229,11 +236,22 @@ pub fn nearest_bank_access(
     stands: &[BankStand],
     from: WorldTile,
 ) -> Option<WorldTile> {
-    stands
-        .iter()
-        .flat_map(|stand| bank_access_tiles(collision, stand).map(move |tile| (stand, tile)))
-        .min_by_key(|(stand, tile)| crate::service_pick::air_rank(from, stand.tile, 1, 1, *tile))
-        .map(|(_, tile)| tile)
+    let mut best: Option<WorldTile> = None;
+    let mut best_rank: Option<(i32, i32, i32, i32, i32)> = None;
+    for stand in stands {
+        for tile in bank_access_tiles(collision, stand) {
+            let rank = crate::service_pick::air_rank(from, stand.tile, 1, 1, tile);
+            let closer = match best_rank {
+                Some(best) => rank < best,
+                None => true,
+            };
+            if closer {
+                best = Some(tile);
+                best_rank = Some(rank);
+            }
+        }
+    }
+    best
 }
 
 /// One step of a [`BankFetch`] session, in execution order.
@@ -343,11 +361,11 @@ pub fn plan_bank_fetch<M: MissingRequirementsView + ?Sized>(
     options: FindOptions,
     avoid: &[AvoidRect],
 ) -> Result<BankFetch, BankFetchError> {
-    plan_bank_fetch_with_budgets(
+    plan_bank_fetch_with_budgets(BankFetchBudgets {
         missing,
         bank,
         stands,
-        SearchEnv {
+        env: SearchEnv {
             collision,
             graph,
             state,
@@ -355,25 +373,41 @@ pub fn plan_bank_fetch<M: MissingRequirementsView + ?Sized>(
         },
         from,
         options,
-        (FIRST_TARGET_BUDGET, NODE_BUDGET),
-    )
+        goal_budgets: (FIRST_TARGET_BUDGET, NODE_BUDGET),
+    })
 }
 
-fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
-    missing: &M,
-    bank: &[(i32, i32)],
-    stands: &[BankStand],
-    env: SearchEnv<'_, '_>,
+/// The bank rows, packed stands and borrowed search inputs of one synchronous
+/// [`plan_bank_fetch`] adapter call, bundled so the private worker keeps one
+/// positional argument.
+struct BankFetchBudgets<'a, 'g, 'w, M: ?Sized> {
+    missing: &'a M,
+    bank: &'a [(i32, i32)],
+    stands: &'a [BankStand],
+    env: SearchEnv<'g, 'w>,
     from: WorldTile,
     options: FindOptions,
     goal_budgets: (usize, usize),
+}
+
+fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
+    budgets: BankFetchBudgets<'_, '_, '_, M>,
 ) -> Result<BankFetch, BankFetchError> {
-    let SearchEnv {
-        collision,
-        graph,
-        state,
-        avoid,
-    } = env;
+    let BankFetchBudgets {
+        missing,
+        bank,
+        stands,
+        env:
+            SearchEnv {
+                collision,
+                graph,
+                state,
+                avoid,
+            },
+        from,
+        options,
+        goal_budgets,
+    } = budgets;
     let mut cursor = BankFetchCursor::new().with_preferences(options.bank_preferences);
     while !cursor.advance(missing, state, bank, stands, from, collision) {}
     let strict = FindOptions {

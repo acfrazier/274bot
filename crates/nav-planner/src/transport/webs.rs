@@ -35,9 +35,17 @@ where
         }
     }
 
-    slash
-        .filter(|candidate| qualifies(*candidate))
-        .or_else(|| knife.filter(|candidate| qualifies(*candidate)))
+    if let Some(candidate) = slash {
+        if qualifies(candidate) {
+            return Some(candidate);
+        }
+    }
+    if let Some(candidate) = knife {
+        if qualifies(candidate) {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 fn same_web_crossing<'a, 'b>(a: impl EdgeFacts<'a>, b: impl EdgeFacts<'b>) -> bool {

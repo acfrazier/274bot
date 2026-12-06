@@ -121,10 +121,10 @@ impl<'a> TransportView<'a> {
 
     /// Effective takeoff: `takeoff.unwrap_or(at)`.
     pub fn effective_takeoff(self) -> WorldTile {
-        self.edge().map_or_else(
-            || self.anchor(),
-            |edge| edge.takeoff().unwrap_or_else(|| edge.at()),
-        )
+        match self.edge() {
+            Some(edge) => edge.takeoff().unwrap_or_else(|| edge.at()),
+            None => self.anchor(),
+        }
     }
 
     /// Player-relative displacement, when packed.

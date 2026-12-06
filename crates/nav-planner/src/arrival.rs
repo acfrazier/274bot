@@ -37,15 +37,18 @@ pub fn area_has_standable_goal(
         return false;
     };
     let radius = i32::try_from(radius.min(104)).unwrap_or(0);
-    (-radius..=radius).any(|dx| {
-        (-radius..=radius).any(|dz| {
-            standable(api::snapshot::WorldTile {
+    for dx in -radius..=radius {
+        for dz in -radius..=radius {
+            if standable(api::snapshot::WorldTile {
                 x: centre.x + dx,
                 z: centre.z + dz,
                 level: centre.level,
-            })
-        })
-    })
+            }) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// True when the bot has arrived at `dest`: either standing on it, or

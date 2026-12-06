@@ -71,12 +71,15 @@ impl Footprint {
 
     /// This footprint's bounding box grown by one tile, row by row.
     fn around(self) -> impl Iterator<Item = WorldTile> {
-        (self.x - 1..=self.x + self.width).flat_map(move |x| {
-            (self.z - 1..=self.z + self.length).map(move |z| WorldTile {
-                x,
-                z,
-                level: self.level,
-            })
+        (self.x - 1..=self.x + self.width).flat_map(move |x| self.row_at(x))
+    }
+
+    /// One row of the bounding box at column `x`, grown by one tile.
+    fn row_at(self, x: i32) -> impl Iterator<Item = WorldTile> {
+        (self.z - 1..=self.z + self.length).map(move |z| WorldTile {
+            x,
+            z,
+            level: self.level,
         })
     }
 
@@ -153,21 +156,7 @@ pub fn resolve(
         catalog
             .iter()
             .map(|definition| {
-                let matched: Vec<Footprint> = placements
-                    .iter()
-                    .filter(|placement| {
-                        placement.name == definition.name
-                            && placement.level == definition.tile.level
-                            && placement.width > 0
-                            && placement.length > 0
-                            && (definition.npc.is_some()
-                                == matches!(
-                                    placement.kind,
-                                    api::named_banks::BankPlacementKind::Npc
-                                ))
-                    })
-                    .map(Footprint::from)
-                    .collect();
+                let matched = matched_footprints(definition, placements);
                 let stand = stand_for(definition, &matched, &walkable);
                 NamedBank {
                     name: definition.name,
@@ -178,4 +167,21 @@ pub fn resolve(
             })
             .collect(),
     )
+}
+
+/// The placements that name this definition, with a positive footprint and
+/// a matching NPC/kind pairing.
+fn matched_footprints(definition: &BankDefinition, placements: &[BankPlacement]) -> Vec<Footprint> {
+    placements
+        .iter()
+        .filter(|placement| {
+            placement.name == definition.name
+                && placement.level == definition.tile.level
+                && placement.width > 0
+                && placement.length > 0
+                && (definition.npc.is_some()
+                    == matches!(placement.kind, api::named_banks::BankPlacementKind::Npc))
+        })
+        .map(Footprint::from)
+        .collect()
 }

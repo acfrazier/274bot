@@ -36,19 +36,7 @@ pub fn remaining_path_tiles(route: RouteView<'_>, here: Option<WorldTile>) -> Ve
     for (i, l) in route.legs().enumerate().skip(leg) {
         match l {
             LegView::Walk(tiles) => {
-                let tiles: &[WorldTile] = if i == leg {
-                    if let Some(here) = here {
-                        if let Some(pos) = tiles.iter().position(|t| *t == here) {
-                            &tiles[pos..]
-                        } else {
-                            tiles
-                        }
-                    } else {
-                        tiles
-                    }
-                } else {
-                    tiles
-                };
+                let tiles = walk_tiles_from(tiles, i == leg, here);
                 for t in tiles {
                     push_tile(&mut out, *t, false);
                 }
@@ -63,18 +51,38 @@ pub fn remaining_path_tiles(route: RouteView<'_>, here: Option<WorldTile>) -> Ve
     out
 }
 
+/// The tiles of one walk leg, trimmed to `here` onward when this is the
+/// first remaining leg and `here` is one of its tiles.
+fn walk_tiles_from(tiles: &[WorldTile], first: bool, here: Option<WorldTile>) -> &[WorldTile] {
+    if !first {
+        return tiles;
+    }
+    let Some(here) = here else {
+        return tiles;
+    };
+    tiles
+        .iter()
+        .position(|t| *t == here)
+        .map_or(tiles, |pos| &tiles[pos..])
+}
+
 fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
     let Some(here) = here else {
         return 0;
     };
     route
         .legs()
-        .take_while(|leg| match leg {
-            LegView::Walk(tiles) => tiles.last().is_some_and(|last| *last == here),
-            LegView::Transport(hop) => hop.landing() == here,
-            LegView::Operate(_) => false,
-        })
+        .take_while(|leg| leg_ends_at(leg, here))
         .count()
+}
+
+/// Whether one fully traversed leg ends exactly at `here`.
+fn leg_ends_at(leg: &LegView, here: WorldTile) -> bool {
+    match leg {
+        LegView::Walk(tiles) => tiles.last().is_some_and(|last| *last == here),
+        LegView::Transport(hop) => hop.landing() == here,
+        LegView::Operate(_) => false,
+    }
 }
 
 /// Append a tile unless it repeats the last one; a repeat keeps (ORs in)
@@ -329,15 +337,7 @@ pub fn hull_targets(
                 // The first remaining walk leg counts from `here` onward,
                 // exactly like `remaining_path_tiles` trims it, so the
                 // window is measured from the same remaining start.
-                let mut count = tiles.len();
-                if i == leg {
-                    if let Some(here) = here {
-                        if let Some(pos) = tiles.iter().position(|t| *t == here) {
-                            count = tiles.len() - pos;
-                        }
-                    }
-                }
-                tile_idx += count;
+                tile_idx += walk_tiles_from(tiles, i == leg, here).len();
             }
             LegView::Transport(hop) => {
                 if is_loc_backed(hop.kind()) {

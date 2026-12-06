@@ -11,21 +11,23 @@ use super::spatial::{
 use super::{MapError, Rows, Text};
 use serde::{Deserialize, Serialize};
 
+mod navpois;
+pub use navpois::{ServicePois, NAVPOIS_HEADER_BYTES, NAVPOIS_MAGIC, NAVPOIS_VERSION};
+mod shipped;
+pub use shipped::{ShippedCatalogue, ShippedImages};
+
 pub const MAX_JSON_BYTES: usize = 1024 * 1024;
 pub const MAX_POIS: usize = 4096;
-// A terrain checkpoint unit needs at most 192 JSON bytes including its array
-// comma (signed tile coordinates, payload length, and hex digest). Reserve
-// 4 KiB for either document's identity/bounds/stage wrapper. This keeps both
-// the checkpoint and image manifest inside MAX_JSON_BYTES at the type limit.
+/// A terrain checkpoint unit needs at most 192 JSON bytes including its array
+/// comma (signed tile coordinates, payload length, and hex digest). Reserve
+/// 4 KiB for either document's identity/bounds/stage wrapper. This keeps both
+/// the checkpoint and image manifest inside MAX_JSON_BYTES at the type limit.
 const MAX_IMAGE_DOCUMENT_OVERHEAD_BYTES: usize = 4 * 1024;
 const MAX_CHECKPOINT_UNIT_JSON_BYTES: usize = 192;
 pub const MAX_IMAGE_TILES: usize =
     (MAX_JSON_BYTES - MAX_IMAGE_DOCUMENT_OVERHEAD_BYTES) / MAX_CHECKPOINT_UNIT_JSON_BYTES;
 pub const MAX_PNG_BYTES: u32 = 512 * 1024;
 pub const MAX_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
-pub const NAVPOIS_MAGIC: &[u8; 4] = b"274P";
-pub const NAVPOIS_VERSION: u16 = 2;
-pub const NAVPOIS_HEADER_BYTES: usize = 13;
 pub const SHIPPED_IMAGES_SCHEMA: u16 = 1;
 /// One identity, one receipt and two totals; far below the JSON cap.
 pub const MAX_SHIPPED_IMAGES_BYTES: usize = 4 * 1024;
@@ -256,7 +258,6 @@ pub struct ImageManifest {
 }
 impl ImageManifest {
     pub fn decode(bytes: &[u8]) -> Result<Self, MapError> {
-        // Header-only pass: no tile vector or pixel buffer is allocated.
         #[derive(Deserialize)]
         struct Header {
             schema: u16,
@@ -283,6 +284,21 @@ impl ImageManifest {
         if self.max_lod > MAX_LOD || self.interior != TILE_INTERIOR || self.gutter != TILE_GUTTER {
             return Err(MapError::Invalid("raster dimensions/LOD"));
         }
+        self.validate_planes()?;
+        if self.planes.as_slice().is_empty() || self.tiles.as_slice().is_empty() {
+            return Err(MapError::Invalid("empty imagery"));
+        }
+        let seen_lods = self.validate_tiles()?;
+        for plane in self.planes.as_slice() {
+            if seen_lods[usize::from(plane.plane)] != (1u32 << (self.max_lod + 1)) - 1 {
+                return Err(MapError::Invalid("missing plane/LOD"));
+            }
+        }
+        self.validate_parents()?;
+        Ok(())
+    }
+
+    fn validate_planes(&self) -> Result<(), MapError> {
         let mut previous_plane = None;
         for plane in self.planes.as_slice() {
             plane.bounds.validate()?;
@@ -292,9 +308,10 @@ impl ImageManifest {
             ordered(previous_plane, plane.plane, "plane")?;
             previous_plane = Some(plane.plane);
         }
-        if self.planes.as_slice().is_empty() || self.tiles.as_slice().is_empty() {
-            return Err(MapError::Invalid("empty imagery"));
-        }
+        Ok(())
+    }
+
+    fn validate_tiles(&self) -> Result<[u32; 4], MapError> {
         let mut previous = None;
         let mut total = 0u64;
         let mut seen_lods = [0u32; 4];
@@ -320,11 +337,10 @@ impl ImageManifest {
             }
             seen_lods[usize::from(tile.key.plane)] |= 1 << tile.key.lod;
         }
-        for plane in self.planes.as_slice() {
-            if seen_lods[usize::from(plane.plane)] != (1u32 << (self.max_lod + 1)) - 1 {
-                return Err(MapError::Invalid("missing plane/LOD"));
-            }
-        }
+        Ok(seen_lods)
+    }
+
+    fn validate_parents(&self) -> Result<(), MapError> {
         for tile in self.tiles.as_slice() {
             if tile.key.lod < self.max_lod {
                 let parent = TileKey {
@@ -353,235 +369,6 @@ impl ImageManifest {
     }
 }
 
-/// `274bot.mapimages.json`: terrain a release package ships for one image
-/// identity. It pins the shipped image directory's `manifest.json` (the
-/// published cache format) by receipt; that manifest pins every tile's
-/// length and SHA-256.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ShippedImages {
-    pub schema: u16,
-    pub identity: ImageIdentity,
-    pub key: ImageKey,
-    pub manifest: PayloadReceipt,
-    pub tiles: u32,
-    pub tile_bytes: u64,
-}
-impl ShippedImages {
-    /// Describe `manifest`, whose exact encoded bytes are `manifest_bytes`.
-    pub fn describe(manifest: &ImageManifest, manifest_bytes: &[u8]) -> Result<Self, MapError> {
-        let tiles = manifest.tiles.as_slice();
-        let shipped = Self {
-            schema: SHIPPED_IMAGES_SCHEMA,
-            identity: manifest.identity,
-            key: manifest.key,
-            manifest: PayloadReceipt {
-                bytes: u32::try_from(manifest_bytes.len())
-                    .map_err(|_| MapError::Limit("image manifest bytes"))?,
-                sha256: Digest::of(manifest_bytes),
-            },
-            tiles: u32::try_from(tiles.len()).map_err(|_| MapError::Limit("tile count"))?,
-            tile_bytes: tiles.iter().map(|tile| u64::from(tile.payload.bytes)).sum(),
-        };
-        shipped.read_manifest(manifest_bytes)?;
-        Ok(shipped)
-    }
-    /// Decode the release's own asset description, not the current game input.
-    pub fn decode(bytes: &[u8]) -> Result<Self, MapError> {
-        let shipped: Self = super::json(bytes, MAX_SHIPPED_IMAGES_BYTES)?;
-        shipped.validate()?;
-        Ok(shipped)
-    }
-    pub fn validate(&self) -> Result<(), MapError> {
-        super::version("shipped images", self.schema, SHIPPED_IMAGES_SCHEMA)?;
-        if self.key != self.identity.key()? {
-            return Err(MapError::Identity);
-        }
-        self.manifest.validate(MAX_JSON_BYTES as u32)?;
-        if self.tiles == 0 || self.tiles as usize > MAX_IMAGE_TILES {
-            return Err(MapError::Limit("shipped tile count"));
-        }
-        if self.tile_bytes == 0 || self.tile_bytes > MAX_IMAGE_BYTES {
-            return Err(MapError::Limit("shipped tile bytes"));
-        }
-        Ok(())
-    }
-    /// The image manifest these receipts describe: exactly the pinned bytes,
-    /// in canonical encoding, listing exactly the pinned tile totals.
-    pub fn read_manifest(&self, bytes: &[u8]) -> Result<ImageManifest, MapError> {
-        self.validate()?;
-        self.manifest.verify(bytes, MAX_JSON_BYTES as u32)?;
-        let manifest = ImageManifest::decode(bytes)?;
-        if manifest.identity != self.identity || manifest.key != self.key {
-            return Err(MapError::Identity);
-        }
-        let tiles = manifest.tiles.as_slice();
-        if tiles.len() != self.tiles as usize
-            || tiles
-                .iter()
-                .map(|tile| u64::from(tile.payload.bytes))
-                .sum::<u64>()
-                != self.tile_bytes
-        {
-            return Err(MapError::Invalid("shipped tile totals"));
-        }
-        if manifest.encode()? != bytes {
-            return Err(MapError::Invalid("noncanonical shipped image manifest"));
-        }
-        Ok(manifest)
-    }
-    pub fn encode(&self) -> Result<Vec<u8>, MapError> {
-        self.validate()?;
-        encode_json(self)
-    }
-}
-
-/// `274bot.mapcatalogue.json`: the map catalogue a release package ships for
-/// one catalogue identity. It pins the shipped catalogue directory's
-/// `manifest.json` (the published cache format) by receipt; that manifest
-/// pins `client-pois.json` by its own payload receipt and record count.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ShippedCatalogue {
-    pub schema: u16,
-    pub identity: CatalogueIdentity,
-    pub key: CatalogueKey,
-    pub manifest: PayloadReceipt,
-    pub records: u32,
-    pub payload_bytes: u32,
-}
-impl ShippedCatalogue {
-    /// Describe `manifest`, whose exact encoded bytes are `manifest_bytes`.
-    pub fn describe(manifest: &CatalogueManifest, manifest_bytes: &[u8]) -> Result<Self, MapError> {
-        let shipped = Self {
-            schema: SHIPPED_CATALOGUE_SCHEMA,
-            identity: manifest.identity,
-            key: manifest.key,
-            manifest: PayloadReceipt {
-                bytes: u32::try_from(manifest_bytes.len())
-                    .map_err(|_| MapError::Limit("catalogue manifest bytes"))?,
-                sha256: Digest::of(manifest_bytes),
-            },
-            records: manifest.record_count,
-            payload_bytes: manifest.payload.bytes,
-        };
-        shipped.read_manifest(manifest_bytes)?;
-        Ok(shipped)
-    }
-    /// Decode the release's own asset description, not the current game input.
-    pub fn decode(bytes: &[u8]) -> Result<Self, MapError> {
-        let shipped: Self = super::json(bytes, MAX_SHIPPED_CATALOGUE_BYTES)?;
-        shipped.validate()?;
-        Ok(shipped)
-    }
-    pub fn validate(&self) -> Result<(), MapError> {
-        super::version("shipped catalogue", self.schema, SHIPPED_CATALOGUE_SCHEMA)?;
-        if self.key != self.identity.key()? {
-            return Err(MapError::Identity);
-        }
-        self.manifest.validate(MAX_JSON_BYTES as u32)?;
-        if self.records as usize > MAX_POIS {
-            return Err(MapError::Limit("shipped POI count"));
-        }
-        if self.payload_bytes == 0 || self.payload_bytes as usize > MAX_JSON_BYTES {
-            return Err(MapError::Limit("shipped payload bytes"));
-        }
-        Ok(())
-    }
-    /// The catalogue manifest these receipts describe: exactly the pinned
-    /// bytes, in canonical encoding, listing exactly the pinned record
-    /// count and payload size.
-    pub fn read_manifest(&self, bytes: &[u8]) -> Result<CatalogueManifest, MapError> {
-        self.validate()?;
-        self.manifest.verify(bytes, MAX_JSON_BYTES as u32)?;
-        let manifest = CatalogueManifest::decode(bytes)?;
-        if manifest.identity != self.identity || manifest.key != self.key {
-            return Err(MapError::Identity);
-        }
-        if manifest.record_count != self.records || manifest.payload.bytes != self.payload_bytes {
-            return Err(MapError::Invalid("shipped catalogue totals"));
-        }
-        if manifest.encode()? != bytes {
-            return Err(MapError::Invalid("noncanonical shipped catalogue manifest"));
-        }
-        Ok(manifest)
-    }
-    pub fn encode(&self) -> Result<Vec<u8>, MapError> {
-        self.validate()?;
-        encode_json(self)
-    }
-}
-
-/// Data-only service supplement. Binary framing deliberately wraps the same
-/// typed POI JSON records, not Rust enum discriminants or imagery.
-/// Wire: "274P" (4), version:u8 (1), JSON bytes:u32le (4), count:u32le (4),
-/// UTF-8 ServicePois JSON. No trailing data.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ServicePois {
-    pub schema: u16,
-    pub coverage: Coverage,
-    pub records: Rows<PoiRecord, MAX_POIS>,
-}
-impl ServicePois {
-    pub fn validate(&self) -> Result<(), MapError> {
-        super::version("navpois", self.schema, NAVPOIS_VERSION)?;
-        validate_records(self.records.as_slice())?;
-        for record in self.records.as_slice() {
-            match record.key.entity {
-                EntityKind::Npc | EntityKind::Label
-                    if matches!(record.key.source, SourceSpace::ServerGame { .. }) => {}
-                EntityKind::Loc
-                    if matches!(record.key.source, SourceSpace::ClientVisual { .. }) => {}
-                _ => return Err(MapError::Invalid("service source space")),
-            }
-        }
-        Ok(())
-    }
-    pub fn encode_navpois(&self) -> Result<Vec<u8>, MapError> {
-        self.validate()?;
-        let body = encode_json(self)?;
-        let mut out = Vec::with_capacity(NAVPOIS_HEADER_BYTES + body.len());
-        out.extend_from_slice(NAVPOIS_MAGIC);
-        out.push(NAVPOIS_VERSION as u8);
-        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(self.records.as_slice().len() as u32).to_le_bytes());
-        out.extend_from_slice(&body);
-        Ok(out)
-    }
-    pub fn decode_navpois(bytes: &[u8]) -> Result<Self, MapError> {
-        if bytes.len() < NAVPOIS_HEADER_BYTES {
-            return Err(MapError::Truncated);
-        }
-        if &bytes[..4] != NAVPOIS_MAGIC {
-            return Err(MapError::Invalid("navpois magic"));
-        }
-        super::version("navpois", u16::from(bytes[4]), NAVPOIS_VERSION)?;
-        let length = u32::from_le_bytes(
-            bytes[5..9]
-                .try_into()
-                .expect("navpois header length was checked"),
-        ) as usize;
-        let count = u32::from_le_bytes(
-            bytes[9..13]
-                .try_into()
-                .expect("navpois header length was checked"),
-        ) as usize;
-        if length > MAX_JSON_BYTES || count > MAX_POIS {
-            return Err(MapError::Limit("navpois header"));
-        }
-        if bytes.len() != NAVPOIS_HEADER_BYTES + length {
-            return Err(MapError::Invalid("navpois length"));
-        }
-        let document: Self = super::json(&bytes[NAVPOIS_HEADER_BYTES..], MAX_JSON_BYTES)?;
-        document.validate()?;
-        if document.records.as_slice().len() != count {
-            return Err(MapError::Invalid("navpois count"));
-        }
-        Ok(document)
-    }
-}
-
 pub(crate) fn ordered<T: Ord>(
     previous: Option<T>,
     current: T,
@@ -597,7 +384,7 @@ pub(crate) fn ordered<T: Ord>(
     }
     Ok(())
 }
-fn validate_records(records: &[PoiRecord]) -> Result<(), MapError> {
+pub(super) fn validate_records(records: &[PoiRecord]) -> Result<(), MapError> {
     let mut previous = None;
     for record in records {
         ordered(previous, record.key, "POI key")?;
