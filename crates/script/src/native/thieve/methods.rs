@@ -124,7 +124,7 @@ impl Thieve {
             self.area_anchor = here;
         }
         let picked = select_target(
-            &*cx,
+            cx,
             &self.args.targets,
             self.area_anchor,
             self.args.radius,
