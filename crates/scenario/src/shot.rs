@@ -230,33 +230,41 @@ fn shot_paths_from_names(dir: &Path, stamp: &str, label: &str) -> (PathBuf, Path
     )
 }
 
+/// The full write parameters for one shot: destination directory, label,
+/// RGBA8 pixels with their dimensions, the `.json` sidecar text, and the
+/// stamp time (injected so tests see exact names).
+pub struct ShotWrite<'a> {
+    pub dir: &'a Path,
+    pub label: &'a str,
+    pub rgba: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub snapshot_json: &'a str,
+    pub now: SystemTime,
+}
+
 /// Write one shot into `dir`: `<stamp>_<safeLabel>.png` from the RGBA8
 /// buffer plus the `.json` sidecar, stamped at `now` (injected so tests
 /// see exact names). Returns the PNG path (the 377 `screenshotPage`
 /// contract).
-pub fn write_shot_at(
-    dir: &Path,
-    label: &str,
-    rgba: &[u8],
-    width: u32,
-    height: u32,
-    snapshot_json: &str,
-    now: SystemTime,
-) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    let (png_path, sidecar_path) = shot_paths_at(dir, label, now);
-    let img = image::RgbaImage::from_raw(width, height, rgba.to_vec()).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "shot {label}: rgba buffer is {} bytes, need {}",
-                rgba.len(),
-                4 * width * height
-            ),
-        )
-    })?;
+pub fn write_shot_at(spec: ShotWrite<'_>) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(spec.dir)?;
+    let (png_path, sidecar_path) = shot_paths_at(spec.dir, spec.label, spec.now);
+    let img = image::RgbaImage::from_raw(spec.width, spec.height, spec.rgba.to_vec()).ok_or_else(
+        || {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "shot {}: rgba buffer is {} bytes, need {}",
+                    spec.label,
+                    spec.rgba.len(),
+                    4 * spec.width * spec.height
+                ),
+            )
+        },
+    )?;
     img.save(&png_path).map_err(io::Error::other)?;
-    std::fs::write(sidecar_path, snapshot_json)?;
+    std::fs::write(sidecar_path, spec.snapshot_json)?;
     Ok(png_path)
 }
 
@@ -269,13 +277,13 @@ pub fn write_shot(
     height: u32,
     snapshot_json: &str,
 ) -> io::Result<PathBuf> {
-    write_shot_at(
+    write_shot_at(ShotWrite {
         dir,
         label,
         rgba,
         width,
         height,
         snapshot_json,
-        SystemTime::now(),
-    )
+        now: SystemTime::now(),
+    })
 }

@@ -53,12 +53,12 @@ pub const TUTORIAL_CONFIRM_LOG: &str =
 /// case (`GET TUTORIAL: 1000`). Returns the value only when the name is
 /// `tutorial`; any other varp or malformed line returns `None`.
 pub fn parse_tutorial_reply(text: &str) -> Option<i32> {
-    let rest = text.trim().strip_prefix("get ").or_else(|| {
+    let rest = match text.trim().strip_prefix("get ") {
+        Some(rest) => rest,
         // Case-insensitive `get ` prefix without allocating on the hot path
         // more than once: only lowercased when the fast check misses.
-        let lower = text.trim().to_ascii_lowercase();
-        lower.strip_prefix("get ").map(|_| &text.trim()[4..])
-    })?;
+        None => lowercased_get_prefix(text)?,
+    };
     // `rest` keeps the original case for the value; split name/value on the
     // last colon so `get tutorial : 1000` still parses.
     let (name, value) = rest.rsplit_once(':')?;
@@ -66,6 +66,13 @@ pub fn parse_tutorial_reply(text: &str) -> Option<i32> {
         return None;
     }
     value.trim().parse().ok()
+}
+
+/// The `get ` prefix matched case-insensitively, returning the original-case
+/// remainder.
+fn lowercased_get_prefix(text: &str) -> Option<&str> {
+    let lower = text.trim().to_ascii_lowercase();
+    lower.strip_prefix("get ").map(|_| &text.trim()[4..])
 }
 
 /// Newest chat `sequence` in `snapshot`, or `0` when no chat has posted.

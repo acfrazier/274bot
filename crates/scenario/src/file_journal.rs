@@ -1,10 +1,19 @@
 //! Bounded, role-local File observations and their receipt watermarks.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
-use api::snapshot::{ChatLineView, GameSnapshot, ItemView};
+use api::snapshot::GameSnapshot;
 
 use crate::file_scenario::{Container, Slots};
+
+mod checks;
+mod sample;
+
+pub use checks::{CheckContext, CheckMatch};
+use sample::{
+    append_item_differences, carried_items, carried_sample_item, dialogue_state,
+    diff_chat_dialogue, diff_stats, sample_stat, value_record, worn_sample_item, Sample,
+};
 
 const MAX_MARKS: usize = 256;
 pub(super) const MAX_RECORDS: usize = 4096;
@@ -208,71 +217,6 @@ impl PacketRecord {
             Self::InventorySlot { .. } | Self::InventoryReset { .. } => RecordKind::Inventory,
             Self::Varp { .. } => RecordKind::Varp,
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SampleStat {
-    skill: i32,
-    values: StatValues,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SampleItem {
-    container: Container,
-    component: i32,
-    slot: i32,
-    value: ItemStack,
-}
-
-#[derive(Debug)]
-struct Sample {
-    session: u64,
-    stats: Option<Vec<SampleStat>>,
-    carried: Option<Vec<SampleItem>>,
-    worn: Option<Vec<SampleItem>>,
-    chat_sequence: Option<i32>,
-    dialogue: Option<DialogueState>,
-}
-
-impl Sample {
-    fn capture(snapshot: &GameSnapshot, session: u64) -> Self {
-        Self {
-            session,
-            stats: (!snapshot.stats().is_empty()).then(|| {
-                snapshot
-                    .stats()
-                    .iter()
-                    .map(|stat| SampleStat {
-                        skill: stat.index,
-                        values: StatValues {
-                            base: Some(stat.base),
-                            effective: Some(stat.effective),
-                            xp: Some(stat.xp),
-                        },
-                    })
-                    .collect()
-            }),
-            carried: carried_items(snapshot).map(|rows| sample_items(rows, Container::Inventory)),
-            worn: snapshot
-                .equipment_posted()
-                .then(|| sample_items(snapshot.equipment(), Container::Equipment)),
-            chat_sequence: snapshot
-                .ingame()
-                .then(|| snapshot.chat_lines().iter().map(|line| line.sequence).max())
-                .flatten(),
-            dialogue: snapshot.ingame().then(|| dialogue_state(snapshot)),
-        }
-    }
-
-    fn refresh(&mut self, snapshot: &GameSnapshot, session: u64) {
-        let fresh = Self::capture(snapshot, session);
-        self.session = fresh.session;
-        replace_option_vec(&mut self.stats, fresh.stats);
-        replace_option_vec(&mut self.carried, fresh.carried);
-        replace_option_vec(&mut self.worn, fresh.worn);
-        self.chat_sequence = fresh.chat_sequence;
-        self.dialogue = fresh.dialogue;
     }
 }
 
@@ -514,14 +458,12 @@ impl FileJournal {
         };
         if previous.session != session {
             let prior = previous.session;
-            self.push(PendingRecord {
+            let record = value_record(
                 session,
-                tick: Some(u64::from(snapshot.tick())),
-                source_serial: None,
-                application_serial: None,
-                source: RecordSource::Value,
-                data: JournalData::Session { previous: prior },
-            })?;
+                u64::from(snapshot.tick()),
+                JournalData::Session { previous: prior },
+            );
+            self.push(record)?;
             self.sample
                 .as_mut()
                 .expect("sample exists")
@@ -529,124 +471,80 @@ impl FileJournal {
             return Ok(());
         }
 
-        let stats_missing = previous.stats.is_none();
-        let carried_missing = previous.carried.is_none();
-        let worn_missing = previous.worn.is_none();
+        let tick = u64::from(snapshot.tick());
         let mut pending = Vec::new();
-        let mut stats_changed = false;
-        let mut carried_changed = false;
-        let mut worn_changed = false;
-        let mut chat_sequence = previous.chat_sequence;
-        let mut dialogue_changed = false;
 
-        if !snapshot.stats().is_empty() {
-            if let Some(old) = &previous.stats {
-                for stat in snapshot.stats() {
-                    let after = StatValues {
-                        base: Some(stat.base),
-                        effective: Some(stat.effective),
-                        xp: Some(stat.xp),
-                    };
-                    let before = old
-                        .iter()
-                        .find(|row| row.skill == stat.index)
-                        .map(|row| row.values);
-                    if before != Some(after) {
-                        pending.push(PendingRecord {
-                            session,
-                            tick: Some(u64::from(snapshot.tick())),
-                            source_serial: None,
-                            application_serial: None,
-                            source: RecordSource::Value,
-                            data: JournalData::Stat {
-                                skill: stat.index,
-                                before,
-                                after,
-                            },
-                        });
-                        stats_changed = true;
-                    }
-                }
-                stats_changed |= old.len() != snapshot.stats().len();
-            }
-        }
-
-        if let (Some(old), Some(items)) = (&previous.carried, carried_items(snapshot)) {
-            carried_changed = append_item_differences(
+        let stats_changed = diff_stats(previous, snapshot, session, tick, &mut pending);
+        let carried_changed = match (&previous.carried, carried_items(snapshot)) {
+            (Some(old), Some(items)) => append_item_differences(
                 &mut pending,
                 old,
                 items,
                 Container::Inventory,
                 session,
-                u64::from(snapshot.tick()),
-            );
-        }
-        if let (Some(old), true) = (&previous.worn, snapshot.equipment_posted()) {
-            worn_changed = append_item_differences(
+                tick,
+            ),
+            _ => false,
+        };
+        let worn_changed = match (&previous.worn, snapshot.equipment_posted()) {
+            (Some(old), true) => append_item_differences(
                 &mut pending,
                 old,
                 snapshot.equipment(),
                 Container::Equipment,
                 session,
-                u64::from(snapshot.tick()),
-            );
-        }
-
+                tick,
+            ),
+            _ => false,
+        };
+        let mut chat_sequence = previous.chat_sequence;
+        let mut dialogue_changed = false;
         if snapshot.ingame() {
-            let start = previous.chat_sequence.unwrap_or(i32::MIN);
-            let mut newest = previous.chat_sequence;
-            for line in snapshot.chat_lines().iter().rev() {
-                if line.sequence > start {
-                    pending.push(message_record(line, session, snapshot.tick()));
-                    newest = Some(newest.map_or(line.sequence, |value| value.max(line.sequence)));
-                }
-            }
+            let (newest, changed) =
+                diff_chat_dialogue(previous, snapshot, session, tick, &mut pending);
             chat_sequence = newest;
-
-            if previous
-                .dialogue
-                .as_ref()
-                .is_some_and(|old| !dialogue_matches(snapshot, old))
-            {
-                let old = previous.dialogue.as_ref().expect("dialogue was compared");
-                pending.push(PendingRecord {
-                    session,
-                    tick: Some(u64::from(snapshot.tick())),
-                    source_serial: None,
-                    application_serial: None,
-                    source: RecordSource::Value,
-                    data: JournalData::Dialogue {
-                        before: old.clone(),
-                        after: dialogue_state(snapshot),
-                    },
-                });
-                dialogue_changed = true;
-            }
+            dialogue_changed = changed;
         }
 
+        self.flush_pending(pending)?;
+        self.refresh_stats_sample(snapshot, stats_changed);
+        self.refresh_carried_sample(snapshot, carried_changed);
+        self.refresh_worn_sample(snapshot, worn_changed);
+        self.refresh_chat_sample(snapshot, chat_sequence, dialogue_changed);
+        Ok(())
+    }
+
+    /// Reserve the serial range for `pending` and append every record.
+    fn flush_pending(&mut self, mut pending: Vec<PendingRecord>) -> Result<(), String> {
         let pending_count =
             u64::try_from(pending.len()).map_err(|_| "scenario journal serial exhausted")?;
         self.last_serial
             .checked_add(pending_count)
             .ok_or("scenario journal serial exhausted")?;
-        for record in pending {
+        for record in pending.drain(..) {
             self.push(record)?;
         }
+        Ok(())
+    }
+
+    /// Re-sample the stats rows after a stats change, or clear them when the
+    /// snapshot no longer carries stats.
+    fn refresh_stats_sample(&mut self, snapshot: &GameSnapshot, stats_changed: bool) {
+        let stats_missing = self.sample.as_ref().is_some_and(|s| s.stats.is_none());
         if stats_changed || stats_missing && !snapshot.stats().is_empty() {
             let sample = self.sample.as_mut().expect("sample exists");
             let rows = sample.stats.get_or_insert_with(Vec::new);
             rows.clear();
-            rows.extend(snapshot.stats().iter().map(|stat| SampleStat {
-                skill: stat.index,
-                values: StatValues {
-                    base: Some(stat.base),
-                    effective: Some(stat.effective),
-                    xp: Some(stat.xp),
-                },
-            }));
+            rows.extend(snapshot.stats().iter().map(sample_stat));
         } else if snapshot.stats().is_empty() {
             self.sample.as_mut().expect("sample exists").stats = None;
         }
+    }
+
+    /// Re-sample the carried rows after a carried change, or clear them when
+    /// the inventory is no longer available.
+    fn refresh_carried_sample(&mut self, snapshot: &GameSnapshot, carried_changed: bool) {
+        let carried_missing = self.sample.as_ref().is_some_and(|s| s.carried.is_none());
         if carried_changed || carried_missing && carried_items(snapshot).is_some() {
             let sample = self.sample.as_mut().expect("sample exists");
             let rows = sample.carried.get_or_insert_with(Vec::new);
@@ -655,47 +553,44 @@ impl FileJournal {
                 carried_items(snapshot)
                     .unwrap_or_default()
                     .iter()
-                    .map(|item| SampleItem {
-                        container: Container::Inventory,
-                        component: item.component_id,
-                        slot: item.slot,
-                        value: ItemStack {
-                            id: item.def.id,
-                            count: item.count,
-                        },
-                    }),
+                    .map(carried_sample_item),
             );
         } else if carried_items(snapshot).is_none() {
             self.sample.as_mut().expect("sample exists").carried = None;
         }
+    }
+
+    /// Re-sample the worn rows after a worn change, or clear them when the
+    /// equipment is no longer posted.
+    fn refresh_worn_sample(&mut self, snapshot: &GameSnapshot, worn_changed: bool) {
+        let worn_missing = self.sample.as_ref().is_some_and(|s| s.worn.is_none());
         if worn_changed || worn_missing && snapshot.equipment_posted() {
             let sample = self.sample.as_mut().expect("sample exists");
             let rows = sample.worn.get_or_insert_with(Vec::new);
             rows.clear();
-            rows.extend(snapshot.equipment().iter().map(|item| SampleItem {
-                container: Container::Equipment,
-                component: item.component_id,
-                slot: item.slot,
-                value: ItemStack {
-                    id: item.def.id,
-                    count: item.count,
-                },
-            }));
+            rows.extend(snapshot.equipment().iter().map(worn_sample_item));
         } else if !snapshot.equipment_posted() {
             self.sample.as_mut().expect("sample exists").worn = None;
         }
+    }
+
+    /// Carry the chat sequence and dialogue state, or clear both when out of game.
+    fn refresh_chat_sample(
+        &mut self,
+        snapshot: &GameSnapshot,
+        chat_sequence: Option<i32>,
+        dialogue_changed: bool,
+    ) {
+        let sample = self.sample.as_mut().expect("sample exists");
         if snapshot.ingame() {
-            let sample = self.sample.as_mut().expect("sample exists");
             sample.chat_sequence = chat_sequence;
             if dialogue_changed || sample.dialogue.is_none() {
                 sample.dialogue = Some(dialogue_state(snapshot));
             }
         } else {
-            let sample = self.sample.as_mut().expect("sample exists");
             sample.chat_sequence = None;
             sample.dialogue = None;
         }
-        Ok(())
     }
 
     /// Add one selected decoded event without coalescing repeated values.
@@ -873,193 +768,4 @@ impl FileJournal {
         self.last_serial = serial;
         Ok(serial)
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CheckMatch {
-    pub actor: u64,
-    pub session: u64,
-    pub tick: u64,
-    pub serials: Vec<u64>,
-}
-
-/// The caller retains labelled held-check matches and signal observations.
-#[derive(Clone, Debug, Default)]
-pub struct CheckContext {
-    labels: BTreeMap<String, CheckMatch>,
-    signals: BTreeSet<String>,
-}
-
-impl CheckContext {
-    pub fn record(
-        &mut self,
-        label: impl Into<String>,
-        actor: u64,
-        session: u64,
-        tick: u64,
-        serials: Vec<u64>,
-    ) {
-        self.labels.insert(
-            label.into(),
-            CheckMatch {
-                actor,
-                session,
-                tick,
-                serials,
-            },
-        );
-    }
-
-    pub fn label(&self, label: &str) -> Option<&CheckMatch> {
-        self.labels.get(label)
-    }
-
-    pub fn signal(&mut self, name: impl Into<String>) {
-        self.signals.insert(name.into());
-    }
-
-    pub fn has_signal(&self, name: &str) -> bool {
-        self.signals.contains(name)
-    }
-}
-
-fn replace_option_vec<T>(target: &mut Option<Vec<T>>, source: Option<Vec<T>>) {
-    match source {
-        Some(source) => {
-            if let Some(target) = target.as_mut() {
-                target.clear();
-                target.extend(source);
-            } else {
-                *target = Some(source);
-            }
-        }
-        None => *target = None,
-    }
-}
-
-fn carried_items(snapshot: &GameSnapshot) -> Option<&[ItemView]> {
-    (snapshot.inventory_ready() && snapshot.inventory_size() > 0).then(|| snapshot.inventory())
-}
-
-fn sample_items(items: &[ItemView], container: Container) -> Vec<SampleItem> {
-    items
-        .iter()
-        .map(|item| SampleItem {
-            container,
-            component: item.component_id,
-            slot: item.slot,
-            value: ItemStack {
-                id: item.def.id,
-                count: item.count,
-            },
-        })
-        .collect()
-}
-
-fn append_item_differences(
-    pending: &mut Vec<PendingRecord>,
-    before: &[SampleItem],
-    after: &[ItemView],
-    container: Container,
-    session: u64,
-    tick: u64,
-) -> bool {
-    let mut changed = false;
-    for old in before {
-        let current = after
-            .iter()
-            .find(|item| item.component_id == old.component && item.slot == old.slot);
-        let next = current.map(|item| ItemStack {
-            id: item.def.id,
-            count: item.count,
-        });
-        if next != Some(old.value) {
-            pending.push(PendingRecord {
-                session,
-                tick: Some(tick),
-                source_serial: None,
-                application_serial: None,
-                source: RecordSource::Value,
-                data: JournalData::Inventory {
-                    container,
-                    component: old.component,
-                    slot: old.slot,
-                    baseline: true,
-                    before: Some(old.value),
-                    after: next,
-                },
-            });
-            changed = true;
-        }
-    }
-    for item in after {
-        if !before
-            .iter()
-            .any(|old| old.component == item.component_id && old.slot == item.slot)
-        {
-            pending.push(PendingRecord {
-                session,
-                tick: Some(tick),
-                source_serial: None,
-                application_serial: None,
-                source: RecordSource::Value,
-                data: JournalData::Inventory {
-                    container,
-                    component: item.component_id,
-                    slot: item.slot,
-                    baseline: true,
-                    before: None,
-                    after: Some(ItemStack {
-                        id: item.def.id,
-                        count: item.count,
-                    }),
-                },
-            });
-            changed = true;
-        }
-    }
-    changed
-}
-
-fn message_record(line: &ChatLineView, session: u64, tick: u32) -> PendingRecord {
-    PendingRecord {
-        session,
-        tick: Some(u64::from(tick)),
-        source_serial: None,
-        application_serial: None,
-        source: RecordSource::Value,
-        data: JournalData::Message {
-            sequence: line.sequence,
-            type_: line.type_,
-            sender: line.username.clone(),
-            text: line.text.clone(),
-        },
-    }
-}
-
-fn dialogue_state(snapshot: &GameSnapshot) -> DialogueState {
-    DialogueState {
-        root: snapshot.modals().chat,
-        continue_component: snapshot.chat_continue_component_id(),
-        lines: snapshot.chat_modal_texts().to_vec(),
-        options: snapshot
-            .chat_options()
-            .iter()
-            .map(|option| DialogueOption {
-                component: option.component_id,
-                text: option.text.clone(),
-            })
-            .collect(),
-    }
-}
-fn dialogue_matches(snapshot: &GameSnapshot, state: &DialogueState) -> bool {
-    state.root == snapshot.modals().chat
-        && state.continue_component == snapshot.chat_continue_component_id()
-        && state.lines.as_slice() == snapshot.chat_modal_texts()
-        && state.options.len() == snapshot.chat_options().len()
-        && state
-            .options
-            .iter()
-            .zip(snapshot.chat_options())
-            .all(|(old, new)| old.component == new.component_id && old.text == new.text)
 }

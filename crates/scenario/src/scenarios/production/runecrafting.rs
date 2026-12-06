@@ -106,24 +106,6 @@ pub(crate) fn mule_crafter_scenario() -> Scenario {
     })
 }
 
-fn runecraft_open_seed_bank(name: &'static str, arm: Proof) -> Step {
-    Step {
-        name,
-        kind: StepKind::Perform {
-            send: Box::new(|c, snapshot| {
-                matches!(
-                    Interactions::new(snapshot, c).open_nearest_booth(),
-                    SendResult::Sent { .. }
-                )
-            }),
-        },
-        wait: Wait {
-            arm,
-            budget_ticks: SCRIPT_GOLD_WATCH_TICKS,
-        },
-    }
-}
-
 /// Empty pack at the selected bank. Banked unnoted essence 1436 and the
 /// selected talisman; never crafted runes or noted 1437. Script withdraws,
 /// uses the talisman on the selected Mysterious ruins, Craft-rune, banks the
@@ -166,28 +148,7 @@ fn rune_craft_variant(spec: RuneCraftSpec) -> Scenario {
         count: 1,
     };
     let mut steps = script_live_seed_steps();
-    steps.push(Step {
-        name: "seed runecraft, banked essence, talisman, and tele before Start",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &format!("setstat runecraft {rc_level}"));
-                cheat(c, &format!("givebank blankrune {RUNE_ESSENCE_SEED}"));
-                cheat(c, &format!("givebank {talisman_alias} 1"));
-                cheat(c, &tele_args(bank.level, bank.x, bank.z));
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: bank.x,
-                z: bank.z,
-                level: bank.level,
-                radius: 6,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(rune_craft_seed_step(rc_level, talisman_alias, bank));
     for (step_name, arm) in [
         (
             "confirm runecraft level before Start",
@@ -234,7 +195,7 @@ fn rune_craft_variant(spec: RuneCraftSpec) -> Scenario {
     ] {
         steps.push(bank_fletcher_watch(step_name, arm));
     }
-    steps.push(runecraft_open_seed_bank(
+    steps.push(tanner_open_seed_bank(
         "open and acknowledge the exact unnoted essence seed bank",
         Proof::BankItemId {
             id: RUNE_ESSENCE_ID,
@@ -271,6 +232,58 @@ fn rune_craft_variant(spec: RuneCraftSpec) -> Scenario {
     ));
     steps.push(bank_fletcher_close_seed_bank());
     steps.push(start_catalog_step());
+    steps.extend(rune_craft_watch(ruins_near, crafted, rune_id));
+    Scenario {
+        name,
+        seed: Seed {
+            profiles: vec![("test", "test")],
+            mainland: true,
+        },
+        steps,
+        proof: crafted,
+        companions: vec![],
+        settings: ScenarioSettings {
+            full_rate: true,
+            require_mainland_base: true,
+            deadline: SCRIPT_GOLD_DEADLINE,
+            start_script: Some(start_script),
+            script_settings_inject: Some(inject),
+            terminal_shot: Some(name),
+            nav: gold_script_nav(),
+            ..Default::default()
+        },
+    }
+}
+
+/// The pre-Start seed step for a runecraft variant.
+fn rune_craft_seed_step(rc_level: i32, talisman_alias: &'static str, bank: WorldTile) -> Step {
+    Step {
+        name: "seed runecraft, banked essence, talisman, and tele before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &format!("setstat runecraft {rc_level}"));
+                cheat(c, &format!("givebank blankrune {RUNE_ESSENCE_SEED}"));
+                cheat(c, &format!("givebank {talisman_alias} 1"));
+                cheat(c, &tele_args(bank.level, bank.x, bank.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: bank.x,
+                z: bank.z,
+                level: bank.level,
+                radius: 6,
+            },
+            budget_ticks: 200,
+        },
+    }
+}
+
+/// The post-Start watch steps for a runecraft variant.
+fn rune_craft_watch(ruins_near: Proof, crafted: Proof, rune_id: i32) -> Vec<Step> {
+    let mut steps = Vec::new();
     for (step_name, arm) in [
         (
             "watch script withdrawal of unnoted essence after Start",
@@ -335,24 +348,5 @@ fn rune_craft_variant(spec: RuneCraftSpec) -> Scenario {
     ] {
         steps.push(bank_fletcher_watch(step_name, arm));
     }
-    Scenario {
-        name,
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: crafted,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: SCRIPT_GOLD_DEADLINE,
-            start_script: Some(start_script),
-            script_settings_inject: Some(inject),
-            terminal_shot: Some(name),
-            nav: gold_script_nav(),
-            ..Default::default()
-        },
-    }
+    steps
 }

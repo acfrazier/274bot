@@ -138,25 +138,25 @@ fn s2_combat_profile_steps() -> Vec<Step> {
     ];
     PROFILE
         .iter()
-        .map(|(id, skill, level)| {
-            let id = *id;
-            let skill = *skill;
-            let level = *level;
-            Step {
-                name: "stage combat-41 profile and observe it before Start",
-                kind: StepKind::Perform {
-                    send: Box::new(move |c, _| {
-                        cheat(c, &format!("setstat {skill} {level}"));
-                        true
-                    }),
-                },
-                wait: Wait {
-                    arm: Proof::Stat { id, min: level },
-                    budget_ticks: 80,
-                },
-            }
-        })
+        .map(|(id, skill, level)| s2_profile_step(*id, skill, *level))
         .collect()
+}
+
+/// One staged combat-41 tuple stat plus its observed guard.
+fn s2_profile_step(id: i32, skill: &'static str, level: i32) -> Step {
+    Step {
+        name: "stage combat-41 profile and observe it before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, &format!("setstat {skill} {level}"));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::Stat { id, min: level },
+            budget_ticks: 80,
+        },
+    }
 }
 /// Splice S2 safe-stat staging into a quest fixture ahead of its `setvar`
 /// stage seed. `profile` holds the quest's raises (empty for Romeo &
@@ -390,24 +390,7 @@ pub(crate) fn quester_queue_scenario() -> Scenario {
         ),
         queue_start_stage_step("reset Imp Catcher stage to 0", "imp", "get imp: 0"),
     ]);
-    steps.push(Step {
-        name: "seed travel coins",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, "give coins 100");
-                cheat(c, "givebank coins 500");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ItemId {
-                id: 995,
-                count: 100,
-            },
-            budget_ticks: 80,
-        },
-    });
+    steps.push(quester_travel_coins_step());
     // Each bead drops on only 5/128 Imp kills (content drop tables/scripts/imp.rs2).
     // This queue cell proves quest scheduling, not a random combat-loot outcome.
     for (alias, id) in [
@@ -427,26 +410,7 @@ pub(crate) fn quester_queue_scenario() -> Scenario {
             },
         });
     }
-    steps.push(Step {
-        name: "stand at Cook's Assistant start",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(
-                    c,
-                    &tele_args(COOK_KITCHEN.level, COOK_KITCHEN.x, COOK_KITCHEN.z),
-                )
-                .is_sent()
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Arrived {
-                x: COOK_KITCHEN.x,
-                z: COOK_KITCHEN.z,
-                level: COOK_KITCHEN.level,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(quester_stand_cook_step());
     steps.push(Step {
         name: "relog so all four quest colours reflect their zero stages",
         kind: StepKind::Relog,
@@ -496,6 +460,52 @@ pub(crate) fn quester_queue_scenario() -> Scenario {
             terminal_shot: Some("quester_queue"),
             nav: gold_script_nav(),
             ..Default::default()
+        },
+    }
+}
+
+/// Seed travel coins for the quest queue.
+fn quester_travel_coins_step() -> Step {
+    Step {
+        name: "seed travel coins",
+        kind: StepKind::Perform {
+            send: Box::new(|c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, "give coins 100");
+                cheat(c, "givebank coins 500");
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ItemId {
+                id: 995,
+                count: 100,
+            },
+            budget_ticks: 80,
+        },
+    }
+}
+
+/// Stand at the Cook's Assistant start.
+fn quester_stand_cook_step() -> Step {
+    Step {
+        name: "stand at Cook's Assistant start",
+        kind: StepKind::Perform {
+            send: Box::new(|c, _| {
+                cheat(
+                    c,
+                    &tele_args(COOK_KITCHEN.level, COOK_KITCHEN.x, COOK_KITCHEN.z),
+                )
+                .is_sent()
+            }),
+        },
+        wait: Wait {
+            arm: Proof::Arrived {
+                x: COOK_KITCHEN.x,
+                z: COOK_KITCHEN.z,
+                level: COOK_KITCHEN.level,
+            },
+            budget_ticks: 200,
         },
     }
 }

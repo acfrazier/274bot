@@ -160,30 +160,7 @@ fn herb_cleaner_variant(
     };
     let bank = VARROCK_WEST_BANK;
     let mut steps = script_live_seed_steps();
-    steps.push(Step {
-        name: "seed Herblore and unidentified bank stock before Start",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &format!("setstat herblore {level}"));
-                cheat(c, "givebank unidentified_guam 30");
-                if named {
-                    cheat(c, "givebank unidentified_marentill 4");
-                }
-                cheat(c, &tele_args(bank.level, bank.x, bank.z));
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: bank.x,
-                z: bank.z,
-                level: bank.level,
-                radius: 6,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(herb_cleaner_seed_step(level, bank, named));
     for (step_name, arm) in [
         (
             "confirm Herblore before Start",
@@ -341,6 +318,34 @@ fn herb_cleaner_variant(
             terminal_shot: Some(name),
             nav: gold_script_nav(),
             ..Default::default()
+        },
+    }
+}
+
+/// The pre-Start seed step for a herb-cleaner variant.
+fn herb_cleaner_seed_step(level: i32, bank: WorldTile, named: bool) -> Step {
+    Step {
+        name: "seed Herblore and unidentified bank stock before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &format!("setstat herblore {level}"));
+                cheat(c, "givebank unidentified_guam 30");
+                if named {
+                    cheat(c, "givebank unidentified_marentill 4");
+                }
+                cheat(c, &tele_args(bank.level, bank.x, bank.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: bank.x,
+                z: bank.z,
+                level: bank.level,
+                radius: 6,
+            },
+            budget_ticks: 200,
         },
     }
 }

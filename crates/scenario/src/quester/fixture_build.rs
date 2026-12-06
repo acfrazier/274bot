@@ -15,18 +15,7 @@ use serde_json::{json, Map};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-pub(super) fn command_step(name: &'static str, command: String, proof: Proof) -> Step {
-    Step {
-        name,
-        kind: StepKind::Perform {
-            send: Box::new(move |client, _| api::interact::cheat(client, &command).is_sent()),
-        },
-        wait: Wait {
-            arm: proof,
-            budget_ticks: 100,
-        },
-    }
-}
+pub(super) use crate::command_step;
 
 /// Jump to one authored stage, stage the exact qualification profile and
 /// loadout, then Start. All cheats precede Start; the post-Start steps only

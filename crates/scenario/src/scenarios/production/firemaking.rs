@@ -45,9 +45,11 @@ const FIREMAKER_OAK_INJECT: &[ScriptSettingInject] = &[
 ];
 pub(crate) fn firemaker_scenario() -> Scenario {
     firemaker_variant(
-        "firemaker",
-        FIREMAKER_INJECT,
-        1,
+        FiremakerSpec {
+            name: "firemaker",
+            inject: FIREMAKER_INJECT,
+            firemaking: 1,
+        },
         "logs",
         LOGS_ID,
         OAK_LOGS_ID,
@@ -57,9 +59,11 @@ pub(crate) fn firemaker_scenario() -> Scenario {
 
 pub(crate) fn firemaker_oak_scenario() -> Scenario {
     firemaker_variant(
-        "firemaker_oak",
-        FIREMAKER_OAK_INJECT,
-        15,
+        FiremakerSpec {
+            name: "firemaker_oak",
+            inject: FIREMAKER_OAK_INJECT,
+            firemaking: 15,
+        },
         "oak_logs",
         OAK_LOGS_ID,
         LOGS_ID,
@@ -67,15 +71,26 @@ pub(crate) fn firemaker_oak_scenario() -> Scenario {
     )
 }
 
-fn firemaker_variant(
+/// Scenario identity and starting Firemaking level a variant runs at.
+#[derive(Clone, Copy)]
+struct FiremakerSpec {
     name: &'static str,
     inject: &'static [ScriptSettingInject],
     firemaking: i32,
+}
+
+fn firemaker_variant(
+    spec: FiremakerSpec,
     log_alias: &'static str,
     log_id: i32,
     wrong_id: i32,
     deadline: Duration,
 ) -> Scenario {
+    let FiremakerSpec {
+        name,
+        inject,
+        firemaking,
+    } = spec;
     let xp = Proof::StatXpGain {
         id: FIREMAKING_STAT,
         min: 1,

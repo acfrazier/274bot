@@ -42,26 +42,57 @@ fn commute(name: &'static str, x: i32, z: i32) -> Step {
     )
 }
 
+fn take_ground_item(client: &mut Client, snapshot: &GameSnapshot, id: i32) -> bool {
+    let Some(item) = snapshot
+        .ground_items()
+        .iter()
+        .filter(|row| row.def.id == id)
+        .min_by_key(|row| row.distance)
+    else {
+        return false;
+    };
+    matches!(
+        Interactions::new(snapshot, client)
+            .interact(OpTarget::GroundItem(item), ActionSpec::Label("Take".into())),
+        SendResult::Sent { .. }
+    )
+}
+
 fn take(name: &'static str, id: i32) -> Step {
     step(
         name,
         Proof::ItemId { id, count: 1 },
-        move |client, snapshot| {
-            let Some(item) = snapshot
-                .ground_items()
-                .iter()
-                .filter(|row| row.def.id == id)
-                .min_by_key(|row| row.distance)
-            else {
-                return false;
-            };
-            matches!(
-                Interactions::new(snapshot, client)
-                    .interact(OpTarget::GroundItem(item), ActionSpec::Label("Take".into())),
-                SendResult::Sent { .. }
-            )
-        },
+        move |client, snapshot| take_ground_item(client, snapshot, id),
     )
+}
+
+fn use_loc(
+    client: &mut Client,
+    snapshot: &GameSnapshot,
+    label: &'static str,
+    action: &'static str,
+    item: Option<i32>,
+) -> bool {
+    let Some(target) = snapshot
+        .locs()
+        .iter()
+        .filter(|row| row.name.as_deref() == Some(label))
+        // 377 wheat_tall (5583) advertises Pick but has no script trigger.
+        .filter(|row| label != "Wheat" || row.id != 5583)
+        .min_by_key(|row| row.distance)
+    else {
+        return false;
+    };
+    let mut interaction = Interactions::new(snapshot, client);
+    let result = if let Some(id) = item {
+        let Some(held) = snapshot.inventory().iter().find(|row| row.def.id == id) else {
+            return false;
+        };
+        interaction.use_item_on(held, OpTarget::Loc(target))
+    } else {
+        interaction.interact(OpTarget::Loc(target), ActionSpec::Label(action.into()))
+    };
+    matches!(result, SendResult::Sent { .. })
 }
 
 fn loc(
@@ -72,44 +103,23 @@ fn loc(
     proof: Proof,
 ) -> Step {
     step(name, proof, move |client, snapshot| {
-        let Some(target) = snapshot
-            .locs()
-            .iter()
-            .filter(|row| row.name.as_deref() == Some(label))
-            // 377 wheat_tall (5583) advertises Pick but has no script trigger.
-            .filter(|row| label != "Wheat" || row.id != 5583)
-            .min_by_key(|row| row.distance)
-        else {
-            return false;
-        };
-        let mut interaction = Interactions::new(snapshot, client);
-        let result = if let Some(id) = item {
-            let Some(held) = snapshot.inventory().iter().find(|row| row.def.id == id) else {
-                return false;
-            };
-            interaction.use_item_on(held, OpTarget::Loc(target))
-        } else {
-            interaction.interact(OpTarget::Loc(target), ActionSpec::Label(action.into()))
-        };
-        matches!(result, SendResult::Sent { .. })
+        use_loc(client, snapshot, label, action, item)
     })
 }
 
-fn talk() -> Step {
-    step(
-        "talk to the live Cook",
-        Proof::ActiveContinue,
-        |client, snapshot| {
-            let Some(cook) = snapshot.npcs().iter().find(|row| row.r#type == Some(COOK)) else {
-                return false;
-            };
-            matches!(
-                Interactions::new(snapshot, client)
-                    .interact(OpTarget::Npc(cook), ActionSpec::Label("Talk-to".into())),
-                SendResult::Sent { .. }
-            )
-        },
+fn talk_to_cook(client: &mut Client, snapshot: &GameSnapshot) -> bool {
+    let Some(cook) = snapshot.npcs().iter().find(|row| row.r#type == Some(COOK)) else {
+        return false;
+    };
+    matches!(
+        Interactions::new(snapshot, client)
+            .interact(OpTarget::Npc(cook), ActionSpec::Label("Talk-to".into())),
+        SendResult::Sent { .. }
     )
+}
+
+fn talk() -> Step {
+    step("talk to the live Cook", Proof::ActiveContinue, talk_to_cook)
 }
 
 fn dialogue(name: &'static str, proof: Proof, readback: Option<&'static str>) -> Step {
@@ -164,12 +174,16 @@ fn server_readback(name: &'static str, command: &'static str, reply: &'static st
     }
 }
 
+fn quest_colour_completed(snapshot: &GameSnapshot, colour: i32) -> bool {
+    snapshot
+        .quest_statuses()
+        .iter()
+        .any(|row| row.name == "Cook's Assistant" && row.colour == colour)
+}
+
 fn quest_colour(name: &'static str, colour: i32) -> Step {
     step(name, Proof::NoActiveContinue, move |_, snapshot| {
-        snapshot
-            .quest_statuses()
-            .iter()
-            .any(|row| row.name == "Cook's Assistant" && row.colour == colour)
+        quest_colour_completed(snapshot, colour)
     })
 }
 

@@ -181,6 +181,7 @@ pub(crate) fn smelter_bot_furnace_scenario() -> Scenario {
     }
 }
 
+#[derive(Clone, Copy)]
 struct SmelterSpec {
     name: &'static str,
     inject: &'static [ScriptSettingInject],
@@ -214,9 +215,8 @@ fn smelter_bot_variant(spec: SmelterSpec) -> Scenario {
         secondary_seed,
         product_id,
         wrong_product_id,
-        noted_primary_id,
-        noted_secondary_id,
         noted_product_id,
+        ..
     } = spec;
     let furnace = Proof::ArrivedNear {
         x: AL_KHARID_FURNACE.x,
@@ -305,42 +305,7 @@ fn smelter_bot_variant(spec: SmelterSpec) -> Scenario {
     ] {
         steps.push(bank_fletcher_watch(step_name, arm));
     }
-    steps.push(tanner_open_seed_bank(
-        "open and acknowledge the exact primary-ore seed bank",
-        Proof::BankItemId {
-            id: primary_id,
-            count: primary_seed,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge the exact secondary-ore seed bank",
-        Proof::BankItemId {
-            id: secondary_id,
-            count: secondary_seed,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge no seeded bars in bank",
-        Proof::BankItemIdAtMost {
-            id: product_id,
-            count: 0,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge no seeded noted primary in bank",
-        Proof::BankItemIdAtMost {
-            id: noted_primary_id,
-            count: 0,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge no seeded noted secondary in bank",
-        Proof::BankItemIdAtMost {
-            id: noted_secondary_id,
-            count: 0,
-        },
-    ));
-    steps.push(bank_fletcher_close_seed_bank());
+    steps.extend(smelter_bank_steps(spec));
     steps.push(start_catalog_step());
     for (step_name, arm) in [
         (
@@ -412,4 +377,46 @@ fn smelter_bot_variant(spec: SmelterSpec) -> Scenario {
             ..Default::default()
         },
     }
+}
+
+/// Seed-bank acknowledge steps for the smelter bot.
+fn smelter_bank_steps(spec: SmelterSpec) -> Vec<Step> {
+    vec![
+        tanner_open_seed_bank(
+            "open and acknowledge the exact primary-ore seed bank",
+            Proof::BankItemId {
+                id: spec.primary_id,
+                count: spec.primary_seed,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge the exact secondary-ore seed bank",
+            Proof::BankItemId {
+                id: spec.secondary_id,
+                count: spec.secondary_seed,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge no seeded bars in bank",
+            Proof::BankItemIdAtMost {
+                id: spec.product_id,
+                count: 0,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge no seeded noted primary in bank",
+            Proof::BankItemIdAtMost {
+                id: spec.noted_primary_id,
+                count: 0,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge no seeded noted secondary in bank",
+            Proof::BankItemIdAtMost {
+                id: spec.noted_secondary_id,
+                count: 0,
+            },
+        ),
+        bank_fletcher_close_seed_bank(),
+    ]
 }

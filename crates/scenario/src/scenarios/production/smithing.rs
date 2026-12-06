@@ -57,9 +57,11 @@ const SMITHING_BOT_MITHRIL_INJECT: &[ScriptSettingInject] = &[
 ];
 pub(crate) fn smithing_bot_scenario() -> Scenario {
     smithing_bot_variant(
-        "smithing_bot",
-        SMITHING_BOT_INJECT,
-        1,
+        SmithingBotSpec {
+            name: "smithing_bot",
+            inject: SMITHING_BOT_INJECT,
+            smithing: 1,
+        },
         BRONZE_DAGGER_ID,
         BRONZE_PLATEBODY_ID,
         SmithingBars {
@@ -75,9 +77,11 @@ pub(crate) fn smithing_bot_scenario() -> Scenario {
 
 pub(crate) fn smithing_bot_platebody_scenario() -> Scenario {
     smithing_bot_variant(
-        "smithing_bot_platebody",
-        SMITHING_BOT_PLATEBODY_INJECT,
-        18,
+        SmithingBotSpec {
+            name: "smithing_bot_platebody",
+            inject: SMITHING_BOT_PLATEBODY_INJECT,
+            smithing: 18,
+        },
         BRONZE_PLATEBODY_ID,
         BRONZE_DAGGER_ID,
         SmithingBars {
@@ -95,9 +99,11 @@ pub(crate) fn smithing_bot_platebody_scenario() -> Scenario {
 /// 28 steel bars → first trip 27 bars (+ hammer) then remaining 1 bar restock.
 pub(crate) fn smithing_bot_nails_scenario() -> Scenario {
     smithing_bot_variant(
-        "smithing_bot_nails",
-        SMITHING_BOT_NAILS_INJECT,
-        STEEL_NAILS_SMITHING,
+        SmithingBotSpec {
+            name: "smithing_bot_nails",
+            inject: SMITHING_BOT_NAILS_INJECT,
+            smithing: STEEL_NAILS_SMITHING,
+        },
         STEEL_NAILS_ID,
         BRONZE_DAGGER_ID,
         SmithingBars {
@@ -114,9 +120,11 @@ pub(crate) fn smithing_bot_nails_scenario() -> Scenario {
 /// Mithril Dagger: 1-bar F2P product on a higher metal tier (lvl 50 / id 1209).
 pub(crate) fn smithing_bot_mithril_scenario() -> Scenario {
     smithing_bot_variant(
-        "smithing_bot_mithril",
-        SMITHING_BOT_MITHRIL_INJECT,
-        MITHRIL_SMITHING,
+        SmithingBotSpec {
+            name: "smithing_bot_mithril",
+            inject: SMITHING_BOT_MITHRIL_INJECT,
+            smithing: MITHRIL_SMITHING,
+        },
         MITHRIL_DAGGER_ID,
         BRONZE_DAGGER_ID,
         SmithingBars {
@@ -140,15 +148,26 @@ struct SmithingBars {
     bar_quantity: i32,
 }
 
-fn smithing_bot_variant(
+/// Scenario identity and starting Smithing level a variant runs at.
+#[derive(Clone, Copy)]
+struct SmithingBotSpec {
     name: &'static str,
     inject: &'static [ScriptSettingInject],
     smithing: i32,
+}
+
+fn smithing_bot_variant(
+    spec: SmithingBotSpec,
     product_id: i32,
     wrong_id: i32,
     bars: SmithingBars,
     product_count: i32,
 ) -> Scenario {
+    let SmithingBotSpec {
+        name,
+        inject,
+        smithing,
+    } = spec;
     let SmithingBars {
         bar_id,
         bar_cert_id,

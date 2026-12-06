@@ -1,6 +1,6 @@
 //! Opt-in measured windows over existing, immutable snapshot observations.
 
-use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, HitmarksView};
+use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, HitmarkView, HitmarksView};
 use serde::Serialize;
 
 const MAX_COMBAT_EVIDENCE: usize = 1024;
@@ -47,9 +47,7 @@ impl CombatSample {
                 .map(|stat| stat.effective),
             in_combat: actor.is_some_and(|actor| actor.in_combat),
             target: actor.and_then(|actor| actor.target),
-            hitmark_cycle: snapshot
-                .hitmarks()
-                .and_then(|hits| hits.marks.iter().map(|hit| hit.cycle).max()),
+            hitmark_cycle: snapshot.hitmarks().and_then(latest_hit_cycle),
             hitmarks: snapshot.hitmarks().copied(),
         }
     }
@@ -85,6 +83,52 @@ impl CombatSample {
             || self.target != old.target
             || self.hitmark_cycle != old.hitmark_cycle
             || self.hitmarks.map(|hits| hits.marks) != old.hitmarks.map(|hits| hits.marks)
+    }
+}
+
+/// Newest hitmark cycle inside the current loop, or `None` when no marks.
+fn latest_hit_cycle(hits: &HitmarksView) -> Option<i32> {
+    hits.marks.iter().map(|hit| hit.cycle).max()
+}
+
+/// Count the hitmarks newer than the previous same-session sample's marks.
+fn fresh_hit_count(hits: HitmarksView, previous: Option<CombatSample>, session: u64) -> usize {
+    let prior_marks = previous
+        .filter(|old| old.session == session)
+        .and_then(|old| old.hitmarks);
+    hits.marks
+        .iter()
+        .enumerate()
+        .filter(|(index, hit)| is_fresh_hitmark(prior_marks, hits.loop_cycle, *index, hit))
+        .count()
+}
+
+/// One hitmark is fresh when its cycle is inside the current loop and it
+/// differs from the same-slot mark of the previous same-session sample.
+fn is_fresh_hitmark(
+    prior_marks: Option<HitmarksView>,
+    loop_cycle: i32,
+    index: usize,
+    hit: &HitmarkView,
+) -> bool {
+    hit.cycle > loop_cycle && !prior_marks.is_some_and(|old| old.marks[index] == *hit)
+}
+
+/// The event classification for a combat change: observation, labelled death,
+/// interference, or transit, in that priority order.
+fn combat_classification(
+    reason: Option<&'static str>,
+    label: Option<&'static str>,
+    name: Option<&'static str>,
+) -> &'static str {
+    if reason.is_none() {
+        "observation"
+    } else if label.is_some() {
+        "labelled_death"
+    } else if name.is_some() {
+        "interference"
+    } else {
+        "transit"
     }
 }
 
@@ -137,30 +181,36 @@ pub struct CombatObserver {
 impl CombatObserver {
     /// Observe only when explicitly armed. The provider has no sender or mutable client.
     pub fn observe(observer: Option<&mut Self>, snapshot: &GameSnapshot, session: u64) {
-        if let Some(observer) = observer {
-            let before = observer.evidence.events.len();
-            observer.sample(CombatSample::read(snapshot, session));
-            if observer.evidence.events.len() != before {
-                if let Some(local) = snapshot.local_player() {
-                    let target = ActorTargetView {
-                        kind: ActorKind::Player,
-                        index: local.player.index,
-                    };
-                    let event = observer.evidence.events.last_mut().expect("new event");
-                    let targets = event.targeting_npcs.insert(Vec::new());
-                    for npc in snapshot
-                        .npcs()
-                        .iter()
-                        .filter(|npc| npc.target == Some(target))
-                    {
-                        if targets.len() == MAX_COMBAT_EVIDENCE {
-                            event.targeting_npcs_truncated = true;
-                            break;
-                        }
-                        targets.push(npc.index);
-                    }
-                }
+        let Some(observer) = observer else { return };
+        let before = observer.evidence.events.len();
+        observer.sample(CombatSample::read(snapshot, session));
+        if observer.evidence.events.len() == before {
+            return;
+        }
+        let Some(local) = snapshot.local_player() else {
+            return;
+        };
+        let target = ActorTargetView {
+            kind: ActorKind::Player,
+            index: local.player.index,
+        };
+        observer.record_targeting_npcs(snapshot, target);
+    }
+
+    /// Record the NPC slots facing the local player at the change moment.
+    fn record_targeting_npcs(&mut self, snapshot: &GameSnapshot, target: ActorTargetView) {
+        let event = self.evidence.events.last_mut().expect("new event");
+        let targets = event.targeting_npcs.insert(Vec::new());
+        for npc in snapshot
+            .npcs()
+            .iter()
+            .filter(|npc| npc.target == Some(target))
+        {
+            if targets.len() == MAX_COMBAT_EVIDENCE {
+                event.targeting_npcs_truncated = true;
+                break;
             }
+            targets.push(npc.index);
         }
     }
 
@@ -194,18 +244,7 @@ impl CombatObserver {
             let window = &mut self.evidence.windows[index];
             window.death_observed |= sample.hitpoints == Some(0);
             if let Some(hits) = sample.hitmarks {
-                window.hit_count += hits
-                    .marks
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, hit)| {
-                        hit.cycle > hits.loop_cycle
-                            && !previous
-                                .filter(|old| old.session == sample.session)
-                                .and_then(|old| old.hitmarks)
-                                .is_some_and(|old| old.marks[*index] == **hit)
-                    })
-                    .count();
+                window.hit_count += fresh_hit_count(hits, previous, sample.session);
             }
         }
         let reason = sample.combat_reason(previous);
@@ -215,17 +254,7 @@ impl CombatObserver {
             CombatExpectation::Quiet => None,
         });
         let name = window.map(|window| window.name);
-        let classification = if reason.is_some() {
-            if label.is_some() {
-                "labelled_death"
-            } else if name.is_some() {
-                "interference"
-            } else {
-                "transit"
-            }
-        } else {
-            "observation"
-        };
+        let classification = combat_classification(reason, label, name);
         self.push(InterferenceEvent {
             sample,
             previous,

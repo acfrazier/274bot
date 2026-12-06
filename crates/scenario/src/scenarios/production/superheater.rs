@@ -61,6 +61,16 @@ enum SuperheaterRecipe {
     Mithril,
 }
 
+#[derive(Clone, Copy)]
+struct SuperheaterVariant {
+    bar_id: i32,
+    primary_id: i32,
+    secondary_id: Option<i32>,
+    smithing: i32,
+    staff_id: i32,
+    staff_alias: &'static str,
+}
+
 pub(crate) fn superheater_scenario() -> Scenario {
     superheater_variant(
         "superheater",
@@ -115,39 +125,42 @@ fn superheater_variant(
     recipe: SuperheaterRecipe,
     staff: SuperheaterStaff,
 ) -> Scenario {
-    let first_magic = Proof::StatXpGain {
-        id: MAGIC_STAT,
-        min: 1,
-    };
-    let first_smithing = Proof::StatXpGain {
-        id: SMITHING_STAT,
-        min: 1,
-    };
-    // Bronze/steel keep cumulative min-2 XP after restock. Silver uses a fresh
-    // baseline so first-trip XP cannot satisfy resumed work alone.
-    let (further_magic, further_smithing, terminal_proof) =
-        if matches!(recipe, SuperheaterRecipe::Silver) {
-            let fresh_magic = Proof::FreshStatXpGain {
-                id: MAGIC_STAT,
-                min: 1,
-            };
-            let fresh_smithing = Proof::FreshStatXpGain {
-                id: SMITHING_STAT,
-                min: 1,
-            };
-            (fresh_magic, fresh_smithing, fresh_smithing)
-        } else {
-            let further_magic = Proof::StatXpGain {
-                id: MAGIC_STAT,
-                min: 2,
-            };
-            let further_smithing = Proof::StatXpGain {
-                id: SMITHING_STAT,
-                min: 2,
-            };
-            (further_magic, further_smithing, further_smithing)
-        };
-    // secondary_id is None for single-ore Silver (27 ore slots, no pair ore).
+    let variant = superheater_variant_constants(recipe, staff);
+    let mut steps = script_live_seed_steps();
+    steps.push(superheater_seed_step(recipe, staff, variant));
+    for (step_name, arm) in superheater_before_start_arms(recipe, staff, variant) {
+        steps.push(bank_fletcher_watch(step_name, arm));
+    }
+    steps.extend(superheater_seed_bank_watch_steps(recipe, staff, variant));
+    for (step_name, arm) in superheater_watch_arms(recipe, staff, variant) {
+        steps.push(bank_fletcher_watch(step_name, arm));
+    }
+    Scenario {
+        name,
+        seed: Seed {
+            profiles: vec![("test", "test")],
+            mainland: true,
+        },
+        steps,
+        proof: superheater_terminal_proof(recipe),
+        companions: vec![],
+        settings: ScenarioSettings {
+            full_rate: true,
+            require_mainland_base: true,
+            deadline: SCRIPT_GOLD_DEADLINE,
+            start_script: Some("Superheater"),
+            script_settings_inject: Some(inject),
+            terminal_shot: Some(name),
+            nav: gold_script_nav(),
+            ..Default::default()
+        },
+    }
+}
+
+fn superheater_variant_constants(
+    recipe: SuperheaterRecipe,
+    staff: SuperheaterStaff,
+) -> SuperheaterVariant {
     let (bar_id, primary_id, secondary_id, smithing, staff_id, staff_alias) = match (recipe, staff)
     {
         (SuperheaterRecipe::Bronze, SuperheaterStaff::Fire) => (
@@ -196,21 +209,35 @@ fn superheater_variant(
             unreachable!("recipe split is independent of the staff split")
         }
     };
+    SuperheaterVariant {
+        bar_id,
+        primary_id,
+        secondary_id,
+        smithing,
+        staff_id,
+        staff_alias,
+    }
+}
+
+fn superheater_seed_step(
+    recipe: SuperheaterRecipe,
+    staff: SuperheaterStaff,
+    variant: SuperheaterVariant,
+) -> Step {
     let bank = VARROCK_WEST_BANK;
-    let mut steps = script_live_seed_steps();
-    steps.push(Step {
+    Step {
         name: "seed Magic, Smithing, bank stock and tele to Varrock West before Start",
         kind: StepKind::Perform {
             send: Box::new(move |c, _| {
                 cheat(c, "~clearinv");
                 cheat(c, &format!("setstat magic {SUPERHEAT_MAGIC}"));
-                cheat(c, &format!("setstat smithing {smithing}"));
+                cheat(c, &format!("setstat smithing {}", variant.smithing));
                 if matches!(staff, SuperheaterStaff::FireBattlestaff) {
                     // Both selected content revisions require Attack 30 to
                     // wield a Fire battlestaff (Magic 43 is seeded above).
                     cheat(c, "setstat attack 30");
                 }
-                cheat(c, &format!("givebank {staff_alias} 1"));
+                cheat(c, &format!("givebank {} 1", variant.staff_alias));
                 cheat(
                     c,
                     &format!("givebank naturerune {SUPERHEATER_NATURES_SEED}"),
@@ -245,7 +272,22 @@ fn superheater_variant(
             },
             budget_ticks: 200,
         },
-    });
+    }
+}
+
+fn superheater_before_start_arms(
+    recipe: SuperheaterRecipe,
+    staff: SuperheaterStaff,
+    variant: SuperheaterVariant,
+) -> Vec<(&'static str, Proof)> {
+    let SuperheaterVariant {
+        bar_id,
+        primary_id,
+        secondary_id,
+        smithing,
+        staff_id,
+        ..
+    } = variant;
     let mut before_start = vec![
         (
             "confirm Magic 43 before Start",
@@ -371,9 +413,22 @@ fn superheater_variant(
             ));
         }
     }
-    for (step_name, arm) in before_start {
-        steps.push(bank_fletcher_watch(step_name, arm));
-    }
+    before_start
+}
+
+fn superheater_seed_bank_watch_steps(
+    recipe: SuperheaterRecipe,
+    staff: SuperheaterStaff,
+    variant: SuperheaterVariant,
+) -> Vec<Step> {
+    let SuperheaterVariant {
+        bar_id,
+        primary_id,
+        secondary_id,
+        staff_id,
+        ..
+    } = variant;
+    let mut steps = Vec::new();
     steps.push(bank_fletcher_open_seed_bank(
         "open and acknowledge the exact fire staff seed bank",
         Proof::BankItemId {
@@ -426,6 +481,51 @@ fn superheater_variant(
     }
     steps.push(bank_fletcher_close_seed_bank());
     steps.push(start_catalog_step());
+    steps
+}
+
+fn superheater_watch_arms(
+    recipe: SuperheaterRecipe,
+    staff: SuperheaterStaff,
+    variant: SuperheaterVariant,
+) -> Vec<(&'static str, Proof)> {
+    let SuperheaterVariant {
+        bar_id,
+        primary_id,
+        secondary_id,
+        ..
+    } = variant;
+    let first_magic = Proof::StatXpGain {
+        id: MAGIC_STAT,
+        min: 1,
+    };
+    let first_smithing = Proof::StatXpGain {
+        id: SMITHING_STAT,
+        min: 1,
+    };
+    let (further_magic, further_smithing) = if matches!(recipe, SuperheaterRecipe::Silver) {
+        (
+            Proof::FreshStatXpGain {
+                id: MAGIC_STAT,
+                min: 1,
+            },
+            Proof::FreshStatXpGain {
+                id: SMITHING_STAT,
+                min: 1,
+            },
+        )
+    } else {
+        (
+            Proof::StatXpGain {
+                id: MAGIC_STAT,
+                min: 2,
+            },
+            Proof::StatXpGain {
+                id: SMITHING_STAT,
+                min: 2,
+            },
+        )
+    };
     // Nature ceiling is ordered after first cast XP/bar so empty-pack 0 cannot
     // satisfy the at-most check before the first withdrawal.
     let nature_after_cast = if matches!(recipe, SuperheaterRecipe::Silver) {
@@ -534,27 +634,19 @@ fn superheater_variant(
         ("watch Magic XP beyond the first trip", further_magic),
         ("watch Smithing XP beyond the first trip", further_smithing),
     ]);
-    for (step_name, arm) in watch {
-        steps.push(bank_fletcher_watch(step_name, arm));
-    }
-    Scenario {
-        name,
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: terminal_proof,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: SCRIPT_GOLD_DEADLINE,
-            start_script: Some("Superheater"),
-            script_settings_inject: Some(inject),
-            terminal_shot: Some(name),
-            nav: gold_script_nav(),
-            ..Default::default()
-        },
+    watch
+}
+
+fn superheater_terminal_proof(recipe: SuperheaterRecipe) -> Proof {
+    if matches!(recipe, SuperheaterRecipe::Silver) {
+        Proof::FreshStatXpGain {
+            id: SMITHING_STAT,
+            min: 1,
+        }
+    } else {
+        Proof::StatXpGain {
+            id: SMITHING_STAT,
+            min: 2,
+        }
     }
 }

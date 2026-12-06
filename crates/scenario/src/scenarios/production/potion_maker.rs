@@ -146,10 +146,9 @@ fn potion_maker_variant(
         finished_id,
         wrong_unf_id,
         wrong_finished_id,
-        herb_alias,
-        secondary_alias,
         herblore,
         named,
+        ..
     } = recipe;
     let first_xp = Proof::StatXpGain {
         id: HERBLORE_STAT,
@@ -159,37 +158,8 @@ fn potion_maker_variant(
         id: finished_id,
         count: 1,
     };
-    let bank = VARROCK_WEST_BANK;
     let mut steps = potion_maker_live_seed_steps();
-    steps.push(Step {
-        name: "seed Herblore and potion ingredients before Start",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &format!("setstat herblore {herblore}"));
-                cheat(c, &format!("givebank {herb_alias} {POTION_BATCH_SEED}"));
-                cheat(c, &format!("givebank vial_water {POTION_BATCH_SEED}"));
-                cheat(
-                    c,
-                    &format!("givebank {secondary_alias} {POTION_BATCH_SEED}"),
-                );
-                if named {
-                    cheat(c, "givebank guam_leaf 14");
-                }
-                cheat(c, &tele_args(bank.level, bank.x, bank.z));
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: bank.x,
-                z: bank.z,
-                level: bank.level,
-                radius: 6,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(potion_maker_seed_step(recipe));
     let mut before_start = vec![
         (
             "confirm Herblore before Start",
@@ -260,56 +230,7 @@ fn potion_maker_variant(
     for (step_name, arm) in before_start {
         steps.push(bank_fletcher_watch(step_name, arm));
     }
-    steps.push(open_seed_booth(
-        "open and acknowledge the exact herb seed bank",
-        WorldTile {
-            x: VARROCK_WEST_BANK.x + 1,
-            z: VARROCK_WEST_BANK.z,
-            level: VARROCK_WEST_BANK.level,
-        },
-        Proof::BankItemId {
-            id: herb_id,
-            count: POTION_BATCH_SEED,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge the exact water-vial seed bank",
-        Proof::BankItemId {
-            id: VIAL_OF_WATER_ID,
-            count: POTION_BATCH_SEED,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge the exact secondary seed bank",
-        Proof::BankItemId {
-            id: secondary_id,
-            count: POTION_BATCH_SEED,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge no seeded unfinished potion in bank",
-        Proof::BankItemIdAtMost {
-            id: unf_id,
-            count: 0,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge no seeded finished potion in bank",
-        Proof::BankItemIdAtMost {
-            id: finished_id,
-            count: 0,
-        },
-    ));
-    if named {
-        steps.push(bank_fletcher_watch(
-            "acknowledge the exact leftover Guam seed bank",
-            Proof::BankItemId {
-                id: GUAM_LEAF_ID,
-                count: 14,
-            },
-        ));
-    }
-    steps.push(bank_fletcher_close_seed_bank());
+    steps.extend(potion_maker_bank_steps(recipe));
     steps.push(start_catalog_step());
     let mut watch = vec![
         (
@@ -444,4 +365,110 @@ fn potion_maker_variant(
             ..Default::default()
         },
     }
+}
+
+/// Seed Herblore and potion ingredients before Start.
+fn potion_maker_seed_step(recipe: PotionMakerRecipe) -> Step {
+    let PotionMakerRecipe {
+        herb_alias,
+        secondary_alias,
+        herblore,
+        named,
+        ..
+    } = recipe;
+    let bank = VARROCK_WEST_BANK;
+    Step {
+        name: "seed Herblore and potion ingredients before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &format!("setstat herblore {herblore}"));
+                cheat(c, &format!("givebank {herb_alias} {POTION_BATCH_SEED}"));
+                cheat(c, &format!("givebank vial_water {POTION_BATCH_SEED}"));
+                cheat(
+                    c,
+                    &format!("givebank {secondary_alias} {POTION_BATCH_SEED}"),
+                );
+                if named {
+                    cheat(c, "givebank guam_leaf 14");
+                }
+                cheat(c, &tele_args(bank.level, bank.x, bank.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: bank.x,
+                z: bank.z,
+                level: bank.level,
+                radius: 6,
+            },
+            budget_ticks: 200,
+        },
+    }
+}
+
+/// The seed-bank acknowledge steps for the potion maker.
+fn potion_maker_bank_steps(recipe: PotionMakerRecipe) -> Vec<Step> {
+    let PotionMakerRecipe {
+        herb_id,
+        unf_id,
+        secondary_id,
+        finished_id,
+        named,
+        ..
+    } = recipe;
+    let mut steps = vec![
+        open_seed_booth(
+            "open and acknowledge the exact herb seed bank",
+            WorldTile {
+                x: VARROCK_WEST_BANK.x + 1,
+                z: VARROCK_WEST_BANK.z,
+                level: VARROCK_WEST_BANK.level,
+            },
+            Proof::BankItemId {
+                id: herb_id,
+                count: POTION_BATCH_SEED,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge the exact water-vial seed bank",
+            Proof::BankItemId {
+                id: VIAL_OF_WATER_ID,
+                count: POTION_BATCH_SEED,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge the exact secondary seed bank",
+            Proof::BankItemId {
+                id: secondary_id,
+                count: POTION_BATCH_SEED,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge no seeded unfinished potion in bank",
+            Proof::BankItemIdAtMost {
+                id: unf_id,
+                count: 0,
+            },
+        ),
+        bank_fletcher_watch(
+            "acknowledge no seeded finished potion in bank",
+            Proof::BankItemIdAtMost {
+                id: finished_id,
+                count: 0,
+            },
+        ),
+    ];
+    if named {
+        steps.push(bank_fletcher_watch(
+            "acknowledge the exact leftover Guam seed bank",
+            Proof::BankItemId {
+                id: GUAM_LEAF_ID,
+                count: 14,
+            },
+        ));
+    }
+    steps.push(bank_fletcher_close_seed_bank());
+    steps
 }

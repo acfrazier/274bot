@@ -1,4 +1,4 @@
-use super::script_basics::script_live_seed_steps;
+use super::script_basics::{script_live_seed_steps, watch_send_noop};
 use crate::*;
 
 pub(crate) const BRIMHAVEN_BANK: WorldTile = WorldTile {
@@ -36,7 +36,7 @@ pub(crate) fn brimhaven_moss_inspect_v1_scenario() -> Scenario {
     let watch = |name, arm, budget| Step {
         name,
         kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
+            send: Box::new(watch_send_noop),
         },
         wait: Wait {
             arm,

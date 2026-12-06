@@ -28,6 +28,7 @@ const AIO_TELEPORT_NO_STAFF_INJECT: &[ScriptSettingInject] = &[ScriptSettingInje
     id: "useStaffRunes",
     value: ScriptInjectValue::Bool(false),
 }];
+#[derive(Clone, Copy)]
 struct AioTeleportPlan {
     name: &'static str,
     inject: &'static [ScriptSettingInject],
@@ -85,16 +86,16 @@ pub(crate) fn aio_teleport_no_staff_scenario() -> Scenario {
 /// Pack two laws so the default 1000-law withdraw never runs inside 180s.
 /// Falador also packs Air: water staff covers Water, not Air.
 fn aio_teleport_variant(plan: AioTeleportPlan) -> Scenario {
+    let mut steps = script_live_seed_steps();
+    steps.push(aio_seed_step(plan));
     let AioTeleportPlan {
         name,
         inject,
         magic,
         staff_id,
-        staff_alias,
-        pack_air,
-        pack_fire,
         landing,
         restock,
+        ..
     } = plan;
     let first_xp = Proof::StatXpGain {
         id: MAGIC_STAT,
@@ -110,41 +111,6 @@ fn aio_teleport_variant(plan: AioTeleportPlan) -> Scenario {
         level: landing.level,
         radius: 8,
     };
-    let mut steps = script_live_seed_steps();
-    steps.push(Step {
-        name: "seed Magic, packed laws, and Lumbridge bank before Start",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &format!("setstat magic {magic}"));
-                cheat(c, "give lawrune 2");
-                if pack_air {
-                    cheat(c, "give airrune 20");
-                }
-                if pack_fire {
-                    cheat(c, "give firerune 20");
-                }
-                if let Some(alias) = staff_alias {
-                    cheat(c, &format!("give {alias} 1"));
-                }
-                cheat(c, "givebank lawrune 200");
-                cheat(
-                    c,
-                    &tele_args(LUMBRIDGE_BANK.level, LUMBRIDGE_BANK.x, LUMBRIDGE_BANK.z),
-                );
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: LUMBRIDGE_BANK.x,
-                z: LUMBRIDGE_BANK.z,
-                level: LUMBRIDGE_BANK.level,
-                radius: 8,
-            },
-            budget_ticks: 200,
-        },
-    });
     steps.push(bank_fletcher_watch(
         "confirm Magic before Start",
         Proof::Stat {
@@ -230,6 +196,45 @@ fn aio_teleport_variant(plan: AioTeleportPlan) -> Scenario {
             terminal_shot: Some(name),
             nav: gold_script_nav(),
             ..Default::default()
+        },
+    }
+}
+
+/// The pre-Start seed step: Magic level, packed laws, covering staff and the
+/// Lumbridge bank drop. Takes the whole plan (Copy) to avoid boolean params.
+fn aio_seed_step(plan: AioTeleportPlan) -> Step {
+    Step {
+        name: "seed Magic, packed laws, and Lumbridge bank before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &format!("setstat magic {}", plan.magic));
+                cheat(c, "give lawrune 2");
+                if plan.pack_air {
+                    cheat(c, "give airrune 20");
+                }
+                if plan.pack_fire {
+                    cheat(c, "give firerune 20");
+                }
+                if let Some(alias) = plan.staff_alias {
+                    cheat(c, &format!("give {alias} 1"));
+                }
+                cheat(c, "givebank lawrune 200");
+                cheat(
+                    c,
+                    &tele_args(LUMBRIDGE_BANK.level, LUMBRIDGE_BANK.x, LUMBRIDGE_BANK.z),
+                );
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: LUMBRIDGE_BANK.x,
+                z: LUMBRIDGE_BANK.z,
+                level: LUMBRIDGE_BANK.level,
+                radius: 8,
+            },
+            budget_ticks: 200,
         },
     }
 }

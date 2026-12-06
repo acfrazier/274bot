@@ -156,26 +156,8 @@ impl ActorObserver {
             source_cycle: sample.source_cycle,
         };
         let previous = self.current.filter(|&old| self.same_actor(old, sample));
-        let scalar_record = if let Some(old) = previous.filter(|&old| self.same_pose(old, sample)) {
-            old.scalar_record
-        } else {
-            self.push(ActorRecord::ActorSample {
-                stamp,
-                name: sample.name.map(str::to_owned),
-                npc_type: sample.npc_type,
-                tile: sample.tile,
-                network: sample.network,
-                animation: sample.animation,
-                animation_frame: sample.animation_frame,
-                pose_animation: sample.pose_animation,
-            })?
-        };
-        if previous.is_none_or(|old| old.style != sample.chat_style) {
-            self.push(ActorRecord::ActorStyle {
-                stamp,
-                style: sample.chat_style,
-            })?;
-        }
+        let scalar_record = self.scalar_record_for(stamp, previous, sample)?;
+        self.record_style_change(stamp, previous, sample)?;
         let active = sample.overhead_text.is_some() && sample.remaining_cycles > 0;
         let same_message = previous.is_some_and(|old| {
             !old.ended
@@ -194,72 +176,150 @@ impl ActorObserver {
         if active {
             if same_message {
                 let old = previous.expect("same message requires a preceding sample");
-                current.message_record = old.message_record;
-                current.decreased = old.decreased
-                    || (sample.remaining_cycles < old.remaining
-                        && sample.source_cycle.wrapping_sub(old.stamp.source_cycle) > 0);
-                if sample.remaining_cycles != old.remaining {
-                    self.push(ActorRecord::Overhead {
-                        stamp,
-                        transition: "countdown",
-                        freshness: None,
-                        text: None,
-                        message_record: old.message_record,
-                        remaining_cycles: sample.remaining_cycles,
-                    })?;
-                }
+                self.continue_same_message(stamp, old, sample, &mut current)?;
             } else {
-                let freshness = previous
-                    .filter(|old| sample.source_cycle.wrapping_sub(old.stamp.source_cycle) > 0)
-                    .and_then(|old| {
-                        if old.message_record.is_none() || old.ended || old.remaining <= 0 {
-                            Some("text_became_active")
-                        } else if self.text(old.message_record) != sample.overhead_text {
-                            Some("text_changed")
-                        } else if sample.remaining_cycles > old.remaining {
-                            Some("countdown_restarted")
-                        } else {
-                            None
-                        }
-                    });
-                current.message_record = Some(self.push(ActorRecord::Overhead {
-                    stamp,
-                    transition: if freshness.is_none() {
-                        "present_at_arm"
-                    } else if previous.is_some_and(|old| old.message_record.is_some()) {
-                        "replaced"
-                    } else {
-                        "appeared"
-                    },
-                    freshness,
-                    text: sample.overhead_text.map(str::to_owned),
-                    message_record: None,
-                    remaining_cycles: sample.remaining_cycles,
-                })?);
+                self.record_new_overhead(stamp, previous, sample, &mut current)?;
             }
         } else if let Some(old) = previous.filter(|old| old.message_record.is_some()) {
-            current.message_record = old.message_record;
-            current.decreased = old.decreased;
-            current.ended = old.ended
-                || (old.decreased
-                    && sample.remaining_cycles == 0
-                    && sample.overhead_text.is_none()
-                    && sample.source_cycle.wrapping_sub(old.stamp.source_cycle) > 0);
-            if !old.ended {
-                self.push(ActorRecord::Overhead {
-                    stamp,
-                    transition: if current.ended { "expired" } else { "cleared" },
-                    freshness: None,
-                    text: None,
-                    message_record: old.message_record,
-                    remaining_cycles: sample.remaining_cycles,
-                })?;
-                if !current.ended {
-                    current.message_record = None;
-                }
-            }
+            self.record_cleared_overhead(stamp, old, sample, &mut current)?;
         }
         self.current = Some(current);
+        Ok(())
+    }
+
+    /// Reuse the previous scalar record when the actor and pose are unchanged,
+    /// else push a fresh ActorSample.
+    fn scalar_record_for(
+        &mut self,
+        stamp: ActorStamp,
+        previous: Option<Current>,
+        sample: ActorObservationView<'_>,
+    ) -> Result<usize, &'static str> {
+        if let Some(old) = previous.filter(|&old| self.same_pose(old, sample)) {
+            return Ok(old.scalar_record);
+        }
+        self.push(ActorRecord::ActorSample {
+            stamp,
+            name: sample.name.map(str::to_owned),
+            npc_type: sample.npc_type,
+            tile: sample.tile,
+            network: sample.network,
+            animation: sample.animation,
+            animation_frame: sample.animation_frame,
+            pose_animation: sample.pose_animation,
+        })
+    }
+
+    /// Push a chat-style record when there is no previous sample or the style changed.
+    fn record_style_change(
+        &mut self,
+        stamp: ActorStamp,
+        previous: Option<Current>,
+        sample: ActorObservationView<'_>,
+    ) -> Result<(), &'static str> {
+        if previous.is_none_or(|old| old.style != sample.chat_style) {
+            self.push(ActorRecord::ActorStyle {
+                stamp,
+                style: sample.chat_style,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Continue the same overhead message: carry its record, track the countdown
+    /// decrease, and push a countdown record when the remaining cycles change.
+    fn continue_same_message(
+        &mut self,
+        stamp: ActorStamp,
+        old: Current,
+        sample: ActorObservationView<'_>,
+        current: &mut Current,
+    ) -> Result<(), &'static str> {
+        current.message_record = old.message_record;
+        current.decreased = old.decreased
+            || (sample.remaining_cycles < old.remaining
+                && sample.source_cycle.wrapping_sub(old.stamp.source_cycle) > 0);
+        if sample.remaining_cycles != old.remaining {
+            self.push(ActorRecord::Overhead {
+                stamp,
+                transition: "countdown",
+                freshness: None,
+                text: None,
+                message_record: old.message_record,
+                remaining_cycles: sample.remaining_cycles,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Push a new overhead record, computing its freshness and transition labels.
+    fn record_new_overhead(
+        &mut self,
+        stamp: ActorStamp,
+        previous: Option<Current>,
+        sample: ActorObservationView<'_>,
+        current: &mut Current,
+    ) -> Result<(), &'static str> {
+        let freshness = previous
+            .filter(|old| sample.source_cycle.wrapping_sub(old.stamp.source_cycle) > 0)
+            .and_then(|old| self.overhead_freshness(old, sample));
+        current.message_record = Some(self.push(ActorRecord::Overhead {
+            stamp,
+            transition: overhead_transition(freshness, previous),
+            freshness,
+            text: sample.overhead_text.map(str::to_owned),
+            message_record: None,
+            remaining_cycles: sample.remaining_cycles,
+        })?);
+        Ok(())
+    }
+
+    /// The freshness reason a newly active overhead text earned, if any.
+    fn overhead_freshness(
+        &self,
+        old: Current,
+        sample: ActorObservationView<'_>,
+    ) -> Option<&'static str> {
+        if old.message_record.is_none() || old.ended || old.remaining <= 0 {
+            Some("text_became_active")
+        } else if self.text(old.message_record) != sample.overhead_text {
+            Some("text_changed")
+        } else if sample.remaining_cycles > old.remaining {
+            Some("countdown_restarted")
+        } else {
+            None
+        }
+    }
+
+    /// The overhead text cleared: carry its record, mark expiry when the countdown
+    /// ran out, and push an expired/cleared record.
+    fn record_cleared_overhead(
+        &mut self,
+        stamp: ActorStamp,
+        old: Current,
+        sample: ActorObservationView<'_>,
+        current: &mut Current,
+    ) -> Result<(), &'static str> {
+        current.message_record = old.message_record;
+        current.decreased = old.decreased;
+        current.ended = old.ended
+            || (old.decreased
+                && sample.remaining_cycles == 0
+                && sample.overhead_text.is_none()
+                && sample.source_cycle.wrapping_sub(old.stamp.source_cycle) > 0);
+        if !old.ended {
+            self.push(ActorRecord::Overhead {
+                stamp,
+                transition: if current.ended { "expired" } else { "cleared" },
+                freshness: None,
+                text: None,
+                message_record: old.message_record,
+                remaining_cycles: sample.remaining_cycles,
+            })?;
+            if !current.ended {
+                current.message_record = None;
+            }
+        }
         Ok(())
     }
 
@@ -310,5 +370,16 @@ impl ActorObserver {
 
     pub fn into_evidence(self) -> ActorEvidence {
         self.evidence
+    }
+}
+
+/// The transition label for a newly pushed overhead record.
+fn overhead_transition(freshness: Option<&'static str>, previous: Option<Current>) -> &'static str {
+    if freshness.is_none() {
+        "present_at_arm"
+    } else if previous.is_some_and(|old| old.message_record.is_some()) {
+        "replaced"
+    } else {
+        "appeared"
     }
 }
