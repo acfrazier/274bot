@@ -8,6 +8,8 @@ use crate::admission::{self, Admission};
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use api::named_banks::{BankPreferences, NamedBank, NamedBankFacts};
 #[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::quest_progress::EvidenceStamp;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 use api::snapshot::WorldTile;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use api::work::{StepContext, StepOutcome};
@@ -18,7 +20,7 @@ use nav_planner::world::NavWorld;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use nav_planner::WorldState;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
-use script::native::{EvidenceStamp, WalkAllow};
+use script::native::WalkAllow;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(super) struct HeldDriver;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
