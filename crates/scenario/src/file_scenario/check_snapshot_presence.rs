@@ -1,4 +1,4 @@
-//! Snapshot-proof parsing, group A: the `SnapshotProof` predicates that read
+//! Snapshot-proof parsing: the `SnapshotProof` predicates that read
 //! item, quest and NPC-presence state against the current game snapshot.
 
 use serde_json::{Map, Value};

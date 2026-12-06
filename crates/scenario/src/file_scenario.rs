@@ -3,11 +3,11 @@
 mod args;
 mod check;
 mod check_dispatch;
-mod check_proof_a;
-mod check_proof_b;
-mod check_proof_c;
-mod check_proof_d;
+mod check_native;
+mod check_rejected;
 mod check_snapshot;
+mod check_snapshot_presence;
+mod check_snapshot_progress;
 mod container;
 mod header;
 mod journal_check;

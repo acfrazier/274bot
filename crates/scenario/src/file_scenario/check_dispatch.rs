@@ -39,15 +39,15 @@ impl FileCheck {
         }
         type Parser = fn(&str, &mut Map<String, Value>) -> Result<Option<FileCheck>, String>;
         let parsers: [Parser; 9] = [
-            super::check_proof_a::parse_native_a,
-            super::check_proof_a::parse_native_b,
-            super::check_proof_a::parse_world,
-            super::check_proof_b::parse_snapshot,
-            super::check_proof_c::parse_snapshot_b,
+            super::check_native::parse_native_a,
+            super::check_native::parse_native_b,
+            super::check_native::parse_world,
+            super::check_snapshot_presence::parse_snapshot,
+            super::check_snapshot_progress::parse_snapshot_b,
             parse_domain_a,
             parse_domain_b,
             parse_domain_c,
-            super::check_proof_d::parse_rejected,
+            super::check_rejected::parse_rejected,
         ];
         let mut check = None;
         for parser in parsers {

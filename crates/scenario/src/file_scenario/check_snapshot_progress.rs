@@ -1,4 +1,4 @@
-//! Snapshot-proof parsing, group B: the `SnapshotProof` predicates that read
+//! Snapshot-proof parsing: the `SnapshotProof` predicates that read
 //! location, dialogue and quest-progress state against the current game
 //! snapshot.
 
