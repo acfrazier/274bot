@@ -63,10 +63,7 @@ pub(super) const GNOME_PILOT: i32 = 170;
 pub(super) fn glider_edges(content_root: &Path, graph: &mut TransportGraph) {
     let mut pilots = 0;
     visit_rs2(&content_root.join("scripts"), &mut |text| {
-        pilots += script_blocks(text)
-            .into_iter()
-            .filter(|(op, name, _)| op == "opnpc1" && name == "gnomepilot")
-            .count();
+        pilots += gnome_pilot_blocks(text);
     });
     if !declared_once("[opnpc1,gnomepilot]", pilots) {
         return;
@@ -87,6 +84,14 @@ pub(super) fn glider_edges(content_root: &Path, graph: &mut TransportGraph) {
             push_glider_flight(graph, *pad, GLIDER_HUB, quest, members_req);
         }
     }
+}
+
+/// `[opnpc1,gnomepilot]` blocks in one script source.
+fn gnome_pilot_blocks(text: &str) -> usize {
+    script_blocks(text)
+        .into_iter()
+        .filter(|(op, name, _)| op == "opnpc1" && name == "gnomepilot")
+        .count()
 }
 
 pub(super) fn push_glider_flight(

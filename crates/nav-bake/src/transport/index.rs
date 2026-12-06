@@ -146,61 +146,68 @@ pub(super) fn parse_jm2_locs_ordered(text: &str, mx: i32, mz: i32) -> Vec<(Place
         if section != Some("LOC") {
             continue;
         }
-        let Some((coords, data)) = line.split_once(':') else {
-            continue;
-        };
-        let mut c = coords.split_whitespace();
-        let (Some(level), Some(x), Some(z)) = (
-            c.next().and_then(|t| t.parse::<i32>().ok()),
-            c.next().and_then(|t| t.parse::<i32>().ok()),
-            c.next().and_then(|t| t.parse::<i32>().ok()),
-        ) else {
-            continue;
-        };
-        if c.next().is_some() {
-            continue;
+        if let Some(entry) = parse_jm2_loc(line, mx, mz) {
+            out.push(entry);
         }
-        let mut d = data.split_whitespace();
-        let Some(id) = d.next().and_then(|t| t.parse::<i32>().ok()) else {
-            continue;
-        };
-        // Same token layout and defaults as m8aq `readMapsquare`: the second
-        // token is the shape, the third the angle.
-        let shape: i32 = d.next().and_then(|t| t.parse().ok()).unwrap_or(0);
-        let angle: i32 = d.next().and_then(|t| t.parse().ok()).unwrap_or(0);
-        // Keep the raw plane and local coordinates for MapPack's
-        // `level << 12 | x << 6 | z` sort, before the bridge adjustment.
-        let packed_coord = (level << 12) | (x << 6) | z;
-        out.push((
-            Placement {
-                id,
-                shape,
-                angle,
-                level,
-                x: mx * 64 + x,
-                z: mz * 64 + z,
-            },
-            packed_coord,
-        ));
     }
-    out.retain_mut(|(placement, _)| {
-        let local = (
-            usize::try_from(placement.x - mx * 64).ok(),
-            usize::try_from(placement.z - mz * 64).ok(),
-        );
-        let bridged = match local {
-            (Some(x), Some(z)) => link_below.contains(&(x, z)),
-            _ => false,
-        };
-        match nav_planner::collision::game_plane(placement.level, bridged) {
-            Some(plane) => {
-                placement.level = plane;
-                true
-            }
-            None => false,
-        }
-    });
+    out.retain_mut(|(placement, _)| place_on_game_plane(placement, mx, mz, &link_below));
     out
+}
+
+/// One `LOC` record (`level x z: id shape angle ...`) → its placement and the
+/// raw packed sort coordinate, before the bridge adjustment.
+fn parse_jm2_loc(line: &str, mx: i32, mz: i32) -> Option<(Placement, i32)> {
+    let (coords, data) = line.split_once(':')?;
+    let mut c = coords.split_whitespace();
+    let level = c.next()?.parse::<i32>().ok()?;
+    let x = c.next()?.parse::<i32>().ok()?;
+    let z = c.next()?.parse::<i32>().ok()?;
+    if c.next().is_some() {
+        return None;
+    }
+    let mut d = data.split_whitespace();
+    let id = d.next()?.parse::<i32>().ok()?;
+    // Same token layout and defaults as m8aq `readMapsquare`: the second
+    // token is the shape, the third the angle.
+    let shape: i32 = d.next().and_then(|t| t.parse().ok()).unwrap_or(0);
+    let angle: i32 = d.next().and_then(|t| t.parse().ok()).unwrap_or(0);
+    // Keep the raw plane and local coordinates for MapPack's
+    // `level << 12 | x << 6 | z` sort, before the bridge adjustment.
+    let packed_coord = (level << 12) | (x << 6) | z;
+    let placement = Placement {
+        id,
+        shape,
+        angle,
+        level,
+        x: mx * 64 + x,
+        z: mz * 64 + z,
+    };
+    Some((placement, packed_coord))
+}
+
+/// Move a placement onto its game plane, one level down when its own tile is
+/// bridged. Returns false when the placement has no game plane.
+fn place_on_game_plane(
+    placement: &mut Placement,
+    mx: i32,
+    mz: i32,
+    link_below: &HashSet<(usize, usize)>,
+) -> bool {
+    let local = (
+        usize::try_from(placement.x - mx * 64).ok(),
+        usize::try_from(placement.z - mz * 64).ok(),
+    );
+    let bridged = match local {
+        (Some(x), Some(z)) => link_below.contains(&(x, z)),
+        _ => false,
+    };
+    match nav_planner::collision::game_plane(placement.level, bridged) {
+        Some(plane) => {
+            placement.level = plane;
+            true
+        }
+        None => false,
+    }
 }
 
 /// Every `NPC` placement in a jm2 text. Unlike locs, NPC rows are already
@@ -240,20 +247,9 @@ pub(crate) fn visit_loc_configs(dir: &Path, cb: &mut impl FnMut(&str)) {
 
 /// Every `.<ext>` config text under `dir`, recursively.
 pub(super) fn visit_configs(dir: &Path, ext: &str, cb: &mut impl FnMut(&str)) {
-    let mut pending = vec![dir.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for ent in entries.flatten() {
-            let path = ent.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().and_then(|s| s.to_str()) == Some(ext) {
-                if let Ok(text) = fs::read_to_string(&path) {
-                    cb(&text);
-                }
-            }
+    for path in files_with_extension(vec![dir.to_path_buf()], ext) {
+        if let Ok(text) = fs::read_to_string(&path) {
+            cb(&text);
         }
     }
 }
@@ -284,38 +280,33 @@ pub(super) fn loc_pack_id(name: &str, ids: &HashMap<String, i32>) -> Option<i32>
 /// the door scripts' `case ^…`/`if (%… >= ^…)` keys resolve through).
 pub(super) fn script_constants(content_root: &Path) -> HashMap<String, i32> {
     let mut out = HashMap::new();
-    let mut pending = vec![content_root.join("scripts")];
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for ent in entries.flatten() {
-            let path = ent.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().and_then(|s| s.to_str()) == Some("constant") {
-                if let Ok(text) = fs::read_to_string(&path) {
-                    for raw in text.lines() {
-                        let line = raw.trim();
-                        let Some(rest) = line.strip_prefix('^') else {
-                            continue;
-                        };
-                        let Some((name, val)) = rest.split_once('=') else {
-                            continue;
-                        };
-                        let name = name.trim();
-                        let Ok(val) = val.trim().parse::<i32>() else {
-                            continue;
-                        };
-                        if !name.is_empty() {
-                            out.entry(name.to_string()).or_insert(val);
-                        }
-                    }
-                }
-            }
+    for path in files_with_extension(vec![content_root.join("scripts")], "constant") {
+        if let Ok(text) = fs::read_to_string(&path) {
+            parse_constant_lines(&text, &mut out);
         }
     }
     out
+}
+
+/// Add the `^name = <int>` constants of one `.constant` text. The first value a
+/// name declares wins.
+fn parse_constant_lines(text: &str, out: &mut HashMap<String, i32>) {
+    for raw in text.lines() {
+        let line = raw.trim();
+        let Some(rest) = line.strip_prefix('^') else {
+            continue;
+        };
+        let Some((name, val)) = rest.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Ok(val) = val.trim().parse::<i32>() else {
+            continue;
+        };
+        if !name.is_empty() {
+            out.entry(name.to_string()).or_insert(val);
+        }
+    }
 }
 
 /// `pack/varp.pack` `id=name` → name → id (like [`loc_ids_by_name`]).
@@ -331,14 +322,53 @@ pub(super) fn door_config_names(
     content_root: &Path,
     ids: &HashMap<String, i32>,
 ) -> HashSet<String> {
-    let mut out = HashSet::new();
     let scripts = content_root.join("scripts");
-    let mut pending = vec![
+    let roots = vec![
         scripts.join("doors").join("configs"),
         scripts.join("quests"),
         scripts.join("areas"),
         scripts.join("general_use").join("configs"),
     ];
+    let mut out = HashSet::new();
+    for path in files_with_extension(roots, "loc") {
+        if let Ok(text) = fs::read_to_string(&path) {
+            openable_loc_names(&text, ids, &mut out);
+        }
+    }
+    out
+}
+
+/// Add the openable `[<name>]` blocks of one `.loc` text whose name resolves to
+/// a loc id.
+fn openable_loc_names(text: &str, ids: &HashMap<String, i32>, out: &mut HashSet<String>) {
+    let mut cur: Option<&str> = None;
+    let mut openable = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if let Some(name) = config_header(line) {
+            if let Some(prev) = cur {
+                if openable && ids.contains_key(prev) {
+                    out.insert(prev.to_string());
+                }
+            }
+            cur = Some(name);
+            openable = false;
+        } else if cur.is_some() && (line == "op1=Open" || line == "category=door_closed") {
+            openable = true;
+        }
+    }
+    if let Some(name) = cur {
+        if openable && ids.contains_key(name) {
+            out.insert(name.to_string());
+        }
+    }
+}
+
+/// Every file under `roots` with extension `ext`, in the walk order the
+/// directory visitors have always used.
+fn files_with_extension(roots: Vec<PathBuf>, ext: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = roots;
     while let Some(dir) = pending.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -347,36 +377,12 @@ pub(super) fn door_config_names(
             let path = ent.path();
             if path.is_dir() {
                 pending.push(path);
-            } else if path.extension().and_then(|s| s.to_str()) == Some("loc") {
-                if let Ok(text) = fs::read_to_string(&path) {
-                    let mut cur: Option<&str> = None;
-                    let mut openable = false;
-                    for raw in text.lines() {
-                        let line = raw.trim();
-                        if let Some(name) = config_header(line) {
-                            if let Some(prev) = cur {
-                                if openable && ids.contains_key(prev) {
-                                    out.insert(prev.to_string());
-                                }
-                            }
-                            cur = Some(name);
-                            openable = false;
-                        } else if cur.is_some()
-                            && (line == "op1=Open" || line == "category=door_closed")
-                        {
-                            openable = true;
-                        }
-                    }
-                    if let Some(name) = cur {
-                        if openable && ids.contains_key(name) {
-                            out.insert(name.to_string());
-                        }
-                    }
-                }
+            } else if path.extension().and_then(|s| s.to_str()) == Some(ext) {
+                found.push(path);
             }
         }
     }
-    out
+    found
 }
 
 /// Visit every script and report whether all directories and files were read.

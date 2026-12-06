@@ -42,25 +42,7 @@ pub(crate) fn from_server_and_client(
 
     let mut records = Vec::with_capacity(server_count);
     for id in 0..server_count {
-        server.record = id;
-        client.record = id;
-        let mut fields = EngineLocFields::default();
-        decode_loc_record(&mut server, &mut fields)?;
-        decode_loc_record(&mut client, &mut fields)?;
-        let Some(loc_type) = loc_types.get(id) else {
-            return Err(server.error(DecodeErrorKind377::InvalidValue(
-                "server loc id is outside decoded client table",
-            )));
-        };
-        if loc_type.id != id as i32 {
-            return Err(server.error(DecodeErrorKind377::InvalidValue(
-                "decoded client loc id does not match server table ordinal",
-            )));
-        }
-        records.push(LocCollisionRecord {
-            engine: fields.collision_fields(),
-            client: CollisionFields::from(loc_type),
-        });
+        records.push(decode_record_pair(&mut server, &mut client, loc_types, id)?);
     }
 
     for (loc_type, record) in loc_types.iter_mut().zip(&records) {
@@ -71,6 +53,35 @@ pub(crate) fn from_server_and_client(
         apply_collision_fields(loc_type, record.client);
     }
     Ok(definitions)
+}
+
+/// Decode one loc id from both the server and client readers, returning the
+/// engine and client collision fields for that record.
+fn decode_record_pair(
+    server: &mut Reader377<'_>,
+    client: &mut Reader377<'_>,
+    loc_types: &[LocType],
+    id: usize,
+) -> Result<LocCollisionRecord, DecodeError377> {
+    server.record = id;
+    client.record = id;
+    let mut fields = EngineLocFields::default();
+    decode_loc_record(server, &mut fields)?;
+    decode_loc_record(client, &mut fields)?;
+    let Some(loc_type) = loc_types.get(id) else {
+        return Err(server.error(DecodeErrorKind377::InvalidValue(
+            "server loc id is outside decoded client table",
+        )));
+    };
+    if loc_type.id != id as i32 {
+        return Err(server.error(DecodeErrorKind377::InvalidValue(
+            "decoded client loc id does not match server table ordinal",
+        )));
+    }
+    Ok(LocCollisionRecord {
+        engine: fields.collision_fields(),
+        client: CollisionFields::from(loc_type),
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -164,73 +175,144 @@ fn decode_loc_record(
             return Ok(());
         }
         match opcode {
-            1 => {
-                let count = reader.g1()? as usize;
-                fields.models_present = true;
-                fields.shapes_present = true;
-                fields.first_shape = None;
-                for index in 0..count {
-                    reader.g2()?;
-                    let shape = reader.g1()?;
-                    if index == 0 {
-                        fields.first_shape = Some(shape);
-                    }
-                }
-            }
-            2 | 3 | 250 => skip_jag_string(reader)?,
-            30..=34 => {
-                fields.actions_present = true;
-                skip_jag_string(reader)?;
-            }
-            5 => {
-                let count = reader.g1()? as usize;
-                fields.models_present = true;
-                fields.shapes_present = false;
-                fields.first_shape = None;
-                reader.take(count * 2)?;
-            }
-            14 => fields.width = reader.g1()?,
-            15 => fields.length = reader.g1()?,
-            17 => fields.block_walk = false,
-            18 => fields.block_range = false,
-            19 => fields.active = reader.g1()?,
-            21 | 22 | 23 | 25 | 62 | 64 | 73 | 74 => {}
-            24 | 60 | 61 | 65..=68 => {
-                reader.g2()?;
-            }
-            28 | 69 | 75 => {
-                reader.g1()?;
-            }
-            29 | 39 => {
-                reader.g1b()?;
-            }
-            40 => {
-                let count = reader.g1()? as usize;
-                reader.take(count * 4)?;
-            }
-            70..=72 => {
-                reader.g2b()?;
-            }
-            77 => {
-                reader.g2()?;
-                reader.g2()?;
-                let count = reader.g1()? as usize + 1;
-                reader.take(count * 2)?;
-            }
-            249 => {
-                let count = reader.g1()? as usize;
-                for _ in 0..count {
-                    reader.g3()?;
-                    if reader.g1()? == 1 {
-                        skip_jag_string(reader)?;
-                    } else {
-                        reader.take(4)?;
-                    }
-                }
-            }
+            1..=19 => decode_loc_opcode_a(reader, fields, opcode)?,
+            20..=39 => decode_loc_opcode_b(reader, fields, opcode)?,
+            40..=248 => decode_loc_opcode_mid(reader, fields, opcode)?,
+            249 => decode_opcode_249(reader)?,
+            250 => skip_jag_string(reader)?,
             _ => return Err(reader.unknown(opcode)),
         }
     }
+}
+
+/// Opcodes 1..=19: model/shape tables and the simple field setters.
+fn decode_loc_opcode_a(
+    reader: &mut Reader377<'_>,
+    fields: &mut EngineLocFields,
+    opcode: i32,
+) -> Result<(), DecodeError377> {
+    match opcode {
+        1 => decode_model_shapes(reader, fields)?,
+        2 | 3 => skip_jag_string(reader)?,
+        5 => decode_model_count(reader, fields)?,
+        14 => fields.width = reader.g1()?,
+        15 => fields.length = reader.g1()?,
+        17 => fields.block_walk = false,
+        18 => fields.block_range = false,
+        19 => fields.active = reader.g1()?,
+        _ => return Err(reader.unknown(opcode)),
+    }
+    Ok(())
+}
+
+/// Opcodes 20..=39: the small fixed-width skips and the action strings.
+fn decode_loc_opcode_b(
+    reader: &mut Reader377<'_>,
+    fields: &mut EngineLocFields,
+    opcode: i32,
+) -> Result<(), DecodeError377> {
+    match opcode {
+        21 | 22 | 23 | 25 => {}
+        24 => {
+            reader.g2()?;
+        }
+        28 => {
+            reader.g1()?;
+        }
+        29 | 39 => {
+            reader.g1b()?;
+        }
+        30..=34 => {
+            fields.actions_present = true;
+            skip_jag_string(reader)?;
+        }
+        _ => return Err(reader.unknown(opcode)),
+    }
+    Ok(())
+}
+
+/// Opcodes 40..=248: the wider fixed-width skips and the two multi-read
+/// records (77 and 249's neighbours live below).
+fn decode_loc_opcode_mid(
+    reader: &mut Reader377<'_>,
+    _fields: &mut EngineLocFields,
+    opcode: i32,
+) -> Result<(), DecodeError377> {
+    match opcode {
+        40 => {
+            let count = reader.g1()? as usize;
+            reader.take(count * 4)?;
+        }
+        60 | 61 | 65..=68 => {
+            reader.g2()?;
+        }
+        62 | 64 | 73 | 74 => {}
+        69 | 75 => {
+            reader.g1()?;
+        }
+        70..=72 => {
+            reader.g2b()?;
+        }
+        77 => decode_opcode_77(reader)?,
+        _ => return Err(reader.unknown(opcode)),
+    }
+    Ok(())
+}
+
+/// Opcode 1: a model/shape table. The first shape id is the engine's `first_shape`.
+fn decode_model_shapes(
+    reader: &mut Reader377<'_>,
+    fields: &mut EngineLocFields,
+) -> Result<(), DecodeError377> {
+    let count = reader.g1()? as usize;
+    fields.models_present = true;
+    fields.shapes_present = true;
+    fields.first_shape = None;
+    for index in 0..count {
+        reader.g2()?;
+        let shape = reader.g1()?;
+        if index == 0 {
+            fields.first_shape = Some(shape);
+        }
+    }
+    Ok(())
+}
+
+/// Opcode 5: a model count with no shapes, so `shapes_present` stays false.
+fn decode_model_count(
+    reader: &mut Reader377<'_>,
+    fields: &mut EngineLocFields,
+) -> Result<(), DecodeError377> {
+    let count = reader.g1()? as usize;
+    fields.models_present = true;
+    fields.shapes_present = false;
+    fields.first_shape = None;
+    reader.take(count * 2)?;
+    Ok(())
+}
+
+/// Opcode 77: two shorts, then a count-prefixed pair table.
+fn decode_opcode_77(reader: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+    reader.g2()?;
+    reader.g2()?;
+    let count = reader.g1()? as usize + 1;
+    reader.take(count * 2)?;
+    Ok(())
+}
+
+/// Opcode 249: a count-prefixed table where flag 1 is followed by a string and
+/// any other flag by four raw bytes.
+fn decode_opcode_249(reader: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+    let count = reader.g1()? as usize;
+    for _ in 0..count {
+        reader.g3()?;
+        if reader.g1()? == 1 {
+            skip_jag_string(reader)?;
+        } else {
+            reader.take(4)?;
+        }
+    }
+    Ok(())
 }
 
 fn skip_jag_string(reader: &mut Reader377<'_>) -> Result<(), DecodeError377> {

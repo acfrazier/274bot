@@ -39,9 +39,7 @@ fn parse_door_configs(
     let mut op_is_door = false;
     for raw in text.lines() {
         let line = raw.trim();
-        let header =
-            loc_header(line).or_else(|| named_loc_header(line).and_then(|n| ids.get(n).copied()));
-        if let Some(n) = header {
+        if let Some(n) = resolve_header(line, ids) {
             if let Some(id) = cur {
                 if openable {
                     door_ids.insert(id);
@@ -50,12 +48,7 @@ fn parse_door_configs(
             cur = Some(n);
             openable = false;
             op_is_door = named_op_is_door || loc_header(line).is_some();
-        } else if cur.is_some()
-            && ((op_is_door && line == "op1=Open")
-                || line == "category=door_closed"
-                || line == "category=gate_main_closed"
-                || line == "category=gate_outer_closed")
-        {
+        } else if cur.is_some() && opens_door_block(op_is_door, line) {
             openable = true;
         }
     }
@@ -77,20 +70,14 @@ pub fn parse_door_open_ids(text: &str, ids: &HashMap<String, i32>) -> HashMap<i3
     let mut cur: Option<(i32, Option<i32>)> = None;
     for raw in text.lines() {
         let line = raw.trim();
-        let header =
-            loc_header(line).or_else(|| named_loc_header(line).and_then(|n| ids.get(n).copied()));
-        if let Some(n) = header {
+        if let Some(n) = resolve_header(line, ids) {
             if let Some((id, Some(open))) = cur {
                 out.insert(id, open);
             }
             cur = Some((n, None));
         } else if let Some((_, open)) = cur.as_mut() {
-            if let Some(param) = line.strip_prefix("param=") {
-                if let Some((key, value)) = param.split_once(',') {
-                    if key.trim() == "next_loc_stage" {
-                        *open = door_open_value(value.trim(), ids);
-                    }
-                }
+            if let Some(value) = next_loc_stage_value(line) {
+                *open = door_open_value(value, ids);
             }
         }
     }
@@ -98,6 +85,31 @@ pub fn parse_door_open_ids(text: &str, ids: &HashMap<String, i32>) -> HashMap<i3
         out.insert(id, open);
     }
     out
+}
+
+/// `[loc_N]` header directly, or a `[name]` header resolved through `ids`.
+fn resolve_header(line: &str, ids: &HashMap<String, i32>) -> Option<i32> {
+    if let Some(n) = loc_header(line) {
+        return Some(n);
+    }
+    let name = named_loc_header(line)?;
+    ids.get(name).copied()
+}
+
+/// A content line that makes the current door block openable.
+fn opens_door_block(op_is_door: bool, line: &str) -> bool {
+    (op_is_door && line == "op1=Open")
+        || line == "category=door_closed"
+        || line == "category=gate_main_closed"
+        || line == "category=gate_outer_closed"
+}
+
+/// The trimmed value of a `param=next_loc_stage,<value>` line, when the
+/// line carries that param.
+fn next_loc_stage_value(line: &str) -> Option<&str> {
+    let param = line.strip_prefix("param=")?;
+    let (key, value) = param.split_once(',')?;
+    (key.trim() == "next_loc_stage").then(|| value.trim())
 }
 
 /// A `param=next_loc_stage` value → the open leaf id: `loc_N` parses

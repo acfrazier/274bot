@@ -72,10 +72,7 @@ pub(super) fn toll_edges(
         return;
     };
 
-    let alkharid = content_root
-        .join("scripts")
-        .join("areas")
-        .join("area_alkharid");
+    let alkharid = alkharid_dir(content_root);
     let Ok(config) = fs::read_to_string(alkharid.join("configs").join("border_gate.loc")) else {
         if gate_applicable > 0 {
             bump(skipped, SKIP_TOLL_CONFIG, gate_applicable);
@@ -100,69 +97,108 @@ pub(super) fn toll_edges(
     for id in toll_ids {
         let edge_start = graph.edges.len();
         let Some(placements) = positions.get(&id) else {
-            if ids.values().any(|&packed| packed == id) {
+            if loc_is_packed(ids, id) {
                 bump(skipped, SKIP_TOLL_GATE, 1);
             }
             continue;
         };
+        let crossing = TollCrossing {
+            loc_id: id,
+            open_loc_id: open_ids.get(&id).copied(),
+            coins_id,
+            waiver: waiver.as_deref(),
+        };
         for p in placements {
-            if p.level != 0 || p.shape != 0 {
-                continue;
-            }
-            let Some(angle_dir) = door_dir(p.angle) else {
-                continue;
-            };
-            let at = WorldTile {
-                x: p.x,
-                z: p.z,
-                level: p.level,
-            };
-            for dir in [angle_dir, opposite(angle_dir)] {
-                let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
-                    continue;
-                };
-                let edge = |consumed_req, quest_req| TransportEdge {
-                    extra: None,
-                    takeoff: None,
-                    worn_all_req: Vec::new(),
-                    forbidden_held: Vec::new(),
-                    forbidden_worn: Vec::new(),
-                    kind: TransportKind::Door,
-                    player_delta: None,
-                    at,
-                    to,
-                    loc_id: id,
-                    option: 1, // Open (oploc1, `@find_and_talk_to_border_guard`)
-                    ticks: 1,
-                    dir: Some(dir),
-                    open_loc_id: open_ids.get(&id).copied(),
-                    skill_req: vec![],
-                    item_req: vec![],
-                    consumed_req,
-                    item_returns: vec![],
-                    quest_req,
-                    varp_req: vec![],
-                    worn_req: vec![],
-                    members_req: false,
-                    wildy_cap: None,
-                    quest_gates: None,
-                };
-                // Prefer the free crossing on equal-cost relaxed searches
-                // (bank-fetch diagnosis); both alternatives remain available.
-                if let Some(quest) = &waiver {
-                    graph.edges.push(edge(vec![], vec![quest.clone()]));
-                }
-                graph
-                    .edges
-                    .push(edge(vec![(coins_id, AL_KHARID_TOLL_COINS)], vec![]));
-            }
+            toll_placement_edges(graph, &crossing, p, collision);
         }
-        if graph.edges.len() == edge_start && ids.values().any(|&packed| packed == id) {
+        if graph.edges.len() == edge_start && loc_is_packed(ids, id) {
             bump(skipped, SKIP_TOLL_GATE, 1);
         }
     }
 
     toll_shantay_henge_edges(ids, positions, graph, pass_id, skipped);
+}
+
+/// The Al Kharid content directory holding the border gate's scripts and configs.
+fn alkharid_dir(content_root: &Path) -> PathBuf {
+    content_root
+        .join("scripts")
+        .join("areas")
+        .join("area_alkharid")
+}
+
+/// Whether `id` is one of the packed loc ids.
+fn loc_is_packed(ids: &HashMap<String, i32>, id: i32) -> bool {
+    ids.values().any(|&packed| packed == id)
+}
+
+/// The crossing rules shared by every placement of one toll gate loc.
+struct TollCrossing<'a> {
+    loc_id: i32,
+    open_loc_id: Option<i32>,
+    coins_id: i32,
+    /// The journal-waiver quest, when the content proves the free arm.
+    waiver: Option<&'a str>,
+}
+
+/// Both sides of one straight wall placement of a toll gate. The free waiver
+/// crossing is emitted first on equal-cost searches (bank-fetch diagnosis);
+/// both alternatives remain available.
+fn toll_placement_edges(
+    graph: &mut TransportGraph,
+    crossing: &TollCrossing<'_>,
+    p: &Placement,
+    collision: &WorldCollision,
+) {
+    if p.level != 0 || p.shape != 0 {
+        return;
+    }
+    let Some(angle_dir) = door_dir(p.angle) else {
+        return;
+    };
+    let at = WorldTile {
+        x: p.x,
+        z: p.z,
+        level: p.level,
+    };
+    for dir in [angle_dir, opposite(angle_dir)] {
+        let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
+            continue;
+        };
+        let edge = |consumed_req, quest_req| TransportEdge {
+            extra: None,
+            takeoff: None,
+            worn_all_req: Vec::new(),
+            forbidden_held: Vec::new(),
+            forbidden_worn: Vec::new(),
+            kind: TransportKind::Door,
+            player_delta: None,
+            at,
+            to,
+            loc_id: crossing.loc_id,
+            option: 1, // Open (oploc1, `@find_and_talk_to_border_guard`)
+            ticks: 1,
+            dir: Some(dir),
+            open_loc_id: crossing.open_loc_id,
+            skill_req: vec![],
+            item_req: vec![],
+            consumed_req,
+            item_returns: vec![],
+            quest_req,
+            varp_req: vec![],
+            worn_req: vec![],
+            members_req: false,
+            wildy_cap: None,
+            quest_gates: None,
+        };
+        if let Some(quest) = crossing.waiver {
+            graph.edges.push(edge(vec![], vec![quest.to_string()]));
+        }
+        graph.edges.push(edge(
+            vec![(crossing.coins_id, AL_KHARID_TOLL_COINS)],
+            vec![],
+        ));
+    }
 }
 
 /// Resolve the only free arm in `[label,talk_to_border_guard]`: a threshold
@@ -178,11 +214,7 @@ fn toll_waiver_gate(content_root: &Path, alkharid: &Path) -> Option<String> {
         .1
         .split("\n[")
         .next()?;
-    let guard = body.lines().find(|line| line.trim().starts_with("if (%"))?;
-    let condition = guard.trim().strip_prefix("if (")?.strip_suffix(") {")?;
-    let (varp, threshold) = condition.split_once(">=")?;
-    let varp = varp.trim().strip_prefix('%')?;
-    let threshold = threshold.trim().strip_prefix('^')?;
+    let (guard, varp, threshold) = toll_guard_threshold(body)?;
     let arm = body.split_once(guard)?.1.split_once('}')?.0;
     if !arm
         .lines()
@@ -194,6 +226,17 @@ fn toll_waiver_gate(content_root: &Path, alkharid: &Path) -> Option<String> {
     let journal = JournalLinks::from_content(content_root);
     let saved = journal.constant(threshold)?;
     journal.completed_name(varp, saved).map(str::to_owned)
+}
+
+/// The `if (%varp >= ^threshold) {` guard of the talk-to-guard label: the
+/// guard line itself, its varp and its threshold constant.
+fn toll_guard_threshold(body: &str) -> Option<(&str, &str, &str)> {
+    let guard = body.lines().find(|line| line.trim().starts_with("if (%"))?;
+    let condition = guard.trim().strip_prefix("if (")?.strip_suffix(") {")?;
+    let (varp, threshold) = condition.split_once(">=")?;
+    let varp = varp.trim().strip_prefix('%')?;
+    let threshold = threshold.trim().strip_prefix('^')?;
+    Some((guard, varp, threshold))
 }
 
 pub(super) fn toll_shantay_henge_edges(

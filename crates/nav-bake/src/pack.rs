@@ -19,5 +19,5 @@ pub use multiway::{produce_multiway_keys, produce_multiway_keys_from_path, Multi
 pub use sidecars::{encode_canlight_sidecar, encode_flags_sidecar, encode_reach_sidecar};
 
 pub(crate) use mapsquare::{
-    mapsquare_coords, parse_loc_fields, parse_map_line, parse_npc_row, section, SQUARE,
+    mapsquare_coords, parse_loc_fields, parse_map_line, parse_npc_row, section, LocOnSquare, SQUARE,
 };

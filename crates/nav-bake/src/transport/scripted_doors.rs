@@ -63,11 +63,7 @@ pub(super) fn scripted_door_edges(
 ) {
     let mut blocks: HashMap<String, usize> = HashMap::new();
     visit_rs2(&content_root.join("scripts"), &mut |text| {
-        for (op, name, _) in script_blocks(text) {
-            if op == "oploc1" && SCRIPTED_DOORS.iter().any(|g| g.name == name) {
-                *blocks.entry(name).or_default() += 1;
-            }
-        }
+        count_scripted_door_blocks(text, &mut blocks);
     });
     let objs = obj_ids_by_name(content_root);
     for guild in &SCRIPTED_DOORS {
@@ -83,6 +79,11 @@ pub(super) fn scripted_door_edges(
             bump(skipped, SKIP_SCRIPTED_DOOR_SOURCE, 1);
             continue;
         };
+        let door = ResolvedScriptedDoor {
+            rule: guild,
+            loc_id,
+            worn,
+        };
         for p in positions.get(&loc_id).into_iter().flatten() {
             let Some(angle_dir) = door_dir(p.angle).filter(|_| p.shape == LocShape::WALL_STRAIGHT)
             else {
@@ -94,43 +95,73 @@ pub(super) fn scripted_door_edges(
                 z: p.z,
                 level: p.level,
             };
-            let gated_dir = if guild.gated_when_check_axis {
-                angle_dir
-            } else {
-                opposite(angle_dir)
-            };
-            for dir in [angle_dir, opposite(angle_dir)] {
-                let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
-                    continue;
-                };
-                let gated = guild.skill.is_some() && dir == gated_dir;
-                graph.edges.push(TransportEdge {
-                    extra: None,
-                    takeoff: None,
-                    worn_all_req: Vec::new(),
-                    forbidden_held: Vec::new(),
-                    forbidden_worn: Vec::new(),
-                    kind: TransportKind::Door,
-                    player_delta: None,
-                    at,
-                    to,
-                    loc_id,
-                    option: 1,
-                    ticks: 1,
-                    dir: Some(dir),
-                    open_loc_id: None,
-                    skill_req: guild.skill.filter(|_| gated).into_iter().collect(),
-                    item_req: vec![],
-                    consumed_req: vec![],
-                    item_returns: vec![],
-                    quest_req: vec![],
-                    varp_req: vec![],
-                    worn_req: if gated { worn.clone() } else { vec![] },
-                    members_req: false,
-                    wildy_cap: None,
-                    quest_gates: None,
-                });
-            }
+            push_scripted_crossings(graph, &door, at, angle_dir, collision);
         }
+    }
+}
+
+/// Count the `[oploc1,<name>]` blocks of the [`SCRIPTED_DOORS`] locs in one
+/// script source.
+fn count_scripted_door_blocks(text: &str, blocks: &mut HashMap<String, usize>) {
+    for (op, name, _) in script_blocks(text) {
+        if op == "oploc1" && SCRIPTED_DOORS.iter().any(|g| g.name == name) {
+            *blocks.entry(name).or_default() += 1;
+        }
+    }
+}
+
+/// A scripted door whose single oploc block and worn items have resolved.
+struct ResolvedScriptedDoor<'a> {
+    rule: &'a ScriptedDoor,
+    loc_id: i32,
+    worn: Vec<i32>,
+}
+
+/// Both crossings of one straight wall placement. The gated arm, when the
+/// rule has a skill, is the one `gated_when_check_axis` selects.
+fn push_scripted_crossings(
+    graph: &mut TransportGraph,
+    door: &ResolvedScriptedDoor<'_>,
+    at: WorldTile,
+    angle_dir: DoorDir,
+    collision: &WorldCollision,
+) {
+    let guild = door.rule;
+    let gated_dir = if guild.gated_when_check_axis {
+        angle_dir
+    } else {
+        opposite(angle_dir)
+    };
+    for dir in [angle_dir, opposite(angle_dir)] {
+        let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
+            continue;
+        };
+        let gated = guild.skill.is_some() && dir == gated_dir;
+        graph.edges.push(TransportEdge {
+            extra: None,
+            takeoff: None,
+            worn_all_req: Vec::new(),
+            forbidden_held: Vec::new(),
+            forbidden_worn: Vec::new(),
+            kind: TransportKind::Door,
+            player_delta: None,
+            at,
+            to,
+            loc_id: door.loc_id,
+            option: 1,
+            ticks: 1,
+            dir: Some(dir),
+            open_loc_id: None,
+            skill_req: guild.skill.filter(|_| gated).into_iter().collect(),
+            item_req: vec![],
+            consumed_req: vec![],
+            item_returns: vec![],
+            quest_req: vec![],
+            varp_req: vec![],
+            worn_req: if gated { door.worn.clone() } else { vec![] },
+            members_req: false,
+            wildy_cap: None,
+            quest_gates: None,
+        });
     }
 }

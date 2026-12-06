@@ -384,9 +384,10 @@ pub(super) fn script_blocks(text: &str) -> Vec<(String, String, String)> {
     let text = super::rs2_syntax::strip_block_comments(text);
     super::script_text::collect_script_blocks(&text, |raw| {
         let line = raw.trim();
-        let header_line = line
-            .split_once("//")
-            .map_or(line, |(before, _)| before.trim());
+        let header_line = match line.split_once("//") {
+            Some((before, _)) => before.trim(),
+            None => line,
+        };
         if header_line.starts_with('[') {
             let Some(header) = super::script_text::parse_script_header(
                 header_line,
@@ -462,7 +463,12 @@ fn case_value(key: &str, constants: &HashMap<String, i32>) -> Option<i32> {
 type SwitchVarpCases = (String, Vec<(Vec<String>, String)>);
 fn switch_varp_cases(block: &str) -> Option<SwitchVarpCases> {
     let lines: Vec<&str> = block.lines().collect();
-    let mut si = None;
+    let (start, varp) = switch_varp_start(&lines)?;
+    Some((varp, collect_switch_cases(&lines, start)))
+}
+
+/// The index of the first `switch_int(%varp)` line and the varp it switches on.
+fn switch_varp_start(lines: &[&str]) -> Option<(usize, String)> {
     for (idx, raw) in lines.iter().enumerate() {
         let line = raw.trim();
         let Some(rest) = line.strip_prefix("switch_int") else {
@@ -471,11 +477,15 @@ fn switch_varp_cases(block: &str) -> Option<SwitchVarpCases> {
         let rest = rest.trim_start().strip_prefix('(')?;
         let name = rest.split(')').next()?.trim();
         if let Some(name) = name.strip_prefix('%') {
-            si = Some((idx, name.to_string()));
-            break;
+            return Some((idx, name.to_string()));
         }
     }
-    let (start, varp) = si?;
+    None
+}
+
+/// The cases of the switch whose header is at line `start`, each with its keys
+/// and body.
+fn collect_switch_cases(lines: &[&str], start: usize) -> Vec<(Vec<String>, String)> {
     let mut cases: Vec<(Vec<String>, String)> = Vec::new();
     let mut depth = 0i32;
     let mut cur: Option<Vec<String>> = None;
@@ -512,7 +522,7 @@ fn switch_varp_cases(block: &str) -> Option<SwitchVarpCases> {
     if let Some(keys) = cur.take() {
         cases.push((keys, body));
     }
-    Some((varp, cases))
+    cases
 }
 
 /// `case <key, key, …> : <body>` → (keys, body). `default` is a key.
@@ -540,36 +550,39 @@ fn if_varp_gate(
     constants: &HashMap<String, i32>,
 ) -> Option<(Vec<(String, i32)>, String)> {
     let bytes = block.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i..].starts_with(b"if") {
-            let tail = &block[i + 2..];
-            let rest = tail.trim_start();
-            let ws = tail.len() - rest.len();
-            if let Some(inner) = rest.strip_prefix('(') {
-                if let Some(close) = inner.find(')') {
-                    let head = inner[..close].trim();
-                    let conds = varp_gate_consts(head);
-                    if !conds.is_empty() {
-                        let mut gates = Vec::new();
-                        for (varp, cname) in conds {
-                            if let Some(&value) = constants.get(&cname) {
-                                gates.push((varp.to_string(), value));
-                            }
-                        }
-                        if !gates.is_empty() {
-                            let arm_from = i + 2 + ws + 1 + close + 1;
-                            if let Some(arm) = balanced_arm(block, arm_from) {
-                                return Some((gates, arm));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        i += 1;
+    (0..bytes.len())
+        .filter(|&i| bytes[i..].starts_with(b"if"))
+        .find_map(|i| varp_gate_at(block, i, constants))
+}
+
+/// The gate of the `if` starting at byte `i`: its head's constants all resolve
+/// and its arm balances.
+fn varp_gate_at(
+    block: &str,
+    i: usize,
+    constants: &HashMap<String, i32>,
+) -> Option<(Vec<(String, i32)>, String)> {
+    let tail = &block[i + 2..];
+    let rest = tail.trim_start();
+    let ws = tail.len() - rest.len();
+    let inner = rest.strip_prefix('(')?;
+    let close = inner.find(')')?;
+    let head = inner[..close].trim();
+    let conds = varp_gate_consts(head);
+    if conds.is_empty() {
+        return None;
     }
-    None
+    let mut gates = Vec::new();
+    for (varp, cname) in conds {
+        if let Some(&value) = constants.get(&cname) {
+            gates.push((varp.to_string(), value));
+        }
+    }
+    if gates.is_empty() {
+        return None;
+    }
+    let arm_from = i + 2 + ws + 1 + close + 1;
+    balanced_arm(block, arm_from).map(|arm| (gates, arm))
 }
 
 /// `%<varp> (>=|=) ^<const>` conditions in an if-head (ANDed together),

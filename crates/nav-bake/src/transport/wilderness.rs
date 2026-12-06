@@ -97,30 +97,7 @@ fn jewellery_caps_by_obj(
             AMULET_OF_GLORY => glory = Some(cap),
             _ => {}
         }
-        for (op, block_name, body) in jewellery_blocks(&text) {
-            if op != "opheld4" {
-                continue;
-            }
-            if block_teleport_dests(&body, &text).is_empty() {
-                continue;
-            }
-            let items: Vec<String> = match block_name.strip_prefix('_') {
-                Some(cat) => cats.get(cat).cloned().unwrap_or_default(),
-                None => vec![block_name],
-            };
-            for item in items {
-                let Some(&id) = objs.get(&item) else {
-                    continue;
-                };
-                if let Some(prev) = by_obj.insert(id, cap) {
-                    if prev != cap {
-                        return Err(format!(
-                            "wilderness teleport legality: obj {id} has caps {prev} and {cap}"
-                        ));
-                    }
-                }
-            }
-        }
+        admit_jewellery_caps(&text, cap, &cats, &objs, &mut by_obj)?;
     }
     Ok((
         by_obj,
@@ -128,6 +105,39 @@ fn jewellery_caps_by_obj(
         games.ok_or("wilderness teleport legality: games necklace cap cannot be derived")?,
         glory.ok_or("wilderness teleport legality: glory cap cannot be derived")?,
     ))
+}
+
+/// Record the cap of every obj a jewellery rub file's teleport blocks name; an
+/// obj that carries two different caps is an error.
+fn admit_jewellery_caps(
+    text: &str,
+    cap: i32,
+    cats: &HashMap<String, Vec<String>>,
+    objs: &HashMap<String, i32>,
+    by_obj: &mut HashMap<i32, i32>,
+) -> Result<(), String> {
+    for (op, block_name, body) in jewellery_blocks(text) {
+        if op != "opheld4" || block_teleport_dests(&body, text).is_empty() {
+            continue;
+        }
+        let items: Vec<String> = match block_name.strip_prefix('_') {
+            Some(cat) => cats.get(cat).cloned().unwrap_or_default(),
+            None => vec![block_name],
+        };
+        for item in items {
+            let Some(&id) = objs.get(&item) else {
+                continue;
+            };
+            if let Some(prev) = by_obj.insert(id, cap) {
+                if prev != cap {
+                    return Err(format!(
+                        "wilderness teleport legality: obj {id} has caps {prev} and {cap}"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Bake-time check: when the wilderness sources exist, caps and the formula
@@ -148,19 +158,8 @@ pub(crate) fn require_wilderness_teleport_legality(
             format!("wilderness teleport legality: {LEVELS_RS2} is missing")
         });
     }
-    let jewellery_dir = content_root.join(JEWELLERY_DIR);
-    let jewellery = [RING_OF_DUELING, GAMES_NECKLACE, AMULET_OF_GLORY]
-        .iter()
-        .any(|n| jewellery_dir.join(n).is_file());
-    let spell = content_root.join(SPELL_TELEPORT_RS2).is_file();
     if !rs2 {
-        if spell || jewellery {
-            return Err(
-                "wilderness teleport legality: teleport or jewellery gates present without wilderness_levels.rs2 / wilderness_zones.dbrow"
-                    .into(),
-            );
-        }
-        return Ok(());
+        return check_absent_wilderness_sources(content_root);
     }
     let rules = load_wilderness_rules(content_root)?;
     if rules.zones.is_empty() || rules.divisor <= 0 {
@@ -171,6 +170,38 @@ pub(crate) fn require_wilderness_teleport_legality(
     let spell_cap = spell_teleport_cap(content_root)?
         .ok_or("wilderness teleport legality: spell cap cannot be derived")?;
     let (by_obj, dueling, games, _glory) = jewellery_caps_by_obj(content_root)?;
+    check_derived_caps(dueling, games, spell_cap)?;
+    if graph.teleports.is_empty() {
+        return Err(
+            "wilderness teleport legality: content caps derived but no teleport edges were packed"
+                .into(),
+        );
+    }
+    for e in &graph.teleports {
+        check_teleport_cap(e, spell_cap, &by_obj)?;
+    }
+    Ok(())
+}
+
+/// Without the wilderness sources, no spell or jewellery teleport gate may exist:
+/// a custom bake cannot silently ship teleports with no derived caps.
+fn check_absent_wilderness_sources(content_root: &Path) -> Result<(), String> {
+    let spell = content_root.join(SPELL_TELEPORT_RS2).is_file();
+    let jewellery_dir = content_root.join(JEWELLERY_DIR);
+    let jewellery = [RING_OF_DUELING, GAMES_NECKLACE, AMULET_OF_GLORY]
+        .iter()
+        .any(|n| jewellery_dir.join(n).is_file());
+    if spell || jewellery {
+        return Err(
+            "wilderness teleport legality: teleport or jewellery gates present without wilderness_levels.rs2 / wilderness_zones.dbrow"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// The dueling ring and games necklace caps must both equal the spell cap.
+fn check_derived_caps(dueling: i32, games: i32, spell_cap: i32) -> Result<(), String> {
     if dueling != spell_cap {
         return Err(format!(
             "wilderness teleport legality: dueling cap {dueling} != spell cap {spell_cap}"
@@ -181,39 +212,42 @@ pub(crate) fn require_wilderness_teleport_legality(
             "wilderness teleport legality: games necklace cap {games} != spell cap {spell_cap}"
         ));
     }
-    if graph.teleports.is_empty() {
-        return Err(
-            "wilderness teleport legality: content caps derived but no teleport edges were packed"
-                .into(),
-        );
-    }
-    for e in &graph.teleports {
-        let Some(cap) = e.wildy_cap else {
-            return Err(format!(
-                "wilderness teleport legality: teleport to ({}, {}, {}) has no derived cap",
-                e.to.x, e.to.z, e.to.level
-            ));
-        };
-        if e.loc_id == 0 {
-            if cap != spell_cap {
-                return Err(format!(
-                    "wilderness teleport legality: spell teleport cap {cap} != derived {spell_cap}"
-                ));
-            }
+    Ok(())
+}
+
+/// One packed teleport must carry the cap its source derives: the spell cap for a
+/// spell teleport, the file cap of its obj for a jewellery rub.
+fn check_teleport_cap(
+    e: &TransportEdge,
+    spell_cap: i32,
+    by_obj: &HashMap<i32, i32>,
+) -> Result<(), String> {
+    let Some(cap) = e.wildy_cap else {
+        return Err(format!(
+            "wilderness teleport legality: teleport to ({}, {}, {}) has no derived cap",
+            e.to.x, e.to.z, e.to.level
+        ));
+    };
+    if e.loc_id == 0 {
+        return if cap == spell_cap {
+            Ok(())
         } else {
-            let Some(&expected) = by_obj.get(&e.loc_id) else {
-                return Err(format!(
-                    "wilderness teleport legality: jewellery teleport loc {} has no per-file cap",
-                    e.loc_id
-                ));
-            };
-            if cap != expected {
-                return Err(format!(
-                    "wilderness teleport legality: jewellery loc {} cap {cap} != file cap {expected}",
-                    e.loc_id
-                ));
-            }
-        }
+            Err(format!(
+                "wilderness teleport legality: spell teleport cap {cap} != derived {spell_cap}"
+            ))
+        };
+    }
+    let Some(&expected) = by_obj.get(&e.loc_id) else {
+        return Err(format!(
+            "wilderness teleport legality: jewellery teleport loc {} has no per-file cap",
+            e.loc_id
+        ));
+    };
+    if cap != expected {
+        return Err(format!(
+            "wilderness teleport legality: jewellery loc {} cap {cap} != file cap {expected}",
+            e.loc_id
+        ));
     }
     Ok(())
 }
@@ -244,21 +278,7 @@ pub(super) fn wilderness_level_cap(text: &str) -> Option<i32> {
 
 fn parse_wilderness_level_formula(rs2: &str) -> Result<(i32, i32), String> {
     let flat = normalized_body(rs2);
-    if !flat.contains("[proc,wilderness_level](coord$coord)(int)") {
-        return Err(format!(
-            "{LEVELS_RS2} has no [proc,wilderness_level](coord $coord)(int)"
-        ));
-    }
-    if !flat.contains("db_getfield(wilderness_zones,coord_pair_table:coord_pair") {
-        return Err(format!(
-            "{LEVELS_RS2} does not read wilderness_zones coord_pair rows"
-        ));
-    }
-    if !flat.contains("inzone($coord1,$coord2,$coord)=true") {
-        return Err(format!(
-            "{LEVELS_RS2} does not test inzone($coord1, $coord2, $coord)"
-        ));
-    }
+    check_level_formula_markers(&flat)?;
     let prefix = "return(calc((coordz($coord)-coordz($coord1))/";
     let Some(at) = flat.find(prefix) else {
         return Err(format!(
@@ -277,18 +297,7 @@ fn parse_wilderness_level_formula(rs2: &str) -> Result<(i32, i32), String> {
         return Err(format!("{LEVELS_RS2} wilderness level divisor must be > 0"));
     }
     let after_div = &after[div_digits.len()..];
-    let (offset, rest) = if let Some(tail) = after_div.strip_prefix('+') {
-        let off_digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if off_digits.is_empty() {
-            return Err(format!("{LEVELS_RS2} wilderness level offset is missing"));
-        }
-        let offset: i32 = off_digits
-            .parse()
-            .map_err(|_| format!("{LEVELS_RS2} wilderness level offset does not parse"))?;
-        (offset, &tail[off_digits.len()..])
-    } else {
-        (0, after_div)
-    };
+    let (offset, rest) = parse_level_offset(after_div)?;
     if !rest.starts_with("));") {
         return Err(format!(
             "{LEVELS_RS2} wilderness level return is not calc((coordz - coordz)/N + M)"
@@ -300,6 +309,42 @@ fn parse_wilderness_level_formula(rs2: &str) -> Result<(i32, i32), String> {
         ));
     }
     Ok((divisor, offset))
+}
+
+/// The three structural markers the level proc must carry.
+fn check_level_formula_markers(flat: &str) -> Result<(), String> {
+    if !flat.contains("[proc,wilderness_level](coord$coord)(int)") {
+        return Err(format!(
+            "{LEVELS_RS2} has no [proc,wilderness_level](coord $coord)(int)"
+        ));
+    }
+    if !flat.contains("db_getfield(wilderness_zones,coord_pair_table:coord_pair") {
+        return Err(format!(
+            "{LEVELS_RS2} does not read wilderness_zones coord_pair rows"
+        ));
+    }
+    if !flat.contains("inzone($coord1,$coord2,$coord)=true") {
+        return Err(format!(
+            "{LEVELS_RS2} does not test inzone($coord1, $coord2, $coord)"
+        ));
+    }
+    Ok(())
+}
+
+/// The optional `+ M` offset after the divisor, and the unparsed rest of the
+/// return expression.
+fn parse_level_offset(after_div: &str) -> Result<(i32, &str), String> {
+    let Some(tail) = after_div.strip_prefix('+') else {
+        return Ok((0, after_div));
+    };
+    let off_digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if off_digits.is_empty() {
+        return Err(format!("{LEVELS_RS2} wilderness level offset is missing"));
+    }
+    let offset: i32 = off_digits
+        .parse()
+        .map_err(|_| format!("{LEVELS_RS2} wilderness level offset does not parse"))?;
+    Ok((offset, &tail[off_digits.len()..]))
 }
 
 fn parse_wilderness_zones(dbrow: &str) -> Result<Vec<WildernessZone>, String> {

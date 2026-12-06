@@ -55,56 +55,70 @@ pub(super) fn magicguild_door_edges(
             continue;
         };
         for p in ps {
-            if p.level != 0 || p.shape != 0 {
-                continue;
-            }
-            let Some(angle_dir) = door_dir(p.angle) else {
-                continue;
-            };
-            let at = WorldTile {
-                x: p.x,
-                z: p.z,
-                level: p.level,
-            };
-            for dir in [angle_dir, opposite(angle_dir)] {
-                let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
-                    continue;
-                };
-                graph.edges.push(TransportEdge {
-                    extra: None,
-                    takeoff: None,
-                    worn_all_req: Vec::new(),
-                    forbidden_held: Vec::new(),
-                    forbidden_worn: Vec::new(),
-                    kind: TransportKind::Door,
-                    player_delta: None,
-                    at,
-                    to,
-                    loc_id: id,
-                    option: 1,
-                    ticks: 1,
-                    dir: Some(dir),
-                    open_loc_id: Some(open),
-                    skill_req: if dir == angle_dir {
-                        vec![(SKILL_MAGIC, level)]
-                    } else {
-                        vec![]
-                    },
-                    item_req: vec![],
-                    consumed_req: vec![],
-                    item_returns: vec![],
-                    quest_req: vec![],
-                    varp_req: vec![],
-                    worn_req: vec![],
-                    members_req: false,
-                    wildy_cap: None,
-                    quest_gates: None,
-                });
-            }
+            magicguild_placement_edges(graph, p, id, open, level, collision);
         }
         if graph.edges.len() == edge_start {
             bump(skipped, SKIP_MAGICGUILD_DOOR, 1);
         }
+    }
+}
+
+/// Both crossings of one straight ground-level placement of a named Magic
+/// Guild door. The crossing along the placement's own angle is the entering
+/// arm, the one that carries the `stat(magic)` requirement.
+fn magicguild_placement_edges(
+    graph: &mut TransportGraph,
+    p: &Placement,
+    id: i32,
+    open: i32,
+    level: i32,
+    collision: &WorldCollision,
+) {
+    if p.level != 0 || p.shape != 0 {
+        return;
+    }
+    let Some(angle_dir) = door_dir(p.angle) else {
+        return;
+    };
+    let at = WorldTile {
+        x: p.x,
+        z: p.z,
+        level: p.level,
+    };
+    for dir in [angle_dir, opposite(angle_dir)] {
+        let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
+            continue;
+        };
+        graph.edges.push(TransportEdge {
+            extra: None,
+            takeoff: None,
+            worn_all_req: Vec::new(),
+            forbidden_held: Vec::new(),
+            forbidden_worn: Vec::new(),
+            kind: TransportKind::Door,
+            player_delta: None,
+            at,
+            to,
+            loc_id: id,
+            option: 1,
+            ticks: 1,
+            dir: Some(dir),
+            open_loc_id: Some(open),
+            skill_req: if dir == angle_dir {
+                vec![(SKILL_MAGIC, level)]
+            } else {
+                vec![]
+            },
+            item_req: vec![],
+            consumed_req: vec![],
+            item_returns: vec![],
+            quest_req: vec![],
+            varp_req: vec![],
+            worn_req: vec![],
+            members_req: false,
+            wildy_cap: None,
+            quest_gates: None,
+        });
     }
 }
 

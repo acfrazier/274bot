@@ -31,23 +31,7 @@ pub(super) fn zanaris_door_edges(
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
-    let Ok(script) = fs::read_to_string(
-        content_root
-            .join("scripts")
-            .join("quests")
-            .join("quest_zanaris")
-            .join("scripts")
-            .join("quest_zanaris.rs2"),
-    ) else {
-        if ids.contains_key("zanarisdoor") {
-            bump(skipped, SKIP_ZANARIS_SOURCE, ZANARIS_DECLARED_ROUTES);
-        }
-        return;
-    };
-    let Some((_, name, body)) = script_blocks(&script)
-        .into_iter()
-        .find(|(op, name, _)| op.as_str() == "oploc1" && name.as_str() == "zanarisdoor")
-    else {
+    let Some((name, body)) = zanaris_door_block(content_root) else {
         if ids.contains_key("zanarisdoor") {
             bump(skipped, SKIP_ZANARIS_SOURCE, ZANARIS_DECLARED_ROUTES);
         }
@@ -57,13 +41,7 @@ pub(super) fn zanaris_door_edges(
         return;
     };
     // The open leaf: `~open_and_close_door2(loc_1532, $entering, …)`.
-    let open_loc_id = call_args(&body, "open_and_close_door2")
-        .and_then(|args| args.first().cloned())
-        .and_then(|leaf| {
-            leaf.trim()
-                .strip_prefix("loc_")
-                .and_then(|n| n.parse::<i32>().ok())
-        });
+    let open_loc_id = open_leaf_loc_id(&body);
     // The teleport landing: `~player_teleport_normal(0_50_149_20_56)`.
     let Some(to) = call_args(&body, "player_teleport_normal")
         .and_then(|args| args.first().cloned())
@@ -124,4 +102,29 @@ pub(super) fn zanaris_door_edges(
     if graph.edges.len() == edge_start {
         bump(skipped, SKIP_ZANARIS_ROUTE, ZANARIS_DECLARED_ROUTES);
     }
+}
+
+/// The `[oploc1,zanarisdoor]` block of `quest_zanaris.rs2`: its loc name and body.
+fn zanaris_door_block(content_root: &Path) -> Option<(String, String)> {
+    let script = fs::read_to_string(
+        content_root
+            .join("scripts")
+            .join("quests")
+            .join("quest_zanaris")
+            .join("scripts")
+            .join("quest_zanaris.rs2"),
+    )
+    .ok()?;
+    script_blocks(&script)
+        .into_iter()
+        .find(|(op, name, _)| op.as_str() == "oploc1" && name.as_str() == "zanarisdoor")
+        .map(|(_, name, body)| (name, body))
+}
+
+/// The open leaf named by `~open_and_close_door2(loc_1532, $entering, …)`.
+fn open_leaf_loc_id(body: &str) -> Option<i32> {
+    let leaf = call_args(body, "open_and_close_door2")?
+        .into_iter()
+        .next()?;
+    leaf.trim().strip_prefix("loc_")?.parse::<i32>().ok()
 }

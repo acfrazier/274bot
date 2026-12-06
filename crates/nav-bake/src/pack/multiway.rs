@@ -84,23 +84,11 @@ pub fn produce_multiway_keys_from_path(path: &Path) -> Result<Box<[u32]>, Genera
 
 fn parse_content_coord(line: usize, token: &str) -> Result<WorldTile, MultiwayError> {
     let mut parts = token.split('_');
-    let mut next = |component: &'static str| -> Result<i32, MultiwayError> {
-        let part = parts.next().ok_or_else(|| MultiwayError::Malformed {
-            line,
-            token: token.to_owned(),
-        })?;
-        part.parse::<i32>()
-            .map_err(|_| MultiwayError::ComponentInvalid {
-                line,
-                token: token.to_owned(),
-                component,
-            })
-    };
-    let level = next("level")?;
-    let map_x = next("mapX")?;
-    let map_z = next("mapZ")?;
-    let local_x = next("localX")?;
-    let local_z = next("localZ")?;
+    let level = next_component(&mut parts, line, token, "level")?;
+    let map_x = next_component(&mut parts, line, token, "mapX")?;
+    let map_z = next_component(&mut parts, line, token, "mapZ")?;
+    let local_x = next_component(&mut parts, line, token, "localX")?;
+    let local_z = next_component(&mut parts, line, token, "localZ")?;
     if parts.next().is_some() {
         return Err(MultiwayError::Malformed {
             line,
@@ -121,17 +109,36 @@ fn parse_content_coord(line: usize, token: &str) -> Result<WorldTile, MultiwayEr
         });
     }
     // `i32::MAX * 64` would wrap in release and panic in the dev profile.
-    let expand = |map: i32, local: i32| {
-        map.checked_mul(SQUARE)
-            .and_then(|base| base.checked_add(local))
-            .ok_or_else(|| MultiwayError::CoordinateOverflow {
-                line,
-                token: token.to_owned(),
-            })
-    };
     Ok(WorldTile {
-        x: expand(map_x, local_x)?,
-        z: expand(map_z, local_z)?,
+        x: expand_coord(map_x, local_x, line, token)?,
+        z: expand_coord(map_z, local_z, line, token)?,
         level,
     })
+}
+
+fn next_component(
+    parts: &mut std::str::Split<'_, char>,
+    line: usize,
+    token: &str,
+    component: &'static str,
+) -> Result<i32, MultiwayError> {
+    let part = parts.next().ok_or_else(|| MultiwayError::Malformed {
+        line,
+        token: token.to_owned(),
+    })?;
+    part.parse::<i32>()
+        .map_err(|_| MultiwayError::ComponentInvalid {
+            line,
+            token: token.to_owned(),
+            component,
+        })
+}
+
+fn expand_coord(map: i32, local: i32, line: usize, token: &str) -> Result<i32, MultiwayError> {
+    map.checked_mul(SQUARE)
+        .and_then(|base| base.checked_add(local))
+        .ok_or_else(|| MultiwayError::CoordinateOverflow {
+            line,
+            token: token.to_owned(),
+        })
 }

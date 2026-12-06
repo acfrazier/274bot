@@ -88,18 +88,127 @@ pub fn encode_with_atlas(
 ) -> Result<Vec<u8>, PackError> {
     validate_collision(collision, graph, atlas)?;
     let state = state::encode_state(graph.state.as_ref())?;
-    let (requirements, edges) = encode_transport(collision, graph, state.is_some())?;
-    let mut bank_bytes = Vec::new();
-    write_bank_stands(&mut bank_bytes, banks)?;
-    let mut wild_bytes = Vec::new();
-    write_wilderness_rules(&mut wild_bytes, &graph.wilderness)?;
+    let payloads = encode_payloads(collision, graph, banks, atlas, state.is_some())?;
+    let optional_sections = collect_optional_sections(state.as_ref(), sidecars);
+    let bodies = SectionBodies {
+        collision,
+        graph,
+        requirements: &payloads.requirements,
+        edges: &payloads.edges,
+        bank: &payloads.bank,
+        wilderness: &payloads.wilderness,
+        zone_size: payloads.zone_size,
+        threat_size: payloads.threat_size,
+        multiway: &payloads.multiway,
+        labels: &payloads.labels,
+        reach_graph: &payloads.reach_graph,
+        placements: &payloads.placements,
+        stands: &payloads.stands,
+    };
+    let lengths = section_lengths(&bodies, &optional_sections);
+    let table_end = HEADER_BYTES + lengths.len() * ENTRY_BYTES;
+    let capacity = pack_capacity(&lengths, table_end)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(capacity).map_err(|error| {
+        PackError::BadLength(format!(
+            "cannot reserve {capacity} bytes for nav pack: {error}"
+        ))
+    })?;
+    out.resize(table_end, 0);
+    write_pack_header(&mut out, lengths.len());
+    for (index, len) in lengths.into_iter().enumerate() {
+        let (entry, optional_body) = section_meta(index, &optional_sections);
+        let offset = out.len().next_multiple_of(8);
+        out.resize(offset, 0);
+        write_section_body(&mut out, index, &bodies, optional_body)?;
+        if out.len() - offset != len {
+            return Err(PackError::SectionLength { id: entry.id });
+        }
+        write_section_entry(&mut out, index, &entry, offset, len);
+    }
+    Ok(out)
+}
+
+/// The encoded payloads every required section copies from, in pack order.
+struct EncodedPayloads {
+    requirements: Vec<u8>,
+    edges: Vec<u8>,
+    bank: Vec<u8>,
+    wilderness: Vec<u8>,
+    zone_size: usize,
+    threat_size: usize,
+    multiway: Vec<u8>,
+    labels: Vec<u8>,
+    reach_graph: Vec<u8>,
+    placements: Vec<u8>,
+    stands: Vec<u8>,
+}
+
+/// Encode the transport, bank, wilderness, zone, multiway and atlas payloads.
+fn encode_payloads(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+    banks: &[BankStand],
+    atlas: &ReachabilityAtlas,
+    with_state: bool,
+) -> Result<EncodedPayloads, PackError> {
+    let (requirements, edges) = encode_transport(collision, graph, with_state)?;
+    let mut bank = Vec::new();
+    write_bank_stands(&mut bank, banks)?;
+    let mut wilderness = Vec::new();
+    write_wilderness_rules(&mut wilderness, &graph.wilderness)?;
     let (zone_size, threat_size) = zones::wire_size(graph.zones.as_ref())?;
     let multiway = encode_multiway_keys(&graph.multiway)?;
     let [labels, reach_graph, placements, stands] = encode_atlas_sections(atlas)?;
+    Ok(EncodedPayloads {
+        requirements,
+        edges,
+        bank,
+        wilderness,
+        zone_size,
+        threat_size,
+        multiway,
+        labels,
+        reach_graph,
+        placements,
+        stands,
+    })
+}
 
+/// Write the pack magic, version and section count at the buffer start.
+fn write_pack_header(out: &mut [u8], section_count: usize) {
+    out[..4].copy_from_slice(MAGIC);
+    out[4] = VERSION;
+    out[8..12].copy_from_slice(&(section_count as u32).to_le_bytes());
+}
+
+/// The encoded section bodies the pack writer copies into the pack, in
+/// section-index order.
+struct SectionBodies<'a> {
+    collision: &'a WorldCollision,
+    graph: &'a TransportGraph,
+    requirements: &'a [u8],
+    edges: &'a [u8],
+    bank: &'a [u8],
+    wilderness: &'a [u8],
+    zone_size: usize,
+    threat_size: usize,
+    multiway: &'a [u8],
+    labels: &'a [u8],
+    reach_graph: &'a [u8],
+    placements: &'a [u8],
+    stands: &'a [u8],
+}
+
+/// The STAT/ACTS pair from `state` plus any supplied sidecar payloads, in
+/// pack section order.
+fn collect_optional_sections<'a>(
+    state: Option<&'a (Vec<u8>, Vec<u8>)>,
+    sidecars: SidecarSections<'a>,
+) -> Vec<OptionalSection<'a>> {
     let [stat, acts, reach, canlight, pois] = OPTIONAL_SECTIONS;
     let mut optional_sections = Vec::with_capacity(OPTIONAL_SECTIONS.len());
-    if let Some((stat_body, acts_body)) = &state {
+    if let Some((stat_body, acts_body)) = state {
         optional_sections.push(OptionalSection {
             id: stat.id,
             version: stat.version,
@@ -127,106 +236,182 @@ pub fn encode_with_atlas(
             });
         }
     }
+    optional_sections
+}
 
+/// One entry per packed section: the fixed grid prefix, then every encoded
+/// body, then the optional sections.
+fn section_lengths(bodies: &SectionBodies<'_>, optional: &[OptionalSection<'_>]) -> Vec<usize> {
     let mut lengths = vec![
         20,
-        collision.walk.len(),
-        collision.blocked.len() * 8,
-        requirements.len(),
-        edges.len(),
-        bank_bytes.len(),
-        wild_bytes.len(),
-        zone_size,
-        threat_size,
-        multiway.len(),
-        labels.len(),
-        reach_graph.len(),
-        placements.len(),
-        stands.len(),
+        bodies.collision.walk.len(),
+        bodies.collision.blocked.len() * 8,
+        bodies.requirements.len(),
+        bodies.edges.len(),
+        bodies.bank.len(),
+        bodies.wilderness.len(),
+        bodies.zone_size,
+        bodies.threat_size,
+        bodies.multiway.len(),
+        bodies.labels.len(),
+        bodies.reach_graph.len(),
+        bodies.placements.len(),
+        bodies.stands.len(),
     ];
-    lengths.extend(optional_sections.iter().map(|section| section.body.len()));
-    let table_end = HEADER_BYTES + lengths.len() * ENTRY_BYTES;
-    let capacity = lengths.iter().copied().try_fold(table_end, |end, len| {
-        end.checked_next_multiple_of(8)
+    lengths.extend(optional.iter().map(|section| section.body.len()));
+    lengths
+}
+
+/// The 8-byte-aligned total the pack writer reserves, or an overflow error.
+fn pack_capacity(lengths: &[usize], table_end: usize) -> Result<usize, PackError> {
+    let mut end = table_end;
+    for &len in lengths {
+        end = end
+            .checked_next_multiple_of(8)
             .and_then(|offset| offset.checked_add(len))
-            .ok_or_else(|| PackError::BadLength("nav pack size overflows usize".into()))
-    })?;
-    let mut out = Vec::new();
-    out.try_reserve_exact(capacity).map_err(|error| {
-        PackError::BadLength(format!(
-            "cannot reserve {capacity} bytes for nav pack: {error}"
-        ))
-    })?;
-    out.resize(table_end, 0);
-    out[..4].copy_from_slice(MAGIC);
-    out[4] = VERSION;
-    out[8..12].copy_from_slice(&(lengths.len() as u32).to_le_bytes());
-    for (index, len) in lengths.into_iter().enumerate() {
-        let (id, version, required, optional_body) = if index < REQUIRED_SECTIONS.len() {
-            let section = REQUIRED_SECTIONS[index];
-            (section.id, section.version, true, None)
-        } else {
-            let section = &optional_sections[index - REQUIRED_SECTIONS.len()];
-            (
-                section.id,
-                section.version,
-                section.required,
-                Some(section.body),
-            )
-        };
-        let offset = out.len().next_multiple_of(8);
-        out.resize(offset, 0);
-        match index {
-            0 => {
-                for v in [
-                    collision.origin.x,
-                    collision.origin.z,
-                    collision.origin.level,
-                ] {
-                    out.extend_from_slice(&v.to_le_bytes());
-                }
-                out.extend_from_slice(&(collision.width as u32).to_le_bytes());
-                out.extend_from_slice(&(collision.height as u32).to_le_bytes());
-            }
-            1 => out.extend_from_slice(&collision.walk),
-            2 => {
-                for word in &collision.blocked {
-                    out.extend_from_slice(&word.to_le_bytes());
-                }
-            }
-            3 => out.extend_from_slice(&requirements),
-            4 => out.extend_from_slice(&edges),
-            5 => out.extend_from_slice(&bank_bytes),
-            6 => out.extend_from_slice(&wild_bytes),
-            7 => zones::write_table(&mut out, graph.zones.as_ref())?,
-            8 => zones::write_threats(&mut out, graph.zones.as_ref())?,
-            9 => out.extend_from_slice(&multiway),
-            10 => out.extend_from_slice(&labels),
-            11 => out.extend_from_slice(&reach_graph),
-            12 => out.extend_from_slice(&placements),
-            13 => out.extend_from_slice(&stands),
-            _ => {
-                let Some(body) = optional_body else {
-                    return Err(PackError::BadLength(format!(
-                        "no writer for section index {index}"
-                    )));
-                };
-                out.extend_from_slice(body);
-            }
-        }
-        if out.len() - offset != len {
-            return Err(PackError::SectionLength { id });
-        }
-        let start = HEADER_BYTES + index * ENTRY_BYTES;
-        let entry = &mut out[start..start + ENTRY_BYTES];
-        entry[..4].copy_from_slice(&id.0);
-        entry[4..6].copy_from_slice(&version.to_le_bytes());
-        let flags = if required { REQUIRED } else { 0 };
-        entry[6..8].copy_from_slice(&flags.to_le_bytes());
-        entry[8..16].copy_from_slice(&(offset as u64).to_le_bytes());
-        entry[16..24].copy_from_slice(&(len as u64).to_le_bytes());
+            .ok_or_else(|| PackError::BadLength("nav pack size overflows usize".into()))?;
     }
-    Ok(out)
+    Ok(end)
+}
+
+/// The section-table identity of one packed index.
+struct SectionEntry {
+    id: SectionId,
+    version: u16,
+    required: bool,
+}
+
+/// The section-table metadata for one packed index: required sections come
+/// from the fixed table, later indices from the collected optional sections.
+fn section_meta<'a>(
+    index: usize,
+    optional_sections: &[OptionalSection<'a>],
+) -> (SectionEntry, Option<&'a [u8]>) {
+    if index < REQUIRED_SECTIONS.len() {
+        let section = REQUIRED_SECTIONS[index];
+        (
+            SectionEntry {
+                id: section.id,
+                version: section.version,
+                required: true,
+            },
+            None,
+        )
+    } else {
+        let section = &optional_sections[index - REQUIRED_SECTIONS.len()];
+        (
+            SectionEntry {
+                id: section.id,
+                version: section.version,
+                required: section.required,
+            },
+            Some(section.body),
+        )
+    }
+}
+
+/// Append one section body at the current write position.
+fn write_section_body(
+    out: &mut Vec<u8>,
+    index: usize,
+    bodies: &SectionBodies<'_>,
+    optional_body: Option<&[u8]>,
+) -> Result<(), PackError> {
+    match index {
+        0..=2 => write_collision_sections(out, index, bodies.collision),
+        3..=6 => write_transport_sections(out, index, bodies),
+        7..=8 => write_zone_sections(out, index, bodies)?,
+        9..=13 => write_atlas_sections(out, index, bodies),
+        _ => {
+            let Some(body) = optional_body else {
+                return Err(PackError::BadLength(format!(
+                    "no writer for section index {index}"
+                )));
+            };
+            out.extend_from_slice(body);
+        }
+    }
+    Ok(())
+}
+
+/// The collision grid sections: header, walk mask, blocked words.
+fn write_collision_sections(out: &mut Vec<u8>, index: usize, collision: &WorldCollision) {
+    match index {
+        0 => write_grid_header(out, collision),
+        1 => out.extend_from_slice(&collision.walk),
+        _ => {
+            for word in &collision.blocked {
+                out.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+    }
+}
+
+/// The transport payload sections: requirements, edges, bank, wilderness.
+fn write_transport_sections(out: &mut Vec<u8>, index: usize, bodies: &SectionBodies<'_>) {
+    let body = match index {
+        3 => bodies.requirements,
+        4 => bodies.edges,
+        5 => bodies.bank,
+        _ => bodies.wilderness,
+    };
+    out.extend_from_slice(body);
+}
+
+/// The zone table and threat sections.
+fn write_zone_sections(
+    out: &mut Vec<u8>,
+    index: usize,
+    bodies: &SectionBodies<'_>,
+) -> Result<(), PackError> {
+    if index == 7 {
+        zones::write_table(out, bodies.graph.zones.as_ref())?;
+    } else {
+        zones::write_threats(out, bodies.graph.zones.as_ref())?;
+    }
+    Ok(())
+}
+
+/// The multiway and atlas sections.
+fn write_atlas_sections(out: &mut Vec<u8>, index: usize, bodies: &SectionBodies<'_>) {
+    let body = match index {
+        9 => bodies.multiway,
+        10 => bodies.labels,
+        11 => bodies.reach_graph,
+        12 => bodies.placements,
+        _ => bodies.stands,
+    };
+    out.extend_from_slice(body);
+}
+
+fn write_grid_header(out: &mut Vec<u8>, collision: &WorldCollision) {
+    for v in [
+        collision.origin.x,
+        collision.origin.z,
+        collision.origin.level,
+    ] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&(collision.width as u32).to_le_bytes());
+    out.extend_from_slice(&(collision.height as u32).to_le_bytes());
+}
+
+/// Rewrite the 24-byte table entry for one section index.
+fn write_section_entry(
+    out: &mut [u8],
+    index: usize,
+    entry: &SectionEntry,
+    offset: usize,
+    len: usize,
+) {
+    let start = HEADER_BYTES + index * ENTRY_BYTES;
+    let slot = &mut out[start..start + ENTRY_BYTES];
+    slot[..4].copy_from_slice(&entry.id.0);
+    slot[4..6].copy_from_slice(&entry.version.to_le_bytes());
+    let flags = if entry.required { REQUIRED } else { 0 };
+    slot[6..8].copy_from_slice(&flags.to_le_bytes());
+    slot[8..16].copy_from_slice(&(offset as u64).to_le_bytes());
+    slot[16..24].copy_from_slice(&(len as u64).to_le_bytes());
 }
 
 fn validate_collision(

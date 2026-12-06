@@ -49,27 +49,13 @@ pub(super) fn brass_key_door_edges(
         return;
     };
     for placement in placements {
-        if placement.level != 0 || placement.shape != 0 {
-            bump(skipped, SKIP_BRASS_KEY_SHAPE, 1);
-            continue;
-        }
-        let Some(open_dir) = door_dir(placement.angle) else {
-            bump(skipped, SKIP_BRASS_KEY_SHAPE, 1);
-            continue;
+        let (closed, replacement, open_dir) = match brass_key_endpoints(placement, collision) {
+            Ok(endpoints) => endpoints,
+            Err(reason) => {
+                bump(skipped, reason, 1);
+                continue;
+            }
         };
-        let closed = WorldTile {
-            x: placement.x,
-            z: placement.z,
-            level: placement.level,
-        };
-        let Some(replacement) = door_far_side(closed, open_dir, collision) else {
-            bump(skipped, SKIP_BRASS_KEY_ENDPOINT, 1);
-            continue;
-        };
-        if !collision.standable(closed) {
-            bump(skipped, SKIP_BRASS_KEY_ENDPOINT, 1);
-            continue;
-        }
         for (at, to, dir) in [
             (closed, replacement, open_dir),
             (replacement, closed, opposite(open_dir)),
@@ -104,6 +90,33 @@ pub(super) fn brass_key_door_edges(
     }
 }
 
+/// The closed placement, its replacement tile and the open direction. Err
+/// carries the skip reason: the placement is not a straight ground-level
+/// door, or its far side is not standable.
+fn brass_key_endpoints(
+    placement: &Placement,
+    collision: &WorldCollision,
+) -> Result<(WorldTile, WorldTile, DoorDir), &'static str> {
+    if placement.level != 0 || placement.shape != 0 {
+        return Err(SKIP_BRASS_KEY_SHAPE);
+    }
+    let Some(open_dir) = door_dir(placement.angle) else {
+        return Err(SKIP_BRASS_KEY_SHAPE);
+    };
+    let closed = WorldTile {
+        x: placement.x,
+        z: placement.z,
+        level: placement.level,
+    };
+    let Some(replacement) = door_far_side(closed, open_dir, collision) else {
+        return Err(SKIP_BRASS_KEY_ENDPOINT);
+    };
+    if !collision.standable(closed) {
+        return Err(SKIP_BRASS_KEY_ENDPOINT);
+    }
+    Ok((closed, replacement, open_dir))
+}
+
 /// Resolve the brass-key door's configured replacement leaf. Duplicate
 /// identical declarations are harmless; a conflicting declaration omits the
 /// family.
@@ -122,7 +135,7 @@ pub(super) fn brass_key_open_loc_id(
             conflicted = true;
             return;
         };
-        if found.is_some_and(|previous| previous != open) {
+        if matches!(found, Some(previous) if previous != open) {
             conflicted = true;
         } else {
             found = Some(open);
@@ -161,10 +174,11 @@ pub(super) fn selected_script_bodies(
     selected_name: &str,
 ) -> Vec<String> {
     super::script_text::collect_script_blocks(text, |raw| {
-        let header_line = raw
-            .split_once("//")
-            .map_or(raw, |(before, _)| before)
-            .trim();
+        let before_comment = match raw.split_once("//") {
+            Some((before, _)) => before,
+            None => raw,
+        };
+        let header_line = before_comment.trim();
         if let Some(after_open) = header_line.strip_prefix('[') {
             let Some(header) = super::script_text::parse_script_header(
                 header_line,

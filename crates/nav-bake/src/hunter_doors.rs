@@ -1,6 +1,14 @@
 //! Movable collision inputs for hunter reach, independent of route door edges.
 
-use super::*;
+use std::collections::HashSet;
+
+use api::snapshot::WorldTile;
+use client::dash3d::LocShape;
+use nav_planner::collision::WorldCollision;
+use nav_planner::zones::{ThreatEnvelope, Zone};
+
+use super::hunter_reach::MobileReach;
+use super::stationary_melee::stationary_melee_shape;
 
 /// Non-straight leaves need the old conservative rectangle. Their collision
 /// can cover a corner, diagonal or scenery tile, not one straight wall face.

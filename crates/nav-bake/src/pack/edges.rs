@@ -1,32 +1,21 @@
 //! V21 REQS and EDGE section encoder.
 
+mod requirements;
+
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use api::query::loc_approach::LocApproach;
-use api::selected::{QuestGate, StageWindow};
 use api::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::pack::{
-    validate_resource_requirements, validate_takeoff_admission, EdgeAttribute, PackError, TermKind,
+    validate_resource_requirements, validate_takeoff_admission, EdgeAttribute, PackError,
     MAX_EDGE_ATTRIBUTE_WORDS,
 };
 use nav_planner::transport::{
-    Condition, DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Word {
-    Integer(i32),
-    String(u32),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Term {
-    kind: TermKind,
-    words: Vec<Word>,
-    list: Vec<i32>,
-}
+use requirements::{encode_requirements, requirement_terms, ReqsBuilder};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Body {
@@ -51,93 +40,19 @@ struct Row {
     set: u32,
 }
 
-#[derive(Default)]
-struct StringTable {
-    values: Vec<Arc<str>>,
-    indexes: HashMap<Arc<str>, u32>,
-}
-
-impl StringTable {
-    fn intern(&mut self, text: &str) -> Result<u32, PackError> {
-        if text.len() > u16::MAX as usize {
-            return Err(PackError::BadLength(
-                "REQS string exceeds u16 length".into(),
-            ));
-        }
-        if let Some(index) = self.indexes.get(text) {
-            return Ok(*index);
-        }
-        let index = checked_u32(self.values.len(), "REQS string")?;
-        let text: Arc<str> = Arc::from(text);
-        self.values.push(Arc::clone(&text));
-        self.indexes.insert(text, index);
-        Ok(index)
-    }
-}
-
-#[derive(Default)]
-struct ReqsBuilder {
-    strings: StringTable,
-    sets: HashMap<Vec<Term>, u32>,
-}
-
-impl ReqsBuilder {
-    fn intern_set(&mut self, terms: Vec<Term>) -> Result<u32, PackError> {
-        checked_u16(terms.len(), "REQS set term")?;
-        if let Some(index) = self.sets.get(&terms) {
-            return Ok(*index);
-        }
-        let index = checked_u32(self.sets.len(), "REQS set")?;
-        self.sets.insert(terms, index);
-        Ok(index)
-    }
-
-    fn ordered_sets(&mut self) -> Result<Vec<Vec<Term>>, PackError> {
-        let count = self.sets.len();
-        let sets = std::mem::take(&mut self.sets);
-        let mut ordered: Vec<Option<Vec<Term>>> = (0..count).map(|_| None).collect();
-        for (terms, index) in sets {
-            let slot = ordered.get_mut(index as usize).ok_or_else(|| {
-                PackError::BadLength("REQS set index is outside the interned table".into())
-            })?;
-            *slot = Some(terms);
-        }
-        ordered
-            .into_iter()
-            .map(|terms| {
-                terms.ok_or_else(|| {
-                    PackError::BadLength("REQS set table has an unassigned index".into())
-                })
-            })
-            .collect()
-    }
-}
-
 /// Encode the graph's requirement and edge tables in section order: REQS, EDGE.
 pub(super) fn encode_transport(
     collision: &WorldCollision,
     graph: &TransportGraph,
     state_present: bool,
 ) -> Result<(Vec<u8>, Vec<u8>), PackError> {
+    check_state_guard(graph, state_present)?;
     let mut reqs = ReqsBuilder::default();
     reqs.intern_set(Vec::new())?;
-    if !state_present
-        && graph.edges.iter().chain(&graph.teleports).any(|edge| {
-            edge.extra.as_ref().is_some_and(|extra| {
-                !extra.conditions.is_empty() || extra.walk_through || extra.sequence.is_some()
-            })
-        })
-    {
-        return Err(PackError::BadLength(
-            "state edge attributes require STAT and ACTS".into(),
-        ));
-    }
-
     let mut bodies = Vec::new();
     let mut body_indexes = HashMap::new();
     let mut rows = Vec::new();
     let mut teleport_rows = Vec::new();
-
     for (index, edge) in graph.edges.iter().enumerate() {
         if edge.kind == TransportKind::Teleport {
             return Err(PackError::BadLength(
@@ -145,38 +60,79 @@ pub(super) fn encode_transport(
             ));
         }
         let approach = graph.approaches.get(index).copied().flatten();
-        validate_edge(collision, edge, approach)?;
-        let body = body_from_edge(edge, approach)?;
-        let body_index = intern_body(body, &mut bodies, &mut body_indexes)?;
-        let terms = requirement_terms(edge, &mut reqs.strings)?;
-        let set = reqs.intern_set(terms)?;
-        rows.push(Row {
-            body: body_index,
-            set,
-        });
+        rows.push(join_edge(
+            collision,
+            edge,
+            approach,
+            &mut reqs,
+            &mut bodies,
+            &mut body_indexes,
+        )?);
     }
-
     for edge in &graph.teleports {
         if edge.kind != TransportKind::Teleport {
             return Err(PackError::BadLength(
                 "non-teleport edge appears in the teleport list".into(),
             ));
         }
-        validate_edge(collision, edge, None)?;
-        let body = body_from_edge(edge, None)?;
-        let body_index = intern_body(body, &mut bodies, &mut body_indexes)?;
-        let terms = requirement_terms(edge, &mut reqs.strings)?;
-        let set = reqs.intern_set(terms)?;
-        teleport_rows.push(Row {
-            body: body_index,
-            set,
-        });
+        teleport_rows.push(join_edge(
+            collision,
+            edge,
+            None,
+            &mut reqs,
+            &mut bodies,
+            &mut body_indexes,
+        )?);
     }
-
     let sets = reqs.ordered_sets()?;
     let reqs_bytes = encode_requirements(&reqs.strings.values, &sets)?;
     let edges_bytes = encode_edges(&bodies, &rows, &teleport_rows)?;
     Ok((reqs_bytes, edges_bytes))
+}
+
+/// The STAT/ACTS guard: state edge attributes cannot be encoded without state.
+fn check_state_guard(graph: &TransportGraph, state_present: bool) -> Result<(), PackError> {
+    if state_present {
+        return Ok(());
+    }
+    let carries_state = graph
+        .edges
+        .iter()
+        .chain(&graph.teleports)
+        .any(edge_carries_state);
+    if carries_state {
+        return Err(PackError::BadLength(
+            "state edge attributes require STAT and ACTS".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether one edge carries state attributes that need STAT and ACTS.
+fn edge_carries_state(edge: &TransportEdge) -> bool {
+    edge.extra.as_ref().is_some_and(|extra| {
+        !extra.conditions.is_empty() || extra.walk_through || extra.sequence.is_some()
+    })
+}
+
+/// Validate one edge, encode its body and requirement set, and intern both.
+fn join_edge(
+    collision: &WorldCollision,
+    edge: &TransportEdge,
+    approach: Option<LocApproach>,
+    reqs: &mut ReqsBuilder,
+    bodies: &mut Vec<Body>,
+    body_indexes: &mut HashMap<Body, u32>,
+) -> Result<Row, PackError> {
+    validate_edge(collision, edge, approach)?;
+    let body = body_from_edge(edge, approach)?;
+    let body_index = intern_body(body, bodies, body_indexes)?;
+    let terms = requirement_terms(edge, &mut reqs.strings)?;
+    let set = reqs.intern_set(terms)?;
+    Ok(Row {
+        body: body_index,
+        set,
+    })
 }
 
 fn validate_edge(
@@ -286,264 +242,29 @@ fn intern_body(
     Ok(index)
 }
 
-fn requirement_terms(
-    edge: &TransportEdge,
-    strings: &mut StringTable,
-) -> Result<Vec<Term>, PackError> {
-    let mut terms = Vec::new();
-    for &(skill, level) in &edge.skill_req {
-        terms.push(integer_term(TermKind::SkillMin, &[skill, level]));
-    }
-    for &(item, count) in &edge.item_req {
-        terms.push(integer_term(TermKind::HeldMin, &[item, count]));
-    }
-    for &(item, count) in &edge.consumed_req {
-        terms.push(integer_term(TermKind::Consumes, &[item, count]));
-    }
-    for &(item, count) in &edge.item_returns {
-        terms.push(integer_term(TermKind::Returns, &[item, count]));
-    }
-    for quest in &edge.quest_req {
-        terms.push(string_term(
-            TermKind::JournalComplete,
-            &[strings.intern(quest)?],
-        ));
-    }
-    for &(varp, value) in &edge.varp_req {
-        terms.push(integer_term(TermKind::VarpMin, &[varp, value]));
-    }
-    if !edge.worn_req.is_empty() {
-        terms.push(Term {
-            kind: TermKind::WornAny,
-            words: Vec::new(),
-            list: edge.worn_req.clone(),
-        });
-    }
-    if !edge.worn_all_req.is_empty() {
-        terms.push(Term {
-            kind: TermKind::WornAll,
-            words: Vec::new(),
-            list: edge.worn_all_req.clone(),
-        });
-    }
-    if !edge.forbidden_held.is_empty() {
-        terms.push(Term {
-            kind: TermKind::AbsentHeld,
-            words: Vec::new(),
-            list: edge.forbidden_held.clone(),
-        });
-    }
-    if !edge.forbidden_worn.is_empty() {
-        terms.push(Term {
-            kind: TermKind::AbsentWorn,
-            words: Vec::new(),
-            list: edge.forbidden_worn.clone(),
-        });
-    }
-    if edge.members_req {
-        terms.push(Term {
-            kind: TermKind::Members,
-            words: Vec::new(),
-            list: Vec::new(),
-        });
-    }
-    if let Some(cap) = edge.wildy_cap {
-        terms.push(integer_term(TermKind::WildyMax, &[cap]));
-    }
-    if let Some(gates) = edge.quest_gates.as_ref() {
-        for gate in gates.gates() {
-            match gate {
-                QuestGate::Complete(quest) => terms.push(string_term(
-                    TermKind::QuestComplete,
-                    &[strings.intern(&quest.0)?],
-                )),
-                QuestGate::Window(window) => {
-                    terms.push(window_term(TermKind::QuestWindow, window, strings)?);
-                }
-                QuestGate::WindowOrComplete(window) => {
-                    terms.push(window_term(
-                        TermKind::QuestWindowOrComplete,
-                        window,
-                        strings,
-                    )?);
-                }
-            }
-        }
-    }
-    if let Some(extra) = edge.extra.as_deref() {
-        for condition in &extra.conditions {
-            match condition {
-                Condition::State(term) => terms.push(integer_term(
-                    TermKind::StateIs,
-                    &[i32::from(term.var.0), i32::from(term.want)],
-                )),
-            }
-        }
-    }
-    Ok(terms)
-}
-
-fn window_term(
-    kind: TermKind,
-    window: &StageWindow,
-    strings: &mut StringTable,
-) -> Result<Term, PackError> {
-    let flags = (if window.values.min.is_some() { 1 } else { 0 })
-        | (if window.values.max.is_some() { 2 } else { 0 });
-    Ok(Term {
-        kind,
-        words: vec![
-            Word::String(strings.intern(&window.quest.0)?),
-            Word::String(strings.intern(&window.signal.0)?),
-            Word::Integer(flags),
-            Word::Integer(window.values.min.unwrap_or(0)),
-            Word::Integer(window.values.max.unwrap_or(0)),
-        ],
-        list: Vec::new(),
-    })
-}
-
-fn integer_term(kind: TermKind, values: &[i32]) -> Term {
-    Term {
-        kind,
-        words: values.iter().copied().map(Word::Integer).collect(),
-        list: Vec::new(),
-    }
-}
-
-fn string_term(kind: TermKind, values: &[u32]) -> Term {
-    Term {
-        kind,
-        words: values.iter().copied().map(Word::String).collect(),
-        list: Vec::new(),
-    }
-}
-
-fn encode_requirements(strings: &[Arc<str>], sets: &[Vec<Term>]) -> Result<Vec<u8>, PackError> {
-    checked_u16(TermKind::ALL.len(), "REQS term kind")?;
-    checked_u32(strings.len(), "REQS string")?;
-    checked_u32(sets.len(), "REQS set")?;
-
-    let mut total_terms = 0usize;
-    for set in sets {
-        checked_u16(set.len(), "REQS set term")?;
-        total_terms = checked_add(total_terms, set.len(), "REQS term count")?;
-    }
-    checked_u32(total_terms, "REQS term")?;
-
-    let mut size = 2usize;
-    for kind in TermKind::ALL {
-        let name = kind.name().as_bytes();
-        checked_u8(name.len(), "REQS kind name")?;
-        size = add_size(
-            size,
-            1 + name.len() + 2 + kind.word_types().len(),
-            "REQS kinds",
-        )?;
-    }
-    size = add_size(size, 4, "REQS string count")?;
-    for value in strings {
-        checked_u16(value.len(), "REQS string")?;
-        size = add_size(size, 2 + value.len(), "REQS strings")?;
-    }
-    size = add_size(size, 4, "REQS term count")?;
-    for set in sets {
-        for term in set {
-            validate_encoded_term(term)?;
-            size = add_size(size, 1 + term.words.len() * 4, "REQS term")?;
-            if term.kind.list_type() == 1 {
-                checked_u16(term.list.len(), "REQS list")?;
-                size = add_size(size, 2 + term.list.len() * 4, "REQS list")?;
-            }
-        }
-    }
-    size = add_size(size, 4 + sets.len() * 6, "REQS set table")?;
+fn encode_edges(bodies: &[Body], rows: &[Row], teleports: &[Row]) -> Result<Vec<u8>, PackError> {
+    let size = checked_edges_size(bodies, rows, teleports)?;
     let mut out = Vec::new();
-    reserve(&mut out, size, "REQS")?;
-    out.extend_from_slice(&checked_u16(TermKind::ALL.len(), "REQS term kind")?.to_le_bytes());
-    for kind in TermKind::ALL {
-        let name = kind.name().as_bytes();
-        out.push(checked_u8(name.len(), "REQS kind name")?);
-        out.extend_from_slice(name);
-        out.push(kind.word_types().len() as u8);
-        out.extend_from_slice(kind.word_types());
-        out.push(kind.list_type());
-    }
-    out.extend_from_slice(&checked_u32(strings.len(), "REQS string")?.to_le_bytes());
-    for value in strings {
-        out.extend_from_slice(&checked_u16(value.len(), "REQS string")?.to_le_bytes());
-        out.extend_from_slice(value.as_bytes());
-    }
-    out.extend_from_slice(&checked_u32(total_terms, "REQS term")?.to_le_bytes());
-    for set in sets {
-        for term in set {
-            out.push(term_kind_index(term.kind)?);
-            for word in &term.words {
-                match word {
-                    Word::Integer(value) => out.extend_from_slice(&value.to_le_bytes()),
-                    Word::String(index) => out.extend_from_slice(&index.to_le_bytes()),
-                }
-            }
-            if term.kind.list_type() == 1 {
-                out.extend_from_slice(&checked_u16(term.list.len(), "REQS list")?.to_le_bytes());
-                for value in &term.list {
-                    out.extend_from_slice(&value.to_le_bytes());
-                }
-            }
-        }
-    }
-    out.extend_from_slice(&checked_u32(sets.len(), "REQS set")?.to_le_bytes());
-    let mut first_term = 0usize;
-    for set in sets {
-        out.extend_from_slice(&checked_u32(first_term, "REQS first term")?.to_le_bytes());
-        out.extend_from_slice(&checked_u16(set.len(), "REQS set term")?.to_le_bytes());
-        first_term = checked_add(first_term, set.len(), "REQS first term")?;
-    }
+    reserve(&mut out, size, "EDGE")?;
+    write_edge_attributes(&mut out)?;
+    write_edge_bodies(&mut out, bodies)?;
+    write_rows(&mut out, rows)?;
+    write_rows(&mut out, teleports)?;
     if out.len() != size {
         return Err(PackError::BadLength(format!(
-            "encoded REQS length {} differs from checked size {size}",
+            "encoded EDGE length {} differs from checked size {size}",
             out.len()
         )));
     }
     Ok(out)
 }
 
-fn validate_encoded_term(term: &Term) -> Result<(), PackError> {
-    if term.words.len() != term.kind.word_types().len() {
-        return Err(PackError::BadLength(format!(
-            "{} term has the wrong word count",
-            term.kind.name()
-        )));
-    }
-    for (word, word_type) in term.words.iter().zip(term.kind.word_types()) {
-        if !matches!(
-            (word, word_type),
-            (Word::Integer(_), 0) | (Word::String(_), 1)
-        ) {
-            return Err(PackError::BadLength(format!(
-                "{} term has the wrong word type",
-                term.kind.name()
-            )));
-        }
-    }
-    if term.kind.list_type() == 0 && !term.list.is_empty() {
-        return Err(PackError::BadLength(format!(
-            "{} term has an unsupported list",
-            term.kind.name()
-        )));
-    }
-    Ok(())
-}
-
-fn term_kind_index(kind: TermKind) -> Result<u8, PackError> {
-    TermKind::ALL
-        .iter()
-        .position(|candidate| *candidate == kind)
-        .and_then(|index| u8::try_from(index).ok())
-        .ok_or_else(|| PackError::BadLength("REQS term kind index exceeds u8".into()))
-}
-
-fn encode_edges(bodies: &[Body], rows: &[Row], teleports: &[Row]) -> Result<Vec<u8>, PackError> {
+/// The EDGE preflight counts and the total wire size of the section.
+fn checked_edges_size(
+    bodies: &[Body],
+    rows: &[Row],
+    teleports: &[Row],
+) -> Result<usize, PackError> {
     checked_u16(EdgeAttribute::ALL.len(), "EDGE attribute")?;
     checked_u32(bodies.len(), "EDGE body")?;
     checked_u32(rows.len(), "EDGE row")?;
@@ -581,9 +302,11 @@ fn encode_edges(bodies: &[Body], rows: &[Row], teleports: &[Row]) -> Result<Vec<
         4 + rows.len() * 8 + 4 + teleports.len() * 8,
         "EDGE rows",
     )?;
+    Ok(size)
+}
 
-    let mut out = Vec::new();
-    reserve(&mut out, size, "EDGE")?;
+/// The edge attribute table: name and word count per attribute.
+fn write_edge_attributes(out: &mut Vec<u8>) -> Result<(), PackError> {
     out.extend_from_slice(&checked_u16(EdgeAttribute::ALL.len(), "EDGE attribute")?.to_le_bytes());
     for attribute in EdgeAttribute::ALL {
         let name = attribute.name().as_bytes();
@@ -591,66 +314,74 @@ fn encode_edges(bodies: &[Body], rows: &[Row], teleports: &[Row]) -> Result<Vec<
         out.extend_from_slice(name);
         out.push(attribute.words());
     }
+    Ok(())
+}
+
+/// The edge body records.
+fn write_edge_bodies(out: &mut Vec<u8>, bodies: &[Body]) -> Result<(), PackError> {
     out.extend_from_slice(&checked_u32(bodies.len(), "EDGE body")?.to_le_bytes());
     for body in bodies {
-        out.push(kind_to_wire(body.kind)?);
-        for value in [
-            body.at.x,
-            body.at.z,
-            body.at.level,
-            body.to.x,
-            body.to.z,
-            body.to.level,
-            body.loc_id,
-            body.option,
-            body.ticks,
-        ] {
-            out.extend_from_slice(&value.to_le_bytes());
+        write_edge_body(out, *body)?;
+    }
+    Ok(())
+}
+
+/// One edge body record: fixed fields plus its present attributes.
+fn write_edge_body(out: &mut Vec<u8>, body: Body) -> Result<(), PackError> {
+    out.push(kind_to_wire(body.kind)?);
+    for value in [
+        body.at.x,
+        body.at.z,
+        body.at.level,
+        body.to.x,
+        body.to.z,
+        body.to.level,
+        body.loc_id,
+        body.option,
+        body.ticks,
+    ] {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.push(checked_u8(
+        body_attribute_count(body),
+        "EDGE body attribute",
+    )?);
+    for (index, attribute) in EdgeAttribute::ALL.into_iter().enumerate() {
+        if !body_has_attribute(body, attribute) {
+            continue;
         }
-        out.push(checked_u8(
-            body_attribute_count(*body),
-            "EDGE body attribute",
-        )?);
-        for (index, attribute) in EdgeAttribute::ALL.into_iter().enumerate() {
-            if !body_has_attribute(*body, attribute) {
-                continue;
-            }
-            out.push(index as u8);
-            match attribute {
-                EdgeAttribute::Takeoff => {
-                    let tile = body.takeoff.expect("presence checked");
-                    for value in [tile.x, tile.z, tile.level] {
-                        out.extend_from_slice(&value.to_le_bytes());
-                    }
-                }
-                EdgeAttribute::PlayerRelative => {}
-                EdgeAttribute::Dir => out.extend_from_slice(
-                    &i32::from(dir_to_wire(body.dir.expect("presence checked"))).to_le_bytes(),
-                ),
-                EdgeAttribute::OpenLoc => out
-                    .extend_from_slice(&body.open_loc_id.expect("presence checked").to_le_bytes()),
-                EdgeAttribute::Approach => {
-                    let (width, length, blocked_sides) = body.approach.expect("presence checked");
-                    for value in [width, length, blocked_sides] {
-                        out.extend_from_slice(&i32::from(value).to_le_bytes());
-                    }
-                }
-                EdgeAttribute::WalkThrough => {}
-                EdgeAttribute::Sequence => out.extend_from_slice(
-                    &i32::from(body.sequence.expect("presence checked")).to_le_bytes(),
-                ),
+        out.push(index as u8);
+        write_body_attribute(out, body, attribute);
+    }
+    Ok(())
+}
+
+/// The payload of one present body attribute.
+fn write_body_attribute(out: &mut Vec<u8>, body: Body, attribute: EdgeAttribute) {
+    match attribute {
+        EdgeAttribute::Takeoff => {
+            let tile = body.takeoff.expect("presence checked");
+            for value in [tile.x, tile.z, tile.level] {
+                out.extend_from_slice(&value.to_le_bytes());
             }
         }
+        EdgeAttribute::PlayerRelative => {}
+        EdgeAttribute::Dir => out.extend_from_slice(
+            &i32::from(dir_to_wire(body.dir.expect("presence checked"))).to_le_bytes(),
+        ),
+        EdgeAttribute::OpenLoc => {
+            out.extend_from_slice(&body.open_loc_id.expect("presence checked").to_le_bytes())
+        }
+        EdgeAttribute::Approach => {
+            let (width, length, blocked_sides) = body.approach.expect("presence checked");
+            for value in [width, length, blocked_sides] {
+                out.extend_from_slice(&i32::from(value).to_le_bytes());
+            }
+        }
+        EdgeAttribute::WalkThrough => {}
+        EdgeAttribute::Sequence => out
+            .extend_from_slice(&i32::from(body.sequence.expect("presence checked")).to_le_bytes()),
     }
-    write_rows(&mut out, rows)?;
-    write_rows(&mut out, teleports)?;
-    if out.len() != size {
-        return Err(PackError::BadLength(format!(
-            "encoded EDGE length {} differs from checked size {size}",
-            out.len()
-        )));
-    }
-    Ok(out)
 }
 
 fn body_attribute_count(body: Body) -> usize {

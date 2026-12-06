@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use api::obj_names::LocDefView;
 use api::query::loc_approach::LocApproach;
 use api::selected::{FactKey, QuestGate};
 use nav_planner::quest_gates::QuestGates;
@@ -10,6 +11,9 @@ use nav_planner::transport::{
 };
 
 use super::*;
+
+mod config;
+use config::{unique_constant, unique_loc_config, unique_pack_id};
 
 const SKIP_GATE_CONFIG: &str = "Legends gate config or placement was not usable";
 const SKIP_GATE_QUEST: &str = "Legends quest facts are missing or inconsistent";
@@ -75,6 +79,19 @@ struct JungleLoc {
     name: &'static str,
     ticks: i32,
 }
+
+/// The shared read-only inputs of the legends producers.
+#[derive(Clone, Copy)]
+struct LegendsSite<'a> {
+    content_root: &'a Path,
+    positions: &'a HashMap<i32, Vec<Placement>>,
+    loc_defs: &'a LocDefs,
+    collision: &'a WorldCollision,
+}
+
+/// A gate's loc id, the open loc it becomes, its tile and its wall direction.
+type GateSite = (i32, i32, WorldTile, DoorDir);
+
 #[derive(Clone, Copy)]
 struct JungleCrossing {
     loc_id: i32,
@@ -90,6 +107,32 @@ struct JungleToolOptions<'a> {
     machette_wearable: bool,
     axes: &'a [i32],
     worn_axes: &'a [i32],
+}
+
+/// The resolved jungle tools: the machette, the axes and their worn subset.
+struct JungleTools {
+    machette: i32,
+    machette_wearable: bool,
+    axes: Vec<i32>,
+    worn_axes: Vec<i32>,
+    map_ids: Vec<i32>,
+}
+
+/// One jungle loc placed on the map, with its config-checked def.
+#[derive(Clone, Copy)]
+struct JungleSpot<'d> {
+    loc: JungleLoc,
+    id: i32,
+    def: &'d LocDefView,
+}
+
+/// Everything one jungle pass reads.
+struct JungleRun<'a> {
+    site: LegendsSite<'a>,
+    loc_ids: Vec<(JungleLoc, i32)>,
+    tools: JungleToolOptions<'a>,
+    map_ids: &'a [i32],
+    quest: Option<LegendsQuest>,
 }
 
 #[derive(Clone, Copy)]
@@ -127,79 +170,42 @@ struct LocConfig {
 }
 
 pub(super) fn legends_edges(
-    content_root: &Path,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
-    graph: &mut TransportGraph,
-    collision: &WorldCollision,
-    skipped: &mut HashMap<&'static str, usize>,
+    world: LocWorld<'_>,
     quests: Option<&QuestSource<'_>>,
+    graph: &mut TransportGraph,
+    skipped: &mut HashMap<&'static str, usize>,
 ) {
-    if let Some(quest) = legends_quest(content_root, quests) {
-        gate_edges(content_root, positions, graph, collision, skipped, &quest);
-    } else {
-        bump(skipped, SKIP_GATE_QUEST, 1);
-    }
-    jungle_edges(
+    let LocWorld {
         content_root,
         positions,
         loc_defs,
-        graph,
         collision,
-        skipped,
-        quests,
-    );
+        ..
+    } = world;
+    let site = LegendsSite {
+        content_root,
+        positions,
+        loc_defs,
+        collision,
+    };
+    if let Some(quest) = legends_quest(content_root, quests) {
+        gate_edges(site, graph, skipped, &quest);
+    } else {
+        bump(skipped, SKIP_GATE_QUEST, 1);
+    }
+    jungle_edges(site, graph, skipped, quests);
 }
 
 fn gate_edges(
-    content_root: &Path,
-    positions: &HashMap<i32, Vec<Placement>>,
+    site: LegendsSite<'_>,
     graph: &mut TransportGraph,
-    collision: &WorldCollision,
     skipped: &mut HashMap<&'static str, usize>,
     quest: &LegendsQuest,
 ) {
-    let mut gates = Vec::with_capacity(LEGENDS_GATE_LOCATIONS.len());
-    for gate in LEGENDS_GATE_LOCATIONS {
-        let Some(id) = unique_pack_id(content_root, "loc.pack", gate.name) else {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        };
-        let Some(config) = unique_loc_config(content_root, LEGENDS_CONFIG, gate.name) else {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        };
-        if config.op1 != "Open"
-            || config.active.as_deref() != Some("yes")
-            || config.next_stage.is_empty()
-        {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        }
-        let Some(open_loc_id) = unique_pack_id(content_root, "loc.pack", &config.next_stage) else {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        };
-        let Some([placement]) = positions.get(&id).map(Vec::as_slice) else {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        };
-        if placement.shape != LocShape::WALL_STRAIGHT {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        }
-        let Some(angle_dir) = door_dir(placement.angle) else {
-            bump(skipped, SKIP_GATE_CONFIG, 1);
-            return;
-        };
-        let at = WorldTile {
-            x: placement.x,
-            z: placement.z,
-            level: placement.level,
-        };
-        gates.push((id, open_loc_id, at, angle_dir));
-    }
-
+    let Some(gates) = gate_sites(site) else {
+        bump(skipped, SKIP_GATE_CONFIG, 1);
+        return;
+    };
     // Varp 139 is not sent to the live client. Require typed progress evidence.
     let Ok(quest_gates) = QuestGates::new([QuestGate::Window(api::selected::StageWindow {
         quest: quest.quest.clone(),
@@ -212,41 +218,7 @@ fn gate_edges(
         bump(skipped, SKIP_GATE_QUEST, 1);
         return;
     };
-    let mut directions = 0;
-    for (id, open_loc_id, at, angle_dir) in gates {
-        for dir in [angle_dir, opposite(angle_dir)] {
-            let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
-                continue;
-            };
-            graph.edges.push(TransportEdge {
-                extra: None,
-                kind: TransportKind::Door,
-                at,
-                to,
-                takeoff: None,
-                player_delta: None,
-                loc_id: id,
-                option: 1,
-                ticks: 1,
-                dir: Some(dir),
-                open_loc_id: Some(open_loc_id),
-                skill_req: vec![],
-                item_req: vec![],
-                consumed_req: vec![],
-                item_returns: vec![],
-                quest_req: vec![],
-                varp_req: vec![],
-                worn_req: vec![],
-                worn_all_req: vec![],
-                forbidden_held: vec![],
-                forbidden_worn: vec![],
-                members_req: false,
-                wildy_cap: None,
-                quest_gates: Some(quest_gates.clone()),
-            });
-            directions += 1;
-        }
-    }
+    let directions = push_gate_edges(graph, site.collision, &gates, &quest_gates);
     if directions != LEGENDS_GATE_LOCATIONS.len() * 2 {
         bump(
             skipped,
@@ -256,163 +228,340 @@ fn gate_edges(
     }
 }
 
-fn jungle_edges(
-    content_root: &Path,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
+/// Every legends gate's site, or `None` when any gate is unusable.
+fn gate_sites(site: LegendsSite<'_>) -> Option<Vec<GateSite>> {
+    LEGENDS_GATE_LOCATIONS
+        .iter()
+        .map(|&gate| gate_site(site, gate))
+        .collect()
+}
+
+fn gate_site(site: LegendsSite<'_>, gate: GateLoc) -> Option<GateSite> {
+    let id = unique_pack_id(site.content_root, "loc.pack", gate.name)?;
+    let config = unique_loc_config(site.content_root, LEGENDS_CONFIG, gate.name)?;
+    if config.op1 != "Open"
+        || config.active.as_deref() != Some("yes")
+        || config.next_stage.is_empty()
+    {
+        return None;
+    }
+    let open_loc_id = unique_pack_id(site.content_root, "loc.pack", &config.next_stage)?;
+    let Some([placement]) = site.positions.get(&id).map(Vec::as_slice) else {
+        return None;
+    };
+    if placement.shape != LocShape::WALL_STRAIGHT {
+        return None;
+    }
+    let angle_dir = door_dir(placement.angle)?;
+    let at = WorldTile {
+        x: placement.x,
+        z: placement.z,
+        level: placement.level,
+    };
+    Some((id, open_loc_id, at, angle_dir))
+}
+
+/// Push both directions of every gate that has a standable landing; returns
+/// how many directions were pushed.
+fn push_gate_edges(
     graph: &mut TransportGraph,
     collision: &WorldCollision,
+    gates: &[GateSite],
+    quest_gates: &QuestGates,
+) -> usize {
+    let mut directions = 0;
+    for &(id, open_loc_id, at, angle_dir) in gates {
+        for dir in [angle_dir, opposite(angle_dir)] {
+            let Some(to) = straight_door_landing(at, angle_dir, dir, collision) else {
+                continue;
+            };
+            graph
+                .edges
+                .push(gate_edge(at, to, id, dir, open_loc_id, quest_gates));
+            directions += 1;
+        }
+    }
+    directions
+}
+
+/// One gate traversal edge, gated by the quest window.
+fn gate_edge(
+    at: WorldTile,
+    to: WorldTile,
+    id: i32,
+    dir: DoorDir,
+    open_loc_id: i32,
+    quest_gates: &QuestGates,
+) -> TransportEdge {
+    TransportEdge {
+        extra: None,
+        kind: TransportKind::Door,
+        at,
+        to,
+        takeoff: None,
+        player_delta: None,
+        loc_id: id,
+        option: 1,
+        ticks: 1,
+        dir: Some(dir),
+        open_loc_id: Some(open_loc_id),
+        skill_req: vec![],
+        item_req: vec![],
+        consumed_req: vec![],
+        item_returns: vec![],
+        quest_req: vec![],
+        varp_req: vec![],
+        worn_req: vec![],
+        worn_all_req: vec![],
+        forbidden_held: vec![],
+        forbidden_worn: vec![],
+        members_req: false,
+        wildy_cap: None,
+        quest_gates: Some(quest_gates.clone()),
+    }
+}
+
+fn jungle_edges(
+    site: LegendsSite<'_>,
+    graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
     quests: Option<&QuestSource<'_>>,
 ) {
-    if collision.flags.is_none() {
+    if site.collision.flags.is_none() {
         bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
         return;
     }
-    let map_ids = JUNGLE_MAPS
-        .iter()
-        .filter_map(|&name| unique_pack_id(content_root, "obj.pack", name))
-        .collect::<Vec<_>>();
-    let machette_id = unique_pack_id(content_root, "obj.pack", MACHETTE);
-    let resolved_axes = AXES
-        .iter()
-        .filter_map(|&name| unique_pack_id(content_root, "obj.pack", name).map(|id| (name, id)))
-        .collect::<Vec<_>>();
-    if map_ids.is_empty() || machette_id.is_none() || resolved_axes.is_empty() {
-        bump(skipped, SKIP_JUNGLE_TOOLS, 1);
-        return;
-    }
-    let Some(machette_id) = machette_id else {
+    let Some(tools) = resolve_jungle_tools(site.content_root, skipped) else {
         return;
     };
-    let constants = script_constants(content_root);
-    let objects = std::iter::once((MACHETTE.to_string(), machette_id))
-        .chain(
-            resolved_axes
-                .iter()
-                .map(|&(name, id)| (name.to_string(), id)),
-        )
-        .collect::<HashMap<_, _>>();
-    let worn_slots = stage_doors::worn_slot_facts(content_root, &objects, &constants);
-    let right_hand = constants.get("wearpos_rhand").copied();
-    let machette_wearable =
-        right_hand.is_some_and(|slot| worn_slots.get(&machette_id) == Some(&slot));
-    let mut axes = resolved_axes.iter().map(|&(_, id)| id).collect::<Vec<_>>();
-    let mut worn_axes = axes
-        .iter()
-        .copied()
-        .filter(|id| right_hand.is_some_and(|slot| worn_slots.get(id) == Some(&slot)))
-        .collect::<Vec<_>>();
-    worn_axes.sort_unstable();
-    axes.sort_unstable();
-    let mut map_ids = map_ids;
-    map_ids.sort_unstable();
-    let quest = legends_quest(content_root, quests);
-    let tools = JungleToolOptions {
-        machette: machette_id,
-        machette_wearable,
-        axes: &axes,
-        worn_axes: &worn_axes,
-    };
+    let quest = legends_quest(site.content_root, quests);
     if quest.is_none() {
         bump(skipped, SKIP_JUNGLE_QUEST, 1);
     }
+    let run = JungleRun {
+        site,
+        loc_ids: resolve_jungle_locs(site.content_root),
+        tools: JungleToolOptions {
+            machette: tools.machette,
+            machette_wearable: tools.machette_wearable,
+            axes: &tools.axes,
+            worn_axes: &tools.worn_axes,
+        },
+        map_ids: &tools.map_ids,
+        quest,
+    };
+    for &(loc, id) in &run.loc_ids {
+        run.loc(loc, id, graph, skipped);
+    }
+}
 
-    let loc_ids = JUNGLE_LOCS
+/// The machette, axes and map items the jungle crossings may require. `None`
+/// when a required tool is missing from the pack.
+fn resolve_jungle_tools(
+    content_root: &Path,
+    skipped: &mut HashMap<&'static str, usize>,
+) -> Option<JungleTools> {
+    let mut map_ids = JUNGLE_MAPS
         .iter()
-        .filter_map(|loc| unique_pack_id(content_root, "loc.pack", loc.name).map(|id| (*loc, id)))
+        .filter_map(|&name| unique_pack_id(content_root, "obj.pack", name))
         .collect::<Vec<_>>();
-    for (loc, id) in &loc_ids {
-        let Some(config) = unique_loc_config(content_root, LEGENDS_CONFIG, loc.name) else {
+    let machette = unique_pack_id(content_root, "obj.pack", MACHETTE);
+    let resolved_axes = AXES
+        .iter()
+        .filter_map(|&name| Some((name, unique_pack_id(content_root, "obj.pack", name)?)))
+        .collect::<Vec<_>>();
+    if map_ids.is_empty() || machette.is_none() || resolved_axes.is_empty() {
+        bump(skipped, SKIP_JUNGLE_TOOLS, 1);
+        return None;
+    }
+    let machette_id = machette?;
+    let (machette_wearable, worn_axes) = right_hand_worn(content_root, machette_id, &resolved_axes);
+    let mut axes = resolved_axes.iter().map(|&(_, id)| id).collect::<Vec<_>>();
+    axes.sort_unstable();
+    map_ids.sort_unstable();
+    Some(JungleTools {
+        machette: machette_id,
+        machette_wearable,
+        axes,
+        worn_axes,
+        map_ids,
+    })
+}
+
+/// Whether the machette and each axe are worn in the right hand, and the
+/// worn axes in sorted order.
+fn right_hand_worn(
+    content_root: &Path,
+    machette_id: i32,
+    axes: &[(&str, i32)],
+) -> (bool, Vec<i32>) {
+    let constants = script_constants(content_root);
+    let objects = std::iter::once((MACHETTE.to_string(), machette_id))
+        .chain(axes.iter().map(|&(name, id)| (name.to_string(), id)))
+        .collect::<HashMap<_, _>>();
+    let worn_slots = stage_doors::worn_slot_facts(content_root, &objects, &constants);
+    let right_hand = constants.get("wearpos_rhand").copied();
+    let worn = |id: &i32| match right_hand {
+        Some(slot) => worn_slots.get(id) == Some(&slot),
+        None => false,
+    };
+    let machette_wearable = worn(&machette_id);
+    let mut worn_axes = axes
+        .iter()
+        .map(|&(_, id)| id)
+        .filter(|id| worn(id))
+        .collect::<Vec<_>>();
+    worn_axes.sort_unstable();
+    (machette_wearable, worn_axes)
+}
+
+/// The jungle locs that resolve to a unique pack id.
+fn resolve_jungle_locs(content_root: &Path) -> Vec<(JungleLoc, i32)> {
+    JUNGLE_LOCS
+        .iter()
+        .filter_map(|loc| Some((*loc, unique_pack_id(content_root, "loc.pack", loc.name)?)))
+        .collect()
+}
+
+impl JungleRun<'_> {
+    /// One jungle loc: its chop-down config, then each of its placements.
+    fn loc(
+        &self,
+        loc: JungleLoc,
+        id: i32,
+        graph: &mut TransportGraph,
+        skipped: &mut HashMap<&'static str, usize>,
+    ) {
+        let Some(config) = unique_loc_config(self.site.content_root, LEGENDS_CONFIG, loc.name)
+        else {
             bump(skipped, SKIP_JUNGLE_CONFIG, 1);
-            continue;
+            return;
         };
         if config.op1 != "Chop-down" || config.blockwalk.as_deref() != Some("no") {
             bump(skipped, SKIP_JUNGLE_CONFIG, 1);
-            continue;
+            return;
         }
-        let Some(def) = loc_defs.loc(*id) else {
+        let Some(def) = self.site.loc_defs.loc(id) else {
             bump(skipped, SKIP_JUNGLE_CONFIG, 1);
-            continue;
+            return;
         };
-        for placement in positions.get(id).into_iter().flatten() {
-            if placement.shape != LocShape::CENTREPIECE_STRAIGHT {
-                bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
+        let spot = JungleSpot { loc, id, def };
+        for placement in self.site.positions.get(&id).into_iter().flatten() {
+            self.placement(spot, placement, graph, skipped);
+        }
+    }
+
+    /// Emit the crossings of one placed jungle loc over every open takeoff.
+    fn placement(
+        &self,
+        spot: JungleSpot<'_>,
+        placement: &Placement,
+        graph: &mut TransportGraph,
+        skipped: &mut HashMap<&'static str, usize>,
+    ) {
+        if placement.shape != LocShape::CENTREPIECE_STRAIGHT {
+            bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
+            return;
+        }
+        let at = WorldTile {
+            x: placement.x,
+            z: placement.z,
+            level: placement.level,
+        };
+        let Some(approach) = LocApproach::from_loc_def(
+            spot.def.width,
+            spot.def.length,
+            placement.angle,
+            spot.def.force_approach,
+        ) else {
+            bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
+            return;
+        };
+        let mut emitted = false;
+        for takeoff in takeoff_stands(self.site.collision, at, &approach) {
+            let Some(to) = jungle_landing(takeoff, at) else {
+                continue;
+            };
+            if !self.landing_open(to) {
                 continue;
             }
-            let at = WorldTile {
-                x: placement.x,
-                z: placement.z,
-                level: placement.level,
+            let before = graph.edges.len();
+            let crossing = JungleCrossing {
+                loc_id: spot.id,
+                at,
+                takeoff,
+                to,
+                ticks: spot.loc.ticks,
             };
-            let Some(approach) = LocApproach::from_loc_def(
-                def.width,
-                def.length,
-                placement.angle,
-                def.force_approach,
-            ) else {
-                bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
-                continue;
+            emit_jungle_variants(
+                graph,
+                crossing,
+                self.tools,
+                self.map_ids,
+                self.quest.as_ref(),
+            );
+            emitted |= graph.edges.len() > before;
+        }
+        if !emitted {
+            bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
+        }
+    }
+
+    /// Whether a crossing may land on `to`. The handler permits a blocked
+    /// landing only when another active jungle loc occupies it; model that
+    /// successful roll.
+    fn landing_open(&self, to: WorldTile) -> bool {
+        let collision = self.site.collision;
+        let map_blocked = collision.flag(to.x, to.z, to.level) & MAP_BLOCKED_MASK != 0;
+        let destination_is_jungle = self
+            .loc_ids
+            .iter()
+            .any(|(_, candidate_id)| self.is_placed_at(*candidate_id, to));
+        if map_blocked && !destination_is_jungle {
+            return false;
+        }
+        collision.standable(to) || destination_is_jungle
+    }
+
+    fn is_placed_at(&self, id: i32, tile: WorldTile) -> bool {
+        self.site
+            .positions
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .any(|p| p.x == tile.x && p.z == tile.z && p.level == tile.level)
+    }
+}
+
+/// The standable tiles a jungle loc can be operated from, in sorted order.
+fn takeoff_stands(
+    collision: &WorldCollision,
+    at: WorldTile,
+    approach: &LocApproach,
+) -> Vec<WorldTile> {
+    let mut stands = Vec::new();
+    for x in at.x - 1..=at.x + i32::from(approach.width) {
+        for z in at.z - 1..=at.z + i32::from(approach.length) {
+            let stand = WorldTile {
+                x,
+                z,
+                level: at.level,
             };
-            let mut stands = Vec::new();
-            for x in at.x - 1..=at.x + i32::from(approach.width) {
-                for z in at.z - 1..=at.z + i32::from(approach.length) {
-                    let stand = WorldTile {
-                        x,
-                        z,
-                        level: at.level,
-                    };
-                    if stand != at
-                        && collision.standable(stand)
-                        && approach.can_operate(
-                            at,
-                            stand,
-                            collision.walkable_word(x, z, stand.level) as i32,
-                        )
-                    {
-                        stands.push(stand);
-                    }
-                }
-            }
-            stands.sort_unstable_by_key(|stand| (stand.level, stand.x, stand.z));
-            stands.dedup();
-            let mut emitted = false;
-            for takeoff in stands {
-                let Some(to) = jungle_landing(takeoff, at) else {
-                    continue;
-                };
-                let map_blocked = collision.flag(to.x, to.z, to.level) & MAP_BLOCKED_MASK != 0;
-                let destination_is_jungle = loc_ids.iter().any(|(_, candidate_id)| {
-                    positions
-                        .get(candidate_id)
-                        .into_iter()
-                        .flatten()
-                        .any(|p| p.x == to.x && p.z == to.z && p.level == to.level)
-                });
-                // The handler permits a blocked landing only when another
-                // active jungle loc occupies it; model that successful roll.
-                if map_blocked && !destination_is_jungle {
-                    continue;
-                }
-                if !collision.standable(to) && !destination_is_jungle {
-                    continue;
-                }
-                let before = graph.edges.len();
-                let crossing = JungleCrossing {
-                    loc_id: *id,
+            if stand != at
+                && collision.standable(stand)
+                && approach.can_operate(
                     at,
-                    takeoff,
-                    to,
-                    ticks: loc.ticks,
-                };
-                emit_jungle_variants(graph, crossing, tools, &map_ids, quest.as_ref());
-                emitted |= graph.edges.len() > before;
-            }
-            if !emitted {
-                bump(skipped, SKIP_JUNGLE_GEOMETRY, 1);
+                    stand,
+                    collision.walkable_word(x, z, stand.level) as i32,
+                )
+            {
+                stands.push(stand);
             }
         }
     }
+    stands.sort_unstable_by_key(|stand| (stand.level, stand.x, stand.z));
+    stands.dedup();
+    stands
 }
 
 fn emit_jungle_variants(
@@ -606,119 +755,6 @@ fn legends_quest(content_root: &Path, quests: Option<&QuestSource<'_>>) -> Optio
         signal: FactKey::new(&row.varp),
         started_min,
     })
-}
-
-fn unique_pack_id(content_root: &Path, table: &str, name: &str) -> Option<i32> {
-    let text = fs::read_to_string(content_root.join("pack").join(table)).ok()?;
-    let mut ids = Vec::new();
-    let mut counts = HashMap::<i32, usize>::new();
-    for raw in text.lines() {
-        let line = raw.split("//").next()?.trim();
-        let Some((id, value)) = line.split_once('=') else {
-            continue;
-        };
-        let Ok(id) = id.trim().parse::<i32>() else {
-            continue;
-        };
-        *counts.entry(id).or_default() += 1;
-        if value.trim() == name {
-            ids.push(id);
-        }
-    }
-    let [id] = ids.as_slice() else {
-        return None;
-    };
-    (counts.get(id) == Some(&1)).then_some(*id)
-}
-
-fn unique_constant(content_root: &Path, relative: &str, name: &str) -> Option<i32> {
-    let text = fs::read_to_string(content_root.join("scripts").join(relative)).ok()?;
-    let mut values = Vec::new();
-    for raw in text.lines() {
-        let line = raw.split("//").next()?.trim();
-        let Some(constant) = line.strip_prefix('^') else {
-            continue;
-        };
-        let Some((key, value)) = constant.split_once('=') else {
-            continue;
-        };
-        if key.trim() == name {
-            values.push(value.trim().parse::<i32>().ok()?);
-        }
-    }
-    let [value] = values.as_slice() else {
-        return None;
-    };
-    Some(*value)
-}
-
-fn unique_loc_config(content_root: &Path, relative: &str, name: &str) -> Option<LocConfig> {
-    let text = fs::read_to_string(content_root.join("scripts").join(relative)).ok()?;
-    let mut count = 0;
-    let mut current = false;
-    let mut builder = LocConfigBuilder::default();
-    for raw in text.lines() {
-        let line = raw.split("//").next()?.trim();
-        if let Some(config_name) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            if current {
-                count += 1;
-            }
-            current = config_name == name;
-            if current {
-                builder = LocConfigBuilder::default();
-            }
-            continue;
-        }
-        if !current {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let (key, value) = (key.trim(), value.trim());
-        match key {
-            "op1" => builder.op1.push(value.to_string()),
-            "active" => builder.active.push(value.to_string()),
-            "blockwalk" => builder.blockwalk.push(value.to_string()),
-            "param" => {
-                if let Some((param, value)) = value.split_once(',') {
-                    if param.trim() == "next_loc_stage" {
-                        builder.next_stage.push(value.trim().to_string());
-                    }
-                } else if value.starts_with("next_loc_stage") {
-                    builder.next_stage.push(String::new());
-                }
-            }
-            _ => {}
-        }
-    }
-    if current {
-        count += 1;
-    }
-    if count != 1 {
-        return None;
-    }
-    Some(LocConfig {
-        op1: one_config_value(builder.op1)?,
-        active: optional_config_value(builder.active)?,
-        blockwalk: optional_config_value(builder.blockwalk)?,
-        next_stage: one_config_value(builder.next_stage)?,
-    })
-}
-
-fn one_config_value(values: Vec<String>) -> Option<String> {
-    let [value] = values.as_slice() else {
-        return None;
-    };
-    Some(value.clone())
-}
-
-fn optional_config_value(values: Vec<String>) -> Option<Option<String>> {
-    match values.as_slice() {
-        [] => Some(None),
-        [value] => Some(Some(value.clone())),
-        _ => None,
-    }
 }
 
 fn script_constants(content_root: &Path) -> HashMap<String, i32> {
