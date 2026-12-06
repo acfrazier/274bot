@@ -16,9 +16,6 @@ pub(crate) fn validated_duel_accept(
     partner: &str,
     rules: i32,
 ) -> Option<i32> {
-    if rules != 1024 {
-        return None;
-    }
     let (root, mine, theirs, accept) = match screen {
         "offer" => (
             controls.select_modal,
@@ -34,30 +31,15 @@ pub(crate) fn validated_duel_accept(
         ),
         _ => return None,
     };
-    if snapshot.modals().main != root {
-        return None;
-    }
-    let empty = |component_id| {
-        snapshot
-            .widgets()
+    if rules != 1024
+        || snapshot.modals().main != root
+        || !duel_boxes_match_screen(snapshot, screen, mine, theirs)
+        || snapshot
+            .varps()
             .iter()
-            .find(|widget| widget.component_id == component_id && widget.type_ == 2)
-            .map(|widget| widget.items.is_empty())
-    };
-    let mine_empty = empty(mine);
-    let theirs_empty = empty(theirs);
-    if (screen == "offer" && (mine_empty != Some(true) || theirs_empty != Some(true)))
-        || mine_empty == Some(false)
-        || theirs_empty == Some(false)
-    {
-        return None;
-    }
-    if snapshot
-        .varps()
-        .iter()
-        .find(|varp| varp.index == controls.options_varp)
-        .map(|varp| varp.value)
-        != Some(rules)
+            .find(|varp| varp.index == controls.options_varp)
+            .map(|varp| varp.value)
+            != Some(rules)
     {
         return None;
     }
@@ -78,6 +60,26 @@ pub(crate) fn validated_duel_accept(
         return None;
     }
     Some(accept)
+}
+
+/// Whether the two item boxes of a duel screen show what the screen requires:
+/// empty on the offer screen, and never filled.
+fn duel_boxes_match_screen(snapshot: &GameSnapshot, screen: &str, mine: i32, theirs: i32) -> bool {
+    let mine_empty = duel_box_empty(snapshot, mine);
+    let theirs_empty = duel_box_empty(snapshot, theirs);
+    !(screen == "offer" && (mine_empty != Some(true) || theirs_empty != Some(true)))
+        && mine_empty != Some(false)
+        && theirs_empty != Some(false)
+}
+
+/// Whether the widget `component_id` is an item box with no items, or `None`
+/// when no such box is on screen.
+fn duel_box_empty(snapshot: &GameSnapshot, component_id: i32) -> Option<bool> {
+    snapshot
+        .widgets()
+        .iter()
+        .find(|widget| widget.component_id == component_id && widget.type_ == 2)
+        .map(|widget| widget.items.is_empty())
 }
 
 pub(super) fn route_exclusions(
@@ -113,45 +115,67 @@ pub(crate) fn retire_logical_walk(
             .filter(|live| *live == request_id),
         None => bot.compat_walk_request_id(),
     };
-    if let Some(request_id) = compat_id {
-        let Some(slot) = slot else {
+    match compat_id {
+        Some(compat_id) => retire_compat_walk_terminal(bot, slot, compat_id, end),
+        None => retire_native_walk(bot, request_id, end),
+    }
+}
+
+/// Retire compat walk `request_id`: the slot's inner terminal, when it has one,
+/// becomes the single outer terminal; otherwise the outer walk ends with `end`.
+fn retire_compat_walk_terminal(
+    bot: &mut NavBot,
+    slot: Option<&mut script::SlotScript>,
+    request_id: u64,
+    end: script::native::WalkEnd,
+) -> bool {
+    let Some(slot) = slot else {
+        return false;
+    };
+    slot.abort_compat_walk(request_id);
+    if let Some((run, terminal_request_id, result)) = slot.take_compat_walk_terminal() {
+        if terminal_request_id.get() != request_id || bot.compat_walk_run() != Some(run) {
             return false;
-        };
-        slot.abort_compat_walk(request_id);
-        if let Some((run, terminal_request_id, result)) = slot.take_compat_walk_terminal() {
-            if terminal_request_id.get() != request_id || bot.compat_walk_run() != Some(run) {
-                return false;
-            }
-            let (terminal_end, detail) = match result {
-                Ok(receipt) => {
-                    let detail = receipt.failure_detail();
-                    (receipt.end, detail)
-                }
-                Err(error) => {
-                    let terminal_end = match &error {
-                        script::native::ActionError::Cancelled => {
-                            script::native::WalkEnd::Cancelled
-                        }
-                        script::native::ActionError::UserInput => {
-                            script::native::WalkEnd::UserInput
-                        }
-                        _ => script::native::WalkEnd::Failed,
-                    };
-                    (terminal_end, Some(Arc::from(error.to_string())))
-                }
-            };
-            if !bot.complete_compat_walk(request_id, terminal_end, detail) {
-                return false;
-            }
-            slot.finish_compat_walk(request_id);
-            return true;
         }
-        if !bot.complete_compat_walk(request_id, end, None) {
+        let (terminal_end, detail) = match result {
+            Ok(receipt) => {
+                let detail = receipt.failure_detail();
+                (receipt.end, detail)
+            }
+            Err(error) => action_error_terminal(&error),
+        };
+        if !bot.complete_compat_walk(request_id, terminal_end, detail) {
             return false;
         }
         slot.finish_compat_walk(request_id);
         return true;
     }
+    if !bot.complete_compat_walk(request_id, end, None) {
+        return false;
+    }
+    slot.finish_compat_walk(request_id);
+    true
+}
+
+/// The terminal and detail of a compat walk that ended in an action error.
+fn action_error_terminal(
+    error: &script::native::ActionError,
+) -> (script::native::WalkEnd, Option<Arc<str>>) {
+    let terminal_end = match error {
+        script::native::ActionError::Cancelled => script::native::WalkEnd::Cancelled,
+        script::native::ActionError::UserInput => script::native::WalkEnd::UserInput,
+        _ => script::native::WalkEnd::Failed,
+    };
+    (terminal_end, Some(Arc::from(error.to_string())))
+}
+
+/// Retire a native walk with no compat owner: a named request must be the live
+/// walk's.
+fn retire_native_walk(
+    bot: &mut NavBot,
+    request_id: Option<u64>,
+    end: script::native::WalkEnd,
+) -> bool {
     if request_id.is_some_and(|request_id| bot.walk_request_id != request_id) {
         return false;
     }

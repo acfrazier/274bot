@@ -29,15 +29,27 @@ pub(super) fn finish_bank_send(
     matches!(res, api::interact::SendResult::Sent { .. })
 }
 
+/// A booth open request: the booth's tile and object id, with the optional
+/// booth name and operation the offer must match.
+pub(super) struct OpenBoothRequest<'a> {
+    pub(super) target: WorldTile,
+    pub(super) id: i32,
+    pub(super) booth_name: Option<&'a str>,
+    pub(super) action: Option<&'a str>,
+}
+
 pub(super) fn dispatch_open_booth(
     ix: &mut api::interact::Interactions<'_>,
     context: &InteractContext<'_>,
     owner_slot: Option<&mut script::SlotScript>,
-    target: WorldTile,
-    id: i32,
-    booth_name: Option<&str>,
-    action: Option<&str>,
+    request: OpenBoothRequest<'_>,
 ) -> bool {
+    let OpenBoothRequest {
+        target,
+        id,
+        booth_name,
+        action,
+    } = request;
     let accepted = match (booth_name, action) {
         (Some(name), Some(action)) => matches!(
             ix.open_named_booth_at(target, id, name, action),
@@ -108,15 +120,17 @@ pub(super) fn dispatch_deposit(
     // The content's Deposit All operation moves every held copy of this item,
     // including copies in other inventory slots. A selected id takes only that
     // item type, never another row of the same name.
-    let Some((item, op)) = context.snapshot.bank_side().iter().find_map(|item| {
-        (id.is_none_or(|id| item.def.id == id)
-            && context
-                .obj_names
-                .and_then(|names| names.name(item.def.id))
-                .is_some_and(|actual| actual.eq_ignore_ascii_case(name)))
-        .then(|| script::bank::ops::all_op_in(&item.actions).map(|op| (item, op)))
-        .flatten()
-    }) else {
+    let mut found = None;
+    for item in context.snapshot.bank_side() {
+        if !deposit_matches(context, item, name, id) {
+            continue;
+        }
+        if let Some(op) = script::bank::ops::all_op_in(&item.actions) {
+            found = Some((item, op));
+            break;
+        }
+    }
+    let Some((item, op)) = found else {
         return false;
     };
     matches!(
@@ -126,6 +140,25 @@ pub(super) fn dispatch_deposit(
         ),
         api::interact::SendResult::Sent { .. }
     )
+}
+
+/// Whether a bank-side item is the deposit's target: the selected id, or with no
+/// id any copy of the named item.
+fn deposit_matches(
+    context: &InteractContext<'_>,
+    item: &api::snapshot::ItemView,
+    name: &str,
+    id: Option<i32>,
+) -> bool {
+    id.is_none_or(|id| item.def.id == id) && obj_name_is(context, item.def.id, name)
+}
+
+/// Whether the object `id` has the name `wanted`, ignoring case.
+fn obj_name_is(context: &InteractContext<'_>, id: i32, wanted: &str) -> bool {
+    context
+        .obj_names
+        .and_then(|names| names.name(id))
+        .is_some_and(|actual| actual.eq_ignore_ascii_case(wanted))
 }
 
 pub(super) fn dispatch_bank_drag(
@@ -233,25 +266,33 @@ pub(super) fn dispatch_npc(
     index: Option<i32>,
 ) -> bool {
     let wanted = name.to_lowercase();
-    let Some(npc) = context.snapshot.npcs().iter().find(|n| {
-        if let Some(i) = index {
-            n.index as i32 == i
-        } else {
-            n.name
-                .as_deref()
-                .is_some_and(|n| n.eq_ignore_ascii_case(&wanted))
-        }
-    }) else {
+    let Some(npc) = context
+        .snapshot
+        .npcs()
+        .iter()
+        .find(|npc| npc_matches(npc, index, &wanted))
+    else {
         return false;
     };
-    let sent = matches!(
+    matches!(
         ix.interact(
             api::interact::OpTarget::Npc(npc),
             api::interact::ActionSpec::Label(action),
         ),
         api::interact::SendResult::Sent { .. }
-    );
-    sent
+    )
+}
+
+/// Whether an NPC is the one a request names: the selected index, or with no
+/// index the NPC whose name matches, ignoring case.
+fn npc_matches(npc: &api::snapshot::NpcView, index: Option<i32>, wanted: &str) -> bool {
+    match index {
+        Some(i) => npc.index as i32 == i,
+        None => npc
+            .name
+            .as_deref()
+            .is_some_and(|n| n.eq_ignore_ascii_case(wanted)),
+    }
 }
 
 pub(super) fn dispatch_loc(
@@ -264,22 +305,29 @@ pub(super) fn dispatch_loc(
     // Selected `id` must match a current row at this tile. Do not fall back
     // to another co-located loc. Absent id keeps the previous first-row
     // coordinate match.
-    let Some(loc) = context.snapshot.locs().iter().find(|l| {
-        l.tile.x == tile.x
-            && l.tile.z == tile.z
-            && l.tile.level == tile.level
-            && id.is_none_or(|wanted| l.id == wanted)
-    }) else {
+    let Some(loc) = context
+        .snapshot
+        .locs()
+        .iter()
+        .find(|loc| loc_at_tile(loc, tile, id))
+    else {
         return false;
     };
-    let sent = matches!(
+    matches!(
         ix.interact(
             api::interact::OpTarget::Loc(loc),
             api::interact::ActionSpec::Label(action),
         ),
         api::interact::SendResult::Sent { .. }
-    );
-    sent
+    )
+}
+
+/// Whether a loc sits on `tile` and, when an id is selected, is that id.
+fn loc_at_tile(loc: &api::snapshot::LocView, tile: WorldTile, id: Option<i32>) -> bool {
+    loc.tile.x == tile.x
+        && loc.tile.z == tile.z
+        && loc.tile.level == tile.level
+        && id.is_none_or(|wanted| loc.id == wanted)
 }
 
 pub(super) fn dispatch_obj(
@@ -290,20 +338,12 @@ pub(super) fn dispatch_obj(
     action: String,
     id: Option<i32>,
 ) -> bool {
-    let Some(obj) = context.snapshot.ground_items().iter().find(|it| {
-        it.tile.x == tile.x
-            && it.tile.z == tile.z
-            && it.tile.level == tile.level
-            && match id {
-                Some(wanted) => it.def.id == wanted,
-                None => name.is_none_or(|wanted| {
-                    context
-                        .obj_names
-                        .and_then(|n| n.name(it.def.id))
-                        .is_some_and(|n| n.eq_ignore_ascii_case(wanted))
-                }),
-            }
-    }) else {
+    let Some(obj) = context
+        .snapshot
+        .ground_items()
+        .iter()
+        .find(|it| ground_item_at_tile(context, it, tile, name, id))
+    else {
         return false;
     };
     matches!(
@@ -315,6 +355,24 @@ pub(super) fn dispatch_obj(
     )
 }
 
+/// Whether a ground item sits on `tile` and is the one requested: the selected
+/// id, or with no id any item named `name` when one is given.
+fn ground_item_at_tile(
+    context: &InteractContext<'_>,
+    it: &api::snapshot::GroundItemView,
+    tile: WorldTile,
+    name: Option<&str>,
+    id: Option<i32>,
+) -> bool {
+    it.tile.x == tile.x
+        && it.tile.z == tile.z
+        && it.tile.level == tile.level
+        && match id {
+            Some(wanted) => it.def.id == wanted,
+            None => name.is_none_or(|wanted| obj_name_is(context, it.def.id, wanted)),
+        }
+}
+
 pub(super) fn dispatch_player(
     ix: &mut api::interact::Interactions<'_>,
     snapshot: &GameSnapshot,
@@ -322,12 +380,11 @@ pub(super) fn dispatch_player(
     action: String,
 ) -> bool {
     let wanted = name.to_lowercase();
-    let Some(player) = snapshot.players().iter().find(|p| {
-        p.actor
-            .name
-            .as_deref()
-            .is_some_and(|n| n.eq_ignore_ascii_case(&wanted))
-    }) else {
+    let Some(player) = snapshot
+        .players()
+        .iter()
+        .find(|player| player_named(player, &wanted))
+    else {
         return false;
     };
     matches!(
@@ -337,6 +394,15 @@ pub(super) fn dispatch_player(
         ),
         api::interact::SendResult::Sent { .. }
     )
+}
+
+/// Whether a player's name matches `wanted`, ignoring case.
+fn player_named(player: &api::snapshot::PlayerView, wanted: &str) -> bool {
+    player
+        .actor
+        .name
+        .as_deref()
+        .is_some_and(|n| n.eq_ignore_ascii_case(wanted))
 }
 
 pub(super) fn dispatch_use_widget_on(
@@ -384,55 +450,31 @@ pub(super) fn bank_session_matches(snapshot: &GameSnapshot, bank_generation: u64
         && snapshot.bank_session_generation() == bank_generation
 }
 
+/// A stand open request: the stand's kind (`booth` or `npc`), tile, optional
+/// name, and optional stand operation.
+pub(super) struct OpenStandRequest<'a> {
+    pub(super) tile: WorldTile,
+    pub(super) kind: &'a str,
+    pub(super) name: Option<&'a str>,
+    pub(super) stand_op: Option<i32>,
+}
+
 pub(super) fn dispatch_open_stand(
     ix: &mut api::interact::Interactions<'_>,
     context: &InteractContext<'_>,
     owner_slot: Option<&mut script::SlotScript>,
-    tile: WorldTile,
-    kind: &str,
-    name: Option<&str>,
-    stand_op: Option<i32>,
+    request: OpenStandRequest<'_>,
 ) -> bool {
-    use api::interact::{ActionSpec, OpTarget, SendResult};
-    let accepted = if kind == "booth" {
-        let loc = script::bank::ops::booth_at(context.snapshot.locs(), tile, name);
-        loc.is_some_and(|loc| {
-            let op = stand_op.or_else(|| {
-                script::bank::ops::op_slot(
-                    loc,
-                    "Use-quickly",
-                    script::bank::ops::LabelMatch::Normalized,
-                )
-            });
-            op.is_some_and(|op| {
-                matches!(
-                    ix.interact(OpTarget::Loc(loc), ActionSpec::Operation(op)),
-                    SendResult::Sent { .. }
-                )
-            })
-        })
-    } else if kind == "npc" {
-        let npc = name
-            .and_then(|wanted| script::bank::ops::npc_at(context.snapshot.npcs(), tile, wanted));
-        npc.is_some_and(|npc| {
-            let op = stand_op
-                .and_then(|op| script::bank::ops::packed_op(npc, op))
-                .or_else(|| {
-                    script::bank::ops::op_slot(
-                        npc,
-                        "Bank",
-                        script::bank::ops::LabelMatch::Normalized,
-                    )
-                });
-            op.is_some_and(|op| {
-                matches!(
-                    ix.interact(OpTarget::Npc(npc), ActionSpec::Operation(op)),
-                    SendResult::Sent { .. }
-                )
-            })
-        })
-    } else {
-        false
+    let OpenStandRequest {
+        tile,
+        kind,
+        name,
+        stand_op,
+    } = request;
+    let accepted = match kind {
+        "booth" => open_stand_booth(ix, context.snapshot, tile, name, stand_op),
+        "npc" => open_stand_npc(ix, context.snapshot, tile, name, stand_op),
+        _ => false,
     };
     // The interaction supersedes any earlier scripted walk.
     // Cancel after validation/dispatch only: rejected or malformed requests
@@ -447,4 +489,58 @@ pub(super) fn dispatch_open_stand(
         );
     }
     accepted
+}
+
+fn open_stand_booth(
+    ix: &mut api::interact::Interactions<'_>,
+    snapshot: &GameSnapshot,
+    tile: WorldTile,
+    name: Option<&str>,
+    stand_op: Option<i32>,
+) -> bool {
+    use api::interact::{ActionSpec, OpTarget, SendResult};
+    let Some(loc) = script::bank::ops::booth_at(snapshot.locs(), tile, name) else {
+        return false;
+    };
+    let op = stand_op.or_else(|| {
+        script::bank::ops::op_slot(
+            loc,
+            "Use-quickly",
+            script::bank::ops::LabelMatch::Normalized,
+        )
+    });
+    let Some(op) = op else {
+        return false;
+    };
+    matches!(
+        ix.interact(OpTarget::Loc(loc), ActionSpec::Operation(op)),
+        SendResult::Sent { .. }
+    )
+}
+
+fn open_stand_npc(
+    ix: &mut api::interact::Interactions<'_>,
+    snapshot: &GameSnapshot,
+    tile: WorldTile,
+    name: Option<&str>,
+    stand_op: Option<i32>,
+) -> bool {
+    use api::interact::{ActionSpec, OpTarget, SendResult};
+    let Some(npc) =
+        name.and_then(|wanted| script::bank::ops::npc_at(snapshot.npcs(), tile, wanted))
+    else {
+        return false;
+    };
+    let op = stand_op
+        .and_then(|op| script::bank::ops::packed_op(npc, op))
+        .or_else(|| {
+            script::bank::ops::op_slot(npc, "Bank", script::bank::ops::LabelMatch::Normalized)
+        });
+    let Some(op) = op else {
+        return false;
+    };
+    matches!(
+        ix.interact(OpTarget::Npc(npc), ActionSpec::Operation(op)),
+        SendResult::Sent { .. }
+    )
 }

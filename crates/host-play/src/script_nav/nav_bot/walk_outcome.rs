@@ -404,7 +404,6 @@ impl NavBot {
         }
         self.walk_missing_carry = missing;
     }
-
 }
 
 /// Whether a published walk failure proved that no route exists.
@@ -433,12 +432,12 @@ fn native_follow_end(
             why: stall_reason(why),
             tries: *tries,
         })),
-        nav_executor::TravelOutcome::Relocated { from, at } => script::native::WalkEnd::Relocated(
-            Arc::new(script::native::WalkRelocation {
+        nav_executor::TravelOutcome::Relocated { from, at } => {
+            script::native::WalkEnd::Relocated(Arc::new(script::native::WalkRelocation {
                 from: *from,
                 at: *at,
-            }),
-        ),
+            }))
+        }
         nav_executor::TravelOutcome::Refused { .. } => script::native::WalkEnd::Refused,
         nav_executor::TravelOutcome::Blocked { .. }
         | nav_executor::TravelOutcome::EntranceRefused { .. } => script::native::WalkEnd::Blocked,

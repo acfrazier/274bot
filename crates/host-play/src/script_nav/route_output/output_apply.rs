@@ -483,11 +483,20 @@ pub(super) fn harvest_route_terminal(
     drop(owner);
     if let RouteReservation::Refused(error) = reservation {
         drop(settlement);
-        publish_route_owner_refusal(navs, name, meta.generation, meta.request_id, meta.kind, error);
+        publish_route_owner_refusal(
+            navs,
+            name,
+            meta.generation,
+            meta.request_id,
+            meta.kind,
+            error,
+        );
         return;
     }
     match settlement {
-        Settlement::Completed(stage) => settle_completed_route(navs, name, meta, stage, reservation),
+        Settlement::Completed(stage) => {
+            settle_completed_route(navs, name, meta, stage, reservation)
+        }
         Settlement::Failed(error) => {
             settle_failed_route(navs, name, meta, reservation, &error.to_string());
         }
@@ -502,15 +511,14 @@ fn ready_route_terminal(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
     ledger: &OwnerResultLedger,
-) -> Option<(
-    WorkTicket<RouteWorkSpec>,
-    RouteTicketMeta,
-    RouteReservation,
-)> {
+) -> Option<(WorkTicket<RouteWorkSpec>, RouteTicketMeta, RouteReservation)> {
     let (ticket, meta) = route_ticket_snapshot(navs, name)?;
     let reservation = borrow_route_reservation(shared, ledger, &ticket)?;
-    route_ticket_is_current(navs, name, meta.identity, meta.revision)
-        .then_some((ticket, meta, reservation))
+    route_ticket_is_current(navs, name, meta.identity, meta.revision).then_some((
+        ticket,
+        meta,
+        reservation,
+    ))
 }
 
 /// The accepted ticket the slot owns, with the demand identity it answers.

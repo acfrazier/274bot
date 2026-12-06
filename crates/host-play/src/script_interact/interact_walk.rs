@@ -33,15 +33,12 @@ pub(super) fn dispatch_walk_request(
         },
         !args.cross.is_empty(),
     );
-    let allow_teleports = opts.allow_teleports;
-    let allow_wilderness = opts.allow_wilderness;
-    let allow_bank_fetch = opts.allow_bank_fetch;
     let key = (
         args.dest,
         args.radius,
-        allow_teleports,
-        allow_wilderness,
-        allow_bank_fetch,
+        opts.allow_teleports,
+        opts.allow_wilderness,
+        opts.allow_bank_fetch,
     );
     let exclusions = route_exclusions(args.avoid, args.cross);
     if already_following(navs, name, args.request_id, key, &exclusions) {

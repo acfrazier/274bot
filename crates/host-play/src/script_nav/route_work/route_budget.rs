@@ -619,7 +619,10 @@ impl RouteSubmission {
 }
 
 /// An upper bound on the diagnostic detail a failed route can publish.
-fn route_output_detail_bound(request: &ScriptRouteRequest, missing_capacity: usize) -> Option<usize> {
+fn route_output_detail_bound(
+    request: &ScriptRouteRequest,
+    missing_capacity: usize,
+) -> Option<usize> {
     let context_bytes = native_walk_context_bytes(request)?;
     let blocked_with_context = blocked_zones_bytes(request)?
         .checked_add(2)?

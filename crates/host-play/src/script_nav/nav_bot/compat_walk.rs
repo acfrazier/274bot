@@ -27,8 +27,10 @@ pub(crate) trait CompatWalkBot {
     ) -> bool;
     fn retire_compat_walk(&mut self, request_id: u64) -> bool;
     fn compat_walk_refusal(&self) -> Option<&Arc<api::prereq_knowledge::RefusalObservation>>;
-    fn take_compat_walk_handover(&mut self, here: WorldTile)
-        -> Option<script::native::WalkHandover>;
+    fn take_compat_walk_handover(
+        &mut self,
+        here: WorldTile,
+    ) -> Option<script::native::WalkHandover>;
     fn compat_walk_handed_over(&self) -> bool;
     fn complete_compat_walk(
         &mut self,
@@ -110,9 +112,7 @@ impl CompatWalkBot for NavBot {
         true
     }
 
-    fn compat_walk_refusal(
-        &self,
-    ) -> Option<&Arc<api::prereq_knowledge::RefusalObservation>> {
+    fn compat_walk_refusal(&self) -> Option<&Arc<api::prereq_knowledge::RefusalObservation>> {
         let walk = self.compat_walk.as_ref()?;
         if walk.outer.is_none()
             || walk.generation != self.walk_outcome_generation
@@ -304,18 +304,13 @@ impl CompatWalkBot for NavBot {
         }));
         true
     }
-
-
-
 }
 
 /// The avoid and cross name lists a compat walk hands its native owner.
 type AvoidCross = (Box<[Arc<str>]>, Box<[Arc<str>]>);
 
 /// The avoid and cross lists a compat walk carries to its native owner.
-fn avoid_and_cross(
-    exclusions: Option<&ScriptRouteExclusions>,
-) -> AvoidCross {
+fn avoid_and_cross(exclusions: Option<&ScriptRouteExclusions>) -> AvoidCross {
     match exclusions {
         None => (Box::default(), Box::default()),
         Some(exclusions) => (

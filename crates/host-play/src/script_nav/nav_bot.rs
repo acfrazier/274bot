@@ -11,7 +11,6 @@ impl NavBot {
         self.compat_walk.as_ref().map(|walk| walk.request_id)
     }
 
-
     pub(crate) fn has_route(&self) -> bool {
         self.route.is_some() || self.compact_route.is_some()
     }

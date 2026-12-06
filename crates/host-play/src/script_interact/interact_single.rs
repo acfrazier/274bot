@@ -8,7 +8,6 @@ pub(super) fn dispatch_single_interact_req(
     revision: api::selected::ClientRevision,
     req: script::interact::InteractReq,
 ) -> bool {
-    use api::interact::SendResult;
     use script::interact::InteractReq;
     match req {
         InteractReq::OpenBooth {
@@ -22,10 +21,12 @@ pub(super) fn dispatch_single_interact_req(
             ix,
             context,
             owner_slot,
-            WorldTile { x, z, level },
-            id,
-            booth_name.as_deref(),
-            action.as_deref(),
+            OpenBoothRequest {
+                target: WorldTile { x, z, level },
+                id,
+                booth_name: booth_name.as_deref(),
+                action: action.as_deref(),
+            },
         ),
         InteractReq::OpenStand {
             x,
@@ -39,10 +40,12 @@ pub(super) fn dispatch_single_interact_req(
             ix,
             context,
             owner_slot,
-            WorldTile { x, z, level },
-            &kind,
-            name.as_deref(),
-            stand_op,
+            OpenStandRequest {
+                tile: WorldTile { x, z, level },
+                kind: &kind,
+                name: name.as_deref(),
+                stand_op,
+            },
         ),
         InteractReq::Walk {
             x,
@@ -160,17 +163,33 @@ pub(super) fn dispatch_single_interact_req(
             );
             true
         }
-        InteractReq::InspectAck { seq, generation } => {
-            if let Some(bot) = context
-                .navs
-                .lock()
-                .expect("navs mutex poisoned")
-                .get_mut(context.name)
-            {
-                bot.inspect.apply_ack(seq, generation);
-            }
-            false
-        }
+        InteractReq::InspectAck { seq, generation } => apply_inspect_ack(context, seq, generation),
+        other => dispatch_bank_req(ix, context, revision, other),
+    }
+}
+
+/// Record a route inspection's acknowledgement on the slot's inspect state.
+fn apply_inspect_ack(context: &InteractContext<'_>, seq: u64, generation: u64) -> bool {
+    if let Some(bot) = context
+        .navs
+        .lock()
+        .expect("navs mutex poisoned")
+        .get_mut(context.name)
+    {
+        bot.inspect.apply_ack(seq, generation);
+    }
+    false
+}
+
+/// Bank, inventory and held-item requests.
+fn dispatch_bank_req(
+    ix: &mut api::interact::Interactions<'_>,
+    context: &InteractContext<'_>,
+    revision: api::selected::ClientRevision,
+    req: script::interact::InteractReq,
+) -> bool {
+    use script::interact::InteractReq;
+    match req {
         InteractReq::Deposit { name, id } => dispatch_deposit(ix, context, &name, id),
         InteractReq::Withdraw { name, action } => {
             dispatch_withdraw(ix, context.snapshot, context.obj_names, &name, &action)
@@ -251,6 +270,19 @@ pub(super) fn dispatch_single_interact_req(
             component,
             generation,
         ),
+        other => dispatch_scene_req(ix, context, revision, other),
+    }
+}
+
+/// Shop, panel, scene object and widget-target requests.
+fn dispatch_scene_req(
+    ix: &mut api::interact::Interactions<'_>,
+    context: &InteractContext<'_>,
+    revision: api::selected::ClientRevision,
+    req: script::interact::InteractReq,
+) -> bool {
+    use script::interact::InteractReq;
+    match req {
         InteractReq::ShopButton {
             kind,
             name: _,
@@ -360,6 +392,20 @@ pub(super) fn dispatch_single_interact_req(
                 target_id,
             },
         ),
+        other => dispatch_dialog_req(ix, context, revision, other),
+    }
+}
+
+/// Dialogue, modal, tab and duel requests.
+fn dispatch_dialog_req(
+    ix: &mut api::interact::Interactions<'_>,
+    context: &InteractContext<'_>,
+    revision: api::selected::ClientRevision,
+    req: script::interact::InteractReq,
+) -> bool {
+    use api::interact::SendResult;
+    use script::interact::InteractReq;
+    match req {
         InteractReq::SayPublic { text } => {
             matches!(ix.say_public(&text), SendResult::Sent { .. })
         }
@@ -382,6 +428,20 @@ pub(super) fn dispatch_single_interact_req(
             finish_bank_send(ix.answer_count(value), format_args!("count {value}"))
         }
         InteractReq::SideTab { tab } => matches!(ix.click_side_tab(tab), SendResult::Sent { .. }),
+        other => dispatch_settings_req(ix, context, other),
+    }
+}
+
+/// Equipment, settings and host-local requests. The earlier groups consume
+/// every other request, so this group is the last of the chain.
+fn dispatch_settings_req(
+    ix: &mut api::interact::Interactions<'_>,
+    context: &InteractContext<'_>,
+    req: script::interact::InteractReq,
+) -> bool {
+    use api::interact::SendResult;
+    use script::interact::InteractReq;
+    match req {
         InteractReq::Wear { name, id, slot } => {
             dispatch_wear(ix, context.snapshot, &name, id, slot)
         }
@@ -424,5 +484,6 @@ pub(super) fn dispatch_single_interact_req(
         | InteractReq::ChannelClose { .. }
         | InteractReq::ChannelMessage { .. }
         | InteractReq::ChannelStatus { .. } => false,
+        _ => unreachable!("earlier dispatch groups consume every other request"),
     }
 }
