@@ -77,11 +77,7 @@ impl Setting {
     /// Stable identity for a setting-event record.
     pub(crate) const fn identity(self) -> &'static str {
         match self {
-            Self::Draw(DrawSwitch::CaptureInput) => "capture",
-            Self::Draw(DrawSwitch::SidecarFullRate) => "sidecar_50",
-            Self::Draw(DrawSwitch::FocusedFullRate) => "focused_50",
-            Self::Draw(DrawSwitch::GameRenderer) => "game renderer",
-            Self::Draw(DrawSwitch::LiveFullRate) => "live full rate",
+            Self::Draw(switch) => switch_identity(switch),
             Self::Nav(preference) => preference.setting_identity(),
             Self::DangerRouting => "danger routing",
             Self::SessionLog => "session file setting",
@@ -89,12 +85,30 @@ impl Setting {
             Self::LuauRuntime => "experimental Luau runtime",
             Self::MapBake => "map bake choice",
             Self::QuesterPaths => "Quest Paths settings",
-            Self::Notice(Notice::BackgroundBots) => "background bots notice",
-            Self::Notice(Notice::RenderAllWarning) => "render all warning",
-            Self::Notice(Notice::QuesterPaths) => "Quest Paths notice",
-            Self::Notice(Notice::ExperimentalLuau) => "experimental Luau notice",
+            Self::Notice(notice) => notice_identity(notice),
             Self::ProfileOrder => "profile order",
         }
+    }
+}
+
+/// The stable identity of one draw switch.
+const fn switch_identity(switch: DrawSwitch) -> &'static str {
+    match switch {
+        DrawSwitch::CaptureInput => "capture",
+        DrawSwitch::SidecarFullRate => "sidecar_50",
+        DrawSwitch::FocusedFullRate => "focused_50",
+        DrawSwitch::GameRenderer => "game renderer",
+        DrawSwitch::LiveFullRate => "live full rate",
+    }
+}
+
+/// The stable identity of one notice acknowledgement.
+const fn notice_identity(notice: Notice) -> &'static str {
+    match notice {
+        Notice::BackgroundBots => "background bots notice",
+        Notice::RenderAllWarning => "render all warning",
+        Notice::QuesterPaths => "Quest Paths notice",
+        Notice::ExperimentalLuau => "experimental Luau notice",
     }
 }
 

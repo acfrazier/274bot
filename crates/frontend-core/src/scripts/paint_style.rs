@@ -110,19 +110,27 @@ pub const WIDGET_HOT: [u8; 4] = [70, 70, 82, 255];
 /// default `#7ad0ff`.
 pub const DEFAULT_ACCENT: [u8; 3] = [122, 208, 255];
 
+/// A hex digit byte as its 0-15 value.
+fn hex_digit(byte: u8) -> Option<u8> {
+    (byte as char).to_digit(16).map(|value| value as u8)
+}
+
 /// Parse an accent colour text, `"#rgb"` or `"#rrggbb"`, into sRGB
 /// bytes. The parse reads the text once and allocates nothing. Text of
 /// any other shape returns `None`.
 pub fn parse_accent(text: &str) -> Option<[u8; 3]> {
     let hex = text.strip_prefix('#')?;
-    let digit = |byte: u8| (byte as char).to_digit(16).map(|value| value as u8);
     let bytes = hex.as_bytes();
     match bytes {
-        [r, g, b] => Some([digit(*r)? * 17, digit(*g)? * 17, digit(*b)? * 17]),
+        [r, g, b] => Some([
+            hex_digit(*r)? * 17,
+            hex_digit(*g)? * 17,
+            hex_digit(*b)? * 17,
+        ]),
         [r0, r1, g0, g1, b0, b1] => Some([
-            digit(*r0)? * 16 + digit(*r1)?,
-            digit(*g0)? * 16 + digit(*g1)?,
-            digit(*b0)? * 16 + digit(*b1)?,
+            hex_digit(*r0)? * 16 + hex_digit(*r1)?,
+            hex_digit(*g0)? * 16 + hex_digit(*g1)?,
+            hex_digit(*b0)? * 16 + hex_digit(*b1)?,
         ]),
         _ => None,
     }

@@ -1,6 +1,6 @@
 //! Pre-start disclosure of the exact zone crossings selected by Quester's queue.
 use crate::selection::ProfileIdentity;
-use script::quester::path::{PathDocument, StepDocument};
+use script::quester::path::{PathDocument, SequenceDocument, StepDocument};
 use script::quester::queue::{Queue, QueueSettings};
 use script::quester::registry::{self, PathRegistry};
 use std::fmt::Write as _;
@@ -258,13 +258,16 @@ fn string_values(bag: &Map<String, Value>, key: &str) -> Result<Vec<String>, Str
     values
         .iter()
         .enumerate()
-        .map(|(index, value)| {
-            value
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| format!("Quester setting {key}[{index}] must be a string"))
+        .map(|(index, value)| match value.as_str() {
+            Some(text) => Ok(text.to_owned()),
+            None => Err(string_setting_error(key, index)),
         })
         .collect()
+}
+
+/// The refusal for a Quester string setting that is not a string.
+fn string_setting_error(key: &str, index: usize) -> String {
+    format!("Quester setting {key}[{index}] must be a string")
 }
 
 fn boolean_value(bag: &Map<String, Value>, key: &str) -> Result<bool, String> {
@@ -326,24 +329,41 @@ fn append_document_zones(view: &mut QuesterStartZones, document: PathDocument) {
         }
 
         for sequence in role.sequences {
-            let mut zones = sequence
-                .cross
-                .into_iter()
-                .map(|zone| start_zone(zone.id, zone.name, zone.reason, None))
-                .collect::<Vec<_>>();
-            for step in &sequence.steps {
-                append_step_zones(&mut zones, step);
-            }
-            if !zones.is_empty() {
-                view.scopes.push(scope(
-                    &document.id.0,
-                    &document.display_name,
-                    role_id.as_deref(),
-                    sequence.stage.0.as_ref(),
-                    zones,
-                ));
-            }
+            append_sequence_zones(
+                view,
+                &document.id.0,
+                &document.display_name,
+                role_id.as_deref(),
+                sequence,
+            );
         }
+    }
+}
+
+/// One sequence's crossing zones and step zones as its stage scope.
+fn append_sequence_zones(
+    view: &mut QuesterStartZones,
+    quest_id: &str,
+    quest_name: &str,
+    role_id: Option<&str>,
+    sequence: SequenceDocument,
+) {
+    let mut zones = sequence
+        .cross
+        .into_iter()
+        .map(|zone| start_zone(zone.id, zone.name, zone.reason, None))
+        .collect::<Vec<_>>();
+    for step in &sequence.steps {
+        append_step_zones(&mut zones, step);
+    }
+    if !zones.is_empty() {
+        view.scopes.push(scope(
+            quest_id,
+            quest_name,
+            role_id,
+            sequence.stage.0.as_ref(),
+            zones,
+        ));
     }
 }
 

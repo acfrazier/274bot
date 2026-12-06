@@ -2,6 +2,7 @@
 //! the vault, and the order's durable writes.
 
 use super::*;
+use api::hostlog::{Category, Level};
 
 impl<Io> OperatorSession<Io> {
     /// Vault usernames plus any running slot outside the vault.
@@ -105,21 +106,14 @@ impl<Io> OperatorSession<Io> {
         let mut created = std::mem::take(&mut self.created_since_reconcile);
         let changed = match self.vault.as_ref() {
             Some(vault) => {
-                let rows = || {
-                    vault
-                        .profiles()
-                        .map(|profile| (profile.uid, profile.username.as_str()))
-                };
                 let durable = &self.durable;
-                let pending = |uid: i32| {
-                    durable
-                        .values()
-                        .any(|profile| profile.as_ref().is_some_and(|p| p.uid == uid))
-                };
+                let pending = |uid: i32| profile_write_pending(durable, uid);
                 // The durable copy follows the vault too, so a failed
                 // write's revert shows current names.
-                self.durable_order.reconcile(rows(), pending, &created);
-                self.profile_order.reconcile(rows(), pending, &created)
+                self.durable_order
+                    .reconcile(vault_profile_rows(vault), pending, &created);
+                self.profile_order
+                    .reconcile(vault_profile_rows(vault), pending, &created)
             }
             None => crate::profile_order::Reconciled::default(),
         };
@@ -268,4 +262,20 @@ fn order_write_failed(error: &crate::prefs::PreferenceError) {
             "profile order: the saved Load order was not written: {error}"
         );
     }
+}
+
+fn vault_profile_rows(vault: &Vault) -> impl Iterator<Item = (i32, &str)> {
+    vault
+        .profiles()
+        .map(|profile| (profile.uid, profile.username.as_str()))
+}
+
+fn write_holds_uid(profile: &Option<Profile>, uid: i32) -> bool {
+    profile.as_ref().is_some_and(|p| p.uid == uid)
+}
+
+fn profile_write_pending(durable: &HashMap<String, Option<Profile>>, uid: i32) -> bool {
+    durable
+        .values()
+        .any(|profile| write_holds_uid(profile, uid))
 }

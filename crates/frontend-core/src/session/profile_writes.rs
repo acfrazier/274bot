@@ -2,6 +2,10 @@
 //! write, and reading the staged and durable profile state.
 
 use super::*;
+use crate::operations::{ActionKind, Outcome};
+use crate::profile_saves::{SaveRecord, SaveSettled};
+use crate::profiles::ProfileAuditKind;
+use vault::{ProfileSettings, VaultChange};
 
 impl<Io> OperatorSession<Io> {
     /// Stage `profile` in the vault and queue its durable write, returning at once.
@@ -289,9 +293,7 @@ impl<Io> OperatorSession<Io> {
     pub(crate) fn set_random_settings(
         &mut self,
         name: &str,
-        random_events: bool,
-        lamp_skill: &str,
-        lamp_auto: bool,
+        random: &GuardianRandom,
     ) -> Result<OperationId, String> {
         let mut profile = self
             .vault
@@ -300,10 +302,10 @@ impl<Io> OperatorSession<Io> {
             .get(name)
             .cloned()
             .ok_or_else(|| format!("random: no profile {name}"))?;
-        profile.settings.random_events = random_events;
-        profile.settings.lamp_skill = lamp_skill.to_string();
-        profile.settings.lamp_auto = lamp_auto;
-        let mirror = ArmMirror::guardian(random_events, lamp_skill.to_string(), lamp_auto);
+        profile.settings.random_events = random.random_events;
+        profile.settings.lamp_skill.clone_from(&random.lamp_skill);
+        profile.settings.lamp_auto = random.lamp_auto;
+        let mirror = ArmMirror::guardian(random);
         self.save_profile(profile, mirror, "random")
     }
 

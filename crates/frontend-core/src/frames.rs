@@ -21,6 +21,10 @@ use nav_planner::WorldState;
 
 use crate::lock_order::Mutex;
 
+mod audio;
+
+pub use audio::{AudioChange, AudioGate};
+
 /// A front end's per-frame client work for one slot.
 pub trait FrameHook: Send + Sync + 'static {
     /// Called on `slot`'s client thread every frame, after the core
@@ -43,6 +47,15 @@ pub struct FrameContext<'a> {
     session_boundary: bool,
     walk_cancelled: bool,
     shared: &'a FrameShared,
+}
+
+/// The per-frame facts the core observed for one slot, bundled for
+/// [`FrameShared::context`]: the operator's hold, a session-boundary
+/// crossing, and a manual walk cancellation.
+pub(crate) struct FrameObservation {
+    hold: bool,
+    session_boundary: bool,
+    walk_cancelled: bool,
 }
 
 impl FrameContext<'_> {
@@ -335,15 +348,13 @@ impl FrameShared {
     pub(crate) fn context<'a>(
         &'a self,
         slot: &'a str,
-        hold: bool,
-        session_boundary: bool,
-        walk_cancelled: bool,
+        observed: FrameObservation,
     ) -> FrameContext<'a> {
         FrameContext {
             slot,
-            hold,
-            session_boundary,
-            walk_cancelled,
+            hold: observed.hold,
+            session_boundary: observed.session_boundary,
+            walk_cancelled: observed.walk_cancelled,
             shared: self,
         }
     }
@@ -392,7 +403,11 @@ impl FrameShared {
                     Some(name),
                 )
             });
-            if refused || !crate::walk_permissions::manual_walk_may_follow(hold, host_move_owned) {
+            let gate = crate::walk_permissions::WalkFollowGate {
+                hold,
+                host_move_owned,
+            };
+            if refused || !crate::walk_permissions::manual_walk_may_follow(gate) {
                 if refused {
                     self.mark_walk_clear();
                 }
@@ -536,6 +551,15 @@ impl<H, P, T, S, L> ClientOps<H, P, T, S, L> {
     }
 }
 
+/// Everything the per-frame closure captures for one slot: the shared frame
+/// state, the client hook, the host-play operations and the client generations.
+struct SlotFrameCtx<G, H, P, T, S, L> {
+    shared: Arc<FrameShared>,
+    hook: Arc<dyn FrameHook>,
+    ops: ClientOps<H, P, T, S, L>,
+    gens: Mutex<HashMap<String, G>>,
+}
+
 /// The per-frame closure the core hands host-play for every slot.
 pub(crate) fn slot_frame<C, G, H, P, T, S, L>(
     shared: Arc<FrameShared>,
@@ -562,40 +586,87 @@ where
         + 'static,
     L: LiveClientFrame<C>,
 {
-    // The client generations each slot last published against. Kept here,
-    // on the slot threads, because only they read them.
-    let gens: Mutex<HashMap<String, G>> = Mutex::new(HashMap::new());
-    move |client, name, frame| {
-        let hold = frame.hold;
-        let host_move_owned = frame.host_move_owned;
-        let walk_cancelled = shared.cancel_walk_on_manual_input(name, (ops.here)(client), frame);
-        let session_boundary = {
-            let mut gens = gens.lock().expect("gens lock poisoned");
-            if shared.take_lifetime_reset(name) {
-                gens.remove(name);
-            }
-            let last = gens.entry(name.to_string()).or_default();
-            shared.publish(name, |snapshot| (ops.publish)(last, snapshot, client))
-        };
-        hook.frame(
-            client,
+    // The client generations each slot last published against, kept on the
+    // slot threads because only they read them, bundled with the rest of the
+    // per-frame captures.
+    let ctx = SlotFrameCtx {
+        shared,
+        hook,
+        ops,
+        gens: Mutex::new(HashMap::new()),
+    };
+    move |client, name, frame| run_slot_frame(&ctx, client, name, frame)
+}
+
+/// One slot's frame: publish it, run the front end's hook and live frame,
+/// then follow the armed walk. The per-frame body [`slot_frame`] returns.
+fn run_slot_frame<C, G, H, P, T, S, L>(
+    ctx: &SlotFrameCtx<G, H, P, T, S, L>,
+    client: &mut C,
+    name: &str,
+    frame: SlotFrameInput,
+) where
+    C: Any,
+    G: Default + Send + 'static,
+    H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
+    P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
+    T: Fn(&C) -> u64 + Send + Sync + 'static,
+    S: Fn(
+            &mut C,
+            &GameSnapshot,
+            &mut host_play::WalkArm,
+            Option<&NavWorld>,
+            (i32, i32, i32),
+            bool,
+            Option<&str>,
+        ) -> bool
+        + Send
+        + Sync
+        + 'static,
+    L: LiveClientFrame<C>,
+{
+    let SlotFrameCtx {
+        shared,
+        hook,
+        ops,
+        gens,
+    } = ctx;
+    let hold = frame.hold;
+    let host_move_owned = frame.host_move_owned;
+    let walk_cancelled = shared.cancel_walk_on_manual_input(name, (ops.here)(client), frame);
+    let session_boundary = {
+        let mut gens = gens.lock().expect("gens lock poisoned");
+        if shared.take_lifetime_reset(name) {
+            gens.remove(name);
+        }
+        let last = gens.entry(name.to_string()).or_default();
+        shared.publish(name, |snapshot| (ops.publish)(last, snapshot, client))
+    };
+    hook.frame(
+        client,
+        name,
+        &shared.context(
             name,
-            &shared.context(name, hold, session_boundary, walk_cancelled),
-        );
-        ops.live.run(client, name, frame);
-        let Some(here) = (ops.here)(client) else {
-            return;
-        };
-        let facts = FollowFacts {
-            here,
-            tick: (ops.tick)(client),
-            hold,
-            host_move_owned,
-        };
-        shared.follow_walk(name, facts, |snapshot, arm, world, members| {
-            (ops.step)(client, snapshot, arm, world, here, members, Some(name))
-        });
-    }
+            FrameObservation {
+                hold,
+                session_boundary,
+                walk_cancelled,
+            },
+        ),
+    );
+    ops.live.run(client, name, frame);
+    let Some(here) = (ops.here)(client) else {
+        return;
+    };
+    let facts = FollowFacts {
+        here,
+        tick: (ops.tick)(client),
+        hold,
+        host_move_owned,
+    };
+    shared.follow_walk(name, facts, |snapshot, arm, world, members| {
+        (ops.step)(client, snapshot, arm, world, here, members, Some(name))
+    });
 }
 
 /// Run the production slot-frame closure once with a caller-owned client.
@@ -636,56 +707,4 @@ pub fn run_frame_for_test<C, G, H, P, T, S>(
         ClientOps::new::<C, G>(here, publish, step, tick),
     );
     frame(client, name, input);
-}
-
-/// What a speaker-gate step did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AudioChange {
-    None,
-    Opened,
-    Closed,
-}
-
-impl AudioChange {
-    fn from_host(change: host_play::audio::AudioChange) -> Self {
-        match change {
-            host_play::audio::AudioChange::None => Self::None,
-            host_play::audio::AudioChange::Opened => Self::Opened,
-            host_play::audio::AudioChange::Closed => Self::Closed,
-        }
-    }
-}
-
-/// The focused-slot speaker gate: at most one speaker `S`, owned by the
-/// focused slot while its applied client mode plays music.
-pub struct AudioGate<S>(host_play::audio::AudioGate<S>);
-
-impl<S> Default for AudioGate<S> {
-    fn default() -> Self {
-        Self(host_play::audio::AudioGate::new())
-    }
-}
-
-impl<S> AudioGate<S> {
-    /// The slot holding the speaker.
-    pub fn owner(&self) -> Option<String> {
-        self.0.owner()
-    }
-
-    /// `name` left: close its speaker if it holds it.
-    pub fn release(&self, name: &str) -> AudioChange {
-        AudioChange::from_host(self.0.release(name))
-    }
-
-    /// One frame of `name`: open a speaker through `open` when it should
-    /// own one, close it when it should not.
-    pub fn frame(
-        &self,
-        name: &str,
-        focused: Option<&str>,
-        music_on: bool,
-        open: impl FnOnce() -> Option<S>,
-    ) -> AudioChange {
-        AudioChange::from_host(self.0.frame(name, focused, music_on, open))
-    }
 }

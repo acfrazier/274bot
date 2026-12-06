@@ -11,11 +11,15 @@ use std::path::PathBuf;
 
 use crate::bulk::{BulkOutcome, BulkReport, BulkRow};
 use crate::command::OperatorCommand;
-use crate::scripts::{CompiledCardId, ScriptChoice};
-use crate::scripts::{Scripts, SyncScope};
+use crate::scripts::ScriptChoice;
+use crate::scripts::Scripts;
 use crate::selection::{profile_rows, BulkSkip, MarkedSelection, ProfileIdentity};
 use crate::session::{OperatorSession, Targets};
 use crate::views::FleetRow;
+
+mod apply_settings;
+
+pub use apply_settings::{prepare_apply_settings_marked, prepare_apply_settings_shown};
 
 const UNAVAILABLE: &str = "profile unavailable";
 
@@ -60,16 +64,25 @@ pub enum MarkedBlock {
     NoCard,
 }
 
-/// Whether `action` can run with `marked` marks, a selected card
-/// (`has_card`) and a focused bot (`has_focused`). `Start` needs no
-/// card here: without one it starts each marked profile's saved
-/// assignment, and [`crate::selection::marked_startable`] says whether
-/// any marked profile could start at all.
+/// What the operator holds beside the marks when a marked action runs: a
+/// selected script card and a focused bot.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MarkedFacts {
+    /// A script card is selected.
+    pub has_card: bool,
+    /// A bot is focused.
+    pub has_focused: bool,
+}
+
+/// Whether `action` can run with `marked` marks and the operator's `facts`
+/// (a selected card and a focused bot). `Start` needs no card here: without
+/// one it starts each marked profile's saved assignment, and
+/// [`crate::selection::marked_startable`] says whether any marked profile
+/// could start at all.
 pub fn marked_availability(
     action: MarkedAction,
     marked: usize,
-    has_card: bool,
-    has_focused: bool,
+    facts: MarkedFacts,
 ) -> Result<(), MarkedBlock> {
     if marked == 0 {
         return Err(MarkedBlock::NothingMarked);
@@ -81,13 +94,13 @@ pub fn marked_availability(
         | MarkedAction::Logout
         | MarkedAction::Walk => Ok(()),
         MarkedAction::Assign | MarkedAction::AssignAndRestart => {
-            has_card.then_some(()).ok_or(MarkedBlock::NoCard)
+            facts.has_card.then_some(()).ok_or(MarkedBlock::NoCard)
         }
         MarkedAction::ApplySettings => {
-            if !has_focused {
+            if !facts.has_focused {
                 return Err(MarkedBlock::NoFocusedBot);
             }
-            has_card.then_some(()).ok_or(MarkedBlock::NoCard)
+            facts.has_card.then_some(()).ok_or(MarkedBlock::NoCard)
         }
     }
 }
@@ -260,72 +273,44 @@ pub fn assign_marked<Io>(
     catalog_root: Option<&Path>,
 ) -> BulkReport {
     let card = card.as_script();
-    const LABEL: &str = "Assign";
-    const DONE: &str = "assigned";
     let Resolved { names, gone } = resolve(selection, core);
     match scripts.assignment_for(card, catalog_root) {
-        Ok(Some(assignment)) => assign_ready_names(&names, &gone, core, scripts, assignment),
+        Ok(Some(assignment)) => assign_ready_report(names, gone, core, scripts, assignment),
         #[cfg(feature = "js")]
-        Ok(None) => {
-            let mut rows = unavailable_rows(gone.clone());
-            let action = PendingCatalogAssignment {
-                profiles: names.clone(),
-                unavailable: gone,
-                card: card.clone(),
-                root: catalog_root.map(Path::to_path_buf),
-                restart: false,
-            };
-            match scripts.defer_pending_catalog_assignment(action) {
-                Ok(()) => {
-                    rows.extend(names.iter().map(|name| {
-                        BulkRow::new(name, BulkOutcome::PENDING).with_detail("catalog scan pending")
-                    }));
-                    BulkReport::new(LABEL, DONE, rows, None)
-                }
-                Err(error) => {
-                    let reason = error.to_string();
-                    rows.extend(
-                        names
-                            .iter()
-                            .map(|name| BulkRow::new(name, BulkOutcome::failed(&reason))),
-                    );
-                    BulkReport::new(LABEL, DONE, rows, Some(reason))
-                }
-            }
-        }
+        Ok(None) => defer_assign_pending(scripts, names, gone, card, catalog_root),
         #[cfg(not(feature = "js"))]
         Ok(None) => {
             let reason = script::surface::SurfaceError::NoFactory(script::surface::SurfaceKind::Js)
                 .to_string();
-            let mut rows = unavailable_rows(gone);
-            rows.extend(
-                names
-                    .iter()
-                    .map(|name| BulkRow::new(name, BulkOutcome::failed(&reason))),
-            );
-            BulkReport::new(LABEL, DONE, rows, Some(reason))
+            assign_refused_report(&names, gone, reason)
         }
-        Err(reason) => {
-            let mut rows = unavailable_rows(gone);
-            rows.extend(
-                names
-                    .iter()
-                    .map(|name| BulkRow::new(name, BulkOutcome::failed(&reason))),
-            );
-            BulkReport::new(LABEL, DONE, rows, Some(reason))
-        }
+        Err(reason) => assign_refused_report(&names, gone, reason),
     }
 }
 
-fn assign_ready_names<Io>(
-    names: &[String],
-    gone: &[String],
+/// The refusal report for *Assign* when no card could be prepared: the gone
+/// profiles and every marked name, each with the one `reason`.
+fn assign_refused_report(names: &[String], gone: Vec<String>, reason: String) -> BulkReport {
+    let mut rows = unavailable_rows(gone);
+    rows.extend(
+        names
+            .iter()
+            .map(|name| BulkRow::new(name, BulkOutcome::failed(&reason))),
+    );
+    BulkReport::new("Assign", "assigned", rows, Some(reason))
+}
+
+/// Persist `assignment` on every ready marked profile and report each row:
+/// an active script is skipped, a saved profile is done, a failed save is named.
+fn assign_ready_report<Io>(
+    names: Vec<String>,
+    gone: Vec<String>,
     core: &mut OperatorSession<Io>,
     scripts: &mut Scripts,
     assignment: vault::ScriptAssignment,
 ) -> BulkReport {
-    let mut rows = unavailable_rows(gone.to_vec());
-    for name in names {
+    let mut rows = unavailable_rows(gone);
+    for name in &names {
         let outcome = if active(state(core, name)) {
             BulkOutcome::skipped("script active: use Assign & restart")
         } else if scripts.persist_assignment_with_action(core, name, assignment.clone(), "Assign") {
@@ -337,6 +322,43 @@ fn assign_ready_names<Io>(
         rows.push(BulkRow::new(name, outcome));
     }
     BulkReport::new("Assign", "assigned", rows, None)
+}
+
+#[cfg(feature = "js")]
+/// Hold a marked Assign until its catalog scan settles: defer the assignment,
+/// then report the deferred rows or the failure reason.
+fn defer_assign_pending(
+    scripts: &mut Scripts,
+    names: Vec<String>,
+    gone: Vec<String>,
+    card: &script::ScriptSel,
+    catalog_root: Option<&Path>,
+) -> BulkReport {
+    let mut rows = unavailable_rows(gone.clone());
+    let action = PendingCatalogAssignment {
+        profiles: names.clone(),
+        unavailable: gone,
+        card: card.clone(),
+        root: catalog_root.map(Path::to_path_buf),
+        restart: false,
+    };
+    match scripts.defer_pending_catalog_assignment(action) {
+        Ok(()) => {
+            rows.extend(names.iter().map(|name| {
+                BulkRow::new(name, BulkOutcome::PENDING).with_detail("catalog scan pending")
+            }));
+            BulkReport::new("Assign", "assigned", rows, None)
+        }
+        Err(error) => {
+            let reason = error.to_string();
+            rows.extend(
+                names
+                    .iter()
+                    .map(|name| BulkRow::new(name, BulkOutcome::failed(&reason))),
+            );
+            BulkReport::new("Assign", "assigned", rows, Some(reason))
+        }
+    }
 }
 
 /// Which marked bots *Assign & restart* would interrupt, for the
@@ -620,9 +642,9 @@ pub(crate) fn poll_pending_catalog_assignment<Io>(
             );
         }
         Ok(Some(assignment)) => {
-            let report = assign_ready_names(
-                &action.profiles,
-                &action.unavailable,
+            let report = assign_ready_report(
+                action.profiles.clone(),
+                action.unavailable.clone(),
                 core,
                 scripts,
                 assignment,
@@ -664,155 +686,4 @@ fn fail_pending_catalog_assignment<Io>(
         scripts.show(report.brief().publish(&crate::LogTarget::command(None)));
     }
     let _ = core;
-}
-
-/// Freeze *Apply focused bot's settings to marked* for `card`: the parameters
-/// `source` (the focused bot) holds for the card, and the marked bots that
-/// would take them (already on the card, or unassigned — Apply assigns the
-/// card, and the confirmation names that assignment). Unmarked bots are never
-/// targets and are only counted; every marked row that cannot take the copy
-/// is named with its reason. Read-only (`core` is borrowed shared): nothing
-/// is written or migrated until [`Scripts::apply_settings_sync`]; a scope
-/// with no marked target to copy to is refused instead of prepared.
-pub fn prepare_apply_settings_marked<'a, Io>(
-    selection: &MarkedSelection,
-    core: &OperatorSession<Io>,
-    scripts: &'a mut Scripts,
-    source: &str,
-    choice: &ScriptChoice,
-) -> Result<&'a SyncScope, String> {
-    let card = choice.as_script();
-    const LABEL: &str = "Apply to marked";
-    scripts.clear_prepared_settings_sync();
-    if selection.is_empty() {
-        return Err(format!("{LABEL}: mark fleet rows first"));
-    }
-    match card {
-        script::ScriptSel::Compiled(id) => {
-            scripts.prepare_compiled_settings_sync(
-                core,
-                source,
-                CompiledCardId::from_script(*id),
-                None,
-            )?;
-        }
-        #[cfg(any(feature = "js", feature = "luau"))]
-        script::ScriptSel::Loaded(card_source, lookup) => {
-            let card = scripts
-                .browse_card(choice)
-                .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?;
-            let name = if card.kind() == crate::scripts::CardRuntime::Luau {
-                lookup.as_str()
-            } else {
-                card.name()
-            }
-            .to_owned();
-            let path = card
-                .path()
-                .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?
-                .to_path_buf();
-            scripts.prepare_settings_sync(
-                core,
-                source,
-                crate::scripts::CardSource::from_script(*card_source),
-                &name,
-                &path,
-            );
-        }
-        #[cfg(not(any(feature = "js", feature = "luau")))]
-        script::ScriptSel::Loaded(..) => {
-            return Err(
-                script::surface::SurfaceError::NoFactory(script::surface::SurfaceKind::Js)
-                    .to_string(),
-            );
-        }
-    }
-    let Resolved { names, gone } = resolve(selection, core);
-    scripts.restrict_prepared_settings_sync(&names, gone);
-    let refusal = scripts.prepared_settings_sync().and_then(|scope| {
-        scope.targets.is_empty().then(|| {
-            let why = if scope.skipped.is_empty() {
-                "the only marked bot is the source".to_string()
-            } else {
-                scope
-                    .skipped
-                    .iter()
-                    .map(|(name, why)| format!("{name}: {why}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            format!(
-                "{LABEL}: no marked bot on {} to copy {source}'s settings to ({why})",
-                scope.card_name
-            )
-        })
-    });
-    if let Some(refusal) = refusal {
-        scripts.clear_prepared_settings_sync();
-        return Err(refusal);
-    }
-    scripts
-        .prepared_settings_sync()
-        .ok_or_else(|| format!("{LABEL}: nothing prepared"))
-}
-
-/// Prepare copying `source`'s settings for `card` to the frozen loaded
-/// shown rows of a no-marks fleet copy (`shown`). As the wall-wide copy, an
-/// unassigned bot is skipped, never assigned.
-pub fn prepare_apply_settings_shown<'a, Io>(
-    shown: &MarkedSelection,
-    core: &OperatorSession<Io>,
-    scripts: &'a mut Scripts,
-    source: &str,
-    card: &ScriptChoice,
-) -> Result<&'a SyncScope, String> {
-    let card = card.as_script();
-    const LABEL: &str = "Copy settings";
-    scripts.clear_prepared_settings_sync();
-    match card {
-        script::ScriptSel::Compiled(id) => {
-            scripts.prepare_compiled_settings_sync(
-                core,
-                source,
-                CompiledCardId::from_script(*id),
-                None,
-            )?;
-        }
-        #[cfg(feature = "js")]
-        script::ScriptSel::Loaded(card_source, lookup) => {
-            let (name, path) = scripts
-                .library()
-                .get(*card_source, lookup)
-                .map(|card| (card.name.clone(), card.path.clone()))
-                .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?;
-            scripts.prepare_settings_sync(
-                core,
-                source,
-                crate::scripts::CardSource::from_script(*card_source),
-                &name,
-                &path,
-            );
-        }
-        #[cfg(not(feature = "js"))]
-        script::ScriptSel::Loaded(..) => {
-            return Err(
-                script::surface::SurfaceError::NoFactory(script::surface::SurfaceKind::Js)
-                    .to_string(),
-            );
-        }
-    }
-    let Resolved { names, .. } = resolve(shown, core);
-    scripts.restrict_prepared_settings_sync_to_shown(&names);
-    let empty = scripts
-        .prepared_settings_sync()
-        .is_some_and(|scope| scope.targets.is_empty());
-    if empty {
-        scripts.clear_prepared_settings_sync();
-        return Err(format!(
-            "{LABEL}: no shown bot on this card to copy {source}'s settings to"
-        ));
-    }
-    scripts
-        .prepared_settings_sync()
-        .ok_or_else(|| format!("{LABEL}: nothing prepared"))
 }

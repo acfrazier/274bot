@@ -137,20 +137,7 @@ impl<Io> OperatorSession<Io> {
                         Some("vault: already unlocked".into()),
                     );
                 }
-                let hook = surface
-                    .frame_hook()
-                    .unwrap_or_else(|| Arc::new(crate::frames::NoClientWork));
-                match self.unlock_vault(&path, passphrase.as_str(), launch, hook, create) {
-                    Ok(()) => Applied::Done,
-                    Err(error) => match error.stage() {
-                        UnlockStage::Vault => {
-                            Applied::Rejected(Rejection::VaultRefused, Some(error.to_string()))
-                        }
-                        UnlockStage::Launch => {
-                            Applied::Failed(FailureKind::JobFailed, Some(error.to_string()))
-                        }
-                    },
-                }
+                self.open_vault(&path, &passphrase, launch, surface, create)
             }
             (VaultRow::Reset, Some(StagedVault::Reset { path, server })) => {
                 if self.vault.is_some() {
@@ -159,32 +146,64 @@ impl<Io> OperatorSession<Io> {
                         Some("reset vault: unlock / close the session first".into()),
                     );
                 }
-                let Some(service) = self.local_state.clone() else {
-                    return Applied::Failed(
-                        FailureKind::WriteFailed,
-                        Some("reset vault: the saved state is not open".into()),
-                    );
-                };
-                let target = match host_play::profile_vault::VaultTarget::new(&server, &path) {
-                    Ok(target) => target,
-                    Err(error) => {
-                        return Applied::Rejected(
-                            Rejection::VaultRefused,
-                            Some(format!("reset vault: {error}")),
-                        )
-                    }
-                };
-                match crate::launch::reset_vault(&service, &target) {
-                    Ok(()) => Applied::Done,
-                    Err(error) => Applied::Failed(
-                        FailureKind::WriteFailed,
-                        Some(format!("reset vault: {error}")),
-                    ),
-                }
+                self.reset_vault_row(&path, &server)
             }
             (VaultRow::Unlock | VaultRow::Create | VaultRow::Reset, _) => Applied::Rejected(
                 Rejection::NotStaged,
                 Some("vault: nothing staged for this row".into()),
+            ),
+        }
+    }
+
+    /// Unlock or first-run create the staged vault, delivering the play
+    /// `launch` describes over the surface's frame hook.
+    fn open_vault<S: SlotSurface<Io = Io>>(
+        &mut self,
+        path: &std::path::Path,
+        passphrase: &Passphrase,
+        launch: PlayLaunch,
+        surface: &mut S,
+        create: bool,
+    ) -> Applied {
+        let hook = surface
+            .frame_hook()
+            .unwrap_or_else(|| Arc::new(crate::frames::NoClientWork));
+        match self.unlock_vault(path, passphrase.as_str(), launch, hook, create) {
+            Ok(()) => Applied::Done,
+            Err(error) => match error.stage() {
+                UnlockStage::Vault => {
+                    Applied::Rejected(Rejection::VaultRefused, Some(error.to_string()))
+                }
+                UnlockStage::Launch => {
+                    Applied::Failed(FailureKind::JobFailed, Some(error.to_string()))
+                }
+            },
+        }
+    }
+
+    /// Delete the locked vault file at the staged target and rebuild its
+    /// saved state over the open state service.
+    fn reset_vault_row(&mut self, path: &std::path::Path, server: &str) -> Applied {
+        let Some(service) = self.local_state.clone() else {
+            return Applied::Failed(
+                FailureKind::WriteFailed,
+                Some("reset vault: the saved state is not open".into()),
+            );
+        };
+        let target = match host_play::profile_vault::VaultTarget::new(server, path) {
+            Ok(target) => target,
+            Err(error) => {
+                return Applied::Rejected(
+                    Rejection::VaultRefused,
+                    Some(format!("reset vault: {error}")),
+                )
+            }
+        };
+        match crate::launch::reset_vault(&service, &target) {
+            Ok(()) => Applied::Done,
+            Err(error) => Applied::Failed(
+                FailureKind::WriteFailed,
+                Some(format!("reset vault: {error}")),
             ),
         }
     }

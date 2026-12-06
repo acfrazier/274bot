@@ -115,16 +115,20 @@ pub fn scenario_with_start_script_for_test(
     Ok(scenario.into())
 }
 
+/// Test-selected navigation permissions for [`scenario_with_nav_for_test`].
+pub struct TestNavPermissions {
+    /// The scenario may teleport.
+    pub allow_teleports: bool,
+    /// The scenario may enter wilderness.
+    pub allow_wilderness: bool,
+}
+
 /// Resolve a registered scenario with test-selected navigation permissions.
-pub fn scenario_with_nav_for_test(
-    name: &str,
-    allow_teleports: bool,
-    allow_wilderness: bool,
-) -> Result<Scenario, String> {
+pub fn scenario_with_nav_for_test(name: &str, nav: TestNavPermissions) -> Result<Scenario, String> {
     let mut scenario =
         registered_scenario(name).ok_or_else(|| format!("unknown scenario {name}"))?;
-    scenario.settings.nav.allow_teleports = allow_teleports;
-    scenario.settings.nav.allow_wilderness = allow_wilderness;
+    scenario.settings.nav.allow_teleports = nav.allow_teleports;
+    scenario.settings.nav.allow_wilderness = nav.allow_wilderness;
     Ok(scenario.into())
 }
 

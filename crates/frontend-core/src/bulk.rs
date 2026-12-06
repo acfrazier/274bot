@@ -146,6 +146,15 @@ fn write_row_reason(text: &mut String, row: &BulkRow, reason: &str) {
     }
 }
 
+/// Failed rows first, then skipped, then pending, then done; profiles by
+/// name within one rank.
+fn row_rank(a: &BulkRow, b: &BulkRow) -> std::cmp::Ordering {
+    a.outcome
+        .rank()
+        .cmp(&b.outcome.rank())
+        .then_with(|| a.profile.cmp(&b.profile))
+}
+
 /// The report of one command on the marked rows.
 #[derive(Debug, PartialEq, Eq)]
 pub struct BulkReport {
@@ -169,12 +178,7 @@ impl BulkReport {
         mut rows: Vec<BulkRow>,
         refusal: Option<String>,
     ) -> Self {
-        rows.sort_by(|a, b| {
-            a.outcome
-                .rank()
-                .cmp(&b.outcome.rank())
-                .then_with(|| a.profile.cmp(&b.profile))
-        });
+        rows.sort_by(row_rank);
         Self {
             label,
             done_verb,
@@ -263,71 +267,92 @@ impl BulkReport {
         if failed > 0 {
             let _ = write!(text, ", failed {failed}");
         }
-        let mut sep = ": ";
-        for row in self
-            .rows
-            .iter()
-            .filter(|row| row.outcome.is_failed())
-            .take(LISTED)
-        {
-            let Some(reason) = row.outcome.reason() else {
-                continue;
-            };
-            let _ = write!(text, "{sep}");
-            write_row_reason(&mut text, row, reason);
-            sep = "; ";
-        }
-        let mut sep = if failed > 0 { "; skipped " } else { ": " };
-        for row in self
-            .rows
-            .iter()
-            .filter(|row| row.outcome.is_skipped())
-            .take(LISTED)
-        {
-            let Some(reason) = row.outcome.reason() else {
-                continue;
-            };
-            let _ = write!(text, "{sep}");
-            write_row_reason(&mut text, row, reason);
-            sep = ", ";
-        }
+        append_failed_rows(&mut text, &self.rows);
+        let skipped_sep = if failed > 0 { "; skipped " } else { ": " };
+        append_skipped_rows(&mut text, &self.rows, skipped_sep);
         if pending > 0 {
-            let mut sep = if failed > 0 || skipped > 0 {
+            let pending_sep = if failed > 0 || skipped > 0 {
                 "; "
             } else {
                 ": "
             };
-            for row in self
-                .rows
-                .iter()
-                .filter(|row| row.outcome.is_pending())
-                .take(LISTED)
-            {
-                let _ = write!(
-                    text,
-                    "{sep}{}: {}",
-                    row.profile,
-                    row.detail.as_deref().unwrap_or("pending")
-                );
-                sep = ", ";
-            }
+            append_pending_rows(&mut text, &self.rows, pending_sep);
         }
-        let mut detail_sep = if failed > 0 || skipped > 0 || pending > 0 {
+        let detail_sep = if failed > 0 || skipped > 0 || pending > 0 {
             "; "
         } else {
             ": "
         };
-        for row in self
-            .rows
-            .iter()
-            .filter(|row| row.outcome.is_done() && row.detail.is_some())
-            .take(LISTED)
-        {
-            let detail = row.detail.as_deref().unwrap_or_default();
-            let _ = write!(text, "{detail_sep}{}: {detail}", row.profile);
-            detail_sep = "; ";
-        }
+        append_done_details(&mut text, &self.rows, detail_sep);
         text
+    }
+}
+
+/// Up to [`LISTED`] failed rows, each `name: reason`; the banner keeps the
+/// failures first.
+fn append_failed_rows(text: &mut String, rows: &[BulkRow]) {
+    let mut sep = ": ";
+    for row in rows
+        .iter()
+        .filter(|row| row.outcome.is_failed())
+        .take(LISTED)
+    {
+        let Some(reason) = row.outcome.reason() else {
+            continue;
+        };
+        let _ = write!(text, "{sep}");
+        write_row_reason(text, row, reason);
+        sep = "; ";
+    }
+}
+
+/// Up to [`LISTED`] skipped rows; `first_sep` carries the "; skipped"
+/// lead-in when failures were listed before them.
+fn append_skipped_rows(text: &mut String, rows: &[BulkRow], first_sep: &str) {
+    let mut sep = first_sep;
+    for row in rows
+        .iter()
+        .filter(|row| row.outcome.is_skipped())
+        .take(LISTED)
+    {
+        let Some(reason) = row.outcome.reason() else {
+            continue;
+        };
+        let _ = write!(text, "{sep}");
+        write_row_reason(text, row, reason);
+        sep = ", ";
+    }
+}
+
+/// Up to [`LISTED`] pending rows, each `name: detail` (or `pending`).
+fn append_pending_rows(text: &mut String, rows: &[BulkRow], first_sep: &str) {
+    let mut sep = first_sep;
+    for row in rows
+        .iter()
+        .filter(|row| row.outcome.is_pending())
+        .take(LISTED)
+    {
+        let _ = write!(
+            text,
+            "{sep}{}: {}",
+            row.profile,
+            row.detail.as_deref().unwrap_or("pending")
+        );
+        sep = ", ";
+    }
+}
+
+/// Up to [`LISTED`] done rows that carry host detail.
+fn append_done_details(text: &mut String, rows: &[BulkRow], first_sep: &str) {
+    let mut sep = first_sep;
+    for row in rows
+        .iter()
+        .filter(|row| row.outcome.is_done() && row.detail.is_some())
+        .take(LISTED)
+    {
+        let detail = row.detail.as_deref().unwrap_or_default();
+        let _ = write!(text, "{sep}{}: {detail}", row.profile);
+        sep = "; ";
     }
 }
 
@@ -341,57 +366,16 @@ impl BulkReport {
     /// fit [`crate::SUMMARY_MAX`] characters are dropped: the label and
     /// counts, then the bot's name (cut to 16 characters), then its reason.
     pub fn brief(&self) -> Brief {
-        const NAME_CHARS: usize = 16;
-        let mut brief = if let Some(reason) = &self.refusal {
-            Brief::new(format!(
+        if self.refusal.is_none() && self.rows.is_empty() {
+            return Brief::new(format!("{}: no bots marked", self.label));
+        }
+        let mut brief = match &self.refusal {
+            Some(reason) => Brief::new(format!(
                 "{}: {reason} ({} marked bots not sent)",
                 self.label,
                 self.rows.len()
-            ))
-        } else if self.rows.is_empty() {
-            return Brief::new(format!("{}: no bots marked", self.label));
-        } else {
-            let (done, skipped, pending, failed) = (
-                self.done_count(),
-                self.skipped_count(),
-                self.pending_count(),
-                self.failed_count(),
-            );
-            let mut text = format!(
-                "{}: {} {done}, skipped {skipped}",
-                self.label, self.done_verb
-            );
-            if pending > 0 {
-                let _ = write!(text, ", pending {pending}");
-            }
-            if failed > 0 {
-                let _ = write!(text, ", failed {failed}");
-            }
-            // Rows sort failed, skipped, pending, done: the first row is the
-            // first failure, else the first skip.
-            let first = self
-                .rows
-                .first()
-                .filter(|row| row.outcome.is_failed() || row.outcome.is_skipped());
-            if let Some(row) = first {
-                let kind = if row.outcome.is_failed() {
-                    "failed"
-                } else {
-                    "skipped"
-                };
-                let name = api::hostlog::cut_chars(&row.profile, NAME_CHARS);
-                let clause = format!(" — first {kind}: {name}");
-                if (text.chars().count() + clause.chars().count()) <= crate::SUMMARY_MAX {
-                    text.push_str(&clause);
-                    if let Some(reason) = row.outcome.reason() {
-                        let reason = format!(" ({reason})");
-                        if text.chars().count() + reason.chars().count() <= crate::SUMMARY_MAX {
-                            text.push_str(&reason);
-                        }
-                    }
-                }
-            }
-            Brief::new(text)
+            )),
+            None => self.counts_brief(),
         };
         if self.detail_logged {
             if self.refusal.is_some() || self.failed_count() > 0 {
@@ -403,6 +387,62 @@ impl BulkReport {
             brief = brief.with_detail([self.summary()]);
         }
         brief
+    }
+
+    /// The counts line with the first failed (else skipped) bot, added in
+    /// priority order until [`crate::SUMMARY_MAX`] characters run out.
+    fn counts_brief(&self) -> Brief {
+        const NAME_CHARS: usize = 16;
+        let (done, skipped, pending, failed) = (
+            self.done_count(),
+            self.skipped_count(),
+            self.pending_count(),
+            self.failed_count(),
+        );
+        let mut text = format!(
+            "{}: {} {done}, skipped {skipped}",
+            self.label, self.done_verb
+        );
+        if pending > 0 {
+            let _ = write!(text, ", pending {pending}");
+        }
+        if failed > 0 {
+            let _ = write!(text, ", failed {failed}");
+        }
+        self.append_first_problem(&mut text, NAME_CHARS);
+        Brief::new(text)
+    }
+
+    /// The first failed (else skipped) row's clause and its short reason,
+    /// appended while they fit [`crate::SUMMARY_MAX`].
+    fn append_first_problem(&self, text: &mut String, name_chars: usize) {
+        // Rows sort failed, skipped, pending, done: the first row is the
+        // first failure, else the first skip.
+        let first = self
+            .rows
+            .first()
+            .filter(|row| row.outcome.is_failed() || row.outcome.is_skipped());
+        let Some(row) = first else {
+            return;
+        };
+        let kind = if row.outcome.is_failed() {
+            "failed"
+        } else {
+            "skipped"
+        };
+        let name = api::hostlog::cut_chars(&row.profile, name_chars);
+        let clause = format!(" — first {kind}: {name}");
+        if (text.chars().count() + clause.chars().count()) > crate::SUMMARY_MAX {
+            return;
+        }
+        text.push_str(&clause);
+        let Some(reason) = row.outcome.reason() else {
+            return;
+        };
+        let reason = format!(" ({reason})");
+        if (text.chars().count() + reason.chars().count()) <= crate::SUMMARY_MAX {
+            text.push_str(&reason);
+        }
     }
 }
 

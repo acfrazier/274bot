@@ -2,6 +2,7 @@
 //! staged edits, and the reusable member-name pool.
 
 use super::*;
+use crate::session::GuardianRandom;
 
 /// Which members a command is for.
 #[derive(Debug, Clone, Copy)]
@@ -175,11 +176,7 @@ pub struct GuardianEdit(pub(super) GuardianEditKind);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum GuardianEditKind {
-    Fields {
-        random_events: bool,
-        lamp_skill: String,
-        lamp_auto: bool,
-    },
+    Fields(GuardianRandom),
     Policy {
         event: String,
         policy: crate::profile_draft::GuardianPolicy,
@@ -189,11 +186,11 @@ pub(super) enum GuardianEditKind {
 impl GuardianEdit {
     /// Incoming random events, the lamp skill and lamp auto-use.
     pub fn fields(random_events: bool, lamp_skill: &str, lamp_auto: bool) -> Self {
-        Self(GuardianEditKind::Fields {
+        Self(GuardianEditKind::Fields(GuardianRandom {
             random_events,
             lamp_skill: lamp_skill.to_string(),
             lamp_auto,
-        })
+        }))
     }
 
     /// One hostile random's response (`event` a [`crate::GUARDIAN_EVENTS`]

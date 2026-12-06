@@ -142,10 +142,20 @@ pub const BANK_FETCH_PERMISSION_SCOPE: &str = "Manual WalkTo only.";
 /// Danger-routing levels in the order the drop-down lists them.
 pub const DANGER_ROUTING_LEVELS: [DangerLevel; 2] = [DangerLevel::Never, DangerLevel::Always];
 
+/// What freezes an armed manual walk: the operator's hold and host movement
+/// ownership. Either one freezes the walk.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WalkFollowGate {
+    /// The operator's walk input is held.
+    pub hold: bool,
+    /// Host movement ownership freezes the walk.
+    pub host_move_owned: bool,
+}
+
 /// The panel and TUI follow gates share this decision: either the ordinary
 /// hold or host movement ownership freezes the armed manual walk.
-pub const fn manual_walk_may_follow(hold: bool, host_move_owned: bool) -> bool {
-    !hold && !host_move_owned
+pub const fn manual_walk_may_follow(gate: WalkFollowGate) -> bool {
+    !gate.hold && !gate.host_move_owned
 }
 
 /// Shared labels for the durable walk settings: preference id, label.

@@ -64,11 +64,16 @@ impl VerifiedCatalog {
     fn proof(&self, name: &str, sha: &str) -> Proof {
         self.0
             .get(sha)
-            .and_then(|names| names.iter().find(|(listed, _)| listed == name))
+            .and_then(|names| listed_name(names, name))
             .map_or(Proof::Unverified, |(_, label)| {
                 Proof::Verified(label.clone())
             })
     }
+}
+
+/// The listed row for `name`, if this catalog lists that picker name.
+fn listed_name<'a>(names: &'a [VerifiedName], name: &str) -> Option<&'a VerifiedName> {
+    names.iter().find(|(listed, _)| listed == name)
 }
 
 fn is_lower_hex(text: &str) -> bool {

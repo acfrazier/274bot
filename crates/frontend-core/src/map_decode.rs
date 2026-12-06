@@ -152,6 +152,17 @@ pub struct WalkMapDecodeController {
     held_ticket_count: usize,
 }
 
+/// The outcome of [`WalkMapDecodeController::pending_submission`]: `Ok(None)`
+/// when nothing should be submitted, `Err` when the identity could not be
+/// minted, or the `(sequence, submission)` pair to settle.
+type PendingSubmission = Result<
+    Option<(
+        PublishSequence,
+        Result<WorkTicket<DecodeSpec>, api::work::Refused<WalkMapDecodeJob>>,
+    )>,
+    WalkMapDecodeError,
+>;
+
 impl WalkMapDecodeController {
     /// Empty controller. It starts no worker until an explicit tile demand.
     pub const fn new() -> Self {
@@ -232,9 +243,7 @@ impl WalkMapDecodeController {
     pub fn poll(&mut self) -> Option<Result<WalkMapDecodeResult, WalkMapDecodeError>> {
         if self.active.is_none() {
             if let Err(error) = self.try_submit_pending() {
-                self.pending = None;
-                self.latest = None;
-                self.full_capacity = None;
+                self.clear_demand();
                 return Some(Err(error));
             }
         }
@@ -244,18 +253,7 @@ impl WalkMapDecodeController {
             Ok(shared) => shared,
             Err(error) => return Some(Err(WalkMapDecodeError::ServiceStart(error))),
         };
-        let settlement: Result<Option<JobSettlement<DecodeSpec>>, LedgerError> = {
-            let mut admitted = shared.lock();
-            match admitted
-                .borrow_terminal(&ticket)
-                .map(|terminal| terminal.is_some())
-            {
-                Ok(true) => admitted.consume(&ticket).map(Some),
-                Ok(false) => Ok(None),
-                Err(error) => Err(error),
-            }
-        };
-        let settlement = match settlement {
+        let settlement = match consume_published_terminal(&shared, &ticket) {
             Ok(Some(settlement)) => settlement,
             Ok(None) => return None,
             Err(error) => return self.finish_ledger_error(error),
@@ -271,25 +269,7 @@ impl WalkMapDecodeController {
             drop(settlement);
             return self.retry_after_stale_terminal();
         }
-        Some(match settlement {
-            Settlement::Completed(rgba) => Ok(WalkMapDecodeResult {
-                generation: active.generation,
-                image: active.image,
-                key: active.key,
-                rgba,
-            }),
-            Settlement::Failed(JobError::Family(error)) => Err(WalkMapDecodeError::Decode(error)),
-            Settlement::Failed(JobError::FailedInternally) => {
-                Err(WalkMapDecodeError::FailedInternally)
-            }
-            Settlement::Failed(JobError::Cooperation(error)) => {
-                Err(WalkMapDecodeError::Cooperation(error))
-            }
-            Settlement::Failed(JobError::Unavailable(error)) => {
-                Err(WalkMapDecodeError::Unavailable(error))
-            }
-            Settlement::Cancelled(reason) => Err(WalkMapDecodeError::Cancelled(reason)),
-        })
+        Some(decode_settlement(active, settlement))
     }
 
     /// Active request envelope, including a stale ticket that is still
@@ -422,68 +402,93 @@ impl WalkMapDecodeController {
         let shared = match WorkService::shared() {
             Ok(shared) => shared,
             Err(error) => {
-                self.pending = None;
-                self.latest = None;
-                self.full_capacity = None;
+                self.clear_demand();
                 return Err(WalkMapDecodeError::ServiceStart(error));
             }
         };
-        let (sequence, submission) = {
-            let mut admitted = shared.lock();
-            let sequence = admitted.publications().capacity().sequence();
-            if self.full_capacity == Some(sequence) {
-                return Ok(());
-            }
-            let identity = match admitted.mint_identity(Scope::Process, None) {
-                Ok(identity) => identity,
-                Err(error) => {
-                    self.pending = None;
-                    self.latest = None;
-                    self.full_capacity = None;
-                    return Err(WalkMapDecodeError::Identity(error));
-                }
-            };
-            let conditions = ProcessConditions::new(admitted.incarnation());
-            let Some(pending) = self.pending.as_ref() else {
-                return Ok(());
-            };
-            let job = WalkMapDecodeJob::new(Arc::clone(&pending.png));
-            let submission =
-                admitted.try_submit::<DecodeSpec, _>(identity, pending, job, &conditions);
-            (sequence, submission)
+        let Some((sequence, submission)) = self.pending_submission(&shared)? else {
+            return Ok(());
         };
         match submission {
             Ok(ticket) => {
-                let pending = self.pending.take().expect("accepted pending demand");
-                self.active = Some(ActiveDecode {
-                    identity: ticket.identity(),
-                    generation: pending.generation,
-                    revision: ticket.revision(),
-                    image: pending.image,
-                    key: pending.key,
-                    png_bytes: pending.png.len(),
-                    stale: false,
-                });
-                #[cfg(feature = "test-support")]
-                {
-                    self.held_ticket_count += 1;
-                }
-                self.full_capacity = None;
+                self.accept_ticket(ticket);
                 Ok(())
             }
-            Err(refused) => {
-                let (refusal, job) = refused.into_parts();
-                drop(job);
-                if refusal == SubmissionRefusal::Full {
-                    self.full_capacity = Some(sequence);
-                    Ok(())
-                } else {
-                    self.pending = None;
-                    self.latest = None;
-                    self.full_capacity = None;
-                    Err(WalkMapDecodeError::Admission(refusal))
-                }
+            Err(refused) => self.handle_refusal(refused, sequence),
+        }
+    }
+
+    /// Drop the retained demand and the capacity memory with it.
+    fn clear_demand(&mut self) {
+        self.pending = None;
+        self.latest = None;
+        self.full_capacity = None;
+    }
+
+    /// Mint an identity and submit the retained demand under the shared
+    /// service: `Ok(None)` when nothing should be submitted (capacity already
+    /// full, or the demand vanished), `Err` when the identity could not be
+    /// minted, or the `(sequence, submission)` pair to settle.
+    fn pending_submission(
+        &mut self,
+        shared: &parking_lot::Mutex<WorkService>,
+    ) -> PendingSubmission {
+        let mut admitted = shared.lock();
+        let sequence = admitted.publications().capacity().sequence();
+        if self.full_capacity == Some(sequence) {
+            return Ok(None);
+        }
+        let identity = match admitted.mint_identity(Scope::Process, None) {
+            Ok(identity) => identity,
+            Err(error) => {
+                self.clear_demand();
+                return Err(WalkMapDecodeError::Identity(error));
             }
+        };
+        let conditions = ProcessConditions::new(admitted.incarnation());
+        let Some(pending) = self.pending.as_ref() else {
+            return Ok(None);
+        };
+        let job = WalkMapDecodeJob::new(Arc::clone(&pending.png));
+        let submission = admitted.try_submit::<DecodeSpec, _>(identity, pending, job, &conditions);
+        Ok(Some((sequence, submission)))
+    }
+
+    /// Record the accepted ticket as the active decode and clear the
+    /// capacity memory.
+    fn accept_ticket(&mut self, ticket: WorkTicket<DecodeSpec>) {
+        let pending = self.pending.take().expect("accepted pending demand");
+        self.active = Some(ActiveDecode {
+            identity: ticket.identity(),
+            generation: pending.generation,
+            revision: ticket.revision(),
+            image: pending.image,
+            key: pending.key,
+            png_bytes: pending.png.len(),
+            stale: false,
+        });
+        #[cfg(feature = "test-support")]
+        {
+            self.held_ticket_count += 1;
+        }
+        self.full_capacity = None;
+    }
+
+    /// Settle one refused submission: a full service remembers the capacity
+    /// and keeps the demand; any other refusal drops it.
+    fn handle_refusal(
+        &mut self,
+        refused: api::work::Refused<WalkMapDecodeJob>,
+        sequence: PublishSequence,
+    ) -> Result<(), WalkMapDecodeError> {
+        let (refusal, job) = refused.into_parts();
+        drop(job);
+        if refusal == SubmissionRefusal::Full {
+            self.full_capacity = Some(sequence);
+            Ok(())
+        } else {
+            self.clear_demand();
+            Err(WalkMapDecodeError::Admission(refusal))
         }
     }
 
@@ -531,6 +536,48 @@ impl WalkMapDecodeController {
                 Some(Err(error))
             }
         }
+    }
+}
+
+/// Consume the published terminal for `ticket`: the settlement when the
+/// terminal is published, `Ok(None)` when it is not yet, or the ledger error.
+fn consume_published_terminal(
+    shared: &parking_lot::Mutex<WorkService>,
+    ticket: &WorkTicket<DecodeSpec>,
+) -> Result<Option<JobSettlement<DecodeSpec>>, LedgerError> {
+    let mut admitted = shared.lock();
+    match admitted
+        .borrow_terminal(ticket)
+        .map(|terminal| terminal.is_some())
+    {
+        Ok(true) => admitted.consume(ticket).map(Some),
+        Ok(false) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The decode result for one consumed settlement: the pixels on completion,
+/// the typed family error on failure, the neutral reason on cancellation.
+fn decode_settlement(
+    active: ActiveDecode,
+    settlement: JobSettlement<DecodeSpec>,
+) -> Result<WalkMapDecodeResult, WalkMapDecodeError> {
+    match settlement {
+        Settlement::Completed(rgba) => Ok(WalkMapDecodeResult {
+            generation: active.generation,
+            image: active.image,
+            key: active.key,
+            rgba,
+        }),
+        Settlement::Failed(JobError::Family(error)) => Err(WalkMapDecodeError::Decode(error)),
+        Settlement::Failed(JobError::FailedInternally) => Err(WalkMapDecodeError::FailedInternally),
+        Settlement::Failed(JobError::Cooperation(error)) => {
+            Err(WalkMapDecodeError::Cooperation(error))
+        }
+        Settlement::Failed(JobError::Unavailable(error)) => {
+            Err(WalkMapDecodeError::Unavailable(error))
+        }
+        Settlement::Cancelled(reason) => Err(WalkMapDecodeError::Cancelled(reason)),
     }
 }
 

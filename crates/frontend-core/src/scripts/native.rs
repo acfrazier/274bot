@@ -204,16 +204,7 @@ impl Scripts {
             }
         }
         let bag = Arc::new(self.run_bag(core, profile, schema, &values));
-        let live = super::live_fence(core, profile, &key).and_then(|(identity, generation)| {
-            let run = core.play()?.script_native_run(profile)?;
-            Some(LiveSettings {
-                identity,
-                generation,
-                run: Some(run),
-                bag: Arc::clone(&bag),
-                prepared: None,
-            })
-        });
+        let live = native_live_fence(core, profile, &key, &bag);
         let log_action = if assignment.is_some() {
             "native sync assignment"
         } else {
@@ -276,6 +267,26 @@ impl Scripts {
             terminal: play.script_lifecycle_receipt(profile),
         })
     }
+}
+
+/// The live fence of the compiled card `key` on `profile`: the native run
+/// in flight and the settings bag the push carries, when one is live.
+fn native_live_fence<Io>(
+    core: &OperatorSession<Io>,
+    profile: &str,
+    key: &str,
+    bag: &Arc<Map<String, Value>>,
+) -> Option<LiveSettings> {
+    super::live_fence(core, profile, key).and_then(|(identity, generation)| {
+        let run = core.play()?.script_native_run(profile)?;
+        Some(LiveSettings {
+            identity,
+            generation,
+            run: Some(run),
+            bag: Arc::clone(bag),
+            prepared: None,
+        })
+    })
 }
 
 fn compiled_values(

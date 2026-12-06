@@ -36,40 +36,9 @@ impl CardDetails {
             rows.push((DETAIL_PATH, path.display().to_string()));
         }
         #[cfg(feature = "js")]
-        if let Some(loaded) = card.loaded() {
-            rows.push((DETAIL_API, "v1 (rs2b0t compat)".to_owned()));
-            let declared = loaded.declared_capabilities();
-            rows.push((
-                DETAIL_DECLARES,
-                if declared.is_empty() {
-                    "no host capabilities".to_owned()
-                } else {
-                    declared.join(", ")
-                },
-            ));
-            if let Some(commit) = card.verified_commit() {
-                rows.push((DETAIL_VERIFIED, commit.to_string()));
-            }
-        }
+        js_provider_rows(&card, &mut rows);
         #[cfg(feature = "luau")]
-        if let Some(manifest) = card.luau_manifest() {
-            if !manifest.version().is_empty() {
-                rows.push((DETAIL_VERSION, manifest.version().to_owned()));
-            }
-            if !manifest.author().is_empty() {
-                rows.push((DETAIL_AUTHOR, manifest.author().to_owned()));
-            }
-            rows.push((DETAIL_API, format!("v{} (native)", manifest.api_version())));
-            let declares = if manifest
-                .capabilities()
-                .contains(script::manifest::HostCapability::HostPacketProtocol)
-            {
-                "host packet protocol"
-            } else {
-                "no host capabilities"
-            };
-            rows.push((DETAIL_DECLARES, declares.to_owned()));
-        }
+        luau_provider_rows(&card, &mut rows);
         Self { rows }
     }
 
@@ -96,6 +65,51 @@ impl CardDetails {
     }
 }
 
+/// The loaded JS card's API family, declared capabilities and verified
+/// commit rows.
+#[cfg(feature = "js")]
+fn js_provider_rows(card: &BrowseCard<'_>, rows: &mut Vec<(&'static str, String)>) {
+    if let Some(loaded) = card.loaded() {
+        rows.push((DETAIL_API, "v1 (rs2b0t compat)".to_owned()));
+        let declared = loaded.declared_capabilities();
+        rows.push((
+            DETAIL_DECLARES,
+            if declared.is_empty() {
+                "no host capabilities".to_owned()
+            } else {
+                declared.join(", ")
+            },
+        ));
+        if let Some(commit) = card.verified_commit() {
+            rows.push((DETAIL_VERIFIED, commit.to_string()));
+        }
+    }
+}
+
+/// A native Luau manifest's version, author, API family and declared
+/// capability rows.
+#[cfg(feature = "luau")]
+fn luau_provider_rows(card: &BrowseCard<'_>, rows: &mut Vec<(&'static str, String)>) {
+    if let Some(manifest) = card.luau_manifest() {
+        if !manifest.version().is_empty() {
+            rows.push((DETAIL_VERSION, manifest.version().to_owned()));
+        }
+        if !manifest.author().is_empty() {
+            rows.push((DETAIL_AUTHOR, manifest.author().to_owned()));
+        }
+        rows.push((DETAIL_API, format!("v{} (native)", manifest.api_version())));
+        let declares = if manifest
+            .capabilities()
+            .contains(script::manifest::HostCapability::HostPacketProtocol)
+        {
+            "host packet protocol"
+        } else {
+            "no host capabilities"
+        };
+        rows.push((DETAIL_DECLARES, declares.to_owned()));
+    }
+}
+
 /// Whether every whitespace-separated term of `query` appears, ASCII or
 /// Unicode case-insensitively, in at least one of `fields`. An empty query
 /// matches everything.
@@ -105,8 +119,12 @@ pub(super) fn matches_all_terms<'f>(
 ) -> bool {
     query.split_whitespace().all(|term| {
         let term = term.to_lowercase();
-        fields
-            .clone()
-            .any(|field| field.to_lowercase().contains(&term))
+        field_contains_term(fields.clone(), &term)
     })
+}
+
+/// Whether any of `fields` contains `term`, ASCII or Unicode
+/// case-insensitively.
+fn field_contains_term<'f>(mut fields: impl Iterator<Item = &'f str>, term: &str) -> bool {
+    fields.any(|field| field.to_lowercase().contains(term))
 }

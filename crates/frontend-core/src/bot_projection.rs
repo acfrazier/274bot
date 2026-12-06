@@ -79,30 +79,39 @@ impl LogoutEligibility {
 }
 
 impl FleetRow {
+    /// The phases a loaded bot still moves through on its way into the
+    /// session; Log out acts on them as "logging in".
+    const LOGIN_PENDING: [Phase; 5] = [
+        Phase::Preparing,
+        Phase::Waiting,
+        Phase::Queued,
+        Phase::Connecting,
+        Phase::Loading,
+    ];
+
     /// Whether Log out acts on this bot, from its projected facts alone.
     pub fn logout_eligibility(&self) -> LogoutEligibility {
-        let pending = self.loaded()
-            && matches!(
-                self.phase(),
-                Phase::Preparing
-                    | Phase::Waiting
-                    | Phase::Queued
-                    | Phase::Connecting
-                    | Phase::Loading
-            );
         if self.phase() == Phase::LoginError && self.retrying() {
-            LogoutEligibility::RetryingLogin
-        } else if self.queue().is_some() {
-            LogoutEligibility::Queued
-        } else if self.guard_parked() {
-            LogoutEligibility::GuardParked
-        } else if pending {
-            LogoutEligibility::LoggingIn
-        } else if self.connected() || (self.loaded() && self.phase() == Phase::Ready) {
-            LogoutEligibility::LoggedIn
-        } else {
-            LogoutEligibility::NotLoggedIn
+            return LogoutEligibility::RetryingLogin;
         }
+        if self.queue().is_some() {
+            return LogoutEligibility::Queued;
+        }
+        if self.guard_parked() {
+            return LogoutEligibility::GuardParked;
+        }
+        if self.login_pending() {
+            return LogoutEligibility::LoggingIn;
+        }
+        if self.connected() || (self.loaded() && self.phase() == Phase::Ready) {
+            return LogoutEligibility::LoggedIn;
+        }
+        LogoutEligibility::NotLoggedIn
+    }
+
+    /// Whether the bot is loaded and still moving through a login phase.
+    fn login_pending(&self) -> bool {
+        self.loaded() && Self::LOGIN_PENDING.contains(&self.phase())
     }
 }
 

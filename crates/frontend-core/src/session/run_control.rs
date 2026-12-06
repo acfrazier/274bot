@@ -1,6 +1,7 @@
 //! Script run control: Start, pause and Stop of one slot or many.
 
 use super::*;
+use crate::operations::{ActionKind, Outcome};
 
 impl<Io> OperatorSession<Io> {
     /// Test helper for [`Self::start_script`], returning the refusal as text.

@@ -188,77 +188,8 @@ impl ReloadPaths {
     }
 
     fn submit(&mut self, pending: &PendingReload) -> Result<(), SubmissionError> {
-        use script::preparation::CooperativePreparationStep as Step;
-        use script::quester::registry::RegistryPreparation;
-
-        let revision = self
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| SubmissionError::Failed("Path reload revision exhausted".into()))?;
-        let settings =
-            script::preparation::PreparationInput::new(revision, 0, 0, 0).map_err(|error| {
-                SubmissionError::Failed(format!("could not admit Path reload settings: {error}"))
-            })?;
-        let input = script::preparation::PreparationInput::for_quester_folder(
-            revision,
-            settings,
-            &pending.source,
-        )
-        .map_err(|error| {
-            SubmissionError::Failed(format!("could not admit Path reload: {error}"))
-        })?;
-        let selected = Arc::clone(&pending.selected);
-        let mut source = Some(pending.source.clone());
-        let mut nav = pending.nav.clone();
-        let mut preparation = None;
-        let mut actions = 0_u32;
-        let worker = script::preparation::submit_cooperative(
-            script::preparation::PreparationKind::Catalogue,
-            Scope::Process,
-            input,
-            move |context| {
-                actions = actions.checked_add(1).expect("bounded folder action count");
-                if preparation.is_none() {
-                    match RegistryPreparation::from_source_without_catalog(
-                        source.take().expect("first registry initialization"),
-                        Arc::clone(&selected),
-                        nav.take(),
-                    ) {
-                        Ok(candidate) => preparation = Some(candidate),
-                        Err(error) => {
-                            return Step::Complete {
-                                output: Err(compile_error_message(&error)),
-                                completed: actions,
-                                total: Some(actions),
-                            };
-                        }
-                    }
-                }
-                let candidate = preparation.as_mut().expect("registry initialized");
-                let result = match candidate.step(context) {
-                    Ok(Some(candidate)) => Some(Ok(ReloadValue::Prepared(candidate))),
-                    Ok(None) => None,
-                    Err(error) => Some(Err(compile_error_message(&error))),
-                };
-                match result {
-                    Some(output) => Step::Complete {
-                        output,
-                        completed: actions,
-                        total: Some(actions),
-                    },
-                    None => Step::Continue {
-                        completed: actions,
-                        total: None,
-                    },
-                }
-            },
-        )
-        .map_err(|error| match error {
-            script::preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full) => {
-                SubmissionError::Full
-            }
-            error => SubmissionError::Failed(format!("could not start Path reload: {error}")),
-        })?;
+        let (revision, input) = admit_folder_reload(self.revision, &pending.source)?;
+        let worker = submit_folder_reload(input, pending)?;
         self.current = Some(worker.identity());
         self.worker = Some(worker);
         self.revision = revision;
@@ -277,18 +208,8 @@ impl ReloadPaths {
             .join()
             .map_err(|error| format!("Path reload worker: {error}"))
             .and_then(|result| result)
-            .and_then(|candidate| match candidate {
-                ReloadValue::Prepared(candidate) => {
-                    let registry =
-                        script::quester::registry::commit_snapshot(candidate, completed, current)
-                            .map_err(|error| compile_error_message(&error))?;
-                    Ok(registry.report().cloned().unwrap_or_else(|| {
-                        Arc::from(format!(
-                            "Reload Paths: bundled release registry active ({} rows)",
-                            registry.rows().len()
-                        ))
-                    }))
-                }
+            .and_then(|value| match value {
+                ReloadValue::Prepared(candidate) => finish_prepared(candidate, completed, current),
             });
         Some(result)
     }
@@ -296,6 +217,127 @@ impl ReloadPaths {
     fn is_running(&self) -> bool {
         self.worker.is_some() || self.pending.is_some()
     }
+}
+
+/// Advance the family revision and admit the bounded settings tree and
+/// the folder registry's retained documents a Path reload carries.
+fn admit_folder_reload(
+    revision: u64,
+    source: &script::quester::registry::FolderSource,
+) -> Result<(u64, script::preparation::PreparationInput), SubmissionError> {
+    let revision = revision
+        .checked_add(1)
+        .ok_or_else(|| SubmissionError::Failed("Path reload revision exhausted".into()))?;
+    let settings =
+        script::preparation::PreparationInput::new(revision, 0, 0, 0).map_err(|error| {
+            SubmissionError::Failed(format!("could not admit Path reload settings: {error}"))
+        })?;
+    let input =
+        script::preparation::PreparationInput::for_quester_folder(revision, settings, source)
+            .map_err(|error| {
+                SubmissionError::Failed(format!("could not admit Path reload: {error}"))
+            })?;
+    Ok((revision, input))
+}
+
+/// Submit one folder-sourced Path reload to the shared worker.
+fn submit_folder_reload(
+    input: script::preparation::PreparationInput,
+    pending: &PendingReload,
+) -> Result<script::preparation::PreparedTask<Result<ReloadValue, String>>, SubmissionError> {
+    let mut folder = FolderReload {
+        selected: Arc::clone(&pending.selected),
+        source: Some(pending.source.clone()),
+        nav: pending.nav.clone(),
+        preparation: None,
+        actions: 0,
+    };
+    script::preparation::submit_cooperative(
+        script::preparation::PreparationKind::Catalogue,
+        Scope::Process,
+        input,
+        move |context| folder.step(context),
+    )
+    .map_err(|error| match error {
+        script::preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full) => {
+            SubmissionError::Full
+        }
+        error => SubmissionError::Failed(format!("could not start Path reload: {error}")),
+    })
+}
+
+/// The owned state of one cooperative Path-registry reload: the selected
+/// game data, the folder source and navigation its first step consumes, the
+/// registry it builds step by step, and its bounded action count.
+struct FolderReload {
+    selected: Arc<api::game_data::SelectedGameData>,
+    source: Option<script::quester::registry::FolderSource>,
+    nav: Option<NavLease>,
+    preparation: Option<script::quester::registry::RegistryPreparation<'static>>,
+    actions: u32,
+}
+
+impl FolderReload {
+    fn step(
+        &mut self,
+        context: &mut api::selected::FamilyPreparation,
+    ) -> script::preparation::CooperativePreparationStep<Result<ReloadValue, String>> {
+        use script::preparation::CooperativePreparationStep as Step;
+        use script::quester::registry::RegistryPreparation;
+
+        self.actions = self
+            .actions
+            .checked_add(1)
+            .expect("bounded folder action count");
+        if self.preparation.is_none() {
+            let source = self.source.take().expect("first registry initialization");
+            let selected = Arc::clone(&self.selected);
+            let nav = self.nav.take();
+            match RegistryPreparation::from_source_without_catalog(source, selected, nav) {
+                Ok(candidate) => self.preparation = Some(candidate),
+                Err(error) => {
+                    return Step::Complete {
+                        output: Err(compile_error_message(&error)),
+                        completed: self.actions,
+                        total: Some(self.actions),
+                    };
+                }
+            }
+        }
+        let candidate = self.preparation.as_mut().expect("registry initialized");
+        let result = match candidate.step(context) {
+            Ok(Some(candidate)) => Some(Ok(ReloadValue::Prepared(candidate))),
+            Ok(None) => None,
+            Err(error) => Some(Err(compile_error_message(&error))),
+        };
+        match result {
+            Some(output) => Step::Complete {
+                output,
+                completed: self.actions,
+                total: Some(self.actions),
+            },
+            None => Step::Continue {
+                completed: self.actions,
+                total: None,
+            },
+        }
+    }
+}
+
+/// Commit the prepared registry and build the reload summary line.
+fn finish_prepared(
+    candidate: script::quester::registry::PreparedRegistry,
+    completed: WorkIdentity,
+    current: WorkIdentity,
+) -> Result<Arc<str>, String> {
+    let registry = script::quester::registry::commit_snapshot(candidate, completed, current)
+        .map_err(|error| compile_error_message(&error))?;
+    Ok(registry.report().cloned().unwrap_or_else(|| {
+        Arc::from(format!(
+            "Reload Paths: bundled release registry active ({} rows)",
+            registry.rows().len()
+        ))
+    }))
 }
 
 enum SubmissionError {
@@ -451,6 +493,20 @@ impl QuesterPathsController {
         selected: Option<Arc<api::game_data::SelectedGameData>>,
         nav: Option<NavLease>,
     ) {
+        self.settle_poll_result();
+        if self.reload_when_ready
+            && !self.reload.is_running()
+            && self.begin_ready_reload(selected, nav)
+        {
+            return;
+        }
+        if self.reload.worker.is_none() {
+            self.retry_pending_notice();
+        }
+    }
+
+    /// Settle a finished reload: record its outcome and show its notice.
+    fn settle_poll_result(&mut self) {
         if let Some(result) = self.reload.poll() {
             let outcome = match &result {
                 Ok(_) => Ok(()),
@@ -464,37 +520,46 @@ impl QuesterPathsController {
                 Err(error) => self.set_notice(Err(reload_error(error))),
             }
         }
-        if self.reload_when_ready && !self.reload.is_running() {
-            let waiting_for_navigation =
-                self.settings.enabled && selected.is_some() && nav.is_none();
-            if let Some(selected) = selected.filter(|_| !waiting_for_navigation) {
-                self.reload_when_ready = false;
-                self.profile_notice_due = false;
-                self.start_reload(selected, nav);
-                return;
-            }
-            if std::mem::take(&mut self.profile_notice_due) {
-                let reason = if waiting_for_navigation {
-                    "Wait for the navigation map before reloading quest Paths."
-                } else {
-                    "Load a profile before reloading quest Paths."
-                };
-                self.set_notice(Err(Arc::from(reason)));
-            }
+    }
+
+    /// Start a ready reload once game data is present. `true` when one
+    /// started, so the caller stops; otherwise show the waiting notice.
+    fn begin_ready_reload(
+        &mut self,
+        selected: Option<Arc<api::game_data::SelectedGameData>>,
+        nav: Option<NavLease>,
+    ) -> bool {
+        let waiting_for_navigation = self.settings.enabled && selected.is_some() && nav.is_none();
+        if let Some(selected) = selected.filter(|_| !waiting_for_navigation) {
+            self.reload_when_ready = false;
+            self.profile_notice_due = false;
+            self.start_reload(selected, nav);
+            return true;
         }
-        if self.reload.worker.is_none() {
-            let was_pending = self.reload.pending.is_some();
-            match self.reload.retry_pending() {
-                Ok(()) if was_pending && self.reload.pending.is_none() => {
-                    self.set_notice(Ok(Arc::from("Reloading quest Paths…")));
+        if std::mem::take(&mut self.profile_notice_due) {
+            let reason = if waiting_for_navigation {
+                "Wait for the navigation map before reloading quest Paths."
+            } else {
+                "Load a profile before reloading quest Paths."
+            };
+            self.set_notice(Err(Arc::from(reason)));
+        }
+        false
+    }
+
+    /// Retry a pending reload once no worker runs, and report the outcome.
+    fn retry_pending_notice(&mut self) {
+        let was_pending = self.reload.pending.is_some();
+        match self.reload.retry_pending() {
+            Ok(()) if was_pending && self.reload.pending.is_none() => {
+                self.set_notice(Ok(Arc::from("Reloading quest Paths…")));
+            }
+            Ok(()) => {}
+            Err(error) => {
+                if let Some(request) = self.reload_request.take() {
+                    self.settled_reload = Some((request, Err(error.clone())));
                 }
-                Ok(()) => {}
-                Err(error) => {
-                    if let Some(request) = self.reload_request.take() {
-                        self.settled_reload = Some((request, Err(error.clone())));
-                    }
-                    self.set_notice(Err(reload_error(error)));
-                }
+                self.set_notice(Err(reload_error(error)));
             }
         }
     }

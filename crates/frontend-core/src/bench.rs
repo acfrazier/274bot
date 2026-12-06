@@ -72,8 +72,13 @@ impl BenchConfig {
     /// The configuration `BOT_MEMORY_*` asks for, if the benchmark is on.
     pub fn from_env() -> Result<Option<Self>, BenchError> {
         host_play::memory::Config::from_env()
-            .map(|config| config.map(|c| Self(Box::new(c))))
+            .map(|config| config.map(Self::boxed))
             .map_err(|error| BenchError(BenchStep::Config(error)))
+    }
+
+    /// Box a prepared `host-play` memory configuration into this benchmark config.
+    fn boxed(config: host_play::memory::Config) -> Self {
+        Self(Box::new(config))
     }
 }
 

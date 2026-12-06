@@ -261,43 +261,11 @@ impl ProfileOrder {
             .map(|(uid, _)| *uid)
             .chain(entries.iter().map(|entry| entry.uid))
             .fold(self.max_uid, i32::max);
-        let mut live: Vec<(Entry, String)> = Vec::with_capacity(profiles.len());
-        let mut held = Vec::new();
-        let mut dropped = false;
-        for entry in entries {
-            match profiles.iter().position(|(uid, _)| *uid == entry.uid) {
-                Some(at) => {
-                    let (_, name) = profiles.remove(at);
-                    live.push((entry, name.to_string()));
-                }
-                None if pending(entry.uid) => held.push(entry),
-                None => dropped = true,
-            }
-        }
-        // Profiles the order lacked: just-created ones first, in creation
-        // sequence; the rest keep vault order (the sort is stable).
-        profiles.sort_by_key(|(uid, _)| {
-            created
-                .iter()
-                .position(|candidate| candidate == uid)
-                .unwrap_or(usize::MAX)
-        });
+        let (mut live, held, dropped) = match_vault_entries(entries, &mut profiles, pending);
+        profiles.sort_by_key(|(uid, _)| creation_rank(created, uid));
         let added = !profiles.is_empty();
-        let mut next = live.last().map_or(0, |(entry, _)| entry.key);
-        let mut spent = false;
-        for (uid, name) in profiles {
-            match next.checked_add(KEY_GAP).filter(|key| in_range(*key)) {
-                Some(key) => next = key,
-                // Renumbered below; the key is a placeholder until then.
-                None => spent = true,
-            }
-            live.push((Entry { uid, key: next }, name.to_string()));
-        }
-        let sequence_changed = self
-            .names
-            .iter()
-            .map(String::as_str)
-            .ne(live.iter().map(|(_, name)| name.as_str()));
+        let spent = append_new_profiles(&profiles, &mut live);
+        let sequence_changed = sequence_changed(&self.names, &live);
         self.names.clear();
         for (entry, name) in live {
             self.live.push(entry);
@@ -345,25 +313,11 @@ impl ProfileOrder {
     /// entry now at `at`), renumbering first when there is no gap or the
     /// key would leave the kept range.
     fn key_between(&mut self, at: usize) -> i64 {
-        let gap_at = |live: &[Entry], at: usize| -> Option<i64> {
-            let low = at.checked_sub(1).map(|i| live[i].key);
-            let high = live.get(at).map(|entry| entry.key);
-            let key = match (low, high) {
-                (None, None) => Some(KEY_GAP),
-                (Some(low), None) => low.checked_add(KEY_GAP),
-                (None, Some(high)) => high.checked_sub(KEY_GAP),
-                (Some(low), Some(high)) => high
-                    .checked_sub(low)
-                    .filter(|gap| *gap >= 2)
-                    .map(|gap| low + gap / 2),
-            };
-            key.filter(|key| in_range(*key))
-        };
-        if let Some(key) = gap_at(&self.live, at) {
+        if let Some(key) = gap_at_key(&self.live, at) {
             return key;
         }
         self.renumber();
-        gap_at(&self.live, at).unwrap_or(KEY_GAP)
+        gap_at_key(&self.live, at).unwrap_or(KEY_GAP)
     }
 
     /// Move `moving` before or after `target` (names). Returns whether the
@@ -408,19 +362,8 @@ impl ProfileOrder {
         if moved.is_empty() {
             return false;
         }
-        let mut names = Vec::with_capacity(self.names.len());
-        let mut live = Vec::with_capacity(self.live.len());
-        let mut rest_names = Vec::new();
-        let mut rest_live = Vec::new();
-        for (name, entry) in self.names.drain(..).zip(self.live.drain(..)) {
-            if marked(&name) {
-                names.push(name);
-                live.push(entry);
-            } else {
-                rest_names.push(name);
-                rest_live.push(entry);
-            }
-        }
+        let (mut names, mut live, rest_names, rest_live) =
+            partition_marked(self.names.drain(..).zip(self.live.drain(..)), marked);
         let top = names.len();
         names.extend(rest_names);
         live.extend(rest_live);
@@ -459,6 +402,105 @@ impl ProfileOrder {
     }
 }
 
+/// The position of `uid` in the creation sequence; profiles the sequence
+/// lacks sort last, so they keep vault order (the sort is stable).
+fn creation_rank(created: &[i32], uid: &i32) -> usize {
+    created
+        .iter()
+        .position(|candidate| candidate == uid)
+        .unwrap_or(usize::MAX)
+}
+
+/// Match the stored entries against the vault's profiles: an entry the
+/// vault has keeps its key under the vault's current name; an entry the
+/// vault lacks is held while `pending` says its deletion is not durable,
+/// and dropped otherwise.
+fn match_vault_entries(
+    entries: Vec<Entry>,
+    profiles: &mut Vec<(i32, &str)>,
+    pending: impl Fn(i32) -> bool,
+) -> (Vec<(Entry, String)>, Vec<Entry>, bool) {
+    let mut live: Vec<(Entry, String)> = Vec::with_capacity(profiles.len());
+    let mut held = Vec::new();
+    let mut dropped = false;
+    for entry in entries {
+        match profiles.iter().position(|(uid, _)| *uid == entry.uid) {
+            Some(at) => {
+                let (_, name) = profiles.remove(at);
+                live.push((entry, name.to_string()));
+            }
+            None if pending(entry.uid) => held.push(entry),
+            None => dropped = true,
+        }
+    }
+    (live, held, dropped)
+}
+
+/// Append the profiles the order lacked, just-created ones first in
+/// creation sequence and the rest in vault order (the sort is stable),
+/// each just above the previous key. Returns whether the gaps ran out and
+/// the caller must renumber; a spent key is a placeholder until then.
+fn append_new_profiles(profiles: &[(i32, &str)], live: &mut Vec<(Entry, String)>) -> bool {
+    let mut next = live.last().map_or(0, |(entry, _)| entry.key);
+    let mut spent = false;
+    for &(uid, name) in profiles {
+        match next.checked_add(KEY_GAP).filter(|key| in_range(*key)) {
+            Some(key) => next = key,
+            None => spent = true,
+        }
+        live.push((Entry { uid, key: next }, name.to_string()));
+    }
+    spent
+}
+
+/// Whether the displayed sequence changed: a rename needs a view refresh,
+/// not a save.
+fn sequence_changed(names: &[String], live: &[(Entry, String)]) -> bool {
+    names
+        .iter()
+        .map(String::as_str)
+        .ne(live.iter().map(|(_, name)| name.as_str()))
+}
+
+/// The key for a profile placed at `at` (between `at - 1` and the entry
+/// now at `at`), or `None` when no gap fits there in the kept range.
+fn gap_at_key(live: &[Entry], at: usize) -> Option<i64> {
+    let low = at.checked_sub(1).map(|i| live[i].key);
+    let high = live.get(at).map(|entry| entry.key);
+    let key = match (low, high) {
+        (None, None) => Some(KEY_GAP),
+        (Some(low), None) => low.checked_add(KEY_GAP),
+        (None, Some(high)) => high.checked_sub(KEY_GAP),
+        (Some(low), Some(high)) => high
+            .checked_sub(low)
+            .filter(|gap| *gap >= 2)
+            .map(|gap| low + gap / 2),
+    };
+    key.filter(|key| in_range(*key))
+}
+
+/// Split drained rows into the marked ones (moved to the top, keeping
+/// their relative order) and the rest (keeping theirs).
+fn partition_marked(
+    rows: impl Iterator<Item = (String, Entry)>,
+    marked: impl Fn(&str) -> bool,
+) -> (Vec<String>, Vec<Entry>, Vec<String>, Vec<Entry>) {
+    let mut names = Vec::new();
+    let mut live = Vec::new();
+    let mut rest_names = Vec::new();
+    let mut rest_live = Vec::new();
+    for (name, entry) in rows {
+        if marked(&name) {
+            names.push(name);
+            live.push(entry);
+        } else {
+            rest_names.push(name);
+            rest_live.push(entry);
+        }
+    }
+    (names, live, rest_names, rest_live)
+}
+
 /// The keys of `count` profiles moved between the key `low` (none: the
 /// top) and `high`, evenly spaced; `None` when they do not fit there in
 /// the kept range (the order is renumbered instead).
@@ -472,12 +514,16 @@ fn top_keys(low: Option<i64>, high: i64, count: usize) -> Option<Vec<i64>> {
         None => KEY_GAP,
     };
     (1..=count)
-        .map(|n| {
-            let key = match low {
-                Some(low) => low.checked_add(step.checked_mul(n)?)?,
-                None => high.checked_sub(step.checked_mul(count - n + 1)?)?,
-            };
-            Some(key).filter(|key| in_range(*key))
-        })
+        .map(|n| spaced_key(low, high, step, n, count))
         .collect()
+}
+
+/// The key of the n-th profile moved between `low` (none: the top) and
+/// `high`, evenly spaced by `step`; `None` when it leaves the kept range.
+fn spaced_key(low: Option<i64>, high: i64, step: i64, n: i64, count: i64) -> Option<i64> {
+    let key = match low {
+        Some(low) => low.checked_add(step.checked_mul(n)?)?,
+        None => high.checked_sub(step.checked_mul(count - n + 1)?)?,
+    };
+    Some(key).filter(|key| in_range(*key))
 }
