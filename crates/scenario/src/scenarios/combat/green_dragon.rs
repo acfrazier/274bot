@@ -652,19 +652,19 @@ pub(crate) fn green_dragon_bank_scenario() -> Scenario {
 /// omits the hide. Twenty-six Lobsters leave two slots for that guaranteed pair;
 /// exact upstream-preparation stats keep the pressure cycle inside its bound.
 pub(crate) fn green_dragon_bank_prepared_scenario() -> Scenario {
-    let mut scenario = remaining_prepared_combat_bank_scenario(
-        CombatSite {
+    let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
+        site: CombatSite {
             name: "green_dragon_bank_prepared",
             card: "GreenDragon",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
-        CombatFood {
+        food: CombatFood {
             food_alias: "lobster",
             food_id: LOBSTER_ID,
             food_count: GREEN_DRAGON_BANK_PREPARED_FOOD,
         },
-        CombatKit {
+        kit: CombatKit {
             weapon_alias: "rune_scimitar",
             weapon_id: RUNE_SCIMITAR_ID,
             extra_give: &[("antidragonbreathshield", DRAGONFIRE_SHIELD_ID, 1)],
@@ -673,10 +673,10 @@ pub(crate) fn green_dragon_bank_prepared_scenario() -> Scenario {
             bank_alias: "lobster",
             bank_food_count: 40,
         },
-        BANK_PRESSURE_PREPARED_LEVEL,
-        GREEN_DRAGON_BANK_QUALIFICATION_DEADLINE,
-        BANK_QUALIFICATION_WATCH_TICKS,
-        &[
+        prepared_level: BANK_PRESSURE_PREPARED_LEVEL,
+        deadline: GREEN_DRAGON_BANK_QUALIFICATION_DEADLINE,
+        watch_ticks: BANK_QUALIFICATION_WATCH_TICKS,
+        watches: &[
             (
                 "watch earned dragon bones or hide enter a fresh Edgeville bank",
                 Proof::BankItemIdAny {
@@ -712,7 +712,7 @@ pub(crate) fn green_dragon_bank_prepared_scenario() -> Scenario {
                 },
             ),
         ],
-    );
+    });
     wear_shield_before_hostile_teleport(&mut scenario);
     insert_setstat_drain_before_hostile_tele(&mut scenario);
     scenario
@@ -723,19 +723,19 @@ pub(crate) fn green_dragon_bank_prepared_scenario() -> Scenario {
 /// burial/special/teleport) but the `loot` inject is omitted so the generated
 /// source default must earn both guaranteed drops. No seeded cargo counts.
 pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
-    let mut scenario = remaining_prepared_combat_bank_scenario(
-        CombatSite {
+    let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
+        site: CombatSite {
             name: "green_dragon_bank_default_prepared",
             card: "GreenDragon",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
-        CombatFood {
+        food: CombatFood {
             food_alias: "lobster",
             food_id: LOBSTER_ID,
             food_count: GREEN_DRAGON_BANK_PREPARED_FOOD,
         },
-        CombatKit {
+        kit: CombatKit {
             weapon_alias: "rune_scimitar",
             weapon_id: RUNE_SCIMITAR_ID,
             extra_give: &[("antidragonbreathshield", DRAGONFIRE_SHIELD_ID, 1)],
@@ -744,10 +744,10 @@ pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
             bank_alias: "lobster",
             bank_food_count: 40,
         },
-        BANK_PRESSURE_PREPARED_LEVEL,
-        GREEN_DRAGON_BANK_DEFAULT_PREPARED_QUALIFICATION_DEADLINE,
-        GREEN_DRAGON_BANK_DEFAULT_PREPARED_QUALIFICATION_WATCH_TICKS,
-        &[
+        prepared_level: BANK_PRESSURE_PREPARED_LEVEL,
+        deadline: GREEN_DRAGON_BANK_DEFAULT_PREPARED_QUALIFICATION_DEADLINE,
+        watch_ticks: GREEN_DRAGON_BANK_DEFAULT_PREPARED_QUALIFICATION_WATCH_TICKS,
+        watches: &[
             (
                 "watch earned Dragon bones in pack after the selected defeat",
                 Proof::ItemId {
@@ -797,7 +797,7 @@ pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
                 },
             ),
         ],
-    );
+    });
     wear_shield_before_hostile_teleport(&mut scenario);
     insert_setstat_drain_before_hostile_tele(&mut scenario);
     scenario
@@ -814,19 +814,19 @@ pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
 /// food when the Magic XP watch expired, and empty food above 30% HP
 /// selects `BankRun`, not `Escape`).
 pub(crate) fn green_dragon_tele_scenario() -> Scenario {
-    let mut scenario = remaining_prepared_combat_bank_scenario(
-        CombatSite {
+    let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
+        site: CombatSite {
             name: "green_dragon_tele",
             card: "GreenDragon",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
-        CombatFood {
+        food: CombatFood {
             food_alias: "lobster",
             food_id: LOBSTER_ID,
             food_count: 0,
         },
-        CombatKit {
+        kit: CombatKit {
             weapon_alias: "rune_scimitar",
             weapon_id: RUNE_SCIMITAR_ID,
             extra_give: &[
@@ -840,10 +840,10 @@ pub(crate) fn green_dragon_tele_scenario() -> Scenario {
             bank_alias: "lobster",
             bank_food_count: 40,
         },
-        GREEN_DRAGON_TELE_PREPARED_LEVEL,
-        GREEN_DRAGON_TELE_QUALIFICATION_DEADLINE,
-        GREEN_DRAGON_TELE_QUALIFICATION_WATCH_TICKS,
-        &[
+        prepared_level: GREEN_DRAGON_TELE_PREPARED_LEVEL,
+        deadline: GREEN_DRAGON_TELE_QUALIFICATION_DEADLINE,
+        watch_ticks: GREEN_DRAGON_TELE_QUALIFICATION_WATCH_TICKS,
+        watches: &[
             (
                 "watch Magic XP from the Varrock teleport after Start",
                 Proof::StatXpGain {
@@ -888,7 +888,7 @@ pub(crate) fn green_dragon_tele_scenario() -> Scenario {
                 },
             ),
         ],
-    );
+    });
     wear_shield_before_hostile_teleport(&mut scenario);
     let hostile_teleport = scenario
         .steps

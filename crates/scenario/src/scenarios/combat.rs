@@ -1100,28 +1100,30 @@ fn combat_bank_scenario_with_preparation(
     }
 }
 
-fn remaining_prepared_combat_bank_scenario(
+struct RemainingPreparedCombatBank {
     site: CombatSite,
     food: CombatFood,
     kit: CombatKit,
     prepared_level: i32,
     deadline: Duration,
     watch_ticks: u32,
-    watches: &[(&'static str, Proof)],
-) -> Scenario {
+    watches: &'static [(&'static str, Proof)],
+}
+
+fn remaining_prepared_combat_bank_scenario(plan: RemainingPreparedCombatBank) -> Scenario {
     let mut scenario = combat_bank_scenario_with_preparation(
-        site,
-        food,
-        kit,
+        plan.site,
+        plan.food,
+        plan.kit,
         0,
-        watches,
+        plan.watches,
         Some(PreparedCombatPlan {
-            level: prepared_level,
+            level: plan.prepared_level,
             extra_give: TIER40_RUNE_ARMOUR_GIVE,
             wear: TIER40_RUNE_ARMOUR_WEAR,
         }),
     );
-    apply_combat_qualification_budget(&mut scenario, deadline, watch_ticks);
+    apply_combat_qualification_budget(&mut scenario, plan.deadline, plan.watch_ticks);
     scenario
 }
 
