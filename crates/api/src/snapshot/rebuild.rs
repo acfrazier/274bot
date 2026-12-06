@@ -108,8 +108,12 @@ impl GameSnapshot {
         if always_current(family) {
             return true;
         }
-        let (now, before) = gen_pair(client.gens, start, family);
-        now.wrapping_sub(before) != client.gens.invalidations.wrapping_sub(start.invalidations)
+        if family == Family::Player {
+            client.gens.player_info != start.player_info
+        } else {
+            let (now, before) = gen_pair(client.gens, start, family);
+            now.wrapping_sub(before) != client.gens.invalidations.wrapping_sub(start.invalidations)
+        }
     }
 
     /// Rebuild every family whose gen moved and count each newly observed

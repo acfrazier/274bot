@@ -27,7 +27,7 @@ pub(super) struct LandmarkGoals<'a> {
 #[derive(Default)]
 struct BallFlood {
     first_depth: Option<u32>,
-    stopped: bool,
+    stop_depth: Option<u32>,
 }
 
 impl ArrivalLandmark {
@@ -85,10 +85,8 @@ impl ArrivalLandmark {
         let ball = self
             .grow_ball(budget, goal_set, cache, inverse, yield_unit)
             .await;
-        if ball.stopped {
-            self.goal_lower = self
-                .goal_depth_min(goal_set.goals)
-                .min(ball.first_depth.unwrap_or(u32::MAX));
+        if let Some(stop_depth) = ball.stop_depth {
+            self.goal_lower = self.goal_depth_min(goal_set.goals).min(stop_depth);
             self.finish_ball(budget, yield_unit).await;
             return (ball.first_depth, u32::MAX, false);
         }
@@ -170,7 +168,7 @@ impl ArrivalLandmark {
                 if stop {
                     return BallFlood {
                         first_depth: ball.first_depth,
-                        stopped: true,
+                        stop_depth: Some(next_depth),
                     };
                 }
             }

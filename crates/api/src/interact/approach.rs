@@ -537,6 +537,7 @@ impl ApproachWatch {
         let delta = sample.tick.wrapping_sub(self.last_tick);
         if delta == 0 || delta > u32::MAX / 2 {
             if delta != 0 {
+                self.last_tick = sample.tick;
                 self.restart_streak(sample);
             }
             return ApproachVerdict::Pending;
