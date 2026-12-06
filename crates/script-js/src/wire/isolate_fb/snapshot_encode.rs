@@ -122,13 +122,8 @@ impl IsolateBuf {
         native: NativeFactsInput<'_>,
         retain: WakeRetain,
     ) -> (Vec<u8>, SnapshotFingerprint) {
-        let (bytes, fingerprint, _) = self.encode_snapshot_wake_with_native_and_evidence(
-            last,
-            input,
-            &native,
-            retain.force_banks,
-            retain.preserve_inv,
-        );
+        let (bytes, fingerprint, _) =
+            self.encode_snapshot_wake_with_native_and_evidence(last, input, &native, retain);
         (bytes, fingerprint)
     }
 
@@ -139,15 +134,14 @@ impl IsolateBuf {
         last: Option<&mut SnapshotFingerprint>,
         input: &SnapshotInput<'_>,
         native: &NativeFactsInput<'_>,
-        force_banks: bool,
-        preserve_inv: bool,
+        retain: WakeRetain,
     ) -> (Vec<u8>, SnapshotFingerprint, bool) {
         let Some(last) = last else {
             return self.encode_snapshot_delta_with_native_and_evidence(
                 None,
                 input,
                 native,
-                force_banks,
+                retain.force_banks,
             );
         };
         let mut fp = SnapshotFingerprint::from_input_with_native(input, *native);
@@ -156,11 +150,10 @@ impl IsolateBuf {
             fp.door_crossing = last.door_crossing;
         }
         fp.collision = collision_fp(Some(&last.collision), native.collision);
-        let mut mask = DeltaMask::changed(last, &fp, force_banks);
+        let mut mask = DeltaMask::changed(last, &fp, retain.force_banks);
         mask.npc_boxes = false;
         fp.npc_boxes = last.npc_boxes.take();
-        if preserve_inv {
-            mask.inv = false;
+        if retain.preserve_inv {
             mask.inv_size = false;
             fp.inv = std::mem::take(&mut last.inv);
             fp.inv_size = last.inv_size;

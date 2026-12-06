@@ -336,8 +336,10 @@ impl SurfaceRun for JsSurfaceRun {
                 self.last_snapshot.as_mut(),
                 input,
                 &native,
-                force_banks,
-                preserve_inv,
+                crate::wire::WakeRetain {
+                    force_banks,
+                    preserve_inv,
+                },
             );
         self.post_encoded_snapshot(bytes, fingerprint, evidence_changed)
     }
