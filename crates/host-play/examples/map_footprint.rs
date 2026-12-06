@@ -27,7 +27,9 @@
 //! first thread (the bake worker, in `MapDemandManager::reap`); it lives for
 //! the process and does not grow per open. The panel initializes libobjc
 //! through its window system long before a map opens.
-use host_play::map_cache::{MapCacheRoot, MapDemand, MapDemandManager, MapJobStatus, ShippedMap};
+use host_play::map_cache::{
+    MapCacheRoot, MapDemand, MapDemandManager, MapJobStatus, MapProfileDescriptor, ShippedMap,
+};
 use host_play::{map_profile_descriptor, NativeMapProducer};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -111,15 +113,23 @@ fn emit(phase: &str, base: Sample, now: Sample, extra: &str) {
     );
 }
 
-fn run() -> Result<(), String> {
-    let (options, rest) = host_play::parse_profile_args(std::env::args().skip(1))?;
+struct FootprintArgs {
+    cache_root: PathBuf,
+    shipped: Option<ShippedMap>,
+    demand: MapDemand,
+    cycles: u32,
+    pauses: bool,
+    interrupt: Option<Duration>,
+}
+
+fn parse_footprint_args(args: impl IntoIterator<Item = String>) -> Result<FootprintArgs, String> {
     let mut cache_root = None;
     let mut shipped = None;
     let mut demand = MapDemand::Images;
     let mut cycles = 1u32;
     let mut pauses = false;
     let mut interrupt = None;
-    let mut rest = rest.into_iter();
+    let mut rest = args.into_iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--cache-root" => cache_root = rest.next().map(PathBuf::from),
@@ -143,6 +153,19 @@ fn run() -> Result<(), String> {
         }
     }
     let cache_root = cache_root.ok_or("--cache-root DIR is required (scratch directory)")?;
+    Ok(FootprintArgs {
+        cache_root,
+        shipped,
+        demand,
+        cycles,
+        pauses,
+        interrupt,
+    })
+}
+
+fn bind_runtime(
+    options: &host_play::ProfileOptions,
+) -> Result<Arc<host_play::ServerProfile>, String> {
     let environment = host_play::profile::ProfileEnvironment::capture();
     let home = environment
         .home
@@ -153,16 +176,98 @@ fn run() -> Result<(), String> {
     let roster = state
         .wait_server_roster(Duration::from_secs(30))
         .map_err(|error| error.to_string())?;
-    let profile = options
+    options
         .resolve_with_roster(None, &environment, &state_root, &roster)?
-        .bind_runtime()?;
-    let descriptor = map_profile_descriptor(&profile).map_err(|e| e.to_string())?;
+        .bind_runtime()
+}
+
+fn build_manager(cache_root: PathBuf, shipped: Option<ShippedMap>) -> MapDemandManager {
     let root = MapCacheRoot::from_root(cache_root);
     let producer = Arc::new(NativeMapProducer::new());
-    let manager = match shipped {
+    match shipped {
         Some(shipped) => MapDemandManager::with_shipped_map(root, producer, shipped),
         None => MapDemandManager::new(root, producer),
-    };
+    }
+}
+
+/// A close mid-bake: drop the only consumer, which cancels the job;
+/// the first cycle below then measures the resume.
+fn interrupt_bake(
+    manager: &MapDemandManager,
+    descriptor: &MapProfileDescriptor,
+    demand: MapDemand,
+    base: Sample,
+    after: Duration,
+) -> Result<(), String> {
+    let handle = manager
+        .request(descriptor.clone(), demand)
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(after);
+    let status = format!("{:?}", handle.status());
+    drop(handle);
+    std::thread::sleep(Duration::from_secs(1));
+    manager.reap();
+    emit(
+        "interrupted",
+        base,
+        sample(),
+        &format!(",\"status_at_close\":{status:?}"),
+    );
+    Ok(())
+}
+
+fn run_cycle(
+    manager: &MapDemandManager,
+    descriptor: &MapProfileDescriptor,
+    demand: MapDemand,
+    base: Sample,
+    cycle: u32,
+    pause: &dyn Fn(&str),
+) -> Result<(), String> {
+    let started = Instant::now();
+    let handle = manager
+        .request(descriptor.clone(), demand)
+        .map_err(|e| e.to_string())?;
+    let mut peak = base;
+    loop {
+        let now = sample();
+        if now.footprint > peak.footprint {
+            peak = now;
+        }
+        match handle.status() {
+            MapJobStatus::Ready => break,
+            MapJobStatus::Failed(message) => return Err(message),
+            MapJobStatus::Paused | MapJobStatus::Cancelled => return Err("bake stopped".into()),
+            MapJobStatus::Queued | MapJobStatus::Running(_) => {}
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let elapsed = started.elapsed().as_secs_f64();
+    emit(
+        "peak",
+        base,
+        peak,
+        &format!(",\"cycle\":{cycle},\"elapsed_s\":{elapsed:.2}"),
+    );
+    let ready = handle.ready().map_err(|e| e.to_string())?;
+    emit("ready", base, sample(), &format!(",\"cycle\":{cycle}"));
+    drop(ready);
+    drop(handle);
+    manager.reap();
+    std::thread::sleep(Duration::from_secs(1));
+    manager.reap();
+    emit("closed", base, settled(), &format!(",\"cycle\":{cycle}"));
+    pause("closed");
+    Ok(())
+}
+
+fn run() -> Result<(), String> {
+    let (options, rest) = host_play::parse_profile_args(std::env::args().skip(1))?;
+    let args = parse_footprint_args(rest)?;
+    let profile = bind_runtime(&options)?;
+    let descriptor = map_profile_descriptor(&profile).map_err(|e| e.to_string())?;
+    let manager = build_manager(args.cache_root, args.shipped);
+    let pauses = args.pauses;
     let pause = |phase: &str| {
         if pauses {
             eprintln!("map_footprint: paused {phase} pid {}", std::process::id());
@@ -175,59 +280,11 @@ fn run() -> Result<(), String> {
     let base = settled();
     emit("baseline", base, base, "");
     pause("baseline");
-    if let Some(after) = interrupt {
-        // A close mid-bake: drop the only consumer, which cancels the job;
-        // the first cycle below then measures the resume.
-        let handle = manager
-            .request(descriptor.clone(), demand)
-            .map_err(|e| e.to_string())?;
-        std::thread::sleep(after);
-        let status = format!("{:?}", handle.status());
-        drop(handle);
-        std::thread::sleep(Duration::from_secs(1));
-        manager.reap();
-        emit(
-            "interrupted",
-            base,
-            sample(),
-            &format!(",\"status_at_close\":{status:?}"),
-        );
+    if let Some(after) = args.interrupt {
+        interrupt_bake(&manager, &descriptor, args.demand, base, after)?;
     }
-    for cycle in 0..cycles {
-        let started = Instant::now();
-        let handle = manager
-            .request(descriptor.clone(), demand)
-            .map_err(|e| e.to_string())?;
-        let mut peak = base;
-        loop {
-            let now = sample();
-            if now.footprint > peak.footprint {
-                peak = now;
-            }
-            match handle.status() {
-                MapJobStatus::Ready => break,
-                MapJobStatus::Failed(message) => return Err(message),
-                MapJobStatus::Paused | MapJobStatus::Cancelled => return Err("bake stopped".into()),
-                MapJobStatus::Queued | MapJobStatus::Running(_) => {}
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let elapsed = started.elapsed().as_secs_f64();
-        emit(
-            "peak",
-            base,
-            peak,
-            &format!(",\"cycle\":{cycle},\"elapsed_s\":{elapsed:.2}"),
-        );
-        let ready = handle.ready().map_err(|e| e.to_string())?;
-        emit("ready", base, sample(), &format!(",\"cycle\":{cycle}"));
-        drop(ready);
-        drop(handle);
-        manager.reap();
-        std::thread::sleep(Duration::from_secs(1));
-        manager.reap();
-        emit("closed", base, settled(), &format!(",\"cycle\":{cycle}"));
-        pause("closed");
+    for cycle in 0..args.cycles {
+        run_cycle(&manager, &descriptor, args.demand, base, cycle, &pause)?;
     }
     Ok(())
 }

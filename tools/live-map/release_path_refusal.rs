@@ -8,7 +8,8 @@
 //! list and that no list names a row the index lacks, so a new row that nobody
 //! classified fails here.
 use script::quester::queue::{
-    ALLOW_UNQUALIFIED_LABEL, Queue, QueueConfigErrorKind, QueueSettings, ReleasePathStatus,
+    ALLOW_UNQUALIFIED_LABEL, Queue, QueueConfigErrorKind, QueueSettings, ReleaseIndex,
+    ReleasePathStatus,
 };
 use script::quester::registry::PathRegistry;
 use std::collections::BTreeSet;
@@ -102,35 +103,8 @@ fn admit_qualified(registry: &PathRegistry, expected: &[String]) -> usize {
         named.contains("priest"),
         "the qualified Priest Path must stay selectable"
     );
-
     for id in expected {
-        let path = index
-            .paths
-            .iter()
-            .find(|path| &path.id == id)
-            .unwrap_or_else(|| panic!("qualified {id:?} is absent from the release index"));
-        assert!(
-            path.unavailable.is_none(),
-            "{id}: a qualified guide must be available"
-        );
-        for field in ["quests", "order_override"] {
-            let mut settings = QueueSettings {
-                include_draft_guides: true,
-                ..QueueSettings::default()
-            };
-            if field == "quests" {
-                settings.quests.push(id.clone());
-            } else {
-                settings.order_override.push(id.clone());
-            }
-            let queue = Queue::from_registry(registry.clone(), settings)
-                .unwrap_or_else(|error| panic!("{id}: {field} refused a qualified guide: {error}"));
-            let candidate = queue
-                .next_candidate()
-                .unwrap_or_else(|| panic!("{id}: {field} left no candidate"));
-            assert_eq!(queue.id(candidate), Some(id.as_str()), "{field}");
-            println!("release-admission id={id} field={field}");
-        }
+        admit_each_way(registry, index, id);
     }
 
     // "Allow unqualified guides" is an opt-in (`include_draft_guides`); the
@@ -148,6 +122,36 @@ fn admit_qualified(registry: &PathRegistry, expected: &[String]) -> usize {
         "the default release queue must pick exactly the qualified guides"
     );
     expected.len()
+}
+
+fn admit_each_way(registry: &PathRegistry, index: &ReleaseIndex, id: &str) {
+    let path = index
+        .paths
+        .iter()
+        .find(|path| path.id.as_str() == id)
+        .unwrap_or_else(|| panic!("qualified {id:?} is absent from the release index"));
+    assert!(
+        path.unavailable.is_none(),
+        "{id}: a qualified guide must be available"
+    );
+    for field in ["quests", "order_override"] {
+        let mut settings = QueueSettings {
+            include_draft_guides: true,
+            ..QueueSettings::default()
+        };
+        if field == "quests" {
+            settings.quests.push(id.to_string());
+        } else {
+            settings.order_override.push(id.to_string());
+        }
+        let queue = Queue::from_registry(registry.clone(), settings)
+            .unwrap_or_else(|error| panic!("{id}: {field} refused a qualified guide: {error}"));
+        let candidate = queue
+            .next_candidate()
+            .unwrap_or_else(|| panic!("{id}: {field} left no candidate"));
+        assert_eq!(queue.id(candidate), Some(id), "{field}");
+        println!("release-admission id={id} field={field}");
+    }
 }
 
 /// Every mapped draft is refused with the typed reason while "Allow unqualified

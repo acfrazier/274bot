@@ -35,10 +35,10 @@ fn quoted_field<'a>(section: &'a str, field: &str) -> Option<&'a str> {
 }
 
 fn package_section<'a>(lock: &'a str, name: &str, version: Option<&str>) -> &'a str {
-    let mut matches = lock.split("[[package]]").skip(1).filter(|section| {
-        quoted_field(section, "name") == Some(name)
-            && version.is_none_or(|version| quoted_field(section, "version") == Some(version))
-    });
+    let mut matches = lock
+        .split("[[package]]")
+        .skip(1)
+        .filter(|section| selects_package(section, name, version));
     let section = matches
         .next()
         .unwrap_or_else(|| panic!("Cargo.lock has no selected {name} package {version:?}"));
@@ -47,6 +47,11 @@ fn package_section<'a>(lock: &'a str, name: &str, version: Option<&str>) -> &'a 
         "Cargo.lock has ambiguous {name} package {version:?}"
     );
     section
+}
+
+fn selects_package(section: &str, name: &str, version: Option<&str>) -> bool {
+    quoted_field(section, "name") == Some(name)
+        && version.is_none_or(|version| quoted_field(section, "version") == Some(version))
 }
 
 // PNG's high-compression encoder uses flate2. Other consumers can retain a
