@@ -186,10 +186,26 @@ fn wall_clears(shape: i32, angle: i32) -> Option<&'static [(i32, i32, i32)]> {
             &[(0, 0, SOUTH_WEST), (-1, -1, NORTH_EAST)],
         ],
         WALL_L => [
-            &[(0, 0, NORTH_EDGE | WEST_EDGE), (-1, 0, EAST_EDGE), (0, 1, SOUTH_EDGE)],
-            &[(0, 0, NORTH_EDGE | EAST_EDGE), (0, 1, SOUTH_EDGE), (1, 0, WEST_EDGE)],
-            &[(0, 0, SOUTH_EDGE | EAST_EDGE), (1, 0, WEST_EDGE), (0, -1, NORTH_EDGE)],
-            &[(0, 0, SOUTH_EDGE | WEST_EDGE), (0, -1, NORTH_EDGE), (-1, 0, EAST_EDGE)],
+            &[
+                (0, 0, NORTH_EDGE | WEST_EDGE),
+                (-1, 0, EAST_EDGE),
+                (0, 1, SOUTH_EDGE),
+            ],
+            &[
+                (0, 0, NORTH_EDGE | EAST_EDGE),
+                (0, 1, SOUTH_EDGE),
+                (1, 0, WEST_EDGE),
+            ],
+            &[
+                (0, 0, SOUTH_EDGE | EAST_EDGE),
+                (1, 0, WEST_EDGE),
+                (0, -1, NORTH_EDGE),
+            ],
+            &[
+                (0, 0, SOUTH_EDGE | WEST_EDGE),
+                (0, -1, NORTH_EDGE),
+                (-1, 0, EAST_EDGE),
+            ],
         ],
         _ => return None,
     };
@@ -237,7 +253,10 @@ pub(in crate::travel) fn flood_score(
     let arrival_reachable = if flood.query.walkable(dest) {
         flood.reached(dest)
     } else {
-        flood.query.arrival_stands(dest).any(|tile| flood.reached(tile))
+        flood
+            .query
+            .arrival_stands(dest)
+            .any(|tile| flood.reached(tile))
     };
     let route_depth = if arrival_reachable {
         flood.route_depth
@@ -422,7 +441,11 @@ pub(in crate::travel) fn can_step(host: &dyn Host, from: WorldTile, to: WorldTil
 }
 
 /// Frozen `pickUnstickStep` (`walkLadder.ts:96–104`).
-pub(in crate::travel) fn pick_unstick_step(host: &dyn Host, me: WorldTile, start_dir: u8) -> Option<(i32, i32)> {
+pub(in crate::travel) fn pick_unstick_step(
+    host: &dyn Host,
+    me: WorldTile,
+    start_dir: u8,
+) -> Option<(i32, i32)> {
     for i in 0..UNSTICK_DIRS.len() {
         let (dx, dz) = UNSTICK_DIRS[(usize::from(start_dir) + i) % UNSTICK_DIRS.len()];
         let to = WorldTile {
@@ -505,9 +528,8 @@ pub(in crate::travel) fn pick_opening_door(
 
 /// The nearest posted shut obstacle on `door`'s tile.
 pub(in crate::travel) fn shut_obstacle_at(door: WorldTile, obstacles: &[String]) -> Option<Door> {
-    let on_tile = |loc: &LocRef<'_>| {
-        loc.x == door.x && loc.z == door.z && openable_obstacle(loc, obstacles)
-    };
+    let on_tile =
+        |loc: &LocRef<'_>| loc.x == door.x && loc.z == door.z && openable_obstacle(loc, obstacles);
     with_scene(|scene| nearest_door(scene, on_tile))
 }
 
@@ -529,6 +551,7 @@ fn nearest_door(scene: &dyn Scene, pred: impl Fn(&LocRef<'_>) -> bool) -> Option
 
 /// Whether any posted obstacle on `door`'s tile is still shut.
 pub(in crate::travel) fn obstacle_still_shut(door: WorldTile, obstacles: &[String]) -> bool {
-    let on_tile = |loc: &LocRef<'_>| loc.x == door.x && loc.z == door.z && openable_obstacle(loc, obstacles);
+    let on_tile =
+        |loc: &LocRef<'_>| loc.x == door.x && loc.z == door.z && openable_obstacle(loc, obstacles);
     with_scene(|scene| any_loc(scene, on_tile))
 }

@@ -132,7 +132,10 @@ impl BoatFacts {
 }
 
 /// The selected Luthas NPC's display name, after checking it can be talked to.
-fn luthas_name(data: &SelectedGameData, facts: &api::game_data::KaramjaFacts) -> Result<String, String> {
+fn luthas_name(
+    data: &SelectedGameData,
+    facts: &api::game_data::KaramjaFacts,
+) -> Result<String, String> {
     let luthas = data
         .npc_by_config(&facts.luthas_spawn.config)
         .ok_or_else(|| "selected content has no Karamja plantation NPC".to_string())?;
@@ -152,7 +155,10 @@ fn luthas_name(data: &SelectedGameData, facts: &api::game_data::KaramjaFacts) ->
 }
 
 /// The banana trees' operations, one per loc id; configs that disagree on an operation fail.
-fn tree_actions(data: &SelectedGameData, facts: &api::game_data::KaramjaFacts) -> Result<Vec<TreeAction>, String> {
+fn tree_actions(
+    data: &SelectedGameData,
+    facts: &api::game_data::KaramjaFacts,
+) -> Result<Vec<TreeAction>, String> {
     let mut tree_actions: Vec<TreeAction> = Vec::with_capacity(facts.banana_tree_configs.len());
     for config in &facts.banana_tree_configs {
         let loc = data
@@ -281,7 +287,11 @@ fn closer(nearest: &Option<(i32, LocHit)>, distance: i32) -> bool {
     }
 }
 
-fn nearest_hit(scene: &dyn Scene, within: i32, keep: &impl Fn(&LocRef<'_>) -> bool) -> Option<LocHit> {
+fn nearest_hit(
+    scene: &dyn Scene,
+    within: i32,
+    keep: &impl Fn(&LocRef<'_>) -> bool,
+) -> Option<LocHit> {
     let mut nearest: Option<(i32, LocHit)> = None;
     scene.since_login().for_each_loc(&mut |row| {
         if row.distance <= within && keep(&row) && closer(&nearest, row.distance) {

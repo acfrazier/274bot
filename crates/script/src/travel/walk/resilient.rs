@@ -216,7 +216,12 @@ impl Resilient {
         }
     }
 
-    fn unstick_door_step(&mut self, host: &mut dyn Host, tile: WorldTile, name: String) -> Option<bool> {
+    fn unstick_door_step(
+        &mut self,
+        host: &mut dyn Host,
+        tile: WorldTile,
+        name: String,
+    ) -> Option<bool> {
         // Frozen ORs `canReach adjacent` (`doorCrossing.ts:369–380`).
         // A closed door the player already stands next to is adjacent-
         // reachable, so that clause would skip the wait and the Open
@@ -318,7 +323,11 @@ impl Resilient {
         self.after_verify(routed, host)
     }
 
-    fn boat_fare_step(&mut self, host: &mut dyn Host, mut recover: Box<crate::travel::boat_fare::Recover>) -> Option<bool> {
+    fn boat_fare_step(
+        &mut self,
+        host: &mut dyn Host,
+        mut recover: Box<crate::travel::boat_fare::Recover>,
+    ) -> Option<bool> {
         match recover.step(host, &mut self.logs) {
             None => {
                 self.phase = Phase::BoatFare(recover);
@@ -415,7 +424,9 @@ impl Resilient {
             return Some(true);
         }
         if self.recover {
-            if let Ok(recover) = crate::travel::boat_fare::Recover::start(self.dest, host, &mut self.logs) {
+            if let Ok(recover) =
+                crate::travel::boat_fare::Recover::start(self.dest, host, &mut self.logs)
+            {
                 self.phase = Phase::BoatFare(Box::new(recover));
                 return None;
             }
@@ -532,7 +543,10 @@ impl Resilient {
         self.after_no_progress_pass(host)
     }
 
-    pub(in crate::travel) fn after_no_progress_pass(&mut self, host: &mut dyn Host) -> Option<bool> {
+    pub(in crate::travel) fn after_no_progress_pass(
+        &mut self,
+        host: &mut dyn Host,
+    ) -> Option<bool> {
         self.no_progress += 1;
         if let Some(max) = self.attempts {
             if self.no_progress >= max {
@@ -594,7 +608,11 @@ impl Resilient {
     /// (`Traversal.ts:195–200`), then the next `advance` (`walkLadder.ts:
     /// 55–59, 66–70`): progress rebakes, a dead probe is unreachable, a
     /// fresh one backs off `backoffTicks(1)` with the passes reset.
-    pub(in crate::travel) fn after_verify(&mut self, routed: bool, host: &mut dyn Host) -> Option<bool> {
+    pub(in crate::travel) fn after_verify(
+        &mut self,
+        routed: bool,
+        host: &mut dyn Host,
+    ) -> Option<bool> {
         // The host router settles on `dest` itself: a routed probe's
         // terminal is `dest`.
         let terminal = routed.then_some(self.dest);

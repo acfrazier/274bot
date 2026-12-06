@@ -74,22 +74,22 @@
 //!   outcome, which ends the ladder true. Any other settle is re-checked
 //!   with `isArrived`.
 
+mod doors;
+mod opening;
 mod outcome;
 mod policy;
-mod doors;
-mod walk;
+mod probe;
 mod resilient;
 mod resilient_walk;
-mod probe;
-mod opening;
+mod single;
+use doors::*;
+pub use opening::*;
 pub use outcome::*;
 pub use policy::*;
-use doors::*;
-pub use walk::*;
+pub use probe::*;
 pub use resilient::*;
 pub use resilient_walk::*;
-pub use probe::*;
-pub use opening::*;
+pub use single::*;
 
 use super::hook::{LOG, SUSTAIN};
 use super::{with_reach_view, Host, Poll, TileArg};

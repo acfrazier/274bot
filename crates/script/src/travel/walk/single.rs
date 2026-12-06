@@ -89,7 +89,10 @@ impl Walk {
         )
     }
 
-    pub(in crate::travel) fn begin_with_intent(begin: WalkBegin, host: &mut dyn Host) -> Result<Self, bool> {
+    pub(in crate::travel) fn begin_with_intent(
+        begin: WalkBegin,
+        host: &mut dyn Host,
+    ) -> Result<Self, bool> {
         let WalkBegin {
             dest,
             radius,

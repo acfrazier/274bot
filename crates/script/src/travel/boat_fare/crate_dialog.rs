@@ -182,7 +182,11 @@ impl DialogPages {
         }
     }
 
-    pub(super) fn step(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+    pub(super) fn step(
+        &mut self,
+        host: &mut dyn Host,
+        logs: &mut VecDeque<String>,
+    ) -> Option<bool> {
         loop {
             match std::mem::replace(&mut self.phase, PagePhase::Head) {
                 PagePhase::Ack { before, then } => {
@@ -205,7 +209,11 @@ impl DialogPages {
         }
     }
 
-    pub(super) fn head(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+    pub(super) fn head(
+        &mut self,
+        host: &mut dyn Host,
+        logs: &mut VecDeque<String>,
+    ) -> Option<bool> {
         let (modal, cont) = chat_state();
         let limit = if self.strict {
             TALK_PAGES

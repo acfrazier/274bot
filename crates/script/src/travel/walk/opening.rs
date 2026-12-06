@@ -173,13 +173,7 @@ impl WalkOpening {
         if self.segment >= OPENING_SEGMENTS {
             return OpeningFlow::Done(host.arrived(self.dest, self.radius));
         }
-        match Walk::begin_opening_segment(
-            self.dest,
-            self.radius,
-            BAKED_TIMEOUT_MS,
-            true,
-            host,
-        ) {
+        match Walk::begin_opening_segment(self.dest, self.radius, BAKED_TIMEOUT_MS, true, host) {
             Ok(walk) => {
                 self.phase = OpeningPhase::Walking(walk);
                 OpeningFlow::Wait

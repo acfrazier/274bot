@@ -45,7 +45,11 @@ impl WalkResilient {
         )
     }
 
-    pub(in crate::travel) fn open(dest: WorldTile, opts: WalkResilientOpts, host: &mut dyn Host) -> Result<Self, bool> {
+    pub(in crate::travel) fn open(
+        dest: WorldTile,
+        opts: WalkResilientOpts,
+        host: &mut dyn Host,
+    ) -> Result<Self, bool> {
         if interrupted(host) {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
             return Err(false);
@@ -147,13 +151,11 @@ impl WalkResilient {
     fn record_drive_outcome(&self, host: &dyn Host, result: bool) {
         if result {
             if last_outcome() != Some("blocked") {
-                set_last_outcome(Some(
-                    if host.arrived(self.drive.dest, self.drive.radius) {
-                        WalkExecutorOutcome::Arrived
-                    } else {
-                        WalkExecutorOutcome::Closest
-                    },
-                ));
+                set_last_outcome(Some(if host.arrived(self.drive.dest, self.drive.radius) {
+                    WalkExecutorOutcome::Arrived
+                } else {
+                    WalkExecutorOutcome::Closest
+                }));
             }
         } else if self.drive.unreachable {
             set_last_outcome(Some(WalkExecutorOutcome::Unreachable));

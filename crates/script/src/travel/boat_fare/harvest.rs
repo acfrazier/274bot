@@ -380,7 +380,11 @@ impl Fill {
     }
 
     /// The `for (pass < crate_capacity)` head, else the closing read.
-    pub(super) fn pass_head(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+    pub(super) fn pass_head(
+        &mut self,
+        host: &mut dyn Host,
+        logs: &mut VecDeque<String>,
+    ) -> Option<bool> {
         let start = SearchCrate::start(&self.facts, host, logs);
         if self.pass >= self.facts.crate_capacity {
             return match start {
@@ -443,7 +447,11 @@ impl Fill {
     }
 
     /// The pack loop head (`packed < want && held(banana) > 0`).
-    pub(super) fn pack_head(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+    pub(super) fn pack_head(
+        &mut self,
+        host: &mut dyn Host,
+        logs: &mut VecDeque<String>,
+    ) -> Option<bool> {
         if self.packed < self.want && held(self.facts.banana) > 0 {
             if let Ok(pack) = PackOne::start(&self.facts, host) {
                 self.phase = FillPhase::Pack(pack);
@@ -462,7 +470,11 @@ impl Fill {
         }
     }
 
-    pub(super) fn step(&mut self, host: &mut dyn Host, logs: &mut VecDeque<String>) -> Option<bool> {
+    pub(super) fn step(
+        &mut self,
+        host: &mut dyn Host,
+        logs: &mut VecDeque<String>,
+    ) -> Option<bool> {
         match &mut self.phase {
             FillPhase::Search(search) => match search.step(&self.facts, host, logs)? {
                 None => Some(false),
@@ -548,7 +560,9 @@ pub(super) fn next_talk_stand(
     let Some(from) = here() else {
         return Err("the observed player tile is unavailable");
     };
-    let search = with_reach_view(host, |view| target.next_stand_in(Some(view), from, untried(tried)));
+    let search = with_reach_view(host, |view| {
+        target.next_stand_in(Some(view), from, untried(tried))
+    });
     match search {
         StandSearch::Found(stand) => Ok(stand),
         StandSearch::Unknown => Err("the posted reach flood does not start on the player"),
@@ -581,7 +595,12 @@ pub(super) fn log_approach_failure(
     record_recovery_log(logs, line);
 }
 
-pub(super) fn log_staging_failure(logs: &mut VecDeque<String>, attempt: u32, tile: WorldTile, detail: &str) {
+pub(super) fn log_staging_failure(
+    logs: &mut VecDeque<String>,
+    attempt: u32,
+    tile: WorldTile,
+    detail: &str,
+) {
     record_recovery_log(
         logs,
         format!(

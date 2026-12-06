@@ -46,7 +46,7 @@ pub(super) struct Dialogue {
 
 /// What one recovery step decided: the next stage, or the recovery's result.
 enum Flow {
-    Next(Stage),
+    Next(Box<Stage>),
     Return(Option<bool>),
 }
 
@@ -281,7 +281,7 @@ impl Recover {
         };
         match flow {
             Flow::Next(stage) => {
-                self.stage = stage;
+                self.stage = *stage;
                 None
             }
             Flow::Return(done) => done,
@@ -292,7 +292,7 @@ impl Recover {
 /// Carries a stage constructor's result: the new stage, or the recovery's end.
 fn advance(next: Result<Stage, bool>) -> Flow {
     match next {
-        Ok(stage) => Flow::Next(stage),
+        Ok(stage) => Flow::Next(Box::new(stage)),
         Err(done) => Flow::Return(Some(done)),
     }
 }
@@ -324,11 +324,11 @@ fn step_locate(
     } else if settled && host.arrived(staging_tile, 2) {
         let detail = "the staging walk ended without Luthas in view";
         log_staging_failure(logs, attempt, staging_tile, detail);
-        Flow::Next(Stage::WaitLuthas(Waiting {
+        Flow::Next(Box::new(Stage::WaitLuthas(Waiting {
             second,
             attempt,
             tried_stands,
-        }))
+        })))
     } else {
         let detail = "the host walk did not reach Luthas's spawn tile";
         log_staging_failure(logs, attempt, staging_tile, detail);
@@ -405,13 +405,13 @@ fn step_approach(
     };
     if arrived {
         return match Talk::start(facts, host, logs) {
-            Ok(talk) => Flow::Next(Stage::Talk(Dialogue {
+            Ok(talk) => Flow::Next(Box::new(Stage::Talk(Dialogue {
                 second,
                 attempt,
                 tried_stands,
                 stand,
                 talk,
-            })),
+            }))),
             Err(done) => Flow::Return(Some(done)),
         };
     }
@@ -512,7 +512,7 @@ fn finish_talk(
         return Flow::Return(Some(false));
     }
     match Fill::start(facts.clone(), host, logs) {
-        Ok(fill) => Flow::Next(Stage::Fill(fill)),
+        Ok(fill) => Flow::Next(Box::new(Stage::Fill(fill))),
         Err(_) => Flow::Return(Some(false)),
     }
 }

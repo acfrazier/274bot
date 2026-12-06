@@ -47,22 +47,22 @@
 //! The host posts no chat-modal text, so the strict talk's no-match line cannot
 //! quote what the NPC said.
 
-mod facts;
 mod crate_dialog;
+mod facts;
 mod harvest;
 mod recover;
 mod walk_to;
-use facts::*;
 use crate_dialog::*;
+use facts::*;
 use harvest::*;
 pub use recover::Recover;
 pub use walk_to::{WalkTo, WalkToArgs};
 
 use super::hook::{LOG, SUSTAIN};
 use super::walk::{
-    avoid_refusal, here, interrupted, last_outcome, ours, outcome_for_walk, WalkStop, reset_executor_status,
+    avoid_refusal, here, interrupted, last_outcome, ours, outcome_for_walk, reset_executor_status,
     resolve_teleports, set_last_outcome, teleport_span_allows, Resilient, Walk,
-    WalkExecutorOutcome, WalkOptions,
+    WalkExecutorOutcome, WalkOptions, WalkStop,
 };
 use super::{with_reach_view, Host, NpcLeg, Poll, TileArg};
 use crate::hunt::scene::{with_scene, LocRef, Pages};
