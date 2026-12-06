@@ -1,4 +1,9 @@
 use super::*;
+use nav_planner::bank_fetch::verifies_by_trip;
+use nav_planner::bank_fetch::BankFetchCursor;
+use nav_planner::bank_fetch::FetchableEdgeCursor;
+use nav_planner::bank_fetch::FetchableStateCursor;
+use nav_planner::bank_fetch::PlanningRowsCursor;
 
 impl RouteJob {
     pub(super) fn begin_fetchable_first(&mut self) -> Result<(), RouteJobError> {

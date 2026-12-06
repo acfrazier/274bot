@@ -81,54 +81,8 @@ pub(super) fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepCont
     let Some(bot) = all.get_mut(cx.name) else {
         return false;
     };
-    #[cfg(all(
-        feature = "scenario-luau",
-        any(feature = "live-harness", feature = "test-support")
-    ))]
-    if let Some(trace) = bot.file_walk.as_ref() {
-        use crate::scenario_luau::{in_walk_ground, walk_door};
-        use nav_planner::router::Leg;
-        use nav_planner::transport::TransportKind;
-        let unsupported = trace.unsupported_continuation
-            || bot.bank_fetch.is_some()
-            || bot.walk_guard_off.is_some()
-            || bot.combat_prayer_off.is_some()
-            || !cx
-                .here
-                .is_some_and(|(x, z, level)| in_walk_ground(WorldTile { x, z, level }))
-            || bot.route_path_for_follow().is_some_and(|route| {
-                // Ground legs inside the audited walk ground, or one of the
-                // contracted closed doors (plan::WALK_CITATIONS).
-                if let Some(legacy) = route.legacy_route() {
-                    legacy.legs.iter().any(|leg| match leg {
-                        Leg::Walk { tiles } => !tiles.iter().copied().all(in_walk_ground),
-                        Leg::Transport { edge } => {
-                            edge.kind != TransportKind::Door
-                                || !walk_door(edge.loc_id, edge.at, edge.option)
-                                || !in_walk_ground(edge.to)
-                        }
-                        Leg::Operate { .. } => true,
-                    })
-                } else {
-                    !route.view().is_some_and(|view| {
-                        view.legs().all(|leg| match leg.walk_tiles() {
-                            Some(tiles) => tiles.iter().copied().all(in_walk_ground),
-                            None => leg.transport().is_some_and(|hop| {
-                                hop.kind() == TransportKind::Door
-                                    && walk_door(hop.loc_id(), hop.anchor(), hop.option())
-                                    && in_walk_ground(hop.landing())
-                            }),
-                        })
-                    })
-                }
-            });
-        if unsupported {
-            bot.file_walk
-                .as_mut()
-                .expect("observed trace")
-                .unsupported_continuation = true;
-            return true;
-        }
+    if mark_unsupported_continuation(bot, cx) {
+        return true;
     }
     if let Some(world) = cx.world {
         crate::admission::publish(bot, world, cx.snapshot, cx.map_members, Some(cx.name));
@@ -137,33 +91,15 @@ pub(super) fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepCont
         && !cx.hold
         && !guard_owns_input(bot, cx.snapshot.tick() as u16)
         && !slot_teleport_owns_input(bot);
-    if cx
-        .snapshot
-        .stats()
-        .iter()
-        .any(|stat| stat.index == 3 && stat.effective == 0)
-    {
+    if player_dead(cx.snapshot) {
         bot.walk_guard = None;
         bot.walk_guard_off = None;
         bot.combat_prayer_off = None;
-    } else if bot.walk_guard_off.is_some() && input_available {
-        finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
-        // Only the first pacing window defers navigation. Cleanup
-        // may watch one off retry while later follow/bank work runs.
-        if bot
-            .walk_guard_off
-            .as_ref()
-            .is_some_and(|off| off.blocks_nav(cx.snapshot.tick() as u16))
-        {
-            record_walk_no_progress(
-                cx.name,
-                bot,
-                cx.here,
-                cx.snapshot.tick(),
-                Some(WalkWaitReason::WalkGuard),
-            );
-            return true;
-        }
+    } else if bot.walk_guard_off.is_some()
+        && input_available
+        && finish_walk_cleanup(driver, cx, bot)
+    {
+        return true;
     }
     if input_available && bot.combat_prayer_off.is_some() {
         finish_combat_prayers(driver, cx.snapshot, bot, Some(cx.name));
@@ -188,6 +124,33 @@ pub(super) fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepCont
         );
     }
     false
+}
+
+/// Finishes the walk guard's cleanup while input is available. Returns whether
+/// the cleanup still defers navigation this tick.
+fn finish_walk_cleanup<D: Driver>(
+    driver: &mut D,
+    cx: &NavStepContext<'_>,
+    bot: &mut NavBot,
+) -> bool {
+    finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
+    // Only the first pacing window defers navigation. Cleanup
+    // may watch one off retry while later follow/bank work runs.
+    if !bot
+        .walk_guard_off
+        .as_ref()
+        .is_some_and(|off| off.blocks_nav(cx.snapshot.tick() as u16))
+    {
+        return false;
+    }
+    record_walk_no_progress(
+        cx.name,
+        bot,
+        cx.here,
+        cx.snapshot.tick(),
+        Some(WalkWaitReason::WalkGuard),
+    );
+    true
 }
 
 pub(super) fn step_disconnected_or_bank_fetch<D: Driver>(
@@ -274,14 +237,12 @@ pub(super) fn evaluate_route_arrival(
     armed: &ArmedRouteSnapshot,
     reach: impl FnOnce() -> Arc<api::query::ReachQueryView>,
 ) -> RouteArrivalCheck {
-    let endpoint_arrival = armed
-        .armed
-        .zip(armed.endpoint)
-        .and_then(|((to, radius, ..), from)| {
-            armed.loc_id.and_then(|id| {
-                api::query::loc_approach::arrived_at(cx.snapshot, from, to, radius, id)
-            })
-        });
+    let endpoint_arrival = match (armed.armed.zip(armed.endpoint), armed.loc_id) {
+        (Some(((to, radius, ..), from)), Some(id)) => {
+            api::query::loc_approach::arrived_at(cx.snapshot, from, to, radius, id)
+        }
+        _ => None,
+    };
     let target_gone = endpoint_arrival.is_none()
         && armed.armed.zip(armed.loc_id).is_some_and(|((to, ..), id)| {
             api::query::loc_approach::target_gone(cx.snapshot, to, id)

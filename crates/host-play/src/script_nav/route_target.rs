@@ -1,4 +1,5 @@
 use super::*;
+use api::snapshot::GameSnapshot;
 
 /// Captured loc footprint input. The same scalar geometry/window are scanned
 /// by selection without copying this scene-clipped collision-flag array.

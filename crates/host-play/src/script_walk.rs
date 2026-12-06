@@ -54,6 +54,9 @@ use walk_wait::*;
 #[path = "script_walk/nav_step.rs"]
 mod nav_step;
 pub(crate) use nav_step::*;
+#[path = "script_walk/follow_trace.rs"]
+mod follow_trace;
+use follow_trace::*;
 #[path = "script_walk/follow_route.rs"]
 mod follow_route;
 use follow_route::*;

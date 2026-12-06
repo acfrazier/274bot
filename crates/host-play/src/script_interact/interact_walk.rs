@@ -7,6 +7,34 @@ use client::config::Cache;
 use nav_planner::router::FindOptions;
 use std::sync::Arc;
 
+/// The held-item request a `Held` dispatch names: the item's name and action,
+/// the slot it names and the id it must match exactly.
+pub(super) struct HeldArgs<'a> {
+    pub(super) name: &'a str,
+    pub(super) action: &'a str,
+    pub(super) slot: Option<i32>,
+    pub(super) target_item_id: Option<i32>,
+}
+
+/// One inventory-button click: the row's id, slot and component, the operation
+/// and the bank generation it was posted under.
+pub(super) struct InvButtonArgs {
+    pub(super) id: i32,
+    pub(super) slot: i32,
+    pub(super) component: i32,
+    pub(super) operation: i32,
+    pub(super) bank_generation: u64,
+}
+
+/// One puzzle move: the board row's id, slot and component and the puzzle
+/// session generation it was posted under.
+pub(super) struct PuzzleMoveArgs {
+    pub(super) id: i32,
+    pub(super) slot: i32,
+    pub(super) component: i32,
+    pub(super) generation: u64,
+}
+
 pub(super) fn dispatch_walk_request(
     context: &InteractContext<'_>,
     owner_slot: Option<&mut script::SlotScript>,
@@ -121,7 +149,7 @@ pub(super) fn dispatch_walk_request(
     queued
 }
 
-pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, args: InspectRouteArgs) {
+pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, mut args: InspectRouteArgs) {
     let InteractContext {
         snapshot,
         navs,
@@ -138,26 +166,13 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, args: Inspec
         .expect("navs mutex poisoned")
         .get(name)
         .and_then(|bot| bot.quest_context.clone());
-    let route_state = super::super::script_nav::route_world_state(snapshot, state.cloned());
-    let route_state = match world.as_ref() {
-        Some(world) => Arc::new(world.attach_loc_state((*route_state).clone(), snapshot)),
-        None => route_state,
-    };
-    let route_state = match super::super::script_nav::patch_route_quest_evidence(
-        route_state,
-        super::super::script_nav::captured_service_quests(quest_context.as_ref(), snapshot, None),
-    ) {
-        Ok(state) => Some(state),
-        Err(_) => {
-            host_log!(
-                Category::NavTrace,
-                Level::Warn,
-                slot = name,
-                "inspect route refused quest evidence allocation"
-            );
-            None
-        }
-    };
+    let route_state = inspect_route_state(
+        snapshot,
+        world.as_ref(),
+        state.cloned(),
+        quest_context.as_ref(),
+        name,
+    );
     let state_capture_failed = route_state.is_none();
     let (opts, _) = super::super::walk_permissions::compiled_options(
         navs,
@@ -170,30 +185,13 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, args: Inspec
         },
         !args.cross.is_empty(),
     );
-    let (zones, rects, invalid_args) = match (world.as_ref(), route_state.as_deref()) {
-        (Some(world), Some(route_state)) => {
-            match super::super::script_nav::resolve_route_exclusions(
-                world,
-                args.from,
-                args.to,
-                route_state,
-                route_exclusions(args.avoid, args.cross),
-            ) {
-                Ok(exclusions) => (opts.zones, exclusions.avoid, false),
-                Err(reason) => {
-                    host_log!(
-                        Category::NavTrace,
-                        Level::Warn,
-                        slot = name,
-                        "inspect route refused {reason}"
-                    );
-                    (nav_planner::zones::ZoneExempt::NONE, Vec::new(), true)
-                }
-            }
-        }
-        (Some(_), None) => (nav_planner::zones::ZoneExempt::NONE, Vec::new(), false),
-        (None, _) => (nav_planner::zones::ZoneExempt::NONE, Vec::new(), true),
-    };
+    let (zones, rects, invalid_args) = inspect_route_zones(
+        world.as_ref(),
+        route_state.as_deref(),
+        &mut args,
+        opts.zones,
+        name,
+    );
     route_inspect::queue_inspect_shared(
         navs,
         name,
@@ -220,6 +218,81 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, args: Inspec
     );
 }
 
+/// The route state an inspect route plans on: the arm's state with the snapshot's
+/// loc observations attached and the service quest evidence captured. `None`
+/// when the evidence allocation fails.
+fn inspect_route_state(
+    snapshot: &GameSnapshot,
+    world: Option<&Arc<NavWorld>>,
+    state: Option<Arc<WorldState>>,
+    quest_context: Option<&super::super::script_nav::RouteQuestContext>,
+    name: &str,
+) -> Option<Arc<WorldState>> {
+    let route_state = super::super::script_nav::route_world_state(snapshot, state);
+    let route_state = match world {
+        Some(world) => Arc::new(world.attach_loc_state((*route_state).clone(), snapshot)),
+        None => route_state,
+    };
+    match super::super::script_nav::patch_route_quest_evidence(
+        route_state,
+        super::super::script_nav::captured_service_quests(quest_context, snapshot, None),
+    ) {
+        Ok(state) => Some(state),
+        Err(_) => {
+            host_log!(
+                Category::NavTrace,
+                Level::Warn,
+                slot = name,
+                "inspect route refused quest evidence allocation"
+            );
+            None
+        }
+    }
+}
+
+/// The zone grant, avoid rectangles and argument validity an inspect route is
+/// queued with. The request's avoid and cross lists move into the exclusions.
+fn inspect_route_zones(
+    world: Option<&Arc<NavWorld>>,
+    route_state: Option<&WorldState>,
+    args: &mut InspectRouteArgs,
+    granted: nav_planner::zones::ZoneExempt,
+    name: &str,
+) -> (
+    nav_planner::zones::ZoneExempt,
+    Vec<nav_planner::router::AvoidRect>,
+    bool,
+) {
+    match (world, route_state) {
+        (Some(world), Some(route_state)) => {
+            let exclusions = route_exclusions(
+                std::mem::take(&mut args.avoid),
+                std::mem::take(&mut args.cross),
+            );
+            match super::super::script_nav::resolve_route_exclusions(
+                world,
+                args.from,
+                args.to,
+                route_state,
+                exclusions,
+            ) {
+                Ok(exclusions) => (granted, exclusions.avoid, false),
+                Err(reason) => {
+                    host_log!(
+                        Category::NavTrace,
+                        Level::Warn,
+                        slot = name,
+                        "inspect route refused {reason}"
+                    );
+                    (nav_planner::zones::ZoneExempt::NONE, Vec::new(), true)
+                }
+            }
+        }
+        (Some(_), None) => (nav_planner::zones::ZoneExempt::NONE, Vec::new(), false),
+        (None, _) => (nav_planner::zones::ZoneExempt::NONE, Vec::new(), true),
+    }
+}
+
 pub(super) fn dispatch_withdraw(
     ix: &mut api::interact::Interactions<'_>,
     snapshot: &GameSnapshot,
@@ -229,11 +302,11 @@ pub(super) fn dispatch_withdraw(
 ) -> bool {
     use api::interact::{ActionSpec, OpTarget, SendResult};
     let wanted = name.to_lowercase();
-    let Some(item) = snapshot.bank().iter().find(|it| {
-        obj_names
-            .and_then(|n| n.name(it.def.id))
-            .is_some_and(|n| n.eq_ignore_ascii_case(&wanted))
-    }) else {
+    let Some(item) = snapshot
+        .bank()
+        .iter()
+        .find(|it| name_is(obj_name(obj_names, it.def.id), &wanted))
+    else {
         host_log!(
             Category::BankOp,
             Level::Warn,
@@ -267,12 +340,15 @@ pub(super) fn dispatch_held(
     ix: &mut api::interact::Interactions<'_>,
     snapshot: &GameSnapshot,
     obj_names: Option<&api::obj_names::ObjNames>,
-    name: &str,
-    action: &str,
-    slot: Option<i32>,
-    target_item_id: Option<i32>,
+    args: HeldArgs<'_>,
 ) -> bool {
     use api::interact::{ActionSpec, OpTarget, SendResult};
+    let HeldArgs {
+        name,
+        action,
+        slot,
+        target_item_id,
+    } = args;
     // An explicit id requires the exact id/slot pair. Requests without one
     // retain the legacy name rule, constrained by an optional native-only slot.
     let item = if target_item_id.is_some() {
@@ -281,10 +357,8 @@ pub(super) fn dispatch_held(
         let wanted = name.to_lowercase();
         snapshot.inventory().iter().find(|it| {
             it.count > 0
-                && slot.is_none_or(|slot| it.slot == slot)
-                && obj_names
-                    .and_then(|n| n.name(it.def.id))
-                    .is_some_and(|n| n.eq_ignore_ascii_case(&wanted))
+                && optional_id_matches(slot, it.slot)
+                && name_is(obj_name(obj_names, it.def.id), &wanted)
         })
     };
     let Some(item) = item.filter(|item| item.count > 0) else {
@@ -343,13 +417,16 @@ pub(super) fn dispatch_held_op(
 pub(super) fn dispatch_inv_button(
     ix: &mut api::interact::Interactions<'_>,
     snapshot: &GameSnapshot,
-    id: i32,
-    slot: i32,
-    component: i32,
-    operation: i32,
-    bank_generation: u64,
+    args: InvButtonArgs,
 ) -> bool {
     use api::interact::{ActionSpec, OpTarget, SendResult};
+    let InvButtonArgs {
+        id,
+        slot,
+        component,
+        operation,
+        bank_generation,
+    } = args;
     // Selected bank withdraw or bank-side deposit identity, or the open trade
     // offer/side row. Exact id/slot/component only — no same-name fallback, no
     // count-dialog answer.
@@ -505,12 +582,11 @@ pub(super) fn dispatch_unequip(
     name: &str,
 ) -> bool {
     use api::interact::SendResult;
-    let Some(id) = snapshot.equipment().iter().find_map(|it| {
-        obj_names
-            .and_then(|n| n.name(it.def.id))
-            .filter(|n| n.eq_ignore_ascii_case(name))
-            .map(|_| it.def.id)
-    }) else {
+    let Some(id) = snapshot
+        .equipment()
+        .iter()
+        .find_map(|it| name_is(obj_name(obj_names, it.def.id), name).then_some(it.def.id))
+    else {
         host_log!(
             Category::InteractTrace,
             Level::Debug,
@@ -551,12 +627,15 @@ pub(super) fn dispatch_puzzle_move(
     ix: &mut api::interact::Interactions<'_>,
     snapshot: &GameSnapshot,
     cache: Option<&Cache>,
-    id: i32,
-    slot: i32,
-    component: i32,
-    generation: u64,
+    args: PuzzleMoveArgs,
 ) -> bool {
     use api::interact::{ActionSpec, OpTarget, SendResult};
+    let PuzzleMoveArgs {
+        id,
+        slot,
+        component,
+        generation,
+    } = args;
     // The posted board's own row under its own session generation: never a
     // name, never a co-located widget, and never the bank session. A refused
     // or stale move sends nothing and closes nothing.

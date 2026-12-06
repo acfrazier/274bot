@@ -1,5 +1,6 @@
 use super::*;
 use super::{failed, spend_unit, RouteStepContext, RouteStepOutcome};
+use nav_planner::bank_fetch::BankStep;
 
 /// Item a bank plan step touches, when the step changes inventory or worn state.
 fn bank_step_item_id(step: &BankStep) -> Option<i32> {

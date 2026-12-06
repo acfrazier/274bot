@@ -205,10 +205,12 @@ fn dispatch_bank_req(
             ix,
             context.snapshot,
             context.obj_names,
-            &name,
-            &action,
-            item_slot,
-            target_item_id,
+            HeldArgs {
+                name: &name,
+                action: &action,
+                slot: item_slot,
+                target_item_id,
+            },
         ),
         InteractReq::HeldOp {
             item_id,
@@ -231,11 +233,13 @@ fn dispatch_bank_req(
         } => dispatch_inv_button(
             ix,
             context.snapshot,
-            id,
-            item_slot,
-            component,
-            operation,
-            bank_generation,
+            InvButtonArgs {
+                id,
+                slot: item_slot,
+                component,
+                operation,
+                bank_generation,
+            },
         ),
         InteractReq::BankDrag {
             id,
@@ -265,10 +269,12 @@ fn dispatch_bank_req(
             ix,
             context.snapshot,
             context.cache.as_deref(),
-            id,
-            item_slot,
-            component,
-            generation,
+            PuzzleMoveArgs {
+                id,
+                slot: item_slot,
+                component,
+                generation,
+            },
         ),
         other => dispatch_scene_req(ix, context, revision, other),
     }

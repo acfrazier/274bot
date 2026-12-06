@@ -1,4 +1,8 @@
 use super::*;
+use crate::walk_plan::RouteSearchResultKind;
+use api::identity::Cancellation;
+use api::identity::WorkIdentity;
+use api::work::InputRevision;
 
 #[path = "nav_bot/compat_walk.rs"]
 mod compat_walk;

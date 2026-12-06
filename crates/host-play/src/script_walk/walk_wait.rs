@@ -17,21 +17,8 @@ pub(super) fn walk_wait_details(
         .requested_route
         .map(|(target, ..)| target)
         .or_else(|| bot.route_destination());
-    let (reason, target, target_id) = if let Some(reason) = override_reason {
-        (reason, route_target, None)
-    } else if bot.route_work_pending()
-        && (!bot.has_route() || bot.route_request_id != bot.walk_request_id)
-    {
-        (WalkWaitReason::Route, route_target, None)
-    } else if let Some((reason, target, target_id)) = traveller_wait {
-        (WalkWaitReason::Traveller(reason), target, target_id)
-    } else if bot.route_work_pending() || bot.has_route() {
-        (WalkWaitReason::Route, route_target, None)
-    } else if bot.bank_fetch.is_some() {
-        (WalkWaitReason::BankStep, route_target, None)
-    } else {
-        (WalkWaitReason::Route, route_target, None)
-    };
+    let (reason, target, target_id) =
+        wait_reason_and_target(bot, override_reason, traveller_wait, route_target);
     WalkWaitDetails {
         reason,
         target,
@@ -39,6 +26,42 @@ pub(super) fn walk_wait_details(
         aim: bot.traveller.current_aim(),
         route_target,
     }
+}
+
+/// The wait reason and the target it names, in precedence order: an explicit
+/// override, a pending route request, the traveller's own wait, a route in
+/// flight, then a bank step.
+fn wait_reason_and_target(
+    bot: &NavBot,
+    override_reason: Option<WalkWaitReason>,
+    traveller_wait: Option<(
+        nav_executor::TravelWaitReason,
+        Option<WorldTile>,
+        Option<nav_executor::LocId>,
+    )>,
+    route_target: Option<WorldTile>,
+) -> (
+    WalkWaitReason,
+    Option<WorldTile>,
+    Option<nav_executor::LocId>,
+) {
+    if let Some(reason) = override_reason {
+        return (reason, route_target, None);
+    }
+    if bot.route_work_pending() && (!bot.has_route() || bot.route_request_id != bot.walk_request_id)
+    {
+        return (WalkWaitReason::Route, route_target, None);
+    }
+    if let Some((reason, target, target_id)) = traveller_wait {
+        return (WalkWaitReason::Traveller(reason), target, target_id);
+    }
+    if bot.route_work_pending() || bot.has_route() {
+        return (WalkWaitReason::Route, route_target, None);
+    }
+    if bot.bank_fetch.is_some() {
+        return (WalkWaitReason::BankStep, route_target, None);
+    }
+    (WalkWaitReason::Route, route_target, None)
 }
 
 pub(super) fn record_walk_no_progress(

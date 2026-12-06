@@ -83,39 +83,52 @@ pub(crate) fn step_bank_fetch_on_bot<D: Driver>(
             StepEnd::Rewritten => {}
         }
     }
-    if let Some(pending) = bot.bank_fetch.take_if(|pending| pending.steps.is_empty()) {
-        let session_dest = pending.dest;
-        log_walk_arm_bot(|| {
-            format!("bank_fetch session cleared complete session_dest={session_dest:?}")
-        });
-        // S2b: the follow resumes the armed post-session route; S5 then finds
-        // it again from where the trip left the player when it no longer
-        // starts here. Whatever route results is assessed under the live
-        // post-session facts and published, as the armed route was.
-        bot.install_route_path(pending.final_route.clone());
-        resume_final_route(snapshot, bot, world, here, map_members, &pending);
-        if let (Some(world), Some(route), Some(mut admission)) = (
-            world,
-            bot.route_path_for_follow(),
-            bot.admission.as_deref().copied(),
-        ) {
-            admission.input = crate::admission::capture_excluding(
-                snapshot,
-                map_members,
-                bot.condition.current(),
-                bot.walk_guard_off.is_some(),
-                Some(world),
-                bot.walk_protected_items.as_deref().unwrap_or(&[]),
-            );
-            *bot.admission.as_deref_mut().expect("active admission") = admission;
-            bot.assessment = Some(crate::admission::assess_route_path(
-                &route, world, &admission,
-            ));
-            bot.admission_pending = true;
-            crate::admission::publish(bot, world, snapshot, map_members, None);
-        }
-    }
+    clear_finished_session(snapshot, bot, world, here, map_members);
     false
+}
+
+/// Ends a session whose steps are all done: the post-session route resumes,
+/// and the admission is re-assessed under the live facts.
+fn clear_finished_session(
+    snapshot: &GameSnapshot,
+    bot: &mut NavBot,
+    world: Option<&NavWorld>,
+    here: Option<(i32, i32, i32)>,
+    map_members: bool,
+) {
+    let Some(pending) = bot.bank_fetch.take_if(|pending| pending.steps.is_empty()) else {
+        return;
+    };
+    let session_dest = pending.dest;
+    log_walk_arm_bot(|| {
+        format!("bank_fetch session cleared complete session_dest={session_dest:?}")
+    });
+    // S2b: the follow resumes the armed post-session route; S5 then finds
+    // it again from where the trip left the player when it no longer
+    // starts here. Whatever route results is assessed under the live
+    // post-session facts and published, as the armed route was.
+    bot.install_route_path(pending.final_route.clone());
+    resume_final_route(snapshot, bot, world, here, map_members, &pending);
+    if let (Some(world), Some(route), Some(mut admission)) = (
+        world,
+        bot.route_path_for_follow(),
+        bot.admission.as_deref().copied(),
+    ) {
+        admission.input = crate::admission::capture_excluding(
+            snapshot,
+            map_members,
+            bot.condition.current(),
+            bot.walk_guard_off.is_some(),
+            Some(world),
+            bot.walk_protected_items.as_deref().unwrap_or(&[]),
+        );
+        *bot.admission.as_deref_mut().expect("active admission") = admission;
+        bot.assessment = Some(crate::admission::assess_route_path(
+            &route, world, &admission,
+        ));
+        bot.admission_pending = true;
+        crate::admission::publish(bot, world, snapshot, map_members, None);
+    }
 }
 
 /// The post-session route was found at arm time from where the player stood
@@ -215,28 +228,50 @@ pub(super) fn step_walk(
     dest: WorldTile,
 ) -> (bool, StepEnd) {
     if walk_arrived(here, dest, world) {
-        // A stand follow may have left a stale Traveller run armed against the
-        // private route. The next poll belongs to the restored post-session
-        // route, so drop that run first.
-        bot.traveller.clear();
-        let final_route = bot
-            .bank_fetch
-            .as_ref()
-            .map(|pending| pending.final_route.clone());
-        if let Some(final_route) = final_route {
-            bot.install_route_path(final_route);
-        }
-        bot.map_route_generation = crate::walk_map::next_map_route_generation();
-        return (false, StepEnd::Landed("on-access"));
+        return land_on_access(bot);
     }
     if bot.route_destination() == Some(dest) {
         return (false, StepEnd::Waiting);
     }
+    match plan_access_walk(snapshot, bot, world, here, map_members, dest) {
+        Ok((w, route)) => arm_access_route(bot, snapshot, map_members, w, route),
+        Err(end) => (false, end),
+    }
+}
+
+/// The Walk step's arrival: the access tile is reached, so the stand's stale
+/// run is dropped and the session's post-session route is restored.
+fn land_on_access(bot: &mut NavBot) -> (bool, StepEnd) {
+    // A stand follow may have left a stale Traveller run armed against the
+    // private route. The next poll belongs to the restored post-session
+    // route, so drop that run first.
+    bot.traveller.clear();
+    let final_route = bot
+        .bank_fetch
+        .as_ref()
+        .map(|pending| pending.final_route.clone());
+    if let Some(final_route) = final_route {
+        bot.install_route_path(final_route);
+    }
+    bot.map_route_generation = crate::walk_map::next_map_route_generation();
+    (false, StepEnd::Landed("on-access"))
+}
+
+/// Searches the access route of a Walk step and admits it. `Err` carries the
+/// step end a refusal, an incomplete search or a missing route leaves behind.
+fn plan_access_walk<'a>(
+    snapshot: &GameSnapshot,
+    bot: &mut NavBot,
+    world: Option<&'a NavWorld>,
+    here: Option<(i32, i32, i32)>,
+    map_members: bool,
+    dest: WorldTile,
+) -> Result<(&'a NavWorld, nav_planner::router::Route), StepEnd> {
     let Some(w) = world else {
-        return (false, StepEnd::Abort("no nav world to route the walk"));
+        return Err(StepEnd::Abort("no nav world to route the walk"));
     };
     let (Some((x, z, level)), Some(pending)) = (here, bot.bank_fetch.as_ref()) else {
-        return (false, StepEnd::Waiting);
+        return Err(StepEnd::Waiting);
     };
     let from = WorldTile { x, z, level };
     let mut state = w.attach_loc_state(
@@ -251,84 +286,125 @@ pub(super) fn step_walk(
         allow_bank_fetch: false,
         ..pending.opts
     };
-    let search = |opts| {
-        let fallback = || arm_access_fallback(w, from, dest, opts, &state, &pending.avoid);
-        match find_with_avoid(
-            &w.collision,
-            &w.graph,
-            from,
-            dest,
-            opts,
-            &state,
-            &pending.avoid,
-        ) {
-            Ok(route) => crate::RouteOutcome::Routed(route),
-            Err(RouteError::BudgetExhausted) => match fallback() {
-                Ok(route) => crate::RouteOutcome::Routed(route),
-                Err(_) => crate::RouteOutcome::IncompleteSearch {
-                    search_result: crate::walk_plan::RouteSearchResultKind::BudgetExhausted {
-                        settled: None,
-                    },
-                },
-            },
-            Err(RouteError::NoPath) => match fallback() {
-                Ok(route) => crate::RouteOutcome::Routed(route),
-                Err(_) => crate::RouteOutcome::NoPath,
-            },
-        }
-    };
-    let outcome = search(opts);
-    let (outcome, assessment, refusal) =
-        if let Some(mut admission) = bot.admission.as_deref().copied() {
-            admission.input = crate::admission::capture_excluding(
-                snapshot,
-                map_members,
-                bot.condition.current(),
-                bot.walk_guard_off.is_some(),
-                Some(w),
-                bot.walk_protected_items.as_deref().unwrap_or(&[]),
-            );
-            *bot.admission.as_deref_mut().expect("active admission") = admission;
-            let route = match &outcome {
-                crate::RouteOutcome::Routed(route) => Some(route),
-                crate::RouteOutcome::BankSession { .. } => {
-                    unreachable!("bank access search cannot start another session")
-                }
-                crate::RouteOutcome::IncompleteSearch { .. } | crate::RouteOutcome::NoPath => None,
-            };
-            let assessment = route.map(|route| crate::admission::assess(route, w, &admission));
-            let refusal = assessment
-                .as_ref()
-                .zip(route)
-                .filter(|(assessment, route)| {
-                    !crate::admission::permits(route, w, &admission, assessment)
-                })
-                .map(|(assessment, _)| crate::admission::verdict_refusal(assessment.verdict));
-            (outcome, assessment, refusal)
-        } else {
-            (outcome, None, None)
-        };
-    bot.assessment = assessment;
+    let outcome = search_bank_access(w, from, dest, opts, &state, pending);
+    let refusal = assess_access_route(bot, snapshot, map_members, w, &outcome);
     if let crate::RouteOutcome::IncompleteSearch { search_result } = &outcome {
-        let refusal = script::native::WalkRefusal::SearchIncomplete {
-            nodes_settled: match search_result {
-                crate::walk_plan::RouteSearchResultKind::BudgetExhausted { settled } => *settled,
-                _ => None,
-            },
-        };
-        log_walk_arm_bot(|| {
-            format!("bank access route search_result={search_result} destination={dest:?}")
-        });
-        crate::admission::refuse(bot, Some(w), dest, refusal);
-        return (false, StepEnd::Abort("bank access route search incomplete"));
+        return Err(refuse_incomplete_access(bot, w, dest, search_result).1);
     }
     if let Some(refusal) = refusal {
         crate::admission::refuse(bot, Some(w), dest, refusal);
-        return (false, StepEnd::Abort("bank access route risk refused"));
+        return Err(StepEnd::Abort("bank access route risk refused"));
     }
     let crate::RouteOutcome::Routed(route) = outcome else {
-        return (false, StepEnd::Abort("no route to a bank access tile"));
+        return Err(StepEnd::Abort("no route to a bank access tile"));
     };
+    Ok((w, route))
+}
+
+/// The access search: the planned route, or the nearest routable access tile
+/// of the bank when the planned one is unreachable.
+fn search_bank_access(
+    w: &NavWorld,
+    from: WorldTile,
+    dest: WorldTile,
+    opts: FindOptions,
+    state: &WorldState,
+    pending: &PendingBankFetch,
+) -> crate::RouteOutcome {
+    let fallback = || arm_access_fallback(w, from, dest, opts, state, &pending.avoid);
+    match find_with_avoid(
+        &w.collision,
+        &w.graph,
+        from,
+        dest,
+        opts,
+        state,
+        &pending.avoid,
+    ) {
+        Ok(route) => crate::RouteOutcome::Routed(route),
+        Err(RouteError::BudgetExhausted) => match fallback() {
+            Ok(route) => crate::RouteOutcome::Routed(route),
+            Err(_) => crate::RouteOutcome::IncompleteSearch {
+                search_result: crate::walk_plan::RouteSearchResultKind::BudgetExhausted {
+                    settled: None,
+                },
+            },
+        },
+        Err(RouteError::NoPath) => match fallback() {
+            Ok(route) => crate::RouteOutcome::Routed(route),
+            Err(_) => crate::RouteOutcome::NoPath,
+        },
+    }
+}
+
+/// Captures the bot's admission for an access route and assesses it. Returns
+/// the refusal the route's verdict gives, and records the assessment on the bot.
+fn assess_access_route(
+    bot: &mut NavBot,
+    snapshot: &GameSnapshot,
+    map_members: bool,
+    w: &NavWorld,
+    outcome: &crate::RouteOutcome,
+) -> Option<script::native::WalkRefusal> {
+    let Some(mut admission) = bot.admission.as_deref().copied() else {
+        bot.assessment = None;
+        return None;
+    };
+    admission.input = crate::admission::capture_excluding(
+        snapshot,
+        map_members,
+        bot.condition.current(),
+        bot.walk_guard_off.is_some(),
+        Some(w),
+        bot.walk_protected_items.as_deref().unwrap_or(&[]),
+    );
+    *bot.admission.as_deref_mut().expect("active admission") = admission;
+    let route = match outcome {
+        crate::RouteOutcome::Routed(route) => Some(route),
+        crate::RouteOutcome::BankSession { .. } => {
+            unreachable!("bank access search cannot start another session")
+        }
+        crate::RouteOutcome::IncompleteSearch { .. } | crate::RouteOutcome::NoPath => None,
+    };
+    let assessment = route.map(|route| crate::admission::assess(route, w, &admission));
+    let refusal = assessment
+        .as_ref()
+        .zip(route)
+        .filter(|(assessment, route)| !crate::admission::permits(route, w, &admission, assessment))
+        .map(|(assessment, _)| crate::admission::verdict_refusal(assessment.verdict));
+    bot.assessment = assessment;
+    refusal
+}
+
+/// Refuses an access search that ran out of budget or was incomplete.
+fn refuse_incomplete_access(
+    bot: &mut NavBot,
+    w: &NavWorld,
+    dest: WorldTile,
+    search_result: &crate::walk_plan::RouteSearchResultKind,
+) -> (bool, StepEnd) {
+    let refusal = script::native::WalkRefusal::SearchIncomplete {
+        nodes_settled: match search_result {
+            crate::walk_plan::RouteSearchResultKind::BudgetExhausted { settled } => *settled,
+            _ => None,
+        },
+    };
+    log_walk_arm_bot(|| {
+        format!("bank access route search_result={search_result} destination={dest:?}")
+    });
+    crate::admission::refuse(bot, Some(w), dest, refusal);
+    (false, StepEnd::Abort("bank access route search incomplete"))
+}
+
+/// Arms an admitted access route as the session's sub-route: the Walk step's
+/// destination is rewritten to the route's reached tile.
+fn arm_access_route(
+    bot: &mut NavBot,
+    snapshot: &GameSnapshot,
+    map_members: bool,
+    w: &NavWorld,
+    route: nav_planner::router::Route,
+) -> (bool, StepEnd) {
     let reached = route.dest;
     if let Some(BankStep::Walk { x, z, level }) =
         bot.bank_fetch.as_mut().and_then(|p| p.steps.front_mut())
@@ -358,7 +434,42 @@ pub(super) fn step_bank_action<D: Driver>(
     world: Option<&NavWorld>,
 ) -> (bool, StepEnd) {
     let bank_open = snapshot.bank_component_id() >= 0;
-    let landed = match step {
+    if let Some(how) = bank_step_landed(snapshot, pending, step, bank_open) {
+        return (false, StepEnd::Landed(how));
+    }
+    // A Withdraw / Wear moves its source before the server's next update
+    // shows it arrive, so these refusals hold only until the first send.
+    let sent = pending.progress.flight.is_some();
+    if let Some(why) = bank_step_refusal(snapshot, step, sent) {
+        return (false, StepEnd::Abort(why));
+    }
+    if rewrite_withdraw_for_dialog(snapshot, pending, step, sent) {
+        return (false, StepEnd::Rewritten);
+    }
+    // Open waits while a bank component is up but not yet loaded.
+    // A withdrawal stays latched until its bank debit and pack credit arrive.
+    // Wear's own bank close is not progress: keep it latched until its obj
+    // state changes or the bounded step wait expires.
+    let in_flight = bank_step_in_flight(snapshot, pending, step, sent);
+    let wrote = !in_flight && send_bank_step(driver, snapshot, here, world, step, pending);
+    pending.progress.attempts = pending.progress.attempts.saturating_add(1);
+    if pending.progress.attempts >= BANK_STEP_ATTEMPTS {
+        return (
+            wrote,
+            StepEnd::Abort("the step did not land within its pump budget"),
+        );
+    }
+    (wrote, StepEnd::Waiting)
+}
+
+/// The reason a step's observed effect already holds, if the snapshot shows it.
+fn bank_step_landed(
+    snapshot: &GameSnapshot,
+    pending: &PendingBankFetch,
+    step: &BankStep,
+    bank_open: bool,
+) -> Option<&'static str> {
+    match step {
         BankStep::Open => snapshot.bank_loaded().then_some("loaded"),
         BankStep::Withdraw { id, count } | BankStep::WithdrawXAmount { id, count } => pending
             .progress
@@ -372,14 +483,14 @@ pub(super) fn step_bank_action<D: Driver>(
         BankStep::Wear { id } => wearing(snapshot, *id).then_some("observed worn"),
         BankStep::Close => (!bank_open).then_some("observed closed"),
         BankStep::Walk { .. } => unreachable!("Walk steps in step_walk"),
-    };
-    if let Some(how) = landed {
-        return (false, StepEnd::Landed(how));
     }
-    // A Withdraw / Wear moves its source before the server's next update
-    // shows it arrive, so these refusals hold only until the first send.
-    let sent = pending.progress.flight.is_some();
-    let refused = match step {
+}
+
+/// Why a step cannot run now: a closed bank, a missing dialog or a missing
+/// obj. Withdraw and Wear hold these refusals only until their first send.
+fn bank_step_refusal(snapshot: &GameSnapshot, step: &BankStep, sent: bool) -> Option<&'static str> {
+    let bank_open = snapshot.bank_component_id() >= 0;
+    match step {
         BankStep::Withdraw { .. }
         | BankStep::WithdrawX { .. }
         | BankStep::WithdrawXAmount { .. }
@@ -404,33 +515,47 @@ pub(super) fn step_bank_action<D: Driver>(
             Some("the obj is not in the backpack")
         }
         _ => None,
+    }
+}
+
+/// A Withdraw planned as the whole stack is settled by the live stack
+/// (design-bank-snapshot D3): when the open bank holds another count
+/// than the planner's rows (a `Hint` overlay, another client), only the
+/// Withdraw-X amount dialog takes exactly `count`, so the step becomes
+/// that pair before anything is sent. Returns whether the step was rewritten.
+fn rewrite_withdraw_for_dialog(
+    snapshot: &GameSnapshot,
+    pending: &mut PendingBankFetch,
+    step: &BankStep,
+    sent: bool,
+) -> bool {
+    let BankStep::Withdraw { id, count } = *step else {
+        return false;
     };
-    if let Some(why) = refused {
-        return (false, StepEnd::Abort(why));
+    if sent || !withdraw_needs_amount_dialog(snapshot, id, count) {
+        return false;
     }
-    // A Withdraw planned as the whole stack is settled by the live stack
-    // (design-bank-snapshot D3): when the open bank holds another count
-    // than the planner's rows (a `Hint` overlay, another client), only the
-    // Withdraw-X amount dialog takes exactly `count`, so the step becomes
-    // that pair before anything is sent.
-    if let BankStep::Withdraw { id, count } = *step {
-        if !sent && withdraw_needs_amount_dialog(snapshot, id, count) {
-            pending.steps.pop_front();
-            pending
-                .steps
-                .push_front(BankStep::WithdrawXAmount { id, count });
-            pending.steps.push_front(BankStep::WithdrawX { id });
-            log_walk_arm_bot(|| {
-                format!("bank_fetch Withdraw id={id} count={count} settles through Withdraw-X")
-            });
-            return (false, StepEnd::Rewritten);
-        }
-    }
-    // Open waits while a bank component is up but not yet loaded.
-    // A withdrawal stays latched until its bank debit and pack credit arrive.
-    // Wear's own bank close is not progress: keep it latched until its obj
-    // state changes or the bounded step wait expires.
-    let in_flight = pending
+    pending.steps.pop_front();
+    pending
+        .steps
+        .push_front(BankStep::WithdrawXAmount { id, count });
+    pending.steps.push_front(BankStep::WithdrawX { id });
+    log_walk_arm_bot(|| {
+        format!("bank_fetch Withdraw id={id} count={count} settles through Withdraw-X")
+    });
+    true
+}
+
+/// Whether a sent step is still latched: its flight has not matched the
+/// snapshot, a bank is up but not loaded for Open, or a Withdraw-X amount is
+/// waiting on its dialog to close.
+fn bank_step_in_flight(
+    snapshot: &GameSnapshot,
+    pending: &PendingBankFetch,
+    step: &BankStep,
+    sent: bool,
+) -> bool {
+    pending
         .progress
         .flight
         .as_ref()
@@ -438,40 +563,41 @@ pub(super) fn step_bank_action<D: Driver>(
         || (matches!(step, BankStep::Open) && snapshot.bank_component_id() != -1)
         || (matches!(step, BankStep::WithdrawXAmount { .. })
             && sent
-            && !snapshot.count_dialog_open());
-    let wrote = !in_flight && {
-        let wrote = match step {
-            BankStep::Open => open_bank_at_here(driver, snapshot, here, world),
-            BankStep::Withdraw { id, count } => withdraw_fixed_count(driver, snapshot, *id, *count),
-            BankStep::WithdrawX { id } => open_withdraw_x(driver, snapshot, *id),
-            BankStep::WithdrawXAmount { count, .. } => matches!(
-                Interactions::new(snapshot, driver).answer_count(*count),
-                SendResult::Sent { .. }
-            ),
-            BankStep::Wear { id } => {
-                let mut ix = Interactions::new(snapshot, driver);
-                matches!(ix.wear(*id), SendResult::Sent { .. })
-            }
-            BankStep::Close => {
-                let mut ix = Interactions::new(snapshot, driver);
-                matches!(ix.close_modal(), SendResult::Sent { .. })
-            }
-            BankStep::Walk { .. } => unreachable!("Walk steps in step_walk"),
-        };
-        if wrote {
-            pending.progress.flight = Some(Box::new(BankFetchFlight::of(snapshot, step)));
+            && !snapshot.count_dialog_open())
+}
+
+/// Sends one bank step's operation and records its flight when it was sent.
+fn send_bank_step<D: Driver>(
+    driver: &mut D,
+    snapshot: &GameSnapshot,
+    here: Option<(i32, i32, i32)>,
+    world: Option<&NavWorld>,
+    step: &BankStep,
+    pending: &mut PendingBankFetch,
+) -> bool {
+    let wrote = match step {
+        BankStep::Open => open_bank_at_here(driver, snapshot, here, world),
+        BankStep::Withdraw { id, count } => withdraw_fixed_count(driver, snapshot, *id, *count),
+        BankStep::WithdrawX { id } => open_withdraw_x(driver, snapshot, *id),
+        BankStep::WithdrawXAmount { count, .. } => matches!(
+            Interactions::new(snapshot, driver).answer_count(*count),
+            SendResult::Sent { .. }
+        ),
+        BankStep::Wear { id } => {
+            let mut ix = Interactions::new(snapshot, driver);
+            matches!(ix.wear(*id), SendResult::Sent { .. })
         }
-        log_walk_arm_bot(|| format!("bank_fetch {step:?} sent={wrote}"));
-        wrote
+        BankStep::Close => {
+            let mut ix = Interactions::new(snapshot, driver);
+            matches!(ix.close_modal(), SendResult::Sent { .. })
+        }
+        BankStep::Walk { .. } => unreachable!("Walk steps in step_walk"),
     };
-    pending.progress.attempts = pending.progress.attempts.saturating_add(1);
-    if pending.progress.attempts >= BANK_STEP_ATTEMPTS {
-        return (
-            wrote,
-            StepEnd::Abort("the step did not land within its pump budget"),
-        );
+    if wrote {
+        pending.progress.flight = Some(Box::new(BankFetchFlight::of(snapshot, step)));
     }
-    (wrote, StepEnd::Waiting)
+    log_walk_arm_bot(|| format!("bank_fetch {step:?} sent={wrote}"));
+    wrote
 }
 
 pub(super) fn bank_withdrawal_landed(

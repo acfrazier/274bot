@@ -1,4 +1,15 @@
 use super::*;
+use api::identity::PublishSequence;
+use api::identity::WorkIdentity;
+use api::work::InputRevision;
+use nav_planner::bank_fetch::BankStep;
+use nav_planner::contract::NavLease;
+use nav_planner::contract::RoutePlanLease;
+use nav_planner::producer::OwnerResultLedger;
+use nav_planner::producer::OwnerResultReservation;
+use nav_planner::router::AvoidRect;
+use nav_planner::router::CompactRoute;
+use std::collections::VecDeque;
 
 pub(super) fn route_output_retained_bytes(
     output: &RouteJobOutput,
@@ -85,6 +96,25 @@ fn bank_outcome_bytes(
     final_route: &CompactRoute,
     shared: &SharedRouteBytes,
 ) -> Result<usize, nav_planner::producer::OwnerResultRefusal> {
+    let routes = bank_route_bytes(route, final_route, shared)?;
+    let buffers = bank_buffer_bytes(output, steps)?;
+    routes
+        .checked_add(buffers)
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<RoutePath>()))
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PendingBankFetch>()))
+        .and_then(|bytes| bytes.checked_add(shared.basis_bytes))
+        .and_then(|bytes| bytes.checked_add(shared.route_basis_layout))
+        .and_then(|bytes| bytes.checked_add(shared.sidecar_bytes))
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)
+}
+
+/// The route storage a bank outcome holds: its current route, its final route
+/// and the shared custody the outcome keeps.
+fn bank_route_bytes(
+    route: Option<&CompactRoute>,
+    final_route: &CompactRoute,
+    shared: &SharedRouteBytes,
+) -> Result<usize, nav_planner::producer::OwnerResultRefusal> {
     let current = match route {
         Some(route) => nav_planner::producer::compact_route_storage_bytes(route)
             .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?,
@@ -101,6 +131,17 @@ fn bank_outcome_bytes(
     } else {
         shared.custody_bytes
     };
+    current
+        .checked_add(final_route)
+        .and_then(|bytes| bytes.checked_add(shared_custody))
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)
+}
+
+/// The step and avoid buffers a bank outcome holds.
+fn bank_buffer_bytes(
+    output: &RouteJobOutput,
+    steps: &VecDeque<BankStep>,
+) -> Result<usize, nav_planner::producer::OwnerResultRefusal> {
     let step_bytes = steps
         .capacity()
         .checked_mul(std::mem::size_of::<BankStep>())
@@ -110,16 +151,8 @@ fn bank_outcome_bytes(
         .capacity()
         .checked_mul(std::mem::size_of::<AvoidRect>())
         .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
-    current
-        .checked_add(final_route)
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<RoutePath>()))
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PendingBankFetch>()))
-        .and_then(|bytes| bytes.checked_add(step_bytes))
-        .and_then(|bytes| bytes.checked_add(avoid_bytes))
-        .and_then(|bytes| bytes.checked_add(shared_custody))
-        .and_then(|bytes| bytes.checked_add(shared.basis_bytes))
-        .and_then(|bytes| bytes.checked_add(shared.route_basis_layout))
-        .and_then(|bytes| bytes.checked_add(shared.sidecar_bytes))
+    step_bytes
+        .checked_add(avoid_bytes)
         .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)
 }
 

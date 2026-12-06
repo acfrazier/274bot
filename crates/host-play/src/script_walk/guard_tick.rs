@@ -86,16 +86,20 @@ pub(super) fn teleport_owns_input(traveller: &Traveller) -> bool {
 }
 
 pub(super) fn slot_teleport_owns_input(bot: &NavBot) -> bool {
-    teleport_owns_input(&bot.traveller)
-        || bot.manual_guard_generation.is_some_and(|generation| {
-            bot.manual_arm
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .is_some_and(|arm| {
-                    let arm = arm.lock().expect("manual walk arm mutex poisoned");
-                    arm.route_generation == generation && teleport_owns_input(&arm.traveller)
-                })
-        })
+    teleport_owns_input(&bot.traveller) || manual_arm_teleport_owns_input(bot)
+}
+
+/// Whether the manual walk arm of the bot's current guard generation is held
+/// in a teleport wait.
+fn manual_arm_teleport_owns_input(bot: &NavBot) -> bool {
+    let Some(generation) = bot.manual_guard_generation else {
+        return false;
+    };
+    let Some(arm) = bot.manual_arm.as_ref().and_then(std::sync::Weak::upgrade) else {
+        return false;
+    };
+    let arm = arm.lock().expect("manual walk arm mutex poisoned");
+    arm.route_generation == generation && teleport_owns_input(&arm.traveller)
 }
 
 pub(super) fn guard_owns_input(bot: &NavBot, tick: u16) -> bool {

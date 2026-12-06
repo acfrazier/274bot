@@ -1,4 +1,10 @@
 use super::*;
+use nav_planner::router::AvoidRect;
+use nav_planner::router::BlockerDiagnosis;
+use nav_planner::router::SearchCursor;
+use nav_planner::router::SearchPreflight;
+use nav_planner::router::SearchRequest;
+use nav_planner::zones::ZoneFilterOwned;
 
 /// Settings every search purpose shares; each purpose picks only its request shape.
 struct SearchSettings {

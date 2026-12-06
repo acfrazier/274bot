@@ -1,4 +1,8 @@
 use super::*;
+use crate::walk_plan::RouteSearchResultKind;
+use nav_planner::router::CompactRoute;
+use nav_planner::router::MissingReqView;
+use nav_planner::router::MissingRequirements;
 
 /// Whether some requirement can be met by a worn alternative.
 fn has_wear_any_requirement(missing: &MissingRequirements) -> bool {

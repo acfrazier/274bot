@@ -1,5 +1,12 @@
 use super::*;
 use super::{failed, spend_unit, RouteStepContext, RouteStepOutcome};
+use api::work::Checkpoint;
+use api::work::StepOutcome;
+use nav_planner::router::CursorStep;
+use nav_planner::router::MissingReqView;
+use std::task::Context;
+use std::task::Poll;
+use std::task::Waker;
 
 impl RouteJob {
     pub(super) fn step_search_stage(

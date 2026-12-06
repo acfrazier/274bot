@@ -1,4 +1,5 @@
 use super::*;
+use api::snapshot::GameSnapshot;
 
 impl ScriptWalkArm {
     /// Re-find an estimated endpoint against newly observed live geometry

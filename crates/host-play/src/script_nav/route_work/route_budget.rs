@@ -1,4 +1,17 @@
 use super::*;
+use api::work::InputRevision;
+use nav_planner::bank_fetch::BankFetchCursor;
+use nav_planner::bank_fetch::BankFetchPlan;
+use nav_planner::bank_fetch::FetchableEdgeCursor;
+use nav_planner::bank_fetch::FetchableStateCursor;
+use nav_planner::bank_fetch::PlanningRowsCursor;
+use nav_planner::contract::NavLease;
+use nav_planner::router::AvoidRect;
+use nav_planner::router::BlockerDiagnosis;
+use nav_planner::router::SearchCursor;
+use nav_planner::router::SearchRequestShape;
+use nav_planner::router::NODE_BUDGET;
+use nav_planner::zones::ZoneFilterOwned;
 
 /// The request-derived sizes a route search is budgeted against.
 struct RouteBudget {
@@ -69,94 +82,83 @@ impl RouteBudget {
         lease: &NavLease,
     ) -> Result<RoutePreflights, RouteJobError> {
         let max_settles = NODE_BUDGET;
-        let route_pack = lease.identity().pack();
         let options = self.options;
         let avoid_capacity = self.avoid_capacity;
         let candidate_capacity = self.candidate_capacity;
         let maximum_goals = self.maximum_goals;
         let preflight =
             |sizes| SearchCursor::preflight(sizes, lease, state).ok_or(RouteJobError::Budget);
-        let single = preflight(SearchRequestShape::Single {
-            options,
-            avoid_capacity,
-            max_settles,
-        })?;
-        let post_bank_single = preflight(SearchRequestShape::Single {
-            options: self.post_bank_options,
-            avoid_capacity,
-            max_settles,
-        })?;
-        let bank_access_first = preflight(SearchRequestShape::First {
-            target_capacity: self.bank_access_target_capacity,
-            fallback_capacity: 0,
-            options: self.bank_access_options,
-            avoid_capacity,
-            max_settles,
-        })?;
-        let first = preflight(SearchRequestShape::First {
-            target_capacity: maximum_goals,
-            fallback_capacity: candidate_capacity,
-            options,
-            avoid_capacity,
-            max_settles,
-        })?;
-        let missing = preflight(SearchRequestShape::MissingItemReqs {
-            target_capacity: maximum_goals,
-            fallback_capacity: candidate_capacity,
-            options,
-            avoid_capacity,
-            max_settles,
-        })?;
-        let missing_route = preflight(SearchRequestShape::MissingItemReqsForRoute {
-            route_bytes: self.route_bytes,
-            edge_capacity: self.edge_capacity,
-            route_pack,
-        })?;
-        let blocking = preflight(SearchRequestShape::BlockingZones {
-            target_capacity: candidate_capacity,
-            diagnosis: self.diagnosis,
-            options,
-            avoid_capacity,
-            zone_filter_bytes: self.zone_filter_bytes,
-            max_settles,
-        })?;
-        let unresolved = preflight(SearchRequestShape::UnresolvedQuestGates {
-            target_capacity: candidate_capacity,
-            options,
-            avoid_capacity,
-            max_settles,
-        })?;
-        let actionable = state
-            .establishable
-            .as_ref()
-            .is_some_and(|windows| !windows.is_empty())
-            .then(|| {
-                preflight(SearchRequestShape::ActionableQuestGates {
-                    target_capacity: candidate_capacity,
-                    options,
-                    avoid_capacity,
-                    max_settles,
-                    relaxation: nav_planner::router::GateRelaxation::EstablishableFalse,
-                })
-            })
-            .transpose()?;
-        let entrance = preflight(SearchRequestShape::EntranceRequirements {
-            target_capacity: candidate_capacity,
-            options,
-            avoid_capacity,
-            max_settles,
-        })?;
         Ok(RoutePreflights {
-            single,
-            post_bank_single,
-            first,
-            bank_access_first,
-            missing,
-            missing_route,
-            blocking,
-            unresolved,
-            actionable,
-            entrance,
+            single: preflight(SearchRequestShape::Single {
+                options,
+                avoid_capacity,
+                max_settles,
+            })?,
+            post_bank_single: preflight(SearchRequestShape::Single {
+                options: self.post_bank_options,
+                avoid_capacity,
+                max_settles,
+            })?,
+            bank_access_first: preflight(SearchRequestShape::First {
+                target_capacity: self.bank_access_target_capacity,
+                fallback_capacity: 0,
+                options: self.bank_access_options,
+                avoid_capacity,
+                max_settles,
+            })?,
+            first: preflight(SearchRequestShape::First {
+                target_capacity: maximum_goals,
+                fallback_capacity: candidate_capacity,
+                options,
+                avoid_capacity,
+                max_settles,
+            })?,
+            missing: preflight(SearchRequestShape::MissingItemReqs {
+                target_capacity: maximum_goals,
+                fallback_capacity: candidate_capacity,
+                options,
+                avoid_capacity,
+                max_settles,
+            })?,
+            missing_route: preflight(SearchRequestShape::MissingItemReqsForRoute {
+                route_bytes: self.route_bytes,
+                edge_capacity: self.edge_capacity,
+                route_pack: lease.identity().pack(),
+            })?,
+            blocking: preflight(SearchRequestShape::BlockingZones {
+                target_capacity: candidate_capacity,
+                diagnosis: self.diagnosis,
+                options,
+                avoid_capacity,
+                zone_filter_bytes: self.zone_filter_bytes,
+                max_settles,
+            })?,
+            unresolved: preflight(SearchRequestShape::UnresolvedQuestGates {
+                target_capacity: candidate_capacity,
+                options,
+                avoid_capacity,
+                max_settles,
+            })?,
+            actionable: state
+                .establishable
+                .as_ref()
+                .is_some_and(|windows| !windows.is_empty())
+                .then(|| {
+                    preflight(SearchRequestShape::ActionableQuestGates {
+                        target_capacity: candidate_capacity,
+                        options,
+                        avoid_capacity,
+                        max_settles,
+                        relaxation: nav_planner::router::GateRelaxation::EstablishableFalse,
+                    })
+                })
+                .transpose()?,
+            entrance: preflight(SearchRequestShape::EntranceRequirements {
+                target_capacity: candidate_capacity,
+                options,
+                avoid_capacity,
+                max_settles,
+            })?,
         })
     }
 }

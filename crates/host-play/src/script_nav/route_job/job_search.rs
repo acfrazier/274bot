@@ -1,4 +1,10 @@
 use super::*;
+use nav_planner::router::CompactFallbackRoute;
+use nav_planner::router::CompactRoute;
+use nav_planner::router::MissingRequirements;
+use nav_planner::router::RouteError;
+use nav_planner::router::SearchOutcome;
+use nav_planner::router::ZoneCause;
 
 impl RouteJob {
     pub(super) fn finish_strict_searches(&mut self) {

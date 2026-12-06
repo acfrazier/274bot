@@ -24,23 +24,9 @@ pub(crate) fn take_manual_walk_ownership(
     let mut slot = script
         .as_ref()
         .map(|slot| slot.lock().expect("slot mutex poisoned"));
-    let eligible = client_active
-        && slot
-            .as_ref()
-            .is_some_and(|slot| slot.want_run && slot.state() == script::RunState::Running);
-    let live_native_owner = slot.as_ref().is_some_and(|slot| slot.live_native_owner());
-    let live_walking_operation = slot
-        .as_ref()
-        .is_some_and(|slot| slot.live_walking_operation());
-    let api_session = slot
-        .as_ref()
-        .is_some_and(|slot| slot.api_session_takes_manual_input());
-    let load_active = slot.as_ref().is_some_and(|slot| slot.surface_active());
-    let live_work = eligible
-        && (api_session
-            || live_walking_operation
-            || live_native_owner
-            || (pause_owner && load_active));
+    let mut live = takeover_live(slot.as_deref(), pause_owner);
+    live.eligible &= client_active;
+    live.live_work &= client_active;
     let mut all = navs.lock().expect("navs mutex poisoned");
     if !all.contains_key(name) {
         all.insert(name.to_owned(), NavBot::default());
@@ -54,19 +40,10 @@ pub(crate) fn take_manual_walk_ownership(
     let walk_work_live = bot.walk_work_live();
     let native_walk_live = bot.native_walk.as_ref().is_some_and(|owner| owner.live());
     let active_walk = walk_work_live || native_walk_live;
-    if !eligible || !(active_walk || live_work) {
+    if !live.eligible || !(active_walk || live.live_work) {
         return false;
     }
-    let host_walk_facts = [
-        bot.route.is_some(),
-        bot.compact_route.is_some(),
-        bot.has_route(),
-        bot.pending_route.is_some(),
-        bot.route_ticket.is_some(),
-        bot.route_work_pending(),
-        bot.bank_fetch.is_some(),
-        bot.carried_walk.is_some(),
-    ];
+    let host_walk_facts = host_walk_facts(bot);
     bot.cancel_for_manual_input();
     // End watchdog ownership before the ordinary Pause entry can defer it.
     if let Some(slot) = slot.as_mut() {
@@ -84,12 +61,12 @@ pub(crate) fn take_manual_walk_ownership(
         frame.manual_move_intent,
         frame.manual_steps,
         tick,
-        live_work,
+        live.live_work,
         active_walk,
-        live_native_owner,
-        live_walking_operation,
-        api_session,
-        load_active,
+        live.live_native_owner,
+        live.live_walking_operation,
+        live.api_session,
+        live.load_active,
         pause_owner,
         native_walk_live,
         walk_work_live,
@@ -109,6 +86,54 @@ pub(crate) fn take_manual_walk_ownership(
         }
     }
     true
+}
+
+/// The live work a manual step takes over from, read under the slot lock.
+struct TakeoverLive {
+    eligible: bool,
+    live_native_owner: bool,
+    live_walking_operation: bool,
+    api_session: bool,
+    load_active: bool,
+    live_work: bool,
+}
+
+/// Reads the slot's live work for a takeover: the client must be active and
+/// the slot wanted running, and some owner or operation must be live.
+fn takeover_live(slot: Option<&script::SlotScript>, pause_owner: bool) -> TakeoverLive {
+    let eligible =
+        slot.is_some_and(|slot| slot.want_run && slot.state() == script::RunState::Running);
+    let live_native_owner = slot.is_some_and(|slot| slot.live_native_owner());
+    let live_walking_operation = slot.is_some_and(|slot| slot.live_walking_operation());
+    let api_session = slot.is_some_and(|slot| slot.api_session_takes_manual_input());
+    let load_active = slot.is_some_and(|slot| slot.surface_active());
+    let live_work = eligible
+        && (api_session
+            || live_walking_operation
+            || live_native_owner
+            || (pause_owner && load_active));
+    TakeoverLive {
+        eligible,
+        live_native_owner,
+        live_walking_operation,
+        api_session,
+        load_active,
+        live_work,
+    }
+}
+
+/// Which walk owners a bot holds, in the order the takeover log names them.
+fn host_walk_facts(bot: &NavBot) -> [bool; 8] {
+    [
+        bot.route.is_some(),
+        bot.compact_route.is_some(),
+        bot.has_route(),
+        bot.pending_route.is_some(),
+        bot.route_ticket.is_some(),
+        bot.route_work_pending(),
+        bot.bank_fetch.is_some(),
+        bot.carried_walk.is_some(),
+    ]
 }
 
 /// Operator Pause of the slot's script. Frozen stops clicking at the paused
@@ -328,43 +353,51 @@ pub(crate) fn apply_nav_follow_outcome(
             bot.note_native_follow_failure(&failure);
         }
         Some(failure) => {
-            let owned = bot.route_request_id == bot.walk_request_id;
-            if !owned {
-                log_walk_arm_bot(|| {
-                    format!(
-                        "follow failure of a superseded route route_request_id={} \
-                         walk_request_id={} not published",
-                        bot.route_request_id, bot.walk_request_id
-                    )
-                });
-            } else if let Some((to, radius, allow_teleports, ..)) = bot.requested_route {
-                if bot.armed_outcome_may_publish(bot.walk_request_id) {
-                    bot.note_failure(
-                        bot.route_generation,
-                        bot.walk_request_id,
-                        to,
-                        radius,
-                        allow_teleports,
-                    );
-                    bot.note_native_follow_failure(&failure);
-                }
-            } else if let Some(destination) = bot.route_destination() {
-                if bot.armed_outcome_may_publish(bot.walk_request_id) {
-                    bot.note_failure(
-                        bot.route_generation,
-                        bot.walk_request_id,
-                        destination,
-                        0,
-                        bot.allow_teleports,
-                    );
-                    bot.note_native_follow_failure(&failure);
-                }
-            }
+            publish_follow_failure(bot, &failure);
             bot.clear_route();
             if walking_stand {
                 bot.bank_fetch = None;
             }
         }
         None => {}
+    }
+}
+
+/// Publishes a failed follow against the route it ran: the armed route's own
+/// failure, or the destination of a route that carries none. A superseded
+/// route publishes nothing.
+fn publish_follow_failure(bot: &mut NavBot, failure: &nav_executor::TravelOutcome) {
+    if bot.route_request_id != bot.walk_request_id {
+        log_walk_arm_bot(|| {
+            format!(
+                "follow failure of a superseded route route_request_id={} \
+                 walk_request_id={} not published",
+                bot.route_request_id, bot.walk_request_id
+            )
+        });
+        return;
+    }
+    if let Some((to, radius, allow_teleports, ..)) = bot.requested_route {
+        if bot.armed_outcome_may_publish(bot.walk_request_id) {
+            bot.note_failure(
+                bot.route_generation,
+                bot.walk_request_id,
+                to,
+                radius,
+                allow_teleports,
+            );
+            bot.note_native_follow_failure(failure);
+        }
+    } else if let Some(destination) = bot.route_destination() {
+        if bot.armed_outcome_may_publish(bot.walk_request_id) {
+            bot.note_failure(
+                bot.route_generation,
+                bot.walk_request_id,
+                destination,
+                0,
+                bot.allow_teleports,
+            );
+            bot.note_native_follow_failure(failure);
+        }
     }
 }

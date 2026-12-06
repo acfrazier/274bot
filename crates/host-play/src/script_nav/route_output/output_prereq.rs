@@ -1,4 +1,7 @@
 use super::*;
+use api::quest_progress::EvidenceStamp;
+use nav_planner::contract::NavLease;
+use nav_planner::router::CompactRoute;
 
 impl RouteJobOutcome {
     pub(in super::super) fn current_route(&self) -> Option<&CompactRoute> {
@@ -254,67 +257,96 @@ fn scan_route_gate(
         landing: entry.pass.landing,
         delay_ticks: entry.delay.ticks,
     };
-    if !scan.ambiguous_passes.contains(&gate.crossing) {
-        if let Some(existing) = scan
-            .crossing_passes
-            .iter()
-            .find(|existing| existing.crossing == gate.crossing)
-        {
-            if existing != &pass {
-                scan.ambiguous_passes.push(gate.crossing);
-            }
-        } else {
-            scan.crossing_passes.try_reserve(1).ok()?;
-            scan.crossing_passes.push(pass);
-        }
-    }
-
+    record_crossing_pass(scan, gate.crossing, pass)?;
     if scan.refusal_conflicts.contains(&gate.crossing) {
         return Some(());
     }
     for (page_index, page) in row.probe.refuse.iter().enumerate() {
-        let Some(page_entry) = u8::try_from(page_index).ok() else {
-            scan.refusal_conflicts.push(gate.crossing);
-            break;
-        };
-        let Some(after) = row.after_for(page.proves) else {
-            continue;
-        };
-        let candidate = RouteRefusalCandidate {
-            leg: gate.leg,
-            gate: gate.gate.clone(),
-            row: row_index,
-            crossing_entry,
-            page_entry,
-            quest: row.establishes.quest.clone(),
-            signal: row.establishes.signal.clone(),
-            possible: page.proves,
-            after,
-            refused: row.establishes.values,
-        };
-        if let Some((_, _, existing)) = scan.refusal_entries.iter().find(|(crossing, text, _)| {
-            *crossing == gate.crossing && text.as_ref() == page.page.as_ref()
-        }) {
-            if existing != &candidate {
-                scan.refusal_conflicts.push(gate.crossing);
-                break;
-            }
-            continue;
-        }
-        let text_count = scan
-            .refusal_entries
-            .iter()
-            .filter(|(crossing, _, _)| *crossing == gate.crossing)
-            .count();
-        if text_count > usize::from(u8::MAX) {
-            scan.refusal_conflicts.push(gate.crossing);
+        let site = (row_index, crossing_entry);
+        if record_refusal_page(scan, gate, row, site, page_index, page)? {
             break;
         }
-        scan.refusal_entries.try_reserve(1).ok()?;
-        scan.refusal_entries
-            .push((gate.crossing, Arc::clone(&page.page), candidate));
     }
     Some(())
+}
+
+/// Keeps the first crossing pass seen for a crossing; a later pass that
+/// disagrees marks the crossing ambiguous.
+fn record_crossing_pass(
+    scan: &mut RouteGateScan,
+    crossing: api::prereq_steps::CrossingId,
+    pass: nav_executor::CrossingPass,
+) -> Option<()> {
+    if scan.ambiguous_passes.contains(&crossing) {
+        return Some(());
+    }
+    if let Some(existing) = scan
+        .crossing_passes
+        .iter()
+        .find(|existing| existing.crossing == crossing)
+    {
+        if existing != &pass {
+            scan.ambiguous_passes.push(crossing);
+        }
+    } else {
+        scan.crossing_passes.try_reserve(1).ok()?;
+        scan.crossing_passes.push(pass);
+    }
+    Some(())
+}
+
+/// Records one refuse page of a gate as a refusal candidate. `Some(true)` stops
+/// the page scan: the crossing's refusal text conflicts or cannot be indexed.
+fn record_refusal_page(
+    scan: &mut RouteGateScan,
+    gate: &api::prereq_steps::ActionableGate,
+    row: &api::prereq_steps::PrereqStep,
+    site: (u16, u8),
+    page_index: usize,
+    page: &api::prereq_steps::RefusalPage,
+) -> Option<bool> {
+    let (row_index, crossing_entry) = site;
+    let Some(page_entry) = u8::try_from(page_index).ok() else {
+        scan.refusal_conflicts.push(gate.crossing);
+        return Some(true);
+    };
+    let Some(after) = row.after_for(page.proves) else {
+        return Some(false);
+    };
+    let candidate = RouteRefusalCandidate {
+        leg: gate.leg,
+        gate: gate.gate.clone(),
+        row: row_index,
+        crossing_entry,
+        page_entry,
+        quest: row.establishes.quest.clone(),
+        signal: row.establishes.signal.clone(),
+        possible: page.proves,
+        after,
+        refused: row.establishes.values,
+    };
+    if let Some((_, _, existing)) = scan.refusal_entries.iter().find(|(crossing, text, _)| {
+        *crossing == gate.crossing && text.as_ref() == page.page.as_ref()
+    }) {
+        if existing != &candidate {
+            scan.refusal_conflicts.push(gate.crossing);
+            return Some(true);
+        }
+        return Some(false);
+    }
+    let text_count = scan
+        .refusal_entries
+        .iter()
+        .filter(|(crossing, _, _)| *crossing == gate.crossing)
+        .count();
+    if text_count > usize::from(u8::MAX) {
+        scan.refusal_conflicts.push(gate.crossing);
+        return Some(true);
+    }
+    scan.refusal_entries.try_reserve(1).ok()?;
+    scan.refusal_entries
+        .push((gate.crossing, Arc::clone(&page.page), candidate));
+    Some(false)
 }
 
 /// The refusal texts and candidates the accepted route keeps, as parallel tables.
