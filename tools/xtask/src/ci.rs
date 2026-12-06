@@ -101,6 +101,11 @@ const PYTHON_STEPS: &[(&str, &str)] = &[
     ("js-thinness", "tools/ci/policy_guards.py js-thinness"),
     ("secrets-scan", "tools/ci/policy_guards.py secrets-scan"),
     (
+        "comment-policy-selftest",
+        "tools/ci/comment_policy.py --self-test",
+    ),
+    ("comment-policy", "tools/ci/comment_policy.py"),
+    (
         "frontend-parity-selftest",
         "tools/frontend-parity/census.py --self-test",
     ),

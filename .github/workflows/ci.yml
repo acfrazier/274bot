@@ -72,8 +72,16 @@ jobs:
         with:
           path: ~/.cache/274bot-ci/kiss-0.4.14
           key: kiss-bin-${{ runner.os }}-0.4.14
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.14.8"
+          check-latest: false
       - name: Code quality (kiss-ai)
         run: cargo run --locked -p xtask -- ci kiss
+      - name: Comment policy self-test
+        run: cargo run --locked -p xtask -- ci comment-policy-selftest
+      - name: Comment policy
+        run: cargo run --locked -p xtask -- ci comment-policy
 
   clippy:
     name: clippy
