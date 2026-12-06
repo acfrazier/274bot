@@ -62,16 +62,28 @@ pub fn test_site_anchor_selected(
         return false;
     };
     prepared.methods.iter().any(|&index| {
-        let method = &prepared.catalog.methods()[index];
-        prepared
-            .catalog
-            .spots(method, &site.region)
-            .is_ok_and(|mut spots| {
-                spots.any(|spot| {
-                    spot.origin == anchor
-                        && widen::usable_candidate(&prepared.catalog, method, spot, &[], 0)
-                })
-            })
+        method_offers_anchor(
+            prepared,
+            &prepared.catalog.methods()[index],
+            &site.region,
+            anchor,
+        )
+    })
+}
+
+/// Whether `method` has a usable observation spot at `anchor` inside `region`.
+#[cfg(feature = "test-hooks")]
+fn method_offers_anchor(
+    prepared: &card::Prepared,
+    method: &api::gather_methods::GatherMethod,
+    region: &api::gather_methods::SceneRegionInput,
+    anchor: WorldTile,
+) -> bool {
+    let Ok(mut spots) = prepared.catalog.spots(method, region) else {
+        return false;
+    };
+    spots.any(|spot| {
+        spot.origin == anchor && widen::usable_candidate(&prepared.catalog, method, spot, &[], 0)
     })
 }
 

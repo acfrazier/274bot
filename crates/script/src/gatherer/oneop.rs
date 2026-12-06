@@ -1,5 +1,6 @@
 use crate::interact::InteractReq;
 use crate::native::{ActionContext, ActionError, NativeMachine};
+use api::snapshot::SnapshotView;
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -224,11 +225,23 @@ impl NativeMachine for OneOp {
                 return Poll::Ready(Ok(false));
             }
         }
-        let settled = match self.kind {
-            OneOpKind::Wear { item_id } => cx
-                .snapshot()
-                .equipment()
-                .is_some_and(|rows| rows.value.iter().any(|row| row.def.id == item_id)),
+        if self.settled(cx.snapshot()) {
+            return Poll::Ready(Ok(true));
+        }
+        if cx.evidence().tick >= self.deadline {
+            return Poll::Ready(Ok(false));
+        }
+        Poll::Pending
+    }
+
+    fn cancel(&mut self) {}
+}
+
+impl OneOp {
+    /// Whether the page this operation waits on has changed as its kind expects.
+    fn settled(&self, snapshot: SnapshotView<'_>) -> bool {
+        match self.kind {
+            OneOpKind::Wear { item_id } => wears_item(snapshot, item_id),
             OneOpKind::Eat {
                 item_id,
                 before_count,
@@ -240,45 +253,55 @@ impl NativeMachine for OneOp {
             | OneOpKind::CureFruit {
                 item_id,
                 before_count,
-            } => cx.snapshot().inventory().is_some_and(|rows| {
-                rows.value
-                    .iter()
-                    .filter(|row| row.def.id == item_id)
-                    .map(|row| row.count)
-                    .sum::<i32>()
-                    < before_count
-            }),
-            OneOpKind::CloseModal => {
-                let snapshot = cx.snapshot();
-                snapshot
-                    .main_modal()
-                    .is_some_and(|modal| modal.value.root < 0)
-                    && snapshot
-                        .chat_modal()
-                        .is_none_or(|modal| modal.value.root < 0)
-                    && !snapshot.count_dialog_open().is_some_and(|open| open.value)
-            }
-            OneOpKind::CloseChat { root } => cx
-                .snapshot()
+            } => consumed_below(snapshot, item_id, before_count),
+            OneOpKind::CloseModal => close_modal_settled(snapshot),
+            OneOpKind::CloseChat { root } => snapshot
                 .chat_modal()
                 .is_some_and(|modal| modal.value.root != root),
-            OneOpKind::ContinueDialog => cx.snapshot().chat_modal().is_some_and(|modal| {
-                // A chained unlock page acknowledges this page; the runner must
-                // issue a separate continue for the new modal.
-                modal.value.root < 0
-                    || self
-                        .continued_root
-                        .is_some_and(|root| modal.value.root != root)
-            }),
-        };
-        if settled {
-            return Poll::Ready(Ok(true));
+            OneOpKind::ContinueDialog => self.continue_dialog_settled(snapshot),
         }
-        if cx.evidence().tick >= self.deadline {
-            return Poll::Ready(Ok(false));
-        }
-        Poll::Pending
     }
 
-    fn cancel(&mut self) {}
+    /// A chained unlock page acknowledges this page; the runner must issue a
+    /// separate continue for the new modal.
+    fn continue_dialog_settled(&self, snapshot: SnapshotView<'_>) -> bool {
+        let Some(modal) = snapshot.chat_modal() else {
+            return false;
+        };
+        modal.value.root < 0
+            || self
+                .continued_root
+                .is_some_and(|root| modal.value.root != root)
+    }
+}
+
+/// Whether the inventory count of `item_id` has fallen below `before_count`.
+fn consumed_below(snapshot: SnapshotView<'_>, item_id: i32, before_count: i32) -> bool {
+    let Some(rows) = snapshot.inventory() else {
+        return false;
+    };
+    rows.value
+        .iter()
+        .filter(|row| row.def.id == item_id)
+        .map(|row| row.count)
+        .sum::<i32>()
+        < before_count
+}
+
+fn close_modal_settled(snapshot: SnapshotView<'_>) -> bool {
+    snapshot
+        .main_modal()
+        .is_some_and(|modal| modal.value.root < 0)
+        && snapshot
+            .chat_modal()
+            .is_none_or(|modal| modal.value.root < 0)
+        && !snapshot.count_dialog_open().is_some_and(|open| open.value)
+}
+
+/// Whether the worn equipment holds `item_id`.
+fn wears_item(snapshot: SnapshotView<'_>, item_id: i32) -> bool {
+    let Some(rows) = snapshot.equipment() else {
+        return false;
+    };
+    rows.value.iter().any(|row| row.def.id == item_id)
 }

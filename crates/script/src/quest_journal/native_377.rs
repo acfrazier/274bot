@@ -19,9 +19,13 @@ fn unavailable(reason: &str) -> ActionError {
 pub(super) fn admit(quest: &QuestFacts) -> Result<i32, ActionError> {
     let selected = api::game_data::for_revision(ClientRevision::R377)
         .map_err(|_| unavailable("selected 377 journal game data unavailable"))?;
-    let row = selected
+    let identity = selected
         .quest_identity()
-        .and_then(|facts| facts.rows.iter().find(|row| row.id == quest.id.0.as_ref()))
+        .ok_or_else(|| unavailable("selected 377 journal quest identity unavailable"))?;
+    let row = identity
+        .rows
+        .iter()
+        .find(|row| row.id == quest.id.0.as_ref())
         .ok_or_else(|| unavailable("selected 377 journal quest identity unavailable"))?;
     if row.display != quest.display.as_ref()
         || row.journal_title.as_deref() != quest.journal_title.as_deref()
@@ -31,19 +35,23 @@ pub(super) fn admit(quest: &QuestFacts) -> Result<i32, ActionError> {
     }
     // Only source-mapped buttons are admitted. A shared root is not evidence
     // for an unqualified quest button, title or selected table.
-    match row.component.as_str() {
-        "cook" => Ok(7333),
-        "runemysteries" => Ok(7335),
-        "romeojuliet" => Ok(7343),
-        "sheep" => Ok(7344),
-        "demon" => Ok(7334),
-        "gobdip" => Ok(7338),
-        "squire" => Ok(7346),
-        "vampire" => Ok(7347),
-        "hetty" => Ok(7348),
-        _ => Err(unavailable(
-            "selected 377 journal quest button table unavailable",
-        )),
+    button_id(row.component.as_str())
+        .ok_or_else(|| unavailable("selected 377 journal quest button table unavailable"))
+}
+
+/// The 377 journal button of a source-mapped quest component, if one is mapped.
+fn button_id(component: &str) -> Option<i32> {
+    match component {
+        "cook" => Some(7333),
+        "runemysteries" => Some(7335),
+        "romeojuliet" => Some(7343),
+        "sheep" => Some(7344),
+        "demon" => Some(7334),
+        "gobdip" => Some(7338),
+        "squire" => Some(7346),
+        "vampire" => Some(7347),
+        "hetty" => Some(7348),
+        _ => None,
     }
 }
 

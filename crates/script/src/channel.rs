@@ -93,44 +93,62 @@ fn encode_value(
     }
     match value {
         Value::Null => out.push(NULL),
-        Value::Bool(false) => out.push(FALSE),
-        Value::Bool(true) => out.push(TRUE),
-        Value::Number(number) => {
-            let number = number
-                .as_f64()
-                .filter(|number| number.is_finite())
-                .ok_or(ChannelError::NumberNotFinite)?;
-            out.push(NUMBER);
-            out.extend_from_slice(&number.to_le_bytes());
-        }
+        Value::Bool(flag) => out.push(if *flag { TRUE } else { FALSE }),
+        Value::Number(number) => encode_number(number, out)?,
         Value::String(text) => {
             out.push(STRING);
             put_text(text, out)?;
         }
-        Value::Array(values) => {
-            if values.len() > MAX_COLLECTION {
-                return Err(ChannelError::ArrayTooLong);
-            }
-            out.push(ARRAY);
-            put_len(values.len(), out);
-            for value in values {
-                encode_value(value, depth + 1, nodes, out)?;
-            }
-        }
-        Value::Object(fields) => {
-            if fields.len() > MAX_COLLECTION {
-                return Err(ChannelError::ObjectTooLarge);
-            }
-            out.push(OBJECT);
-            put_len(fields.len(), out);
-            for (key, value) in fields {
-                put_text(key, out)?;
-                encode_value(value, depth + 1, nodes, out)?;
-            }
-        }
+        Value::Array(values) => encode_array(values, depth, nodes, out)?,
+        Value::Object(fields) => encode_object(fields, depth, nodes, out)?,
     }
     if out.len() > MAX_CHANNEL_BYTES {
         return Err(ChannelError::MessageTooLarge);
+    }
+    Ok(())
+}
+
+fn encode_number(number: &Number, out: &mut Vec<u8>) -> Result<(), ChannelError> {
+    let number = number
+        .as_f64()
+        .filter(|number| number.is_finite())
+        .ok_or(ChannelError::NumberNotFinite)?;
+    out.push(NUMBER);
+    out.extend_from_slice(&number.to_le_bytes());
+    Ok(())
+}
+
+fn encode_array(
+    values: &[Value],
+    depth: usize,
+    nodes: &mut usize,
+    out: &mut Vec<u8>,
+) -> Result<(), ChannelError> {
+    if values.len() > MAX_COLLECTION {
+        return Err(ChannelError::ArrayTooLong);
+    }
+    out.push(ARRAY);
+    put_len(values.len(), out);
+    for value in values {
+        encode_value(value, depth + 1, nodes, out)?;
+    }
+    Ok(())
+}
+
+fn encode_object(
+    fields: &Map<String, Value>,
+    depth: usize,
+    nodes: &mut usize,
+    out: &mut Vec<u8>,
+) -> Result<(), ChannelError> {
+    if fields.len() > MAX_COLLECTION {
+        return Err(ChannelError::ObjectTooLarge);
+    }
+    out.push(OBJECT);
+    put_len(fields.len(), out);
+    for (key, value) in fields {
+        put_text(key, out)?;
+        encode_value(value, depth + 1, nodes, out)?;
     }
     Ok(())
 }
@@ -179,45 +197,51 @@ impl Cursor<'_> {
             NULL => Ok(Value::Null),
             FALSE => Ok(Value::Bool(false)),
             TRUE => Ok(Value::Bool(true)),
-            NUMBER => {
-                let bytes: [u8; 8] = self.take(8)?.try_into().expect("bounded slice");
-                let number = f64::from_le_bytes(bytes);
-                if !number.is_finite() {
-                    return Err(ChannelError::NumberNotFinite);
-                }
-                Number::from_f64(number)
-                    .map(Value::Number)
-                    .ok_or(ChannelError::NumberNotFinite)
-            }
+            NUMBER => self.number(),
             STRING => Ok(Value::String(self.text()?)),
-            ARRAY => {
-                let len = self.len()?;
-                if len > MAX_COLLECTION {
-                    return Err(ChannelError::ArrayTooLong);
-                }
-                let mut values = Vec::with_capacity(len);
-                for _ in 0..len {
-                    values.push(self.value(depth + 1, nodes)?);
-                }
-                Ok(Value::Array(values))
-            }
-            OBJECT => {
-                let len = self.len()?;
-                if len > MAX_COLLECTION {
-                    return Err(ChannelError::ObjectTooLarge);
-                }
-                let mut fields = Map::new();
-                for _ in 0..len {
-                    let key = self.text()?;
-                    if fields.contains_key(&key) {
-                        return Err(ChannelError::DuplicateField);
-                    }
-                    fields.insert(key, self.value(depth + 1, nodes)?);
-                }
-                Ok(Value::Object(fields))
-            }
+            ARRAY => self.array(depth, nodes),
+            OBJECT => self.object(depth, nodes),
             _ => Err(ChannelError::UnknownTag),
         }
+    }
+
+    fn number(&mut self) -> Result<Value, ChannelError> {
+        let bytes: [u8; 8] = self.take(8)?.try_into().expect("bounded slice");
+        let number = f64::from_le_bytes(bytes);
+        if !number.is_finite() {
+            return Err(ChannelError::NumberNotFinite);
+        }
+        Number::from_f64(number)
+            .map(Value::Number)
+            .ok_or(ChannelError::NumberNotFinite)
+    }
+
+    fn array(&mut self, depth: usize, nodes: &mut usize) -> Result<Value, ChannelError> {
+        let len = self.len()?;
+        if len > MAX_COLLECTION {
+            return Err(ChannelError::ArrayTooLong);
+        }
+        let mut values = Vec::with_capacity(len);
+        for _ in 0..len {
+            values.push(self.value(depth + 1, nodes)?);
+        }
+        Ok(Value::Array(values))
+    }
+
+    fn object(&mut self, depth: usize, nodes: &mut usize) -> Result<Value, ChannelError> {
+        let len = self.len()?;
+        if len > MAX_COLLECTION {
+            return Err(ChannelError::ObjectTooLarge);
+        }
+        let mut fields = Map::new();
+        for _ in 0..len {
+            let key = self.text()?;
+            if fields.contains_key(&key) {
+                return Err(ChannelError::DuplicateField);
+            }
+            fields.insert(key, self.value(depth + 1, nodes)?);
+        }
+        Ok(Value::Object(fields))
     }
 
     fn byte(&mut self) -> Result<u8, ChannelError> {

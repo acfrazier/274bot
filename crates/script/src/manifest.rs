@@ -177,6 +177,14 @@ impl ScriptManifest {
 }
 
 fn add_setting_size(bytes: &mut usize, setting: &SettingDef) {
+    add_setting_text(bytes, setting);
+    add_setting_options(bytes, setting);
+    if let Some(spec) = &setting.item_option_spec {
+        add_item_option_spec(bytes, spec);
+    }
+}
+
+fn add_setting_text(bytes: &mut usize, setting: &SettingDef) {
     for value in [
         Some(&setting.id),
         Some(&setting.ty),
@@ -196,6 +204,9 @@ fn add_setting_size(bytes: &mut usize, setting: &SettingDef) {
     {
         add(bytes, value.capacity());
     }
+}
+
+fn add_setting_options(bytes: &mut usize, setting: &SettingDef) {
     add_vec::<String>(bytes, setting.options.capacity());
     for option in &setting.options {
         add(bytes, option.capacity());
@@ -204,18 +215,19 @@ fn add_setting_size(bytes: &mut usize, setting: &SettingDef) {
     for label in &setting.option_labels {
         add(bytes, label.capacity());
     }
-    if let Some(spec) = &setting.item_option_spec {
-        add(bytes, size_of::<ItemOptionSpec>());
-        add_vec::<String>(bytes, spec.prefix.capacity());
-        for prefix in &spec.prefix {
-            add(bytes, prefix.capacity());
-        }
-        add_vec::<ItemOptionCandidate>(bytes, spec.candidates.capacity());
-        for candidate in &spec.candidates {
-            add(bytes, candidate.key.capacity());
-            if let Some(label) = &candidate.label {
-                add(bytes, label.capacity());
-            }
+}
+
+fn add_item_option_spec(bytes: &mut usize, spec: &ItemOptionSpec) {
+    add(bytes, size_of::<ItemOptionSpec>());
+    add_vec::<String>(bytes, spec.prefix.capacity());
+    for prefix in &spec.prefix {
+        add(bytes, prefix.capacity());
+    }
+    add_vec::<ItemOptionCandidate>(bytes, spec.candidates.capacity());
+    for candidate in &spec.candidates {
+        add(bytes, candidate.key.capacity());
+        if let Some(label) = &candidate.label {
+            add(bytes, label.capacity());
         }
     }
 }

@@ -26,6 +26,36 @@ pub fn select<'a>(
     select_with_skips(path, sequence, cursor, cx, |_| {})
 }
 
+/// The prelude in order: a step proven skipped is reported and passed over, the
+/// first step not proven skipped decides the selection. `None` when every
+/// prelude step is skipped.
+fn select_prelude<'a, F: FnMut(&'a CompiledStep)>(
+    path: &'a CompiledPath,
+    cx: &PredicateContext<'_, '_>,
+    on_skip: &mut F,
+) -> Option<SelectionDecision<'a>> {
+    for (index, step) in path.prelude.iter().enumerate() {
+        match step.skip_if.evaluate(cx) {
+            Truth::True => on_skip(step),
+            Truth::Unknown => {
+                return Some(SelectionDecision::Unknown(Selection {
+                    step,
+                    index,
+                    prelude: true,
+                }));
+            }
+            Truth::False => {
+                return Some(SelectionDecision::Selected(Selection {
+                    step,
+                    index,
+                    prelude: true,
+                }));
+            }
+        }
+    }
+    None
+}
+
 pub fn select_with_skips<'a>(
     path: &'a CompiledPath,
     sequence: usize,
@@ -33,24 +63,8 @@ pub fn select_with_skips<'a>(
     cx: &PredicateContext<'_, '_>,
     mut on_skip: impl FnMut(&'a CompiledStep),
 ) -> SelectionDecision<'a> {
-    for (index, step) in path.prelude.iter().enumerate() {
-        match step.skip_if.evaluate(cx) {
-            Truth::True => on_skip(step),
-            Truth::Unknown => {
-                return SelectionDecision::Unknown(Selection {
-                    step,
-                    index,
-                    prelude: true,
-                });
-            }
-            Truth::False => {
-                return SelectionDecision::Selected(Selection {
-                    step,
-                    index,
-                    prelude: true,
-                });
-            }
-        }
+    if let Some(decision) = select_prelude(path, cx, &mut on_skip) {
+        return decision;
     }
     let Some(sequence) = path.sequences.get(sequence) else {
         return SelectionDecision::Exhausted;

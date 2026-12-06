@@ -157,8 +157,13 @@ pub fn resolve(lines: &[Arc<str>]) -> Option<DragonStage> {
     let text = normalize_journal(lines);
     RULES
         .iter()
-        .find(|rule| rule.all.iter().all(|needle| text.contains(needle)))
+        .find(|rule| rule_matches(rule, &text))
         .map(|rule| rule.stage)
+}
+
+/// Whether every needle of `rule` appears in the normalized journal `text`.
+fn rule_matches(rule: &Rule, text: &str) -> bool {
+    rule.all.iter().all(|needle| text.contains(needle))
 }
 
 /// The compat stage value for one journal read: the Dragon Slayer stage for

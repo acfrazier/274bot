@@ -221,19 +221,27 @@ pub fn distance_to(a: WorldTile, b: WorldTile) -> i32 {
 /// Whether a loc lists `op` (lower-cased by the caller) among its present
 /// ops, the empty and `hidden` slots no ops (`Query.ts:58-64`).
 pub fn loc_offers<L: LocRow>(loc: &L, lowered_op: &str) -> bool {
-    (1..=loc.op_len()).any(|slot| {
-        loc.op_label(slot).is_some_and(|have| {
+    for slot in 1..=loc.op_len() {
+        if loc.op_label(slot).is_some_and(|have| {
             !have.is_empty() && have != "hidden" && have.to_lowercase() == lowered_op
-        })
-    })
+        }) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether an item row lists `op`, case-insensitively.
 pub fn item_offers<R: BankRow>(row: &R, op: &str) -> bool {
-    (1..=row.op_len()).any(|slot| {
-        row.op_label(slot)
+    for slot in 1..=row.op_len() {
+        if row
+            .op_label(slot)
             .is_some_and(|have| have.eq_ignore_ascii_case(op))
-    })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// `Locs.query().name(name).action(op)` within `within` tiles, with the id
@@ -249,14 +257,24 @@ pub fn find_loc<L: LocRow + Clone>(
     let want_name = name.trim().to_lowercase();
     let want_op = op.to_lowercase();
     locs.iter()
-        .filter(|loc| {
-            f64::from(loc.distance()) <= within
-                && id.is_none_or(|id| loc.id() == id)
-                && loc
-                    .name()
-                    .is_some_and(|have| have.trim().to_lowercase() == want_name)
-                && loc_offers(*loc, &want_op)
-        })
+        .filter(|loc| is_candidate(*loc, within, id, &want_name, &want_op))
         .min_by_key(|loc| loc.distance())
         .cloned()
+}
+
+/// Whether `loc` is within `within` tiles, carries `id` when one is given,
+/// names `want_name` (trimmed, lowercased) and offers `want_op`.
+fn is_candidate<L: LocRow>(
+    loc: &L,
+    within: f64,
+    id: Option<i32>,
+    want_name: &str,
+    want_op: &str,
+) -> bool {
+    f64::from(loc.distance()) <= within
+        && id.is_none_or(|id| loc.id() == id)
+        && loc
+            .name()
+            .is_some_and(|have| have.trim().to_lowercase() == want_name)
+        && loc_offers(loc, want_op)
 }

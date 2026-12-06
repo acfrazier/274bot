@@ -180,27 +180,36 @@ pub enum PotionToSipError {
 pub fn planned_potions(carry: &[PlannedCarry]) -> Vec<PotionPlan> {
     BOOST_POTIONS
         .iter()
-        .map(|potion| {
-            let matched = carry.iter().find_map(|row| {
-                let key = row.item.trim().to_lowercase();
-                (0..DOSE_COUNTS.len()).find_map(|dose| {
-                    if potion.dose_matches(dose, &key) {
-                        potion.dose_name(dose).map(|flask| (flask, row.qty))
-                    } else {
-                        None
-                    }
-                })
-            });
-            let (flask, want) = matched.unwrap_or_else(|| (potion.flask(), DEFAULT_WANT as u32));
-            PotionPlan {
-                skill: potion.skill.to_string(),
-                short: Some(potion.short.to_string()),
-                flask,
-                doses: potion.doses(),
-                want,
-            }
-        })
+        .map(|potion| plan_for(potion, carry))
         .collect()
+}
+
+fn plan_for(potion: &BoostPotion, carry: &[PlannedCarry]) -> PotionPlan {
+    let (flask, want) =
+        carried_dose(potion, carry).unwrap_or_else(|| (potion.flask(), DEFAULT_WANT as u32));
+    PotionPlan {
+        skill: potion.skill.to_string(),
+        short: Some(potion.short.to_string()),
+        flask,
+        doses: potion.doses(),
+        want,
+    }
+}
+
+/// The first carried dose of `potion`, in carry order, with its quantity.
+fn carried_dose(potion: &BoostPotion, carry: &[PlannedCarry]) -> Option<(String, u32)> {
+    for row in carry {
+        let key = row.item.trim().to_lowercase();
+        for dose in 0..DOSE_COUNTS.len() {
+            if !potion.dose_matches(dose, &key) {
+                continue;
+            }
+            if let Some(flask) = potion.dose_name(dose) {
+                return Some((flask, row.qty));
+            }
+        }
+    }
+    None
 }
 
 /// First held plan whose levels are faded. `held == 0` skips that plan.
@@ -212,13 +221,22 @@ pub fn potion_to_sip(
     held: &[f64],
     levels: &[PotionLevel],
 ) -> Result<Option<PotionPlan>, PotionToSipError> {
-    if held.len() != plans.len() {
-        return Err(PotionToSipError::InvalidArgs);
+    check_sip_args(plans, held, levels)?;
+    if plans.is_empty() {
+        return Ok(None);
     }
-    for &count in held {
-        if !count.is_finite() || count < 0.0 {
-            return Err(PotionToSipError::InvalidArgs);
-        }
+    first_faded_plan(plans, held, levels)
+}
+
+/// Rejects a held list that does not line up with the plans, a non-finite or
+/// negative count, and a level row that is non-finite or repeats a skill.
+fn check_sip_args(
+    plans: &[PotionPlan],
+    held: &[f64],
+    levels: &[PotionLevel],
+) -> Result<(), PotionToSipError> {
+    if held.len() != plans.len() || held.iter().any(|&count| !count.is_finite() || count < 0.0) {
+        return Err(PotionToSipError::InvalidArgs);
     }
     let mut seen: Vec<&str> = Vec::new();
     for level in levels {
@@ -233,9 +251,16 @@ pub fn potion_to_sip(
         }
         seen.push(level.skill.as_str());
     }
-    if plans.is_empty() {
-        return Ok(None);
-    }
+    Ok(())
+}
+
+/// The first held plan, in plan order, whose observed level is faded. A plan
+/// held at zero is skipped.
+fn first_faded_plan(
+    plans: &[PotionPlan],
+    held: &[f64],
+    levels: &[PotionLevel],
+) -> Result<Option<PotionPlan>, PotionToSipError> {
     for (plan, &count) in plans.iter().zip(held.iter()) {
         if count == 0.0 {
             continue;

@@ -1,6 +1,6 @@
 use crate::interact::InteractReq;
 use crate::native::{defer_budget, ActionContext, ActionError, NativeMachine};
-use api::snapshot::ItemView;
+use api::snapshot::{ItemView, SnapshotView};
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -73,9 +73,37 @@ impl NativeMachine for DropBatch {
         let Some(inventory) = snapshot.inventory() else {
             return Poll::Pending;
         };
+        self.reconcile_round(cx, inventory.value);
+        if self.rounds_without_settle >= 3 {
+            return Poll::Ready(Ok(DropResult {
+                end: DropEnd::Blocked {
+                    remaining: self.remaining(inventory.value),
+                },
+                dropped: self.dropped,
+            }));
+        }
+        std::task::ready!(self.close_stray_modal(cx, snapshot))?;
+        self.pack_drops(cx, inventory.value)?;
+        let remaining = self.remaining(inventory.value);
+        if remaining == 0 && self.entries.iter().all(Option::is_none) {
+            return Poll::Ready(Ok(DropResult {
+                end: DropEnd::Cleared,
+                dropped: self.dropped,
+            }));
+        }
+        Poll::Pending
+    }
+
+    fn cancel(&mut self) {}
+}
+
+impl DropBatch {
+    /// Reconcile the tracked drops against the pack, count confirmed drops into
+    /// the retained gather state, and update the rounds without a settle.
+    fn reconcile_round(&mut self, cx: &mut ActionContext<'_>, rows: &[ItemView]) {
         let mut settled = false;
         let previous_dropped = self.dropped;
-        let retry_round = self.reconcile(cx, inventory.value, &mut settled);
+        let retry_round = self.reconcile(cx, rows, &mut settled);
         let confirmed = self.dropped.saturating_sub(previous_dropped);
         if confirmed != 0 {
             let retained = cx.retained().gather();
@@ -86,34 +114,43 @@ impl NativeMachine for DropBatch {
         } else if retry_round {
             self.rounds_without_settle = self.rounds_without_settle.saturating_add(1);
         }
-        if self.rounds_without_settle >= 3 {
-            return Poll::Ready(Ok(DropResult {
-                end: DropEnd::Blocked {
-                    remaining: self.remaining(inventory.value),
-                },
-                dropped: self.dropped,
-            }));
-        }
+    }
 
-        // Mining's full-pack message is an ordinary modal packet. It shares
-        // the same five-packet fence, so at most four drops follow it.
-        if self.close_request.is_none()
-            && self.packets < MAX_BATCH as u8
-            && (snapshot
-                .main_modal()
-                .is_some_and(|modal| modal.value.root >= 0)
-                || snapshot
-                    .chat_modal()
-                    .is_some_and(|modal| modal.value.root >= 0))
-        {
-            let request = std::task::ready!(defer_budget(cx.emit(InteractReq::CloseModal)))?;
-            self.close_request = Some(request);
-            self.close_tick = cx.evidence().tick;
-            self.packets += 1;
+    // Mining's full-pack message is an ordinary modal packet. It shares
+    // the same five-packet fence, so at most four drops follow it.
+    fn close_stray_modal(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+    ) -> Poll<Result<(), ActionError>> {
+        let modal_open = snapshot
+            .main_modal()
+            .is_some_and(|modal| modal.value.root >= 0)
+            || snapshot
+                .chat_modal()
+                .is_some_and(|modal| modal.value.root >= 0);
+        if self.close_request.is_some() || self.packets >= MAX_BATCH as u8 || !modal_open {
+            return Poll::Ready(Ok(()));
         }
+        let request = match defer_budget(cx.emit(InteractReq::CloseModal)) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(result) => result?,
+        };
+        self.close_request = Some(request);
+        self.close_tick = cx.evidence().tick;
+        self.packets += 1;
+        Poll::Ready(Ok(()))
+    }
 
+    /// Send drops for the next candidates until the packet fence is full, the
+    /// budget is spent, or no candidate has an object name to dispatch.
+    fn pack_drops(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        rows: &[ItemView],
+    ) -> Result<(), ActionError> {
         while self.packets < MAX_BATCH as u8 {
-            let Some(row) = self.next_candidate(inventory.value) else {
+            let Some(row) = self.next_candidate(rows) else {
                 break;
             };
             let Some(name) = row.def.name.as_deref() else {
@@ -137,24 +174,12 @@ impl NativeMachine for DropBatch {
                     self.packets += 1;
                 }
                 Err(ActionError::BudgetExhausted) => break,
-                Err(error) => return Poll::Ready(Err(error)),
+                Err(error) => return Err(error),
             }
         }
-
-        let remaining = self.remaining(inventory.value);
-        if remaining == 0 && self.entries.iter().all(Option::is_none) {
-            return Poll::Ready(Ok(DropResult {
-                end: DropEnd::Cleared,
-                dropped: self.dropped,
-            }));
-        }
-        Poll::Pending
+        Ok(())
     }
 
-    fn cancel(&mut self) {}
-}
-
-impl DropBatch {
     fn can_track(&self, slot: i32) -> bool {
         self.has_slot(slot) || self.entries.iter().any(Option::is_none)
     }
@@ -162,7 +187,7 @@ impl DropBatch {
         if let Some(slot) = self
             .entries
             .iter_mut()
-            .find(|row| row.is_some_and(|row| row.slot == entry.slot))
+            .find(|row| matches!(row, Some(row) if row.slot == entry.slot))
         {
             *slot = Some(entry);
         } else if let Some(slot) = self.entries.iter_mut().find(|entry| entry.is_none()) {
@@ -223,14 +248,18 @@ impl DropBatch {
             self.is_droppable(row.def.id)
                 && !self.is_protected(row.def.id)
                 && self.can_track(row.slot)
-                && !self
-                    .entries
-                    .iter()
-                    .flatten()
-                    .any(|entry| entry.slot == row.slot && entry.request.is_some())
+                && !self.has_pending_request(row.slot)
                 && row.count > 0
                 && row.def.name.is_some()
         })
+    }
+
+    /// Whether a tracked drop in `slot` still awaits its interaction receipt.
+    fn has_pending_request(&self, slot: i32) -> bool {
+        self.entries
+            .iter()
+            .flatten()
+            .any(|entry| entry.slot == slot && entry.request.is_some())
     }
 
     fn is_droppable(&self, id: i32) -> bool {

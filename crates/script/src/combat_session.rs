@@ -19,8 +19,8 @@
 //! card returns [`ScriptFlow::Complete`].
 use crate::api_combat::{CombatSummary, InterruptCause};
 use crate::combat::{
-    begin_clear_owned_prayers, ActorKind, ClearPrayers, Combat, CombatRequest, CombatTables,
-    Hygiene, RaisedPrayers,
+    begin_clear_owned_prayers, ActorKind, ClearPrayers, Combat, CombatReport, CombatRequest,
+    CombatTables, Hygiene, PrayerSweepReport, RaisedPrayers,
 };
 use crate::native::death::{hitpoints_zero, DeathLatch};
 use crate::native::{
@@ -124,52 +124,115 @@ impl CombatSessionCard {
             None => Poll::Ready(()),
             Some(Fight::Combat(handle)) => {
                 let owned = handle.prayer_cleanup();
-                match tick.actions.poll(handle, &mut tick.cx) {
-                    Poll::Pending => Poll::Pending,
-                    Poll::Ready(result) => {
-                        self.fight = None;
-                        self.end = Some(match result {
-                            Ok(report) => {
-                                // Wind-down already cleared Combat's raises.
-                                Settle::Fought(CombatSummary::from(&report))
-                            }
-                            Err(error) => {
-                                self.owned.merge(owned);
-                                fight_error(error)
-                            }
-                        });
-                        Poll::Ready(())
-                    }
-                }
+                let polled = tick.actions.poll(handle, &mut tick.cx);
+                self.finish_combat(owned, polled)
             }
-            Some(Fight::ClearPrayers(handle)) => match tick.actions.poll(handle, &mut tick.cx) {
-                Poll::Pending => Poll::Pending,
-                Poll::Ready(Ok(report)) => {
-                    self.fight = None;
-                    // A timed-out raise stays owed; the slot hands it to the
-                    // host when it drops this settled card.
-                    if report.timed_out == 0 {
-                        self.owned = RaisedPrayers::empty();
+            Some(Fight::ClearPrayers(handle)) => {
+                let polled = tick.actions.poll(handle, &mut tick.cx);
+                self.finish_clear_prayers(polled)
+            }
+        }
+    }
+
+    /// Settles the fight once Combat has ended; `Pending` keeps it running.
+    fn finish_combat(
+        &mut self,
+        owned: RaisedPrayers,
+        polled: Poll<Result<CombatReport, ActionError>>,
+    ) -> Poll<()> {
+        let result = match polled {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(result) => result,
+        };
+        self.fight = None;
+        self.end = Some(match result {
+            Ok(report) => {
+                // Wind-down already cleared Combat's raises.
+                Settle::Fought(CombatSummary::from(&report))
+            }
+            Err(error) => {
+                self.owned.merge(owned);
+                fight_error(error)
+            }
+        });
+        Poll::Ready(())
+    }
+
+    /// Settles the prayer sweep. A benign refusal ends the sweep quietly; any
+    /// other failure publishes the end the fight decided.
+    fn finish_clear_prayers(
+        &mut self,
+        polled: Poll<Result<PrayerSweepReport, ActionError>>,
+    ) -> Poll<()> {
+        match polled {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(report)) => {
+                self.fight = None;
+                // A timed-out raise stays owed; the slot hands it to the
+                // host when it drops this settled card.
+                if report.timed_out == 0 {
+                    self.owned = RaisedPrayers::empty();
+                }
+                self.settle();
+                Poll::Ready(())
+            }
+            Poll::Ready(Err(error)) => {
+                self.fight = None;
+                if !is_benign_sweep_refusal(&error) {
+                    self.settle();
+                }
+                Poll::Ready(())
+            }
+        }
+    }
+
+    /// Begins clearing the prayers this card still owes once its fight ended.
+    /// `Some` ends the card; `None` keeps it running.
+    fn start_clearing(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        match begin_clear_owned_prayers(self.tables.selected(), self.owned, tick) {
+            Hygiene::Clean => {
+                self.owned = RaisedPrayers::empty();
+                self.settle();
+                Some(ScriptFlow::Complete)
+            }
+            Hygiene::Started(handle) => {
+                self.fight = Some(Fight::ClearPrayers(handle));
+                None
+            }
+            Hygiene::Deferred => None,
+            Hygiene::Failed(_) => {
+                self.settle();
+                Some(ScriptFlow::Complete)
+            }
+        }
+    }
+
+    /// Begins the Combat fight once. `Some` ends the card; `None` keeps it running.
+    fn begin_fight(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        let globals = tick
+            .pvp_globals
+            .unwrap_or_else(crate::native::PvpGlobals::fail_closed);
+        match tick.actions.begin::<Combat>(
+            (Arc::clone(&self.request), Arc::clone(&self.tables), globals),
+            &mut tick.cx,
+        ) {
+            Ok(handle) => {
+                self.begun = true;
+                self.fight = Some(Fight::Combat(handle));
+                None
+            }
+            Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => None,
+            Err(error) => {
+                self.begun = true;
+                self.end = Some(match error {
+                    error @ (ActionError::Unavailable(_) | ActionError::PvpRefused(_)) => {
+                        Settle::Refused(error_reason(&error))
                     }
-                    self.settle();
-                    Poll::Ready(())
-                }
-                Poll::Ready(Err(
-                    ActionError::Busy
-                    | ActionError::Held
-                    | ActionError::Stale
-                    | ActionError::Cancelled
-                    | ActionError::BudgetExhausted,
-                )) => {
-                    self.fight = None;
-                    Poll::Ready(())
-                }
-                Poll::Ready(Err(_)) => {
-                    self.fight = None;
-                    self.settle();
-                    Poll::Ready(())
-                }
-            },
+                    error => Settle::Failed(error_reason(&error)),
+                });
+                self.settle();
+                Some(ScriptFlow::Complete)
+            }
         }
     }
 
@@ -245,6 +308,18 @@ impl CombatSessionCard {
     }
 }
 
+/// A prayer sweep refused for a reason that leaves its obligation to the host.
+fn is_benign_sweep_refusal(error: &ActionError) -> bool {
+    matches!(
+        error,
+        ActionError::Busy
+            | ActionError::Held
+            | ActionError::Stale
+            | ActionError::Cancelled
+            | ActionError::BudgetExhausted
+    )
+}
+
 fn fight_error(error: ActionError) -> Settle {
     match error {
         ActionError::UserInput => Settle::Interrupted(InterruptCause::UserInput),
@@ -264,16 +339,34 @@ fn error_reason(error: &ActionError) -> Arc<str> {
         ActionError::Stale => Arc::from("stale"),
         ActionError::Cancelled => Arc::from("cancelled"),
         ActionError::UserInput => Arc::from("user-input"),
+        ActionError::CombatInterrupted => Arc::from("combat-interrupted"),
+        ActionError::NeedsEvidence(_) => Arc::from("needs-evidence"),
+        other => labelled_reason(other),
+    }
+}
+
+/// Reasons that name the refusal's detail after a `label:` prefix.
+fn labelled_reason(error: &ActionError) -> Arc<str> {
+    match error {
         ActionError::Unavailable(why) => Arc::from(format!("unavailable:{why}")),
         ActionError::Failed(why) => Arc::from(format!("failed:{why}")),
         ActionError::BankDeposit(reason) => Arc::from(format!("bank-deposit:{reason}")),
         ActionError::Blocked(why) => Arc::from(format!("blocked:{why}")),
-        ActionError::CombatInterrupted => Arc::from("combat-interrupted"),
         ActionError::Relocated(relocation) => Arc::from(format!("relocated:{relocation}")),
-        ActionError::NeedsEvidence(_) => Arc::from("needs-evidence"),
+        ActionError::Prerequisite(refusal) => Arc::from(format!("prerequisite:{refusal}")),
+        ActionError::ServerOrdered(reason) => Arc::from(format!("server-ordered:{reason}")),
+        ActionError::PvpRefused(refusal) => {
+            Arc::from(format!("invalid-setting:target:{}", refusal.code()))
+        }
+        other => gate_reason(other),
+    }
+}
+
+/// Gate, ground-take and walk refusals, which carry their own structure.
+fn gate_reason(error: &ActionError) -> Arc<str> {
+    match error {
         ActionError::NeedsStep(gates) => Arc::from(format!("needs-step:{gates:?}")),
         ActionError::GateRefused(observation) => Arc::from(format!("gate-refused:{observation:?}")),
-        ActionError::Prerequisite(refusal) => Arc::from(format!("prerequisite:{refusal}")),
         ActionError::GroundTake(api::ground_take::GroundRefusal::Capacity) => {
             Arc::from("ground-take-capacity")
         }
@@ -282,17 +375,25 @@ fn error_reason(error: &ActionError) -> Arc<str> {
         }
         ActionError::WalkGoals(reason) => Arc::from(format!("walk-goals:{reason:?}")),
         ActionError::WalkRefused(reason) => Arc::from(format!("walk-refused:{reason}")),
-        ActionError::ServerOrdered(reason) => Arc::from(format!("server-ordered:{reason}")),
-        ActionError::PvpRefused(refusal) => {
-            Arc::from(format!("invalid-setting:target:{}", refusal.code()))
-        }
+        other => Arc::from(format!("{other:?}")),
     }
 }
 
-impl Script for CombatSessionCard {
-    fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
+/// Whether the card may act this tick: eligible, in game, and alive.
+fn ready_to_act(tick: &NativeTick<'_>) -> bool {
+    tick.cx.eligible
+        && tick
+            .frame
+            .snapshot
+            .is_some_and(|snapshot| snapshot.ingame() && snapshot.scene_state() == 2)
+        && !hitpoints_zero(tick.frame.snapshot.map(|snapshot| snapshot.stats()))
+}
+
+impl CombatSessionCard {
+    /// One tick of the card. `Some` completes it; `None` keeps it running.
+    fn advance_card(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
         if self.settled() {
-            return Ok(ScriptFlow::Complete);
+            return Some(ScriptFlow::Complete);
         }
         if self.death.observe(tick.cx.snapshot()) {
             // Death cleared every prayer: the obligation is retired.
@@ -302,78 +403,42 @@ impl Script for CombatSessionCard {
             self.end
                 .get_or_insert(Settle::Interrupted(InterruptCause::Died));
             self.settle();
-            return Ok(ScriptFlow::Complete);
+            return Some(ScriptFlow::Complete);
         }
-        if !tick.cx.eligible
-            || !tick
-                .frame
-                .snapshot
-                .is_some_and(|snapshot| snapshot.ingame() && snapshot.scene_state() == 2)
-            || hitpoints_zero(tick.frame.snapshot.map(|snapshot| snapshot.stats()))
-        {
-            self.publish(tick);
-            return Ok(ScriptFlow::Continue);
+        if !ready_to_act(tick) || self.poll_fight(tick).is_pending() {
+            return None;
         }
-        if self.poll_fight(tick).is_pending() {
-            self.publish(tick);
-            return Ok(ScriptFlow::Continue);
-        }
+        self.after_fight(tick)
+    }
+
+    /// The card's next step once its fight, if any, has settled.
+    fn after_fight(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
         if self.settled() {
-            return Ok(ScriptFlow::Complete);
+            return Some(ScriptFlow::Complete);
         }
         if self.end.is_some() {
-            if self.fight.is_none() {
-                match begin_clear_owned_prayers(self.tables.selected(), self.owned, tick) {
-                    Hygiene::Clean => {
-                        self.owned = RaisedPrayers::empty();
-                        self.settle();
-                        return Ok(ScriptFlow::Complete);
-                    }
-                    Hygiene::Started(handle) => self.fight = Some(Fight::ClearPrayers(handle)),
-                    Hygiene::Deferred => {}
-                    Hygiene::Failed(_) => {
-                        self.settle();
-                        return Ok(ScriptFlow::Complete);
-                    }
-                }
-            }
-            self.publish(tick);
-            return Ok(ScriptFlow::Continue);
+            return self.clear_owned(tick);
         }
-        if !self.begun {
-            let globals = tick
-                .pvp_globals
-                .unwrap_or_else(crate::native::PvpGlobals::fail_closed);
-            match tick.actions.begin::<Combat>(
-                (Arc::clone(&self.request), Arc::clone(&self.tables), globals),
-                &mut tick.cx,
-            ) {
-                Ok(handle) => {
-                    self.begun = true;
-                    self.fight = Some(Fight::Combat(handle));
-                }
-                Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {}
-                Err(ActionError::Unavailable(why)) => {
-                    self.begun = true;
-                    self.end = Some(Settle::Refused(Arc::from(format!("unavailable:{why}"))));
-                    self.settle();
-                    return Ok(ScriptFlow::Complete);
-                }
-                Err(ActionError::PvpRefused(refusal)) => {
-                    self.begun = true;
-                    self.end = Some(Settle::Refused(error_reason(&ActionError::PvpRefused(
-                        refusal,
-                    ))));
-                    self.settle();
-                    return Ok(ScriptFlow::Complete);
-                }
-                Err(error) => {
-                    self.begun = true;
-                    self.end = Some(Settle::Failed(error_reason(&error)));
-                    self.settle();
-                    return Ok(ScriptFlow::Complete);
-                }
-            }
+        if self.begun {
+            None
+        } else {
+            self.begin_fight(tick)
+        }
+    }
+
+    /// Clears the prayers still owed after the fight ended, once no sweep runs.
+    fn clear_owned(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
+        if self.fight.is_some() {
+            return None;
+        }
+        self.start_clearing(tick)
+    }
+}
+
+impl Script for CombatSessionCard {
+    fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
+        if let Some(flow) = self.advance_card(tick) {
+            return Ok(flow);
         }
         self.publish(tick);
         Ok(ScriptFlow::Continue)

@@ -2,40 +2,10 @@ use super::settings::{GathererSettings, Location};
 use api::gather_methods::SceneRegionInput;
 use api::snapshot::WorldTile;
 
+/// The retained area mode: the settings location names (`start`, `site`, `custom`, `auto`).
+pub type AreaMode = Location;
+
 /// A retained work area; Auto resolves its anchor through the sliced search.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AreaMode {
-    Start,
-    Site,
-    Custom,
-    Auto,
-}
-
-impl AreaMode {
-    pub fn parse(value: &str) -> Option<Self> {
-        if value.eq_ignore_ascii_case("start") {
-            Some(Self::Start)
-        } else if value.eq_ignore_ascii_case("custom") {
-            Some(Self::Custom)
-        } else if value.eq_ignore_ascii_case("auto") {
-            Some(Self::Auto)
-        } else if value.eq_ignore_ascii_case("site") {
-            Some(Self::Site)
-        } else {
-            None
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Start => "start",
-            Self::Site => "site",
-            Self::Custom => "custom",
-            Self::Auto => "auto",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkArea {
     pub mode: AreaMode,
@@ -60,7 +30,7 @@ impl WorkArea {
         retained_anchor: Option<WorldTile>,
         here: Option<WorldTile>,
     ) -> Result<Self, AreaError> {
-        let mode: AreaMode = settings.location_mode()?.into();
+        let mode: AreaMode = settings.location_mode()?;
         let anchor = match mode {
             AreaMode::Start => retained_anchor.or(here).ok_or(AreaError::NotReady)?,
             AreaMode::Custom => settings.custom_tile.ok_or(AreaError::Invalid)?,
@@ -109,15 +79,4 @@ impl WorkArea {
 pub enum AreaError {
     Invalid,
     NotReady,
-}
-
-impl From<Location> for AreaMode {
-    fn from(value: Location) -> Self {
-        match value {
-            Location::Start => Self::Start,
-            Location::Site => Self::Site,
-            Location::Custom => Self::Custom,
-            Location::Auto => Self::Auto,
-        }
-    }
 }

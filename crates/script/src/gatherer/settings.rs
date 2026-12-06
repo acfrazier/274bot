@@ -1,13 +1,20 @@
-use crate::native::{ConfigError, SettingsBag, StartError};
-use crate::SettingDef;
-use api::game_data::SelectedGameData;
-use api::gather_methods::{first_gap, GatherCatalog, GatherMethod, GatherSkill, GatherTarget};
-use api::selected::{Knowledge, RequirementKind};
+//! Gatherer settings: the decoded option set and the enums it names.
+//!
+//! Validation lives in `settings/validate.rs`, method admission in
+//! `settings/methods.rs`, and the setting schema in `settings/schema.rs`.
+
+mod methods;
+mod schema;
+mod validate;
+
+pub(in crate::gatherer) use methods::resolve_methods_for_prepare;
+pub(crate) use methods::{admit_quest_method, method_requirements};
+pub use methods::{has_members_requirement, method_level};
+pub use schema::schema;
+
+use api::gather_methods::GatherSkill;
 use api::snapshot::WorldTile;
 use serde::Deserialize;
-use std::sync::{Arc, LazyLock};
-
-const ACCEPTED_PRODUCT_GAPS: &[&str] = &["incidental-gem-roll"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Skill {
@@ -62,10 +69,47 @@ pub enum Location {
     Auto,
 }
 
+impl Location {
+    pub fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("start") {
+            Some(Self::Start)
+        } else if value.eq_ignore_ascii_case("custom") {
+            Some(Self::Custom)
+        } else if value.eq_ignore_ascii_case("auto") {
+            Some(Self::Auto)
+        } else if value.eq_ignore_ascii_case("site") {
+            Some(Self::Site)
+        } else {
+            None
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Site => "site",
+            Self::Custom => "custom",
+            Self::Auto => "auto",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetPreference {
     BestTier,
     Nearest,
+}
+
+impl TargetPreference {
+    pub fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("best tier") || value.eq_ignore_ascii_case("best-tier") {
+            Some(Self::BestTier)
+        } else if value.eq_ignore_ascii_case("nearest") {
+            Some(Self::Nearest)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -203,202 +247,6 @@ impl Default for GathererSettings {
 }
 
 impl GathererSettings {
-    pub fn from_bag(bag: &SettingsBag) -> Result<Self, ConfigError> {
-        Self::decode_bag(bag)?.validate()
-    }
-
-    pub(super) fn from_bag_for_prepare(bag: &SettingsBag) -> Result<Self, ConfigError> {
-        // A field-local location edit must save before the newly visible Site
-        // picker can supply its value. Prepared.site_error remains the Start gate.
-        Self::decode_bag(bag)?.validate_fields(true)
-    }
-
-    fn decode_bag(bag: &SettingsBag) -> Result<Self, ConfigError> {
-        Self::deserialize(serde::de::value::MapDeserializer::new(
-            bag.iter()
-                // Old saved card parameters are no longer controls.
-                .filter(|(key, _)| !matches!(key.as_str(), "useMageBank" | "useZanarisBank"))
-                .map(|(key, value)| (key.as_str(), value)),
-        ))
-        .map_err(|error| ConfigError::new("", "invalid-settings", error.to_string()))
-    }
-
-    pub fn validate(self) -> Result<Self, ConfigError> {
-        self.validate_fields(false)
-    }
-
-    fn validate_fields(mut self, allow_empty_site: bool) -> Result<Self, ConfigError> {
-        let skill = Skill::parse(&self.skill).ok_or_else(|| {
-            ConfigError::new(
-                "skill",
-                "unsupported-skill",
-                "supports Woodcutting, Mining and Fishing",
-            )
-        })?;
-        if !(2..=64).contains(&self.radius) {
-            return Err(ConfigError::new(
-                "radius",
-                "invalid-radius",
-                "radius must be between 2 and 64",
-            ));
-        }
-        if TargetPreference::parse(&self.target_preference).is_none() {
-            return Err(ConfigError::new(
-                "targetPreference",
-                "invalid-option",
-                "targetPreference must be Best tier or Nearest",
-            ));
-        }
-        if self.tick_method.eq_ignore_ascii_case("off") {
-            self.tick_method = "Off".into();
-        } else if self.tick_method.eq_ignore_ascii_case("knife") {
-            self.tick_method = "Knife".into();
-        } else {
-            return Err(ConfigError::new(
-                "tickMethod",
-                "invalid-option",
-                "tickMethod must be Off or Knife",
-            ));
-        }
-        if Location::parse(&self.location).is_none() {
-            return Err(ConfigError::new(
-                "location",
-                "invalid-option",
-                "offers Start, Site, Auto and Custom locations",
-            ));
-        }
-        if !allow_empty_site
-            && self.location.eq_ignore_ascii_case("site")
-            && self.site.trim().is_empty()
-        {
-            return Err(ConfigError::new(
-                "site",
-                "required",
-                "Site location needs a named site",
-            ));
-        }
-        if self.location.eq_ignore_ascii_case("custom") && self.custom_tile.is_none() {
-            return Err(ConfigError::new(
-                "customTile",
-                "required",
-                "Custom location needs a tile",
-            ));
-        }
-        if self.disposition.eq_ignore_ascii_case("power") {
-            self.disposition = "Power".into();
-        } else if self.disposition.eq_ignore_ascii_case("bank") {
-            self.disposition = "Bank".into();
-        } else {
-            return Err(ConfigError::new(
-                "disposition",
-                "invalid-option",
-                "disposition must be Power or Bank",
-            ));
-        }
-        if self.bank.eq_ignore_ascii_case("nearest") {
-            self.bank = "Nearest".into();
-        } else {
-            let catalog = api::named_banks::bank_catalog().map_err(|error| {
-                ConfigError::new("bank", "catalog-unavailable", format!("{error:?}"))
-            })?;
-            if let Some(bank) = catalog
-                .iter()
-                .find(|bank| bank.name.eq_ignore_ascii_case(self.bank.trim()))
-            {
-                self.bank = bank.name.to_string();
-            } else {
-                return Err(ConfigError::new(
-                    "bank",
-                    "invalid-option",
-                    "bank must be Nearest or a named bank from the catalog",
-                ));
-            }
-        }
-        if !(1..=10_000).contains(&self.bait_target) {
-            return Err(ConfigError::new(
-                "baitTarget",
-                "invalid-range",
-                "baitTarget must be between 1 and 10000",
-            ));
-        }
-        if !(0..=28).contains(&self.food_target) {
-            return Err(ConfigError::new(
-                "foodTarget",
-                "invalid-range",
-                "foodTarget must be between 0 and 28",
-            ));
-        }
-        if !(0..=99).contains(&self.eat_below) {
-            return Err(ConfigError::new(
-                "eatBelow",
-                "invalid-range",
-                "eatBelow must be between 0 and 99",
-            ));
-        }
-        if !(0..=2_000_000_000).contains(&self.coin_target) {
-            return Err(ConfigError::new(
-                "coinTarget",
-                "invalid-range",
-                "coinTarget must be between 0 and 2000000000",
-            ));
-        }
-        if !(0..=1_000).contains(&self.reserve_casts) {
-            return Err(ConfigError::new(
-                "reserveCasts",
-                "invalid-range",
-                "reserveCasts must be between 0 and 1000",
-            ));
-        }
-        if self.food_target > 0 && self.food.trim().is_empty() {
-            return Err(ConfigError::new(
-                "food",
-                "required",
-                "foodTarget requires a food item name",
-            ));
-        }
-        if self.reserve_casts > 0 && self.reserve_teleport.eq_ignore_ascii_case("off") {
-            return Err(ConfigError::new(
-                "reserveTeleport",
-                "required",
-                "reserveCasts requires a selected teleport spell",
-            ));
-        }
-        if self.reserve_casts == 0
-            && !self.reserve_teleport.trim().is_empty()
-            && !self.reserve_teleport.eq_ignore_ascii_case("off")
-        {
-            return Err(ConfigError::new(
-                "reserveCasts",
-                "required",
-                "an enabled reserve teleport requires at least one cast",
-            ));
-        }
-        if self.death_policy.eq_ignore_ascii_case("recover") {
-            self.death_policy = "Recover".into();
-        } else if self.death_policy.eq_ignore_ascii_case("stop") {
-            self.death_policy = "Stop".into();
-        } else {
-            return Err(ConfigError::new(
-                "deathPolicy",
-                "invalid-option",
-                "deathPolicy must be Recover or Stop",
-            ));
-        }
-        let resources = self.resources_for(skill);
-        if resources.is_empty() || resources.iter().any(|resource| resource.trim().is_empty()) {
-            return Err(ConfigError::new(
-                match skill {
-                    Skill::Woodcutting => "woodcuttingResources",
-                    Skill::Mining => "miningResources",
-                    Skill::Fishing => "fishingMethod",
-                },
-                "required",
-                "select at least one resource",
-            ));
-        }
-        Ok(self)
-    }
-
     pub fn skill_kind(&self) -> Skill {
         Skill::parse(&self.skill).expect("validated GathererSettings skill")
     }
@@ -455,447 +303,4 @@ impl GathererSettings {
             Skill::Fishing => "fishingMethod",
         }
     }
-}
-
-impl Location {
-    pub fn parse(value: &str) -> Option<Self> {
-        if value.eq_ignore_ascii_case("start") {
-            Some(Self::Start)
-        } else if value.eq_ignore_ascii_case("custom") {
-            Some(Self::Custom)
-        } else if value.eq_ignore_ascii_case("auto") {
-            Some(Self::Auto)
-        } else if value.eq_ignore_ascii_case("site") {
-            Some(Self::Site)
-        } else {
-            None
-        }
-    }
-}
-
-impl TargetPreference {
-    pub fn parse(value: &str) -> Option<Self> {
-        if value.eq_ignore_ascii_case("best tier") || value.eq_ignore_ascii_case("best-tier") {
-            Some(Self::BestTier)
-        } else if value.eq_ignore_ascii_case("nearest") {
-            Some(Self::Nearest)
-        } else {
-            None
-        }
-    }
-}
-
-/// Resolved method indices and any setting error deferred until Start.
-pub(super) struct PreparedMethods {
-    pub(super) bits: u64,
-    pub(super) indices: Arc<[usize]>,
-    pub(super) resource_error: Option<ConfigError>,
-}
-
-/// Resolve every known option while retaining unknown setting values for the
-/// final Start refusal. Profile edits are field-local, so an unknown resource
-/// must not prevent an unrelated setting such as radius from being saved.
-pub(super) fn resolve_methods_for_prepare(
-    settings: &GathererSettings,
-    selected: &SelectedGameData,
-    catalog: &GatherCatalog,
-) -> Result<PreparedMethods, StartError> {
-    let skill = settings.skill_kind().catalog();
-    let skill_name = settings.skill_kind().stat_name();
-    let mut indices = Vec::new();
-    let mut resource_error = None;
-    for resource in settings.resources_for(settings.skill_kind()) {
-        let Some(option) = selected.gather_option(skill_name, resource) else {
-            resource_error.get_or_insert_with(|| {
-                ConfigError::new(
-                    settings.resources_field(),
-                    "unknown-resource",
-                    format!("resource {resource} is not in the selected gathering family"),
-                )
-            });
-            continue;
-        };
-        if !option.selectable {
-            return Err(StartError::Config(ConfigError::new(
-                settings.resources_field(),
-                "method-incomplete",
-                option.gap.as_deref().unwrap_or("resource-not-selectable"),
-            )));
-        }
-        for method_id in &option.methods {
-            let method = catalog.method(method_id).map_err(StartError::Facts)?;
-            if method.skill != skill {
-                return Err(StartError::Config(ConfigError::new(
-                    settings.resources_field(),
-                    "unknown-resource",
-                    format!("resource {resource} resolved to another skill"),
-                )));
-            }
-            admit_method(settings.resources_field(), method)?;
-            let index = catalog
-                .methods()
-                .iter()
-                .position(|candidate| std::ptr::eq(candidate, method))
-                .ok_or_else(|| StartError::Unavailable("gather method index unavailable".into()))?;
-            if !indices.contains(&index) {
-                indices.push(index);
-            }
-        }
-    }
-    if indices.is_empty() && resource_error.is_none() {
-        return Err(StartError::Config(ConfigError::new(
-            settings.resources_field(),
-            "required",
-            "no method selected",
-        )));
-    }
-    if indices.iter().any(|index| *index >= u64::BITS as usize) {
-        return Err(StartError::Unavailable(
-            "gather catalog has more than 64 methods".into(),
-        ));
-    }
-    let bits = indices
-        .iter()
-        .fold(0_u64, |bits, index| bits | (1_u64 << index));
-    Ok(PreparedMethods {
-        bits,
-        indices: Arc::from(indices),
-        resource_error,
-    })
-}
-
-/// The quest Path owns stage gates; it does not own unknown tools, yields or
-/// resource identity. Ordinary Gatherer admission still requires every gate.
-pub(crate) fn method_requirements(
-    method: &GatherMethod,
-    quest_owned: bool,
-) -> Option<&[api::selected::Requirement]> {
-    match &method.requirements {
-        Knowledge::Known(rows) => Some(rows),
-        Knowledge::Partial { known, gaps }
-            if quest_owned && gaps.iter().all(|gap| gap.code.as_ref() == "varp-gate") =>
-        {
-            Some(known)
-        }
-        _ => None,
-    }
-}
-
-pub(crate) fn admit_method(field: &str, method: &GatherMethod) -> Result<(), StartError> {
-    admit_method_with_quest_gates(field, method, false)
-}
-
-pub(crate) fn admit_quest_method(field: &str, method: &GatherMethod) -> Result<(), StartError> {
-    admit_method_with_quest_gates(field, method, true)
-}
-
-fn admit_method_with_quest_gates(
-    field: &str,
-    method: &GatherMethod,
-    quest_owned: bool,
-) -> Result<(), StartError> {
-    if !target_admits_method(field, method)? {
-        let reason = first_gap(&method.targets).map_or_else(
-            || "no-resource-target".to_owned(),
-            |gap| gap.code.to_string(),
-        );
-        return Err(StartError::Config(ConfigError::new(
-            field,
-            "method-incomplete",
-            reason,
-        )));
-    }
-    let requirement_gap = if method_requirements(method, quest_owned).is_some() {
-        None
-    } else {
-        first_gap(&method.requirements)
-    };
-    let missing = first_gap(&method.tools)
-        .or_else(|| first_gap(&method.consumes))
-        .or(requirement_gap)
-        .or_else(|| first_gap(&method.spots));
-    if let Some(gap) = missing {
-        return Err(StartError::Config(ConfigError::new(
-            field,
-            "method-incomplete",
-            gap.code.to_string(),
-        )));
-    }
-    match &method.products {
-        Knowledge::Known(_) => Ok(()),
-        Knowledge::Partial { gaps, .. }
-            if gaps
-                .iter()
-                .all(|gap| ACCEPTED_PRODUCT_GAPS.contains(&gap.code.as_ref())) =>
-        {
-            Ok(())
-        }
-        Knowledge::Partial { gaps, .. } => Err(StartError::Config(ConfigError::new(
-            field,
-            "method-incomplete",
-            gaps.first()
-                .map_or_else(|| "products-partial".into(), |gap| gap.code.to_string()),
-        ))),
-        Knowledge::Unknown(gap) => Err(StartError::Config(ConfigError::new(
-            field,
-            "method-incomplete",
-            gap.code.to_string(),
-        ))),
-    }
-}
-
-/// Partial target coverage is useful when at least one target row has a
-/// complete per-target fact. Incomplete rows are filtered during selection.
-fn target_admits_method(field: &str, method: &GatherMethod) -> Result<bool, StartError> {
-    let rows = match &method.targets {
-        Knowledge::Known(rows) | Knowledge::Partial { known: rows, .. } => rows,
-        Knowledge::Unknown(gap) => {
-            return Err(StartError::Config(ConfigError::new(
-                field,
-                "method-incomplete",
-                gap.code.to_string(),
-            )))
-        }
-    };
-    Ok(rows
-        .iter()
-        .any(|target: &GatherTarget| matches!(target.respawn, Knowledge::Known(_))))
-}
-
-/// A level requirement carried by the method's selected skill rows.
-pub fn method_level(method: &GatherMethod, stat_index: i32) -> i32 {
-    match &method.requirements {
-        Knowledge::Known(requirements) => requirements
-            .iter()
-            .filter_map(|requirement| match requirement.kind {
-                RequirementKind::Skill(minimum) if i32::from(minimum.skill) == stat_index => {
-                    Some(i32::from(minimum.level))
-                }
-                _ => None,
-            })
-            .max()
-            .unwrap_or(1),
-        _ => i32::MAX,
-    }
-}
-
-pub fn has_members_requirement(method: &GatherMethod) -> bool {
-    matches!(&method.requirements, Knowledge::Known(rows) if rows.iter().any(|row| matches!(row.kind, RequirementKind::MembersWorld)))
-}
-
-pub fn schema() -> &'static [SettingDef] {
-    SCHEMA.as_slice()
-}
-
-static SCHEMA: LazyLock<Vec<SettingDef>> = LazyLock::new(|| {
-    vec![
-        setting(
-            "skill",
-            "string",
-            Some("Woodcutting"),
-            &["Woodcutting", "Mining", "Fishing"],
-            None,
-            None,
-        ),
-        setting_with(
-            "woodcuttingResources",
-            "string[]",
-            Some("[\"normal\"]"),
-            &[],
-            Some("{ key: 'skill', anyOf: ['Woodcutting'] }"),
-            Some("gather:woodcutting"),
-        ),
-        setting_with(
-            "miningResources",
-            "string[]",
-            Some("[\"copper\",\"tin\"]"),
-            &[],
-            Some("{ key: 'skill', anyOf: ['Mining'] }"),
-            Some("gather:mining"),
-        ),
-        setting_with(
-            "fishingMethod",
-            "string",
-            Some("fishing.saltfish.op1"),
-            &[],
-            Some("{ key: 'skill', anyOf: ['Fishing'] }"),
-            Some("gather:fishing"),
-        ),
-        setting(
-            "targetPreference",
-            "string",
-            Some("Best tier"),
-            &["Best tier", "Nearest"],
-            Some("{ key: 'skill', anyOf: ['Woodcutting', 'Mining'] }"),
-            None,
-        ),
-        setting(
-            "tickMethod",
-            "string",
-            Some("Off"),
-            &["Off", "Knife"],
-            Some("{ key: 'skill', anyOf: ['Woodcutting', 'Mining', 'Fishing'] }"),
-            None,
-        ),
-        setting(
-            "location",
-            "string",
-            Some("Start"),
-            &["Start", "Site", "Auto", "Custom"],
-            None,
-            None,
-        ),
-        setting(
-            "site",
-            "string",
-            Some(""),
-            &[],
-            Some("{ key: 'location', anyOf: ['Site'] }"),
-            Some("gather:sites"),
-        ),
-        setting(
-            "customTile",
-            "tile",
-            None,
-            &[],
-            Some("{ key: 'location', anyOf: ['Custom'] }"),
-            None,
-        ),
-        number_setting("radius", "12", "2", "64"),
-        setting_with(
-            "disposition",
-            "string",
-            Some("Bank"),
-            &["Power", "Bank"],
-            None,
-            None,
-        ),
-        {
-            let mut bank = setting_with(
-                "bank",
-                "string",
-                Some("Nearest"),
-                &["Nearest"],
-                Some("{ key: 'disposition', anyOf: ['Bank'] }"),
-                Some("named-banks"),
-            );
-            bank.label = Some("Bank: Nearest (default), or always use the bank you pick".into());
-            bank
-        },
-        number_setting_show_if(
-            "baitTarget",
-            "100",
-            "1",
-            "10000",
-            "{ key: 'skill', anyOf: ['Fishing'] }",
-        ),
-        boolean_setting("buyTools", true),
-        setting_group(
-            setting_with("food", "string", Some(""), &[], None, Some("gatherer-food")),
-            "Safety",
-        ),
-        setting_group(number_setting("foodTarget", "0", "0", "28"), "Safety"),
-        setting_group(number_setting("eatBelow", "0", "0", "99"), "Safety"),
-        number_setting("coinTarget", "0", "0", "2000000000"),
-        setting(
-            "reserveTeleport",
-            "string",
-            Some("Off"),
-            &["Off"],
-            None,
-            Some("gatherer-teleports"),
-        ),
-        number_setting("reserveCasts", "0", "0", "1000"),
-        setting(
-            "deathPolicy",
-            "string",
-            Some("Recover"),
-            &["Stop", "Recover"],
-            None,
-            None,
-        ),
-        number_setting("maxDeaths", "2", "0", "255"),
-        setting_group(boolean_setting("allowTeleports", false), "Walk permissions"),
-        setting_group(
-            boolean_setting("allowWilderness", false),
-            "Walk permissions",
-        ),
-        setting_group(
-            boolean_setting("allowDangerZones", false),
-            "Walk permissions",
-        ),
-    ]
-});
-
-fn setting(
-    id: &str,
-    ty: &str,
-    default: Option<&str>,
-    options: &[&str],
-    show_if: Option<&str>,
-    options_from: Option<&str>,
-) -> SettingDef {
-    SettingDef {
-        id: id.into(),
-        ty: ty.into(),
-        default: default.map(str::to_string),
-        label: None,
-        min: None,
-        max: None,
-        step: None,
-        options: options.iter().map(|value| (*value).into()).collect(),
-        option_labels: Vec::new(),
-        group: None,
-        show_if: show_if.map(str::to_string),
-        options_from: options_from.map(str::to_string),
-        csv_toggle: None,
-        help: None,
-        item_option_spec: None,
-    }
-}
-
-fn setting_with(
-    id: &str,
-    ty: &str,
-    default: Option<&str>,
-    options: &[&str],
-    show_if: Option<&str>,
-    options_from: Option<&str>,
-) -> SettingDef {
-    setting(id, ty, default, options, show_if, options_from)
-}
-
-fn number_setting(id: &str, default: &str, min: &str, max: &str) -> SettingDef {
-    let mut def = setting(id, "number", Some(default), &[], None, None);
-    def.min = Some(min.into());
-    def.max = Some(max.into());
-    def.step = Some("1".into());
-    def
-}
-
-fn boolean_setting(id: &str, default: bool) -> SettingDef {
-    setting(
-        id,
-        "boolean",
-        Some(if default { "true" } else { "false" }),
-        &[],
-        None,
-        None,
-    )
-}
-fn setting_group(mut def: SettingDef, group: &str) -> SettingDef {
-    def.group = Some(group.into());
-    def
-}
-
-fn number_setting_show_if(
-    id: &str,
-    default: &str,
-    min: &str,
-    max: &str,
-    show_if: &str,
-) -> SettingDef {
-    let mut def = number_setting(id, default, min, max);
-    def.show_if = Some(show_if.into());
-    def
 }

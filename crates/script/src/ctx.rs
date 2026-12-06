@@ -142,11 +142,15 @@ impl ScriptCtx<'_> {
         let (Some(inv), Some(names)) = (self.inv, self.obj_names) else {
             return false;
         };
-        inv.iter().any(|(id, _count)| {
-            names
+        for (id, _count) in inv.iter() {
+            if names
                 .name(*id)
                 .is_some_and(|n| n.eq_ignore_ascii_case(name))
-        })
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// The transmitted value of varp `id`; `None` when the observe
