@@ -201,19 +201,19 @@ pub(crate) fn hill_giant_bank_scenario() -> Scenario {
 /// limpwurt. Restock is the card's declared `foodWithdraw` 12. Seeded-cargo
 /// upstream bank proof is not this cell.
 pub(crate) fn hill_giant_bank_prepared_scenario() -> Scenario {
-    let mut scenario = remaining_prepared_combat_bank_scenario(
-        CombatSite {
+    let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
+        site: CombatSite {
             name: "hill_giant_bank_prepared",
             card: "HillGiant",
             tele: HILL_GIANT_PIT,
             radius: 16,
         },
-        CombatFood {
+        food: CombatFood {
             food_alias: "trout",
             food_id: TROUT_ID,
             food_count: HILL_GIANT_FOOD,
         },
-        CombatKit {
+        kit: CombatKit {
             weapon_alias: "adamant_scimitar",
             weapon_id: COMBAT_SCIMITAR_ID,
             extra_give: &[("edgevilledungeonkey", BRASS_KEY_ID, 1)],
@@ -222,10 +222,10 @@ pub(crate) fn hill_giant_bank_prepared_scenario() -> Scenario {
             bank_alias: "trout",
             bank_food_count: 12,
         },
-        REMAINING_COMBAT_PREPARED_LEVEL,
-        COMBAT_QUALIFICATION_DEADLINE,
-        COMBAT_QUALIFICATION_WATCH_TICKS,
-        &[
+        prepared_level: REMAINING_COMBAT_PREPARED_LEVEL,
+        deadline: COMBAT_QUALIFICATION_DEADLINE,
+        watch_ticks: COMBAT_QUALIFICATION_WATCH_TICKS,
+        watches: &[
             (
                 "watch earned Giant loot enter a fresh Varrock West bank",
                 Proof::BankItemIdAny {
@@ -258,7 +258,7 @@ pub(crate) fn hill_giant_bank_prepared_scenario() -> Scenario {
                 },
             ),
         ],
-    );
+    });
     insert_setstat_drain_before_hostile_tele(&mut scenario);
     scenario
 }

@@ -16,7 +16,7 @@
 //! system-chat confirmation, log out. `::speed` is world-wide; the
 //! harness CLI refuses to select this scenario anywhere but Engine Q.
 
-use crate::{Proof, Scenario, ScenarioSettings, Seed, Step, StepKind, Wait};
+use crate::{command_step, Proof, Scenario, ScenarioSettings, Seed, Step, StepKind, Wait};
 use api::selected::ClientRevision;
 use api::snapshot::WorldTile;
 use client::client::skill::Skill;
@@ -25,6 +25,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+mod quest_watch_speed;
+pub use quest_watch_speed::quest_watch_speed_scenario_from_env;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SeedPlan {
@@ -80,19 +82,6 @@ struct CompletedQuest {
     display: String,
 }
 
-fn command_step(name: &'static str, command: String, proof: Proof) -> Step {
-    Step {
-        name,
-        kind: StepKind::Perform {
-            send: Box::new(move |client, _| api::interact::cheat(client, &command).is_sent()),
-        },
-        wait: Wait {
-            arm: proof,
-            budget_ticks: 100,
-        },
-    }
-}
-
 /// Runtime-selected `quest_watch_seed` scenario (`QUEST_WATCH_SEED`).
 pub fn quest_watch_seed_scenario_from_env() -> Result<Scenario, String> {
     let path = PathBuf::from(
@@ -124,17 +113,8 @@ fn build_seed_scenario(plan: SeedPlan) -> Result<Scenario, String> {
     build_seed_scenario_with_mode(plan, SeedScenarioMode::Watch)
 }
 
-fn build_seed_scenario_with_mode(
-    plan: SeedPlan,
-    mode: SeedScenarioMode,
-) -> Result<Scenario, String> {
-    let selected =
-        api::game_data::for_revision(ClientRevision::R289).map_err(|error| error.to_string())?;
-    let stand = WorldTile {
-        x: plan.start_tile[0],
-        z: plan.start_tile[1],
-        level: plan.start_tile[2],
-    };
+/// Validates the plan's scalar fields before any seeding happens.
+fn validate_seed_fields(plan: &SeedPlan, stand: WorldTile) -> Result<(), String> {
     if !(0..=16383).contains(&stand.x)
         || !(0..=16383).contains(&stand.z)
         || !(0..=3).contains(&stand.level)
@@ -169,10 +149,16 @@ fn build_seed_scenario_with_mode(
     if plan.coins < 0 {
         return Err(format!("field coins: {} is negative", plan.coins));
     }
+    Ok(())
+}
 
-    // Exact expected stats: the plan's levels, `minme` defaults elsewhere.
-    // The client's `-unused-` slots are not skills: the snapshot reports
-    // some of them at 0, so they carry no expectation.
+/// Expected skill levels and item counts keyed by cache id.
+type ExpectedStats = (BTreeMap<i32, i32>, Vec<(i32, i32)>);
+
+/// Exact expected stats: the plan's levels, `minme` defaults elsewhere.
+/// The client's `-unused-` slots are not skills: the snapshot reports
+/// some of them at 0, so they carry no expectation.
+fn build_expected_stats(plan: &SeedPlan) -> Result<ExpectedStats, String> {
     let mut expected_stats: BTreeMap<i32, i32> = BTreeMap::new();
     for (index, name) in Skill::names.iter().enumerate() {
         if *name == "-unused-" {
@@ -199,40 +185,69 @@ fn build_seed_scenario_with_mode(
         expected_stats.insert(index as i32, *level);
         listed_stats.push((index as i32, *level));
     }
+    Ok((expected_stats, listed_stats))
+}
 
-    let resolve = |name: &str| -> Result<(i32, String), String> {
-        let item = selected
-            .item_by_alias(name)
-            .or_else(|| {
-                selected.items().iter().find(|item| {
-                    item.name
-                        .as_deref()
-                        .is_some_and(|known| known.eq_ignore_ascii_case(name))
-                })
-            })
-            .ok_or_else(|| format!("field items: alias {name:?} is not in selected content"))?;
-        let alias = item
-            .alias
-            .as_deref()
-            .ok_or_else(|| format!("field items: {name:?} has no config alias for give"))?;
-        Ok((item.id, alias.to_owned()))
+/// Whether a selected item's known name matches `name` case-insensitively.
+fn game_item_name_matches(item: &api::game_data::GameItem, name: &str) -> bool {
+    item.name
+        .as_deref()
+        .is_some_and(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// Resolves one item alias to its `(id, canonical alias)` in the selected content.
+fn resolve_game_item(
+    selected: &api::game_data::SelectedGameData,
+    name: &str,
+) -> Result<(i32, String), String> {
+    let item = match selected.item_by_alias(name) {
+        Some(item) => item,
+        None => selected
+            .items()
+            .iter()
+            .find(|item| game_item_name_matches(item, name))
+            .ok_or_else(|| format!("field items: alias {name:?} is not in selected content"))?,
     };
+    let alias = item
+        .alias
+        .as_deref()
+        .ok_or_else(|| format!("field items: {name:?} has no config alias for give"))?;
+    Ok((item.id, alias.to_owned()))
+}
 
+/// Merges one item count into an expected-state map under its resolved id.
+fn merge_item_count(
+    map: &mut BTreeMap<i32, (String, i32)>,
+    selected: &api::game_data::SelectedGameData,
+    alias: &str,
+    count: i32,
+) -> Result<(), String> {
+    let (id, canonical) = resolve_game_item(selected, alias)?;
+    let entry = map.entry(id).or_insert((canonical, 0));
+    entry.1 = entry
+        .1
+        .checked_add(count)
+        .ok_or("field items: quantity overflow")?;
+    Ok(())
+}
+
+/// Expected inventory, bank and worn state keyed by cache id.
+type ExpectedKit = (
+    BTreeMap<i32, (String, i32)>,
+    BTreeMap<i32, (String, i32)>,
+    Vec<(i32, String)>,
+);
+
+/// Resolves the plan's items into the expected inventory, bank and worn state.
+fn build_expected_kit(
+    plan: &SeedPlan,
+    selected: &api::game_data::SelectedGameData,
+) -> Result<ExpectedKit, String> {
     let mut expected_inventory: BTreeMap<i32, (String, i32)> = BTreeMap::new();
     let mut expected_bank: BTreeMap<i32, (String, i32)> = BTreeMap::new();
     let mut worn: Vec<(i32, String)> = Vec::new();
-    let merge =
-        |map: &mut BTreeMap<i32, (String, i32)>, alias: &str, count: i32| -> Result<(), String> {
-            let (id, canonical) = resolve(alias)?;
-            let entry = map.entry(id).or_insert((canonical, 0));
-            entry.1 = entry
-                .1
-                .checked_add(count)
-                .ok_or("field items: quantity overflow")?;
-            Ok(())
-        };
     if plan.coins > 0 {
-        merge(&mut expected_inventory, "coins", plan.coins)?;
+        merge_item_count(&mut expected_inventory, selected, "coins", plan.coins)?;
     }
     for item in &plan.items {
         if item.count < 1 {
@@ -242,8 +257,10 @@ fn build_seed_scenario_with_mode(
             ));
         }
         match item.place.as_str() {
-            "inventory" => merge(&mut expected_inventory, &item.alias, item.count)?,
-            "bank" => merge(&mut expected_bank, &item.alias, item.count)?,
+            "inventory" => {
+                merge_item_count(&mut expected_inventory, selected, &item.alias, item.count)?
+            }
+            "bank" => merge_item_count(&mut expected_bank, selected, &item.alias, item.count)?,
             "worn" => {
                 if item.count != 1 {
                     return Err(format!(
@@ -251,7 +268,7 @@ fn build_seed_scenario_with_mode(
                         item.alias, item.count
                     ));
                 }
-                worn.push(resolve(&item.alias)?);
+                worn.push(resolve_game_item(selected, &item.alias)?);
             }
             other => {
                 return Err(format!(
@@ -261,6 +278,12 @@ fn build_seed_scenario_with_mode(
             }
         }
     }
+    Ok((expected_inventory, expected_bank, worn))
+}
+
+/// Validates the completed-quest varps: unique content aliases, none equal to
+/// the target quest's own varp.
+fn validate_completed_varps(plan: &SeedPlan) -> Result<(), String> {
     for (index, done) in plan.completed.iter().enumerate() {
         if done.varp.is_empty()
             || !done
@@ -283,9 +306,34 @@ fn build_seed_scenario_with_mode(
             ));
         }
     }
+    Ok(())
+}
 
-    let tab = Proof::SideTabAvailable { index: 3 };
-    let mut steps = crate::script_live_seed_steps();
+/// Validates each further quest varp to reset: a content variable alias
+/// other than the target quest's own varp.
+fn validate_reset_varps(plan: &SeedPlan) -> Result<(), String> {
+    for varp in &plan.reset_varps {
+        if varp.is_empty()
+            || !varp
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            || *varp == plan.quest_varp
+        {
+            return Err(format!(
+                "field reset_varps: {varp:?} must be a content variable alias other than quest_varp"
+            ));
+        }
+    }
+    Ok(())
+}
+/// Pushes the stat reset, clear, exact-skill-level, quest-reset and completed
+/// varp seed steps.
+fn push_stat_quest_steps(
+    steps: &mut Vec<Step>,
+    plan: &SeedPlan,
+    listed_stats: &[(i32, i32)],
+    tab: Proof,
+) {
     steps.push(command_step(
         "reset stats before seeding",
         "minme".into(),
@@ -298,7 +346,7 @@ fn build_seed_scenario_with_mode(
     ));
     steps.push(command_step("clear inventory", "~clearinv".into(), tab));
     steps.push(command_step("clear bank", "~clearbank".into(), tab));
-    for (index, level) in &listed_stats {
+    for (index, level) in listed_stats {
         steps.push(command_step(
             "seed exact skill level",
             format!("setstat {} {}", Skill::names[*index as usize], level),
@@ -311,16 +359,6 @@ fn build_seed_scenario_with_mode(
         tab,
     ));
     for varp in &plan.reset_varps {
-        if varp.is_empty()
-            || !varp
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-            || *varp == plan.quest_varp
-        {
-            return Err(format!(
-                "field reset_varps: {varp:?} must be a content variable alias other than quest_varp"
-            ));
-        }
         steps.push(command_step(
             "reset one further quest varp to not started",
             format!("setvar {varp} 0"),
@@ -334,21 +372,27 @@ fn build_seed_scenario_with_mode(
             tab,
         ));
     }
-    // No `setvar qp` step: %qp is not permanent and the engine
-    // recounts it from quest varps at every login
-    // (content/scripts/general/scripts/quests.rs2:89-96,302). The
-    // plan's completed varps therefore sum to `quest_points`, and the
-    // gate below reads the recounted value back after the relog.
-    for (id, (alias, count)) in &expected_bank {
-        let _ = id;
+}
+
+/// Pushes one `givebank` step per expected bank entry.
+fn push_bank_item_steps(
+    steps: &mut Vec<Step>,
+    expected_bank: &BTreeMap<i32, (String, i32)>,
+    tab: Proof,
+) {
+    for (alias, count) in expected_bank.values() {
         steps.push(command_step(
             "seed one bank item",
             format!("givebank {alias} {count}"),
             tab,
         ));
     }
+}
+
+/// Pushes one `give` + wear step per worn entry and returns the equipped ids.
+fn push_worn_item_steps(steps: &mut Vec<Step>, worn: &[(i32, String)]) -> Vec<i32> {
     let mut expected_equipment: Vec<i32> = Vec::new();
-    for (id, alias) in &worn {
+    for (id, alias) in worn {
         steps.push(command_step(
             "seed one worn item",
             format!("give {alias} 1"),
@@ -360,7 +404,15 @@ fn build_seed_scenario_with_mode(
         ));
         expected_equipment.push(*id);
     }
-    for (id, (alias, count)) in &expected_inventory {
+    expected_equipment
+}
+
+/// Pushes one `give` step per expected inventory entry.
+fn push_inventory_item_steps(
+    steps: &mut Vec<Step>,
+    expected_inventory: &BTreeMap<i32, (String, i32)>,
+) {
+    for (id, (alias, count)) in expected_inventory {
         steps.push(command_step(
             "seed one inventory item",
             format!("give {alias} {count}"),
@@ -370,6 +422,10 @@ fn build_seed_scenario_with_mode(
             },
         ));
     }
+}
+
+/// Pushes the post-seed relog and the teleport back onto the start tile.
+fn push_relog_tele_steps(steps: &mut Vec<Step>, stand: WorldTile, tab: Proof) {
     steps.push(Step {
         name: "relog after the seed so quest colours refresh",
         kind: StepKind::Relog,
@@ -387,7 +443,17 @@ fn build_seed_scenario_with_mode(
             level: stand.level,
         },
     ));
+}
 
+/// Builds the `quest_seed_exact` gate parameters from the expected state.
+fn build_seed_gate_params(
+    plan: &SeedPlan,
+    stand: WorldTile,
+    expected_stats: &BTreeMap<i32, i32>,
+    listed_stats: &[(i32, i32)],
+    expected_inventory: &BTreeMap<i32, (String, i32)>,
+    equipment: &[i32],
+) -> crate::named_predicates::QuestSeedExactParams {
     let gate_hp_index = Skill::names
         .iter()
         .position(|name| name.eq_ignore_ascii_case("hitpoints"))
@@ -405,27 +471,33 @@ fn build_seed_scenario_with_mode(
         .iter()
         .map(|(id, (_, count))| (*id, *count))
         .collect();
-    let gate_equipment = expected_equipment.clone();
     let gate_completed: Vec<String> = plan
         .completed
         .iter()
         .map(|done| done.display.clone())
         .collect();
+    crate::named_predicates::QuestSeedExactParams {
+        stand,
+        stats: gate_stats,
+        hitpoints_index: gate_hp_index,
+        inventory: gate_inventory,
+        equipment: equipment.to_vec(),
+        completed_quests: gate_completed,
+        current_quest: plan.quest_display.clone(),
+        quest_points: plan.quest_points,
+        quest_points_varp: plan.qp_varp_id,
+    }
+}
+
+/// Binds the `quest_seed_exact` gate and pushes its await step.
+fn push_seed_gate_step(
+    steps: &mut Vec<Step>,
+    params: crate::named_predicates::QuestSeedExactParams,
+    tab: Proof,
+) -> Result<(), String> {
     let seed_gate = crate::named_predicates::NamedPredicateGate::bind(
         "quest_seed_exact",
-        crate::named_predicates::NamedPredicateParams::QuestSeedExact(
-            crate::named_predicates::QuestSeedExactParams {
-                stand,
-                stats: gate_stats,
-                hitpoints_index: gate_hp_index,
-                inventory: gate_inventory,
-                equipment: gate_equipment,
-                completed_quests: gate_completed,
-                current_quest: plan.quest_display.clone(),
-                quest_points: plan.quest_points,
-                quest_points_varp: plan.qp_varp_id,
-            },
-        ),
+        crate::named_predicates::NamedPredicateParams::QuestSeedExact(params),
         crate::named_predicates::PredicateAuthority::Table,
     )
     .map_err(|error| error.to_string())?;
@@ -445,10 +517,14 @@ fn build_seed_scenario_with_mode(
             budget_ticks: 200,
         },
     });
+    Ok(())
+}
 
-    // Bank contents are only observable with the bank open. `~bank`
-    // opens it anywhere; the relog after the proof closes it and lands
-    // the account back on its saved tile.
+/// Opens the bank, proves the exact seeded bank and closes it again.
+fn push_bank_proof_steps(
+    steps: &mut Vec<Step>,
+    expected_bank: &BTreeMap<i32, (String, i32)>,
+) -> Result<(), String> {
     steps.push(command_step(
         "open the bank to prove its seeded contents",
         "~bank".into(),
@@ -496,10 +572,16 @@ fn build_seed_scenario_with_mode(
             budget_ticks: 100,
         },
     });
-    // Relog from the mainland landing, not the start tile: content at
-    // a seed tile can hold the bot in combat, and combat blocks the
-    // one logout press a Relog sends (`combat_preventlogout` in
-    // content/scripts/login_logout/logout.rs2). The landing is safe.
+    Ok(())
+}
+
+/// Relogs from the safe mainland landing, then teleports back onto the start
+/// tile and proves the standing / closed-bank state before logout.
+fn push_relog_back_steps(
+    steps: &mut Vec<Step>,
+    stand: WorldTile,
+    tab: Proof,
+) -> Result<(), String> {
     steps.push(command_step(
         "stand on the mainland landing for the relog",
         api::interact::tele_args(
@@ -521,10 +603,6 @@ fn build_seed_scenario_with_mode(
             budget_ticks: 600,
         },
     });
-    // A live-harness boot queues the mainland hop on every login, so
-    // the relog can land the account on the Lumbridge landing instead
-    // of its saved tile. Tele back; the panel's own login never hops,
-    // so the saved start tile is what the watched session inherits.
     steps.push(command_step(
         "stand on the seed start tile again",
         api::interact::tele_args(stand.level, stand.x, stand.z),
@@ -558,6 +636,12 @@ fn build_seed_scenario_with_mode(
             budget_ticks: 200,
         },
     });
+    Ok(())
+}
+
+/// Pushes the mode-specific final step: log out (watch) or start Quester
+/// (campaign).
+fn push_mode_tail_step(steps: &mut Vec<Step>, mode: SeedScenarioMode) {
     match mode {
         SeedScenarioMode::Watch => steps.push(Step {
             name: "log out with the seed saved",
@@ -581,8 +665,18 @@ fn build_seed_scenario_with_mode(
             },
         }),
     }
+}
 
-    let (name, proof, start_script, terminal_shot) = match mode {
+/// The `(name, proof, start_script, terminal_shot)` identity of each mode.
+fn seed_mode_identity(
+    mode: SeedScenarioMode,
+) -> (
+    &'static str,
+    Proof,
+    Option<&'static str>,
+    Option<&'static str>,
+) {
+    match mode {
         SeedScenarioMode::Watch => (
             "quest_watch_seed",
             Proof::LoggedOut,
@@ -595,7 +689,48 @@ fn build_seed_scenario_with_mode(
             Some("Quester"),
             Some("quest_campaign"),
         ),
+    }
+}
+
+fn build_seed_scenario_with_mode(
+    plan: SeedPlan,
+    mode: SeedScenarioMode,
+) -> Result<Scenario, String> {
+    let selected =
+        api::game_data::for_revision(ClientRevision::R289).map_err(|error| error.to_string())?;
+    let stand = WorldTile {
+        x: plan.start_tile[0],
+        z: plan.start_tile[1],
+        level: plan.start_tile[2],
     };
+    validate_seed_fields(&plan, stand)?;
+    let (expected_stats, listed_stats) = build_expected_stats(&plan)?;
+    let (expected_inventory, expected_bank, worn) = build_expected_kit(&plan, &selected)?;
+    validate_completed_varps(&plan)?;
+    validate_reset_varps(&plan)?;
+
+    let tab = Proof::SideTabAvailable { index: 3 };
+    let mut steps = crate::script_live_seed_steps();
+    push_stat_quest_steps(&mut steps, &plan, &listed_stats, tab);
+    push_bank_item_steps(&mut steps, &expected_bank, tab);
+    let equipment = push_worn_item_steps(&mut steps, &worn);
+    push_inventory_item_steps(&mut steps, &expected_inventory);
+    push_relog_tele_steps(&mut steps, stand, tab);
+
+    let gate_params = build_seed_gate_params(
+        &plan,
+        stand,
+        &expected_stats,
+        &listed_stats,
+        &expected_inventory,
+        &equipment,
+    );
+    push_seed_gate_step(&mut steps, gate_params, tab)?;
+    push_bank_proof_steps(&mut steps, &expected_bank)?;
+    push_relog_back_steps(&mut steps, stand, tab)?;
+    push_mode_tail_step(&mut steps, mode);
+
+    let (name, proof, start_script, terminal_shot) = seed_mode_identity(mode);
     Ok(Scenario {
         name,
         seed: Seed {
@@ -611,98 +746,6 @@ fn build_seed_scenario_with_mode(
             deadline: Duration::from_secs(900),
             start_script,
             terminal_shot,
-            nav: crate::gold_script_nav(),
-            ..Default::default()
-        },
-    })
-}
-
-/// Runtime-selected `quest_watch_speed` scenario (`QUEST_WATCH_SPEED_MS`).
-/// World-wide effect: Engine Q only, enforced by the harness CLI.
-pub fn quest_watch_speed_scenario_from_env() -> Result<Scenario, String> {
-    let raw = std::env::var("QUEST_WATCH_SPEED_MS")
-        .map_err(|_| "QUEST_WATCH_SPEED_MS is required (world tick ms, Engine Q only)")?;
-    let ms: u32 = raw
-        .parse()
-        .map_err(|error| format!("QUEST_WATCH_SPEED_MS {raw:?}: {error}"))?;
-    build_speed_scenario(ms)
-}
-
-pub(crate) fn build_speed_scenario(ms: u32) -> Result<Scenario, String> {
-    if !(50..=5000).contains(&ms) {
-        return Err(format!("QUEST_WATCH_SPEED_MS {ms} is outside 50..=5000"));
-    }
-    let baseline = crate::named_predicates::WorldSpeedBaseline::unset();
-    let send_baseline = baseline.clone();
-    let speed_gate = crate::named_predicates::NamedPredicateGate::bind(
-        "world_speed_changed",
-        crate::named_predicates::NamedPredicateParams::WorldSpeedChanged(
-            crate::named_predicates::WorldSpeedChangedParams {
-                expected_ms: ms,
-                baseline,
-            },
-        ),
-        crate::named_predicates::PredicateAuthority::Table,
-    )
-    .map_err(|error| error.to_string())?;
-    let mut steps = crate::script_live_seed_steps();
-    steps.push(Step {
-        name: "send the world tick speed once",
-        kind: StepKind::Perform {
-            send: Box::new(move |client, snapshot| {
-                send_baseline.capture(snapshot);
-                crate::quest_fast::send_tick_speed(client, ms).is_ok()
-            }),
-        },
-        wait: Wait {
-            arm: Proof::SideTabAvailable { index: 3 },
-            budget_ticks: 100,
-        },
-    });
-    steps.push(Step {
-        name: "prove the fresh world speed confirmation",
-        kind: StepKind::Await {
-            evidence: crate::named_predicates::EVIDENCE_WORLD_SPEED_CHANGED,
-            ready: Box::new(move |snapshot| {
-                speed_gate.check(crate::named_predicates::PredicateContext::snapshot_only(
-                    snapshot,
-                ))
-            }),
-            summary: None,
-        },
-        wait: Wait {
-            arm: Proof::SideTabAvailable { index: 3 },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(Step {
-        name: "log out after the speed change",
-        kind: StepKind::Repeat {
-            send: Box::new(|client, _| {
-                let ifaces = std::sync::Arc::clone(&client.ifaces);
-                api::interact::logout(client, ifaces.as_slice())
-            }),
-        },
-        wait: Wait {
-            arm: Proof::LoggedOut,
-            budget_ticks: 600,
-        },
-    });
-    Ok(Scenario {
-        name: "quest_watch_speed",
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: Proof::LoggedOut,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: Duration::from_secs(600),
-            start_script: None,
-            terminal_shot: Some("quest_watch_speed"),
             nav: crate::gold_script_nav(),
             ..Default::default()
         },

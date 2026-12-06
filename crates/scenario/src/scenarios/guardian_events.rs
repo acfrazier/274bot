@@ -20,11 +20,19 @@
 //! (`macro_events.rs2` `~macro_event_combat_level`).
 
 use super::gatherer::GATHERER_START_INJECT;
-use super::script_basics::script_live_seed_steps;
+use super::script_basics::{script_live_seed_steps, watch_send_noop};
 use crate::random_episode::{
     Oracle, RandomEventCell, Reward, TrapKind, Trigger, FIGHT_EPISODE_TICKS,
 };
 use crate::*;
+
+mod guardian_fight;
+mod guardian_strange_box;
+
+pub(crate) use guardian_fight::{
+    guardian_fight_river_troll_scenario, guardian_fight_swarm_flee_scenario,
+};
+pub(crate) use guardian_strange_box::guardian_event_strange_box_load_claim_scenario;
 
 const PRAYER_STAT: i32 = 5;
 const WOODCUTTING_STAT: i32 = 8;
@@ -39,14 +47,14 @@ const BONES_ID: i32 = 526;
 const KEBAB_ID: i32 = 1971;
 const BEER_ID: i32 = 1917;
 
-const STRANGE_BOX_ID: i32 = 3062;
-const STRANGE_BOX_LOAD_FILE: &str = "guardian_claim_toggle.js";
-const STRANGE_BOX_ARMED_RECEIPT: &str = "guardian-box:armed";
-const STRANGE_BOX_OWNED_RECEIPT: &str = "guardian-box:ignored";
-const STRANGE_BOX_ELIGIBLE_RECEIPT: &str = "guardian-box:eligible";
-const STRANGE_BOX_RESUMED_RECEIPT: &str = "guardian-box:resumed";
-const STRANGE_BOX_WATCH_TICKS: u32 = 120;
-const STRANGE_BOX_RECEIPT_TICKS: u32 = 60;
+pub(crate) const STRANGE_BOX_ID: i32 = 3062;
+pub(crate) const STRANGE_BOX_LOAD_FILE: &str = "guardian_claim_toggle.js";
+pub(crate) const STRANGE_BOX_ARMED_RECEIPT: &str = "guardian-box:armed";
+pub(crate) const STRANGE_BOX_OWNED_RECEIPT: &str = "guardian-box:ignored";
+pub(crate) const STRANGE_BOX_ELIGIBLE_RECEIPT: &str = "guardian-box:eligible";
+pub(crate) const STRANGE_BOX_RESUMED_RECEIPT: &str = "guardian-box:resumed";
+pub(crate) const STRANGE_BOX_WATCH_TICKS: u32 = 120;
+pub(crate) const STRANGE_BOX_RECEIPT_TICKS: u32 = 60;
 
 /// The host-play harpoon cells' Catherby stand (`gatherer_live.rs`
 /// `CATHERBY_HARPOON_START`), on the shore within eight tiles of the
@@ -184,7 +192,7 @@ const THIEVING_LOADOUTS: &[FixtureLoadout] = &[FixtureLoadout {
     name: "Guardian food",
     carry: &[("Lobster", 1)],
 }];
-const LOBSTER_ID: i32 = 379;
+pub(crate) const LOBSTER_ID: i32 = 379;
 
 /// The real activity a cell runs while its event arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -318,7 +326,6 @@ pub(crate) fn guardian_event_cell(
     trigger: Trigger,
     oracle: Oracle,
 ) -> Scenario {
-    let start = activity.start();
     let mut steps = script_live_seed_steps();
     steps.push(Step {
         name: "seed the activity's skill and tool or stock",
@@ -351,26 +358,7 @@ pub(crate) fn guardian_event_cell(
         });
     }
     steps.push(drain_advancestat());
-    steps.push(Step {
-        name: "stand at the real activity site",
-        kind: StepKind::Perform {
-            send: Box::new(move |client, _| {
-                cheat(client, &tele_args(start.level, start.x, start.z)).is_sent()
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Arrived {
-                x: start.x,
-                z: start.z,
-                level: start.level,
-            },
-            budget_ticks: 120,
-        },
-    });
-    steps.push(match activity {
-        Activity::Prayer | Activity::Thieving => start_catalog_step(),
-        _ => start_compiled_step(),
-    });
+    steps.extend(guardian_event_site_steps(activity));
     steps.push(Step {
         name: "watch the activity's first XP before the event",
         kind: StepKind::Perform {
@@ -423,139 +411,43 @@ pub(crate) fn guardian_event_cell(
     }
 }
 
-/// Prove a Load ignore-list handoff, then stop a new ignoring Load run with
-/// another held box and require the Guardian to consume that box too.
-pub(crate) fn guardian_event_strange_box_load_claim_scenario() -> Scenario {
-    let mut steps = script_live_seed_steps();
-    steps.push(start_catalog_step());
-    let receipt_step = |name: &'static str, prefix: &'static str| Step {
-        name,
+/// The stand-at-site and script-start steps for a guardian event cell.
+fn guardian_event_site_steps(activity: Activity) -> Vec<Step> {
+    let start = activity.start();
+    let mut steps = Vec::new();
+    steps.push(Step {
+        name: "stand at the real activity site",
         kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
+            send: Box::new(move |client, _| {
+                cheat(client, &tele_args(start.level, start.x, start.z)).is_sent()
+            }),
         },
         wait: Wait {
-            arm: Proof::ScriptReceipt { prefix },
-            budget_ticks: STRANGE_BOX_RECEIPT_TICKS,
-        },
-    };
-    steps.push(receipt_step(
-        "prove the Load ignore policy is armed before seeding the box",
-        STRANGE_BOX_ARMED_RECEIPT,
-    ));
-    steps.push(Step {
-        name: "seed one account-owned Strange box while Load ignores it",
-        kind: StepKind::Perform {
-            send: Box::new(|client, _| cheat(client, "give macro_cube 1").is_sent()),
-        },
-        wait: Wait {
-            arm: Proof::ItemId {
-                id: STRANGE_BOX_ID,
-                count: 1,
+            arm: Proof::Arrived {
+                x: start.x,
+                z: start.z,
+                level: start.level,
             },
-            budget_ticks: 60,
+            budget_ticks: 120,
         },
     });
-    steps.push(receipt_step(
-        "prove the Load script initially ignores the persistent Strange box",
-        STRANGE_BOX_OWNED_RECEIPT,
-    ));
-    steps.push(Step {
-        name: "observe the script-owned box hand off to native Guardian",
-        kind: StepKind::ObserveRandomEvent {
-            cell: RandomEventCell {
-                event: "strange box",
-                trigger: Trigger::Seeded,
-                oracle: Oracle::StrangeBoxHandoff,
-                skill: FISHING_STAT,
-            },
-        },
-        wait: Wait {
-            arm: Proof::IngameScene2,
-            budget_ticks: STRANGE_BOX_WATCH_TICKS,
-        },
+    steps.push(match activity {
+        Activity::Prayer | Activity::Thieving => start_catalog_step(),
+        _ => start_compiled_step(),
     });
-    steps.push(receipt_step(
-        "prove ignoredRandoms clears while the same Strange box persists",
-        STRANGE_BOX_ELIGIBLE_RECEIPT,
-    ));
-    steps.push(receipt_step(
-        "prove the Load script resumes after native Guardian solves the box",
-        STRANGE_BOX_RESUMED_RECEIPT,
-    ));
-    steps.push(Step {
-        name: "stop the first Load run after its claim handoff",
-        kind: StepKind::StopScript,
-        wait: Wait {
-            arm: Proof::ScriptIdle,
-            budget_ticks: 10,
-        },
-    });
-    steps.push(start_catalog_step());
-    steps.push(receipt_step(
-        "prove the new Load run ignores boxes before the Stop case",
-        STRANGE_BOX_ARMED_RECEIPT,
-    ));
-    steps.push(Step {
-        name: "seed another account-owned Strange box for the Stop case",
-        kind: StepKind::Perform {
-            send: Box::new(|client, _| cheat(client, "give macro_cube 1").is_sent()),
-        },
-        wait: Wait {
-            arm: Proof::ItemId {
-                id: STRANGE_BOX_ID,
-                count: 1,
-            },
-            budget_ticks: 60,
-        },
-    });
-    steps.push(receipt_step(
-        "prove the new Load run owns the box before Stop",
-        STRANGE_BOX_OWNED_RECEIPT,
-    ));
-    steps.push(Step {
-        name: "stop Load while its ignore claim owns the held Strange box",
-        kind: StepKind::StopScript,
-        wait: Wait {
-            arm: Proof::ScriptIdle,
-            budget_ticks: 10,
-        },
-    });
-    steps.push(Step {
-        name: "prove Guardian solves the stopped script's held Strange box",
-        kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
-        },
-        wait: Wait {
-            arm: Proof::ItemIdAtMost {
-                id: STRANGE_BOX_ID,
-                count: 0,
-            },
-            budget_ticks: STRANGE_BOX_WATCH_TICKS,
-        },
-    });
+    steps
+}
 
-    Scenario {
-        name: "guardian_event_strange_box_load_claim",
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: Proof::ItemIdAtMost {
-            id: STRANGE_BOX_ID,
-            count: 0,
-        },
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: Duration::from_secs(300),
-            start_script: None,
-            start_file: Some(STRANGE_BOX_LOAD_FILE),
-            nav: gold_script_nav(),
-            ..Default::default()
-        },
-    }
+/// Drop the seeded Rune axe head so the lost-axe event recovers the Bronze head.
+fn drop_rune_axe_head(client: &mut Client, snapshot: &GameSnapshot, id: i32) -> bool {
+    let Some(head) = snapshot.inventory().iter().find(|item| item.def.id == id) else {
+        return false;
+    };
+    matches!(
+        Interactions::new(snapshot, client)
+            .interact(OpTarget::Item(head), ActionSpec::Label("Drop".to_string())),
+        SendResult::Sent { .. }
+    )
 }
 /// Exercise tier identity: a Rune axe head is really dropped before the
 /// Bronze axe event, so recovery must take the newly spawned Bronze head.
@@ -591,18 +483,7 @@ pub(crate) fn guardian_skill_lost_axe_same_kind_head_scenario() -> Scenario {
         name: "drop the Rune axe head beside the player",
         kind: StepKind::Perform {
             send: Box::new(|client, snapshot| {
-                let Some(head) = snapshot
-                    .inventory()
-                    .iter()
-                    .find(|item| item.def.id == RUNE_AXE_HEAD_ID)
-                else {
-                    return false;
-                };
-                matches!(
-                    Interactions::new(snapshot, client)
-                        .interact(OpTarget::Item(head), ActionSpec::Label("Drop".to_string()),),
-                    SendResult::Sent { .. }
-                )
+                drop_rune_axe_head(client, snapshot, RUNE_AXE_HEAD_ID)
             }),
         },
         wait: Wait {
@@ -824,135 +705,4 @@ guardian_cell_factories! {
     guardian_skill_shade_scenario => "guardian_skill_shade",
     guardian_skill_zombie_scenario => "guardian_skill_zombie",
     guardian_skill_watchman_scenario => "guardian_skill_watchman",
-}
-
-const BRONZE_SCIMITAR_ID: i32 = 1321;
-
-/// The lobsters a fight cell seeds. The river troll at its lowest tier
-/// outlasts a combat level 9 account only by chance: the account deals about
-/// one damage point in ten game ticks, the event about one in six. The cell
-/// does not need the kill: food pays for the fight and, once it is gone, the
-/// Guardian hands over to Flee (design V11D 5.2), an end the cell accepts
-/// like the kill and the episode budget (`Oracle::Fight`).
-const FIGHT_FOOD: i32 = 15;
-
-/// The account's own state a fight cell seeds: combat stats low enough that
-/// the event spawns at its lowest tier (combat level under 11,
-/// `macro_events.rs2:175-181`) and Hitpoints enough to pay the escape reserve,
-/// a weapon and food. Nothing else is added: the event itself is the real one.
-const FIGHT_SEED: &[&str] = &[
-    "setstat attack 5",
-    "setstat strength 5",
-    "setstat hitpoints 25",
-    "give bronze_scimitar 1",
-    "give lobster 15",
-];
-
-/// One saved-Fight cell: the Guardian cell's event and oracle, the events the
-/// profile saves as Fight, and whether the account is armed to fight.
-type FightCell = (
-    &'static str,
-    Activity,
-    &'static str,
-    Trigger,
-    Oracle,
-    &'static [&'static str],
-    bool,
-);
-
-/// `(scenario name, activity, event, trigger, oracle, saved Fight events,
-/// armed)`. The listed events are fought: the cell proves an attack on the
-/// exact actor and damage, then accepts any end the product bounds. The
-/// Swarm, which Fight does not apply to (player damage against it is capped
-/// at 0), still flees with Fight saved.
-pub(crate) const GUARDIAN_FIGHT_CELLS: &[FightCell] = &[
-    (
-        "guardian_fight_river_troll",
-        Activity::Fishing,
-        "river troll",
-        Trigger::Skill(2),
-        Oracle::Fight { npc: "River troll" },
-        &["river troll"],
-        true,
-    ),
-    (
-        "guardian_fight_swarm_flee",
-        Activity::Fishing,
-        "swarm",
-        Trigger::General(1),
-        Oracle::Evade { npc: "Swarm" },
-        &["swarm"],
-        false,
-    ),
-];
-
-/// Build the named cell from [`GUARDIAN_FIGHT_CELLS`]: the Guardian cell of
-/// the event with the policy saved as Fight, and, for an armed cell, the
-/// account's own fight stats, weapon and food seeded before the stand.
-pub(crate) fn guardian_fight_cell(name: &str) -> Scenario {
-    let (name, activity, event, trigger, oracle, fight, armed) = *GUARDIAN_FIGHT_CELLS
-        .iter()
-        .find(|cell| cell.0 == name)
-        .unwrap_or_else(|| panic!("{name} is not a guardian fight cell"));
-    let mut scenario = guardian_event_cell(name, activity, event, trigger, oracle);
-    scenario.settings.guardian_fight = fight;
-    if armed {
-        let mut steps = vec![
-            Step {
-                name: "seed the account's own fight stats, weapon and food",
-                kind: StepKind::Perform {
-                    send: Box::new(|client, _| {
-                        FIGHT_SEED.iter().all(|cmd| cheat(client, cmd).is_sent())
-                    }),
-                },
-                wait: Wait {
-                    arm: Proof::ItemId {
-                        id: LOBSTER_ID,
-                        count: FIGHT_FOOD,
-                    },
-                    budget_ticks: 120,
-                },
-            },
-            Step {
-                name: "wield the seeded weapon",
-                kind: StepKind::Perform {
-                    send: Box::new(|client, snapshot| {
-                        matches!(
-                            Interactions::new(snapshot, client).wear(BRONZE_SCIMITAR_ID),
-                            SendResult::Sent { .. }
-                        )
-                    }),
-                },
-                wait: Wait {
-                    arm: Proof::EquipmentId {
-                        id: BRONZE_SCIMITAR_ID,
-                    },
-                    budget_ticks: 120,
-                },
-            },
-        ];
-        steps.push(drain_setstat_levelups_before_hostile_tele());
-        let stand = scenario
-            .steps
-            .iter()
-            .position(|step| step.name == "stand at the real activity site")
-            .expect("every guardian cell stands at its activity site");
-        scenario.steps.splice(stand..stand, steps);
-    }
-    scenario
-}
-
-macro_rules! guardian_fight_cell_factories {
-    ($($fn_name:ident => $cell:literal),* $(,)?) => {
-        $(
-            pub(crate) fn $fn_name() -> Scenario {
-                guardian_fight_cell($cell)
-            }
-        )*
-    };
-}
-
-guardian_fight_cell_factories! {
-    guardian_fight_river_troll_scenario => "guardian_fight_river_troll",
-    guardian_fight_swarm_flee_scenario => "guardian_fight_swarm_flee",
 }

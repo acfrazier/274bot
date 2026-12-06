@@ -167,16 +167,11 @@ pub(crate) fn moss_giant_prepared_scenario() -> Scenario {
     scenario
 }
 
-/// Bank-only MossGiant dart option. Pack and worn start empty; 806x80 and
-/// 15 Lobster exist only in the still-open Ardougne North bank. The unused
-/// Rune-arrow setting must stay absent. This is not combat_range_scenario.
-pub(crate) fn moss_giant_dart_scenario() -> Scenario {
-    let ranged_xp = Proof::StatXpGain {
-        id: RANGED_STAT,
-        min: 1,
-    };
-    let mut steps = script_live_seed_steps();
-    steps.push(Step {
+/// Bank-only dart seed: empty pack, worn and bank, then the dart stat line
+/// and the bank-only stock. A step builder so the scenario assembles steps
+/// instead of seeding them inline.
+fn moss_giant_dart_seed_step() -> Step {
+    Step {
         name: "clear pack, worn, and bank so darts start bank-only",
         kind: StepKind::Perform {
             send: Box::new(|c, _| {
@@ -199,7 +194,19 @@ pub(crate) fn moss_giant_dart_scenario() -> Scenario {
             },
             budget_ticks: 200,
         },
-    });
+    }
+}
+
+/// Bank-only MossGiant dart option. Pack and worn start empty; 806x80 and
+/// 15 Lobster exist only in the still-open Ardougne North bank. The unused
+/// Rune-arrow setting must stay absent. This is not combat_range_scenario.
+pub(crate) fn moss_giant_dart_scenario() -> Scenario {
+    let ranged_xp = Proof::StatXpGain {
+        id: RANGED_STAT,
+        min: 1,
+    };
+    let mut steps = script_live_seed_steps();
+    steps.push(moss_giant_dart_seed_step());
     for (name, arm) in [
         (
             "acknowledge dart Defence 40 before Start",

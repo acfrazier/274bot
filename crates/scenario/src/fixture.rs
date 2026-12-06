@@ -22,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Proof, Scenario, Seed, Step, StepKind, Wait};
+use crate::{watch_send_noop, Proof, Scenario, Seed, Step, StepKind, Wait};
 
 /// Which fixture path the panel/host should apply to a resolved scenario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,38 +119,7 @@ impl FixtureIdentity {
             return Err("fixture identity has empty vault passphrase".into());
         }
         for (i, a) in self.accounts.iter().enumerate() {
-            if a.username.trim().is_empty() || a.password.is_empty() {
-                return Err(format!(
-                    "fixture identity account {i} has empty credentials"
-                ));
-            }
-            if a.sav_path.trim().is_empty() || a.sav_sha256.trim().is_empty() {
-                return Err(format!(
-                    "fixture identity account {i} missing sav path/digest"
-                ));
-            }
-            let sav = Path::new(&a.sav_path);
-            if !sav.is_file() {
-                return Err(format!(
-                    "fixture identity account {i} sav missing: {}",
-                    a.sav_path
-                ));
-            }
-            let meta = fs::metadata(sav).map_err(|e| format!("stat {}: {e}", a.sav_path))?;
-            if meta.len() != a.sav_bytes {
-                return Err(format!(
-                    "fixture identity account {i} sav size {} != recorded {}",
-                    meta.len(),
-                    a.sav_bytes
-                ));
-            }
-            let bytes = fs::read(sav).map_err(|e| format!("read {}: {e}", a.sav_path))?;
-            let digest = sha256_hex(&bytes);
-            if digest != a.sav_sha256 {
-                return Err(format!(
-                    "fixture identity account {i} sav sha256 mismatch (file changed since prepare)"
-                ));
-            }
+            validate_fixture_account(i, a)?;
         }
         Ok(())
     }
@@ -220,6 +189,42 @@ impl FixtureIdentity {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+fn validate_fixture_account(i: usize, a: &FixtureAccount) -> Result<(), String> {
+    if a.username.trim().is_empty() || a.password.is_empty() {
+        return Err(format!(
+            "fixture identity account {i} has empty credentials"
+        ));
+    }
+    if a.sav_path.trim().is_empty() || a.sav_sha256.trim().is_empty() {
+        return Err(format!(
+            "fixture identity account {i} missing sav path/digest"
+        ));
+    }
+    let sav = Path::new(&a.sav_path);
+    if !sav.is_file() {
+        return Err(format!(
+            "fixture identity account {i} sav missing: {}",
+            a.sav_path
+        ));
+    }
+    let meta = fs::metadata(sav).map_err(|e| format!("stat {}: {e}", a.sav_path))?;
+    if meta.len() != a.sav_bytes {
+        return Err(format!(
+            "fixture identity account {i} sav size {} != recorded {}",
+            meta.len(),
+            a.sav_bytes
+        ));
+    }
+    let bytes = fs::read(sav).map_err(|e| format!("read {}: {e}", a.sav_path))?;
+    let digest = sha256_hex(&bytes);
+    if digest != a.sav_sha256 {
+        return Err(format!(
+            "fixture identity account {i} sav sha256 mismatch (file changed since prepare)"
+        ));
+    }
+    Ok(())
 }
 
 /// Default on-disk path for a prepare receipt (`~/.274bot/fixtures/<scenario>.json`).
@@ -292,8 +297,105 @@ pub struct OfflinePrepareOpts {
     pub overwrite: bool,
 }
 
-/// Run the offline server-native writer for each account and write the identity receipt.
-pub fn prepare_offline_fixture(opts: OfflinePrepareOpts) -> Result<FixtureIdentity, String> {
+fn spawn_fixture_writer(
+    writer: &Path,
+    user: &str,
+    opts: &OfflinePrepareOpts,
+    sav_path: &Path,
+    receipt_path: &Path,
+) -> Result<(), String> {
+    if sav_path.exists() && !opts.overwrite {
+        return Err(format!(
+            "refusing to overwrite existing sav {} without overwrite",
+            sav_path.display()
+        ));
+    }
+    let mut cmd = Command::new(writer);
+    cmd.arg("--username")
+        .arg(user)
+        .arg("--output")
+        .arg(sav_path)
+        .arg("--receipt")
+        .arg(receipt_path)
+        .arg("--fixture")
+        .arg(&opts.fixture_preset)
+        .arg("--profile")
+        .arg(&opts.profile)
+        .arg("--server-root")
+        .arg(&opts.server_root);
+    if opts.overwrite {
+        cmd.arg("--overwrite");
+    }
+    let output = cmd
+        .output()
+        .map_err(|e| format!("spawn fixture writer {}: {e}", writer.display()))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(format!(
+            "fixture writer failed for {user} (status {:?}):\n{stderr}\n{stdout}",
+            output.status.code()
+        ));
+    }
+    Ok(())
+}
+
+fn parse_fixture_receipt(
+    receipt_path: &Path,
+) -> Result<(String, u64, Option<String>, Option<String>), String> {
+    let receipt_raw = fs::read_to_string(receipt_path)
+        .map_err(|e| format!("read receipt {}: {e}", receipt_path.display()))?;
+    let receipt: serde_json::Value = serde_json::from_str(&receipt_raw)
+        .map_err(|e| format!("parse receipt {}: {e}", receipt_path.display()))?;
+    let sha = receipt
+        .get("sav_sha256")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| format!("receipt missing sav_sha256: {}", receipt_path.display()))?
+        .to_string();
+    let bytes = receipt
+        .get("sav_bytes")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| format!("receipt missing sav_bytes: {}", receipt_path.display()))?;
+    let provenance = if let Some(prov) = receipt.get("provenance") {
+        (
+            prov.get("engine_git_head")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            prov.get("server_root")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        )
+    } else {
+        (None, None)
+    };
+    Ok((sha, bytes, provenance.0, provenance.1))
+}
+
+fn prepare_fixture_account(
+    writer: &Path,
+    user: &str,
+    pass: &str,
+    opts: &OfflinePrepareOpts,
+) -> Result<(FixtureAccount, Option<String>, Option<String>), String> {
+    let sav_path = opts.sav_dir.join(format!("{user}.sav"));
+    let receipt_path = opts.sav_dir.join(format!("{user}.receipt.json"));
+    spawn_fixture_writer(writer, user, opts, &sav_path, &receipt_path)?;
+    let (sha, bytes, engine_head, server_root) = parse_fixture_receipt(&receipt_path)?;
+    let account = FixtureAccount {
+        username: user.to_lowercase(),
+        password: pass.to_string(),
+        sav_path: sav_path
+            .canonicalize()
+            .unwrap_or(sav_path)
+            .display()
+            .to_string(),
+        sav_sha256: sha,
+        sav_bytes: bytes,
+    };
+    Ok((account, engine_head, server_root))
+}
+
+fn validate_offline_opts(opts: &OfflinePrepareOpts) -> Result<(), String> {
     if opts.usernames.is_empty() {
         return Err("offline prepare needs at least one username".into());
     }
@@ -303,6 +405,12 @@ pub fn prepare_offline_fixture(opts: OfflinePrepareOpts) -> Result<FixtureIdenti
     if opts.vault_passphrase.is_empty() {
         return Err("vault passphrase required for identity vault mint".into());
     }
+    Ok(())
+}
+
+/// Run the offline server-native writer for each account and write the identity receipt.
+pub fn prepare_offline_fixture(opts: OfflinePrepareOpts) -> Result<FixtureIdentity, String> {
+    validate_offline_opts(&opts)?;
     let writer = harness_writer_script()?;
     fs::create_dir_all(&opts.sav_dir)
         .map_err(|e| format!("create sav dir {}: {e}", opts.sav_dir.display()))?;
@@ -312,81 +420,15 @@ pub fn prepare_offline_fixture(opts: OfflinePrepareOpts) -> Result<FixtureIdenti
     let mut server_root_recorded = None;
 
     for (user, pass) in opts.usernames.iter().zip(opts.passwords.iter()) {
-        let sav_path = opts.sav_dir.join(format!("{user}.sav"));
-        let receipt_path = opts.sav_dir.join(format!("{user}.receipt.json"));
-        if sav_path.exists() && !opts.overwrite {
-            return Err(format!(
-                "refusing to overwrite existing sav {} without overwrite",
-                sav_path.display()
-            ));
+        let (account, engine_head, server_root) =
+            prepare_fixture_account(&writer, user, pass, &opts)?;
+        if engine_git_head.is_none() {
+            engine_git_head = engine_head;
         }
-        let mut cmd = Command::new(&writer);
-        cmd.arg("--username")
-            .arg(user)
-            .arg("--output")
-            .arg(&sav_path)
-            .arg("--receipt")
-            .arg(&receipt_path)
-            .arg("--fixture")
-            .arg(&opts.fixture_preset)
-            .arg("--profile")
-            .arg(&opts.profile)
-            .arg("--server-root")
-            .arg(&opts.server_root);
-        if opts.overwrite {
-            cmd.arg("--overwrite");
+        if server_root_recorded.is_none() {
+            server_root_recorded = server_root;
         }
-        let output = cmd
-            .output()
-            .map_err(|e| format!("spawn fixture writer {}: {e}", writer.display()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            return Err(format!(
-                "fixture writer failed for {user} (status {:?}):\n{stderr}\n{stdout}",
-                output.status.code()
-            ));
-        }
-        let receipt_raw = fs::read_to_string(&receipt_path)
-            .map_err(|e| format!("read receipt {}: {e}", receipt_path.display()))?;
-        let receipt: serde_json::Value = serde_json::from_str(&receipt_raw)
-            .map_err(|e| format!("parse receipt {}: {e}", receipt_path.display()))?;
-        let sha = receipt
-            .get("sav_sha256")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| format!("receipt missing sav_sha256: {}", receipt_path.display()))?
-            .to_string();
-        let bytes = receipt
-            .get("sav_bytes")
-            .and_then(|v| v.as_u64())
-            .ok_or_else(|| format!("receipt missing sav_bytes: {}", receipt_path.display()))?;
-        if let Some(prov) = receipt.get("provenance") {
-            if engine_git_head.is_none() {
-                engine_git_head = prov
-                    .get("engine_git_head")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
-            }
-            if server_root_recorded.is_none() {
-                server_root_recorded = prov
-                    .get("server_root")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
-            }
-        }
-        // pass is retained only for isolated test login identity
-        let _ = pass;
-        accounts.push(FixtureAccount {
-            username: user.to_lowercase(),
-            password: pass.clone(),
-            sav_path: sav_path
-                .canonicalize()
-                .unwrap_or(sav_path)
-                .display()
-                .to_string(),
-            sav_sha256: sha,
-            sav_bytes: bytes,
-        });
+        accounts.push(account);
     }
 
     let prepared_at_unix_ms = SystemTime::now()
@@ -463,7 +505,7 @@ fn ack_steps(prereqs: &[Proof]) -> Vec<Step> {
         .map(|arm| Step {
             name: "acknowledge prepared fixture state",
             kind: StepKind::Perform {
-                send: Box::new(|_, _| true),
+                send: Box::new(watch_send_noop),
             },
             wait: Wait {
                 arm,

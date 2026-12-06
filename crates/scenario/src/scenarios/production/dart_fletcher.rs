@@ -41,9 +41,11 @@ const RUNE_DART_SUSTAINED_XP: i32 = 18_000;
 const RUNE_DART_SUSTAINED_WATCH_TICKS: u32 = 300;
 pub(crate) fn dart_fletcher_scenario() -> Scenario {
     dart_fletcher_variant(
-        "dart_fletcher",
-        DART_FLETCHER_INJECT,
-        1,
+        DartFletcherSpec {
+            name: "dart_fletcher",
+            inject: DART_FLETCHER_INJECT,
+            level: 1,
+        },
         DartTip {
             tip_alias: "bronze_dart_tip",
             tip_id: BRONZE_DART_TIP_ID,
@@ -63,9 +65,11 @@ pub(crate) fn dart_fletcher_scenario() -> Scenario {
 
 pub(crate) fn dart_fletcher_iron_scenario() -> Scenario {
     dart_fletcher_variant(
-        "dart_fletcher_iron",
-        DART_FLETCHER_IRON_INJECT,
-        22,
+        DartFletcherSpec {
+            name: "dart_fletcher_iron",
+            inject: DART_FLETCHER_IRON_INJECT,
+            level: 22,
+        },
         DartTip {
             tip_alias: "iron_dart_tip",
             tip_id: IRON_DART_TIP_ID,
@@ -93,9 +97,11 @@ pub(crate) fn dart_fletcher_iron_scenario() -> Scenario {
 /// the Bronze/Iron cells stop at twenty darts.
 pub(crate) fn dart_fletcher_rune_scenario() -> Scenario {
     dart_fletcher_variant(
-        "dart_fletcher_rune",
-        DART_FLETCHER_RUNE_INJECT,
-        99,
+        DartFletcherSpec {
+            name: "dart_fletcher_rune",
+            inject: DART_FLETCHER_RUNE_INJECT,
+            level: 99,
+        },
         DartTip {
             tip_alias: "rune_dart_tip",
             tip_id: RUNE_DART_TIP_ID,
@@ -111,16 +117,6 @@ pub(crate) fn dart_fletcher_rune_scenario() -> Scenario {
             sustained_watch_ticks: RUNE_DART_SUSTAINED_WATCH_TICKS,
         },
     )
-}
-
-fn dart_watch(name: &'static str, arm: Proof, budget_ticks: u32) -> Step {
-    Step {
-        name,
-        kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
-        },
-        wait: Wait { arm, budget_ticks },
-    }
 }
 
 /// The dart tip a variant fletches onto.
@@ -145,16 +141,27 @@ struct DartSustain {
     sustained_watch_ticks: u32,
 }
 
-/// No bank. Spam Feather on the selected tip; one action is 10 darts.
-fn dart_fletcher_variant(
+/// Scenario identity and starting Fletching level a variant runs at.
+#[derive(Clone, Copy)]
+struct DartFletcherSpec {
     name: &'static str,
     inject: &'static [ScriptSettingInject],
     level: i32,
+}
+
+/// No bank. Spam Feather on the selected tip; one action is 10 darts.
+fn dart_fletcher_variant(
+    spec: DartFletcherSpec,
     tip: DartTip,
     products: DartProducts,
     supply: i32,
     sustain: DartSustain,
 ) -> Scenario {
+    let DartFletcherSpec {
+        name,
+        inject,
+        level,
+    } = spec;
     let DartTip { tip_alias, tip_id } = tip;
     let DartProducts {
         product_id,
@@ -270,7 +277,7 @@ fn dart_fletcher_variant(
     ] {
         steps.push(bank_fletcher_watch(step_name, arm));
     }
-    steps.push(dart_watch(
+    steps.push(watch_step(
         "watch sustained exact product progress",
         Proof::ItemId {
             id: product_id,
@@ -278,7 +285,7 @@ fn dart_fletcher_variant(
         },
         sustained_watch_ticks,
     ));
-    steps.push(dart_watch(
+    steps.push(watch_step(
         "watch sustained Fletching XP from dart fletching",
         further_xp,
         sustained_watch_ticks,

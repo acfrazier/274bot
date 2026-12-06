@@ -115,44 +115,36 @@ pub(crate) fn flour_collector_scenario() -> Scenario {
             budget_ticks: 200,
         },
     });
-    for (step_name, arm) in [
-        (
-            "confirm no seeded empty pots in pack before Start",
-            Proof::ItemIdAtMost {
-                id: POT_EMPTY_ID,
-                count: 0,
-            },
-        ),
-        (
-            "confirm no flour in pack before Start",
-            Proof::ItemIdAtMost {
-                id: POT_FLOUR_ID,
-                count: 0,
-            },
-        ),
-    ] {
-        steps.push(bank_fletcher_watch(step_name, arm));
-    }
-    steps.push(tanner_open_seed_bank(
-        "open and acknowledge the exact empty-pot seed bank",
-        Proof::BankItemId {
-            id: POT_EMPTY_ID,
-            count: FLOUR_SEED_POTS,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "acknowledge no flour in the seed bank before Start",
-        Proof::BankItemIdAtMost {
-            id: POT_FLOUR_ID,
-            count: 0,
-        },
-    ));
-    steps.push(bank_fletcher_close_seed_bank());
-    steps.push(start_catalog_step());
+    steps.extend(flour_collector_bank_steps());
     let second_load = Proof::ItemId {
         id: POT_FLOUR_ID,
         count: 1,
     };
+    steps.extend(flour_collector_watch_steps(bank, second_load));
+    Scenario {
+        name: "flour_collector",
+        seed: Seed {
+            profiles: vec![("test", "test")],
+            mainland: true,
+        },
+        steps,
+        proof: second_load,
+        companions: vec![],
+        settings: ScenarioSettings {
+            full_rate: true,
+            require_mainland_base: true,
+            deadline: FLOUR_COLLECTOR_DEADLINE,
+            start_script: Some("FlourCollector"),
+            terminal_shot: Some("flour_collector"),
+            nav: gold_script_nav(),
+            ..Default::default()
+        },
+    }
+}
+
+/// The watch steps proving the second flour load after Start.
+fn flour_collector_watch_steps(bank: WorldTile, second_load: Proof) -> Vec<Step> {
+    let mut steps = Vec::new();
     for (step_name, arm) in [
         (
             "watch the script withdraw a full pack of 28 empty pots",
@@ -202,23 +194,45 @@ pub(crate) fn flour_collector_scenario() -> Scenario {
     ] {
         steps.push(flour_watch(step_name, arm));
     }
-    Scenario {
-        name: "flour_collector",
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: second_load,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: FLOUR_COLLECTOR_DEADLINE,
-            start_script: Some("FlourCollector"),
-            terminal_shot: Some("flour_collector"),
-            nav: gold_script_nav(),
-            ..Default::default()
-        },
+    steps
+}
+
+/// Pre-Start bank confirmation and seed-bank steps for the flour collector.
+fn flour_collector_bank_steps() -> Vec<Step> {
+    let mut steps = Vec::new();
+    for (step_name, arm) in [
+        (
+            "confirm no seeded empty pots in pack before Start",
+            Proof::ItemIdAtMost {
+                id: POT_EMPTY_ID,
+                count: 0,
+            },
+        ),
+        (
+            "confirm no flour in pack before Start",
+            Proof::ItemIdAtMost {
+                id: POT_FLOUR_ID,
+                count: 0,
+            },
+        ),
+    ] {
+        steps.push(bank_fletcher_watch(step_name, arm));
     }
+    steps.push(tanner_open_seed_bank(
+        "open and acknowledge the exact empty-pot seed bank",
+        Proof::BankItemId {
+            id: POT_EMPTY_ID,
+            count: FLOUR_SEED_POTS,
+        },
+    ));
+    steps.push(bank_fletcher_watch(
+        "acknowledge no flour in the seed bank before Start",
+        Proof::BankItemIdAtMost {
+            id: POT_FLOUR_ID,
+            count: 0,
+        },
+    ));
+    steps.push(bank_fletcher_close_seed_bank());
+    steps.push(start_catalog_step());
+    steps
 }

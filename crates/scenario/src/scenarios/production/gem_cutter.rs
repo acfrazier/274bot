@@ -152,6 +152,34 @@ fn gem_cutter_variant(
     }
     steps.push(bank_fletcher_close_seed_bank());
     steps.push(start_catalog_step());
+    let watch = gem_cutter_watch(first_xp, further_xp, named);
+    for (step_name, arm) in watch {
+        steps.push(bank_fletcher_watch(step_name, arm));
+    }
+    Scenario {
+        name,
+        seed: Seed {
+            profiles: vec![("test", "test")],
+            mainland: true,
+        },
+        steps,
+        proof: further_xp,
+        companions: vec![],
+        settings: ScenarioSettings {
+            full_rate: true,
+            require_mainland_base: true,
+            deadline: SCRIPT_GOLD_DEADLINE,
+            start_script: Some("GemCutter"),
+            script_settings_inject: Some(inject),
+            terminal_shot: Some(name),
+            nav: gold_script_nav(),
+            ..Default::default()
+        },
+    }
+}
+
+/// The watch proofs a gem-cutter variant proves after Start.
+fn gem_cutter_watch(first_xp: Proof, further_xp: Proof, named: bool) -> Vec<(&'static str, Proof)> {
     let mut watch = vec![
         ("watch Crafting XP from cutting sapphire", first_xp),
         (
@@ -245,27 +273,5 @@ fn gem_cutter_variant(
             },
         ),
     ]);
-    for (step_name, arm) in watch {
-        steps.push(bank_fletcher_watch(step_name, arm));
-    }
-    Scenario {
-        name,
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
-        },
-        steps,
-        proof: further_xp,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: SCRIPT_GOLD_DEADLINE,
-            start_script: Some("GemCutter"),
-            script_settings_inject: Some(inject),
-            terminal_shot: Some(name),
-            nav: gold_script_nav(),
-            ..Default::default()
-        },
-    }
+    watch
 }

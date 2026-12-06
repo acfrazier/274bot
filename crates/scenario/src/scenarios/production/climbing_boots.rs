@@ -161,38 +161,7 @@ fn climbing_boots_variant(
     // Authentic completed Death Plateau: primary 80 + retained map progress 8
     // (bits 0..3). Separate setvar/getvar + Chat receipts so each value is
     // proven by the server reply before relog/Start — not a client snapshot.
-    steps.push(Step {
-        name: "complete Death Plateau primary by the authentic setvar and read it back",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setvar death_equiproom 80");
-                cheat(c, "getvar death_equiproom");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Chat {
-                needle: "get death_equiproom: 80",
-            },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(Step {
-        name: "retain Death Plateau map progress by the authentic setvar and read it back",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setvar death_map 8");
-                cheat(c, "getvar death_map");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Chat {
-                needle: "get death_map: 8",
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.extend(climbing_plateau_steps());
     steps.extend(script_live_seed_steps());
     steps.push(bank_fletcher_watch(
         "acknowledge Death Plateau complete before Start",
@@ -202,31 +171,7 @@ fn climbing_boots_variant(
     ));
     let booth = FALADOR_WEST_BOOTH;
     let bank_coins = CLIMBING_BOOTS_BANK_TRIPS * pack_coins;
-    steps.push(Step {
-        name: "seed the bank-bound stack and stand at the Falador West booth",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &format!("give coins {bank_coins}"));
-                if use_teleport {
-                    for (alias, count) in CLIMBING_BOOTS_RUNES {
-                        cheat(c, &format!("give {alias} {count}"));
-                    }
-                }
-                cheat(c, &tele_args(booth.level, booth.x, booth.z));
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: booth.x,
-                z: booth.z,
-                level: booth.level,
-                radius: 4,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(climbing_bank_seed_step(bank_coins, use_teleport, booth));
     // The bank seed is a real session, not a bank-side cheat: the ordinary
     // booth window, the inventory's bulk deposit op, and a real close. The
     // deposited rows are the same stackables the script later withdraws.
@@ -238,42 +183,61 @@ fn climbing_boots_variant(
             count: 0,
         },
     ));
-    steps.push(Step {
-        name: "deposit the seeded coins and runes through the bank window",
-        kind: StepKind::Repeat {
-            send: Box::new(move |c, snapshot| {
-                // Repeat sends before checking its arm. Once the deposit has
-                // landed the bank-side pack is empty; acknowledge the actual
-                // fresh-bank readback instead of refusing an unnecessary send.
-                if (Proof::BankItemId {
-                    id: COINS_ID,
-                    count: bank_coins,
-                })
-                .check(snapshot, None)
-                {
-                    return true;
-                }
-                let mut ix = Interactions::new(snapshot, c);
-                let mut wrote = false;
-                for item in snapshot.bank_side() {
-                    if let Some(op) = bank_deposit_all_op(&item.actions) {
-                        wrote |= matches!(
-                            ix.interact(OpTarget::Item(item), ActionSpec::Operation(op)),
-                            SendResult::Sent { .. }
-                        );
-                    }
-                }
-                wrote
-            }),
+    steps.push(climbing_deposit_step(bank_coins));
+    steps.extend(climbing_bank_confirm_steps(use_teleport));
+    steps.push(climbing_trip_seed_step(door, pack_coins, use_teleport));
+    steps.push(bank_fletcher_watch(
+        "confirm no seeded boots in the pack before Start",
+        Proof::ItemIdAtMost {
+            id: CLIMBING_BOOTS_ID,
+            count: 0,
         },
-        wait: Wait {
-            arm: Proof::BankItemId {
-                id: COINS_ID,
-                count: bank_coins,
+    ));
+    steps.push(bank_fletcher_watch(
+        "confirm the real Tenzing NPC is framed at the hut before Start",
+        tenzing,
+    ));
+    steps.push(start_catalog_step());
+    steps.extend(climbing_watch_steps(pack_coins, returned, use_teleport));
+    let proof = if use_teleport {
+        Proof::StatXpGain {
+            id: MAGIC_STAT,
+            min: 1,
+        }
+    } else {
+        Proof::ItemId {
+            id: CLIMBING_BOOTS_ID,
+            count: 2,
+        }
+    };
+    Scenario {
+        name,
+        seed: Seed {
+            profiles: vec![("test", "test")],
+            mainland: true,
+        },
+        steps,
+        proof,
+        companions: vec![],
+        settings: ScenarioSettings {
+            full_rate: true,
+            require_mainland_base: true,
+            deadline: if use_teleport {
+                CLIMBING_BOOTS_TELE_DEADLINE
+            } else {
+                CLIMBING_BOOTS_WALK_DEADLINE
             },
-            budget_ticks: 200,
+            start_script: Some("ClimbingBoots"),
+            script_settings_inject: Some(inject),
+            terminal_shot: Some(name),
+            nav: gold_script_nav(),
+            ..Default::default()
         },
-    });
+    }
+}
+
+fn climbing_bank_confirm_steps(use_teleport: bool) -> Vec<Step> {
+    let mut steps = Vec::new();
     if use_teleport {
         // `runeStock=1` spends the whole carried stack on the first cast, so
         // the seed bank itself must be acknowledged to hold the exact restock
@@ -310,46 +274,15 @@ fn climbing_boots_variant(
         },
     ));
     steps.push(bank_fletcher_close_seed_bank());
-    steps.push(Step {
-        name: "seed the exact trip stack and stand at Tenzing's hut",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                if use_teleport {
-                    cheat(c, &format!("setstat magic {CLIMBING_BOOTS_TELE_MAGIC}"));
-                    for (alias, count) in CLIMBING_BOOTS_RUNES {
-                        cheat(c, &format!("give {alias} {count}"));
-                    }
-                }
-                cheat(c, &format!("give coins {pack_coins}"));
-                cheat(
-                    c,
-                    &tele_args(TENZING_DOOR.level, TENZING_DOOR.x, TENZING_DOOR.z),
-                );
-                true
-            }),
-        },
-        wait: Wait {
-            arm: door,
-            budget_ticks: 200,
-        },
-    });
-    steps.push(bank_fletcher_watch(
-        "confirm no seeded boots in the pack before Start",
-        Proof::ItemIdAtMost {
-            id: CLIMBING_BOOTS_ID,
-            count: 0,
-        },
-    ));
-    steps.push(bank_fletcher_watch(
-        "confirm the real Tenzing NPC is framed at the hut before Start",
-        tenzing,
-    ));
-    steps.push(start_catalog_step());
-    // Serial arms in cycle order: purchase, spend, return (the teleport cell
-    // lands the real Falador cast first, then walks to the bank stand),
-    // deposit, restock close, further pair. The cast lands only after a full
-    // trip, so its arm follows the purchase arms in cycle order and carries
-    // the rest-of-trip budget; a 150-dirty cast arm could never see it.
+    steps
+}
+
+// Serial arms in cycle order: purchase, spend, return (the teleport cell
+// lands the real Falador cast first, then walks to the bank stand),
+// deposit, restock close, further pair. The cast lands only after a full
+// trip, so its arm follows the purchase arms in cycle order and carries
+// the rest-of-trip budget; a 150-dirty cast arm could never see it.
+fn climbing_watch_steps(pack_coins: i32, returned: Proof, use_teleport: bool) -> Vec<Step> {
     let trip_watch = if use_teleport {
         CLIMBING_BOOTS_TELE_CAST_WATCH_TICKS
     } else {
@@ -432,6 +365,7 @@ fn climbing_boots_variant(
             ),
         );
     }
+    let mut steps = Vec::new();
     for (step_name, arm, budget_ticks) in watches {
         steps.push(Step {
             name: step_name,
@@ -441,39 +375,144 @@ fn climbing_boots_variant(
             wait: Wait { arm, budget_ticks },
         });
     }
-    let proof = if use_teleport {
-        Proof::StatXpGain {
-            id: MAGIC_STAT,
-            min: 1,
-        }
-    } else {
-        Proof::ItemId {
-            id: CLIMBING_BOOTS_ID,
-            count: 2,
-        }
-    };
-    Scenario {
-        name,
-        seed: Seed {
-            profiles: vec![("test", "test")],
-            mainland: true,
+    steps
+}
+
+fn climbing_plateau_steps() -> Vec<Step> {
+    vec![climbing_plateau_primary_step(), climbing_plateau_map_step()]
+}
+/// Complete the Death Plateau primary by the authentic setvar and read it back.
+fn climbing_plateau_primary_step() -> Step {
+    Step {
+        name: "complete Death Plateau primary by the authentic setvar and read it back",
+        kind: StepKind::Perform {
+            send: Box::new(|c, _| {
+                cheat(c, "setvar death_equiproom 80");
+                cheat(c, "getvar death_equiproom");
+                true
+            }),
         },
-        steps,
-        proof,
-        companions: vec![],
-        settings: ScenarioSettings {
-            full_rate: true,
-            require_mainland_base: true,
-            deadline: if use_teleport {
-                CLIMBING_BOOTS_TELE_DEADLINE
-            } else {
-                CLIMBING_BOOTS_WALK_DEADLINE
+        wait: Wait {
+            arm: Proof::Chat {
+                needle: "get death_equiproom: 80",
             },
-            start_script: Some("ClimbingBoots"),
-            script_settings_inject: Some(inject),
-            terminal_shot: Some(name),
-            nav: gold_script_nav(),
-            ..Default::default()
+            budget_ticks: 200,
+        },
+    }
+}
+
+/// Retain the Death Plateau map progress by the authentic setvar and read it back.
+fn climbing_plateau_map_step() -> Step {
+    Step {
+        name: "retain Death Plateau map progress by the authentic setvar and read it back",
+        kind: StepKind::Perform {
+            send: Box::new(|c, _| {
+                cheat(c, "setvar death_map 8");
+                cheat(c, "getvar death_map");
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::Chat {
+                needle: "get death_map: 8",
+            },
+            budget_ticks: 200,
+        },
+    }
+}
+
+/// Seed the bank-bound stack and stand at the Falador West booth.
+fn climbing_bank_seed_step(bank_coins: i32, use_teleport: bool, booth: WorldTile) -> Step {
+    Step {
+        name: "seed the bank-bound stack and stand at the Falador West booth",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &format!("give coins {bank_coins}"));
+                if use_teleport {
+                    for (alias, count) in CLIMBING_BOOTS_RUNES {
+                        cheat(c, &format!("give {alias} {count}"));
+                    }
+                }
+                cheat(c, &tele_args(booth.level, booth.x, booth.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: booth.x,
+                z: booth.z,
+                level: booth.level,
+                radius: 4,
+            },
+            budget_ticks: 200,
+        },
+    }
+}
+
+/// Deposit the seeded coins and runes through the bank window.
+fn climbing_deposit_step(bank_coins: i32) -> Step {
+    Step {
+        name: "deposit the seeded coins and runes through the bank window",
+        kind: StepKind::Repeat {
+            send: Box::new(move |c, snapshot| {
+                // Repeat sends before checking its arm. Once the deposit has
+                // landed the bank-side pack is empty; acknowledge the actual
+                // fresh-bank readback instead of refusing an unnecessary send.
+                if (Proof::BankItemId {
+                    id: COINS_ID,
+                    count: bank_coins,
+                })
+                .check(snapshot, None)
+                {
+                    return true;
+                }
+                let mut ix = Interactions::new(snapshot, c);
+                let mut wrote = false;
+                for item in snapshot.bank_side() {
+                    if let Some(op) = bank_deposit_all_op(&item.actions) {
+                        wrote |= matches!(
+                            ix.interact(OpTarget::Item(item), ActionSpec::Operation(op)),
+                            SendResult::Sent { .. }
+                        );
+                    }
+                }
+                wrote
+            }),
+        },
+        wait: Wait {
+            arm: Proof::BankItemId {
+                id: COINS_ID,
+                count: bank_coins,
+            },
+            budget_ticks: 200,
+        },
+    }
+}
+
+/// Seed the exact trip stack and stand at Tenzing's hut.
+fn climbing_trip_seed_step(door: Proof, pack_coins: i32, use_teleport: bool) -> Step {
+    Step {
+        name: "seed the exact trip stack and stand at Tenzing's hut",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                if use_teleport {
+                    cheat(c, &format!("setstat magic {CLIMBING_BOOTS_TELE_MAGIC}"));
+                    for (alias, count) in CLIMBING_BOOTS_RUNES {
+                        cheat(c, &format!("give {alias} {count}"));
+                    }
+                }
+                cheat(c, &format!("give coins {pack_coins}"));
+                cheat(
+                    c,
+                    &tele_args(TENZING_DOOR.level, TENZING_DOOR.x, TENZING_DOOR.z),
+                );
+                true
+            }),
+        },
+        wait: Wait {
+            arm: door,
+            budget_ticks: 200,
         },
     }
 }

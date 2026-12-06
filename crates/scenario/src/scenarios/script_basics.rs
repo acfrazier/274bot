@@ -1,6 +1,11 @@
 use super::production::*;
 use crate::*;
 
+/// A Perform-step sender that always succeeds; watch steps only observe a
+/// proof within their tick budget, so nothing is sent.
+pub(crate) fn watch_send_noop(_client: &mut Client, _snapshot: &GameSnapshot) -> bool {
+    true
+}
 /// Run the real catalog BoneBurier through inventory depletion, off-scene
 /// banking, withdrawal and another burial. All stock is prepared before Start;
 /// the harness only observes after that boundary.
@@ -8,7 +13,7 @@ pub(crate) fn bone_burier_scenario() -> Scenario {
     let watch = |name, arm| Step {
         name,
         kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
+            send: Box::new(watch_send_noop),
         },
         wait: Wait {
             // The off-scene trip may legitimately outlast the ordinary
@@ -126,7 +131,7 @@ pub(crate) fn lamp_redemption_scenario() -> Scenario {
     let watch = |name, arm| Step {
         name,
         kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
+            send: Box::new(watch_send_noop),
         },
         wait: Wait {
             arm,
@@ -435,6 +440,32 @@ pub(crate) fn maze_owned_scenario() -> Scenario {
             terminal_shot: Some("maze_owned final"),
             nav: gold_script_nav(),
             ..Default::default()
+        },
+    }
+}
+
+/// A Perform step whose sender does nothing: watch steps only observe their
+/// `arm` proof within `budget_ticks`, so nothing is sent.
+pub(crate) fn watch_step(name: &'static str, arm: Proof, budget_ticks: u32) -> Step {
+    Step {
+        name,
+        kind: StepKind::Perform {
+            send: Box::new(watch_send_noop),
+        },
+        wait: Wait { arm, budget_ticks },
+    }
+}
+
+/// A Perform step that sends one catalog cheat command and waits for `proof`.
+pub(crate) fn command_step(name: &'static str, command: String, proof: Proof) -> Step {
+    Step {
+        name,
+        kind: StepKind::Perform {
+            send: Box::new(move |client, _| api::interact::cheat(client, &command).is_sent()),
+        },
+        wait: Wait {
+            arm: proof,
+            budget_ticks: 100,
         },
     }
 }

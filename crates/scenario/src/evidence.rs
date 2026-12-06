@@ -240,6 +240,11 @@ pub struct TerminalObservation<'a> {
     pub started: Instant,
 }
 
+/// Resolve an object id to its owned name through the runner's obj table.
+fn obj_name(names: Option<&ObjNames>, id: i32) -> Option<String> {
+    names.and_then(|n| n.name(id)).map(str::to_string)
+}
+
 impl Evidence {
     /// Only the literal successful verdict can produce a successful exit.
     pub fn is_pass(&self) -> bool {
@@ -283,7 +288,7 @@ impl Evidence {
             .filter(|(_, count)| *count > 0)
             .map(|(id, count)| InvRow {
                 id: *id,
-                name: names.and_then(|n| n.name(*id)).map(str::to_string),
+                name: obj_name(names, *id),
                 count: *count,
             })
             .collect();

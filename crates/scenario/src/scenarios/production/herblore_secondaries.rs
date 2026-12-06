@@ -122,169 +122,10 @@ pub(crate) fn herblore_secondaries_scenario() -> Scenario {
         note_id: Some(NOTED_LOBSTER_ID),
     };
     let mut steps = script_live_seed_steps();
-    steps.push(native_bank_seed(
-        "seed banked lobster and tele to the safe Edgeville booth approach before Start",
-        bank_approach,
-        vec![lobster],
-        "hitpoints",
-        10,
-    ));
-    for (step_name, arm) in [
-        (
-            "confirm the exact noted lobster seed in pack before deposit",
-            Proof::ItemId {
-                id: NOTED_LOBSTER_ID,
-                count: HERBLORE_EGG_FOOD_SEED,
-            },
-        ),
-        (
-            "bound the noted lobster seed count in pack before deposit",
-            Proof::ItemIdAtMost {
-                id: NOTED_LOBSTER_ID,
-                count: HERBLORE_EGG_FOOD_SEED,
-            },
-        ),
-        (
-            "confirm no seeded eggs in pack before deposit",
-            Proof::ItemIdAtMost {
-                id: RED_SPIDERS_EGGS_ID,
-                count: 0,
-            },
-        ),
-        (
-            "confirm no seeded eye of newt in pack before deposit",
-            Proof::ItemIdAtMost {
-                id: EYE_OF_NEWT_ID,
-                count: 0,
-            },
-        ),
-        (
-            "confirm no seeded noted eggs in pack before deposit",
-            Proof::ItemIdAtMost {
-                id: NOTED_RED_SPIDERS_EGGS_ID,
-                count: 0,
-            },
-        ),
-    ] {
-        steps.push(bank_fletcher_watch(step_name, arm));
-    }
-    steps.push(herblore_seed_bank_readiness());
-    steps.push(herblore_open_seed_bank(
-        "open and acknowledge the lobster seed bank",
-        Proof::BankItemIdAtMost {
-            id: LOBSTER_ID,
-            count: 0,
-        },
-    ));
-    steps.extend(native_bank_deposit(
-        "deposit the noted lobster seed through the bank window",
-        vec![lobster],
-    ));
-    for (step_name, arm) in [
-        (
-            "acknowledge the exact lobster food seed bank",
-            Proof::BankItemId {
-                id: LOBSTER_ID,
-                count: HERBLORE_EGG_FOOD_SEED,
-            },
-        ),
-        (
-            "bound the lobster food seed bank count",
-            Proof::BankItemIdAtMost {
-                id: LOBSTER_ID,
-                count: HERBLORE_EGG_FOOD_SEED,
-            },
-        ),
-        (
-            "confirm the noted lobster seed was removed from pack",
-            Proof::ItemIdAtMost {
-                id: NOTED_LOBSTER_ID,
-                count: 0,
-            },
-        ),
-        (
-            "confirm no noted lobster remains in bank",
-            Proof::BankItemIdAtMost {
-                id: NOTED_LOBSTER_ID,
-                count: 0,
-            },
-        ),
-        (
-            "acknowledge no seeded red spiders' eggs in bank",
-            Proof::BankItemIdAtMost {
-                id: RED_SPIDERS_EGGS_ID,
-                count: 0,
-            },
-        ),
-        (
-            "acknowledge no seeded noted eggs in bank",
-            Proof::BankItemIdAtMost {
-                id: NOTED_RED_SPIDERS_EGGS_ID,
-                count: 0,
-            },
-        ),
-        (
-            "acknowledge no seeded eye of newt in bank",
-            Proof::BankItemIdAtMost {
-                id: EYE_OF_NEWT_ID,
-                count: 0,
-            },
-        ),
-    ] {
-        steps.push(bank_fletcher_watch(step_name, arm));
-    }
-    steps.push(bank_fletcher_close_seed_bank());
-    // Seed the upstream e2e account levels only after the seed bank has
-    // closed, then drain the queued level-up dialogs before the dungeon
-    // teleport (the shared hostile-field pattern).
-    steps.push(Step {
-        name: "seed upstream combat levels before the dungeon trip",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                for stat in [
-                    "attack",
-                    "strength",
-                    "defence",
-                    "hitpoints",
-                    "agility",
-                    "herblore",
-                ] {
-                    cheat(c, &format!("setstat {stat} {HERBLORE_EGG_COMBAT_SEED}"));
-                }
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat {
-                id: HITPOINTS_STAT,
-                min: HERBLORE_EGG_COMBAT_SEED,
-            },
-            budget_ticks: 120,
-        },
-    });
+    steps.extend(herblore_egg_bank_steps(bank_approach, lobster));
+    steps.push(herblore_egg_combat_levels_step());
     steps.push(drain_setstat_levelups_before_hostile_tele());
-    // Pack is empty of seed after deposit; clearinv only after bank accepts seed.
-    // Carry canonical food so takeFood loot does not BankTrip before first Take.
-    steps.push(Step {
-        name: "tele to the Edgeville dungeon egg field with lobster food before Start",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &format!("give lobster {HERBLORE_EGG_FOOD_CARRY}"));
-                cheat(c, &tele_args(field.level, field.x, field.z));
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: field.x,
-                z: field.z,
-                level: field.level,
-                radius: 8,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(herblore_egg_tele_step(field));
     for (step_name, arm) in [
         (
             "confirm no seeded eggs in pack before Start",
@@ -399,6 +240,182 @@ pub(crate) fn herblore_secondaries_scenario() -> Scenario {
             terminal_shot: Some("herblore_secondaries"),
             nav: gold_script_nav(),
             ..Default::default()
+        },
+    }
+}
+
+/// The pre-Start bank seed, deposit and confirm steps for the egg scenario.
+fn herblore_egg_bank_steps(bank_approach: WorldTile, lobster: NativeSeed) -> Vec<Step> {
+    let mut steps = Vec::new();
+    steps.push(native_bank_seed(
+        "seed banked lobster and tele to the safe Edgeville booth approach before Start",
+        bank_approach,
+        vec![lobster],
+        "hitpoints",
+        10,
+    ));
+    for (step_name, arm) in [
+        (
+            "confirm the exact noted lobster seed in pack before deposit",
+            Proof::ItemId {
+                id: NOTED_LOBSTER_ID,
+                count: HERBLORE_EGG_FOOD_SEED,
+            },
+        ),
+        (
+            "bound the noted lobster seed count in pack before deposit",
+            Proof::ItemIdAtMost {
+                id: NOTED_LOBSTER_ID,
+                count: HERBLORE_EGG_FOOD_SEED,
+            },
+        ),
+        (
+            "confirm no seeded eggs in pack before deposit",
+            Proof::ItemIdAtMost {
+                id: RED_SPIDERS_EGGS_ID,
+                count: 0,
+            },
+        ),
+        (
+            "confirm no seeded eye of newt in pack before deposit",
+            Proof::ItemIdAtMost {
+                id: EYE_OF_NEWT_ID,
+                count: 0,
+            },
+        ),
+        (
+            "confirm no seeded noted eggs in pack before deposit",
+            Proof::ItemIdAtMost {
+                id: NOTED_RED_SPIDERS_EGGS_ID,
+                count: 0,
+            },
+        ),
+    ] {
+        steps.push(bank_fletcher_watch(step_name, arm));
+    }
+    steps.push(herblore_seed_bank_readiness());
+    steps.push(herblore_open_seed_bank(
+        "open and acknowledge the lobster seed bank",
+        Proof::BankItemIdAtMost {
+            id: LOBSTER_ID,
+            count: 0,
+        },
+    ));
+    steps.extend(native_bank_deposit(
+        "deposit the noted lobster seed through the bank window",
+        vec![lobster],
+    ));
+    for (step_name, arm) in [
+        (
+            "acknowledge the exact lobster food seed bank",
+            Proof::BankItemId {
+                id: LOBSTER_ID,
+                count: HERBLORE_EGG_FOOD_SEED,
+            },
+        ),
+        (
+            "bound the lobster food seed bank count",
+            Proof::BankItemIdAtMost {
+                id: LOBSTER_ID,
+                count: HERBLORE_EGG_FOOD_SEED,
+            },
+        ),
+        (
+            "confirm the noted lobster seed was removed from pack",
+            Proof::ItemIdAtMost {
+                id: NOTED_LOBSTER_ID,
+                count: 0,
+            },
+        ),
+        (
+            "confirm no noted lobster remains in bank",
+            Proof::BankItemIdAtMost {
+                id: NOTED_LOBSTER_ID,
+                count: 0,
+            },
+        ),
+        (
+            "acknowledge no seeded red spiders' eggs in bank",
+            Proof::BankItemIdAtMost {
+                id: RED_SPIDERS_EGGS_ID,
+                count: 0,
+            },
+        ),
+        (
+            "acknowledge no seeded noted eggs in bank",
+            Proof::BankItemIdAtMost {
+                id: NOTED_RED_SPIDERS_EGGS_ID,
+                count: 0,
+            },
+        ),
+        (
+            "acknowledge no seeded eye of newt in bank",
+            Proof::BankItemIdAtMost {
+                id: EYE_OF_NEWT_ID,
+                count: 0,
+            },
+        ),
+    ] {
+        steps.push(bank_fletcher_watch(step_name, arm));
+    }
+    steps.push(bank_fletcher_close_seed_bank());
+    steps
+}
+
+/// Seed the upstream e2e account combat levels before the dungeon trip.
+fn herblore_egg_combat_levels_step() -> Step {
+    // Seed the upstream e2e account levels only after the seed bank has
+    // closed, then drain the queued level-up dialogs before the dungeon
+    // teleport (the shared hostile-field pattern).
+    Step {
+        name: "seed upstream combat levels before the dungeon trip",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                for stat in [
+                    "attack",
+                    "strength",
+                    "defence",
+                    "hitpoints",
+                    "agility",
+                    "herblore",
+                ] {
+                    cheat(c, &format!("setstat {stat} {HERBLORE_EGG_COMBAT_SEED}"));
+                }
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::Stat {
+                id: HITPOINTS_STAT,
+                min: HERBLORE_EGG_COMBAT_SEED,
+            },
+            budget_ticks: 120,
+        },
+    }
+}
+
+/// The pre-Start tele to the Edgeville dungeon egg field with lobster food.
+fn herblore_egg_tele_step(field: WorldTile) -> Step {
+    // Pack is empty of seed after deposit; clearinv only after bank accepts seed.
+    // Carry canonical food so takeFood loot does not BankTrip before first Take.
+    Step {
+        name: "tele to the Edgeville dungeon egg field with lobster food before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &format!("give lobster {HERBLORE_EGG_FOOD_CARRY}"));
+                cheat(c, &tele_args(field.level, field.x, field.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: field.x,
+                z: field.z,
+                level: field.level,
+                radius: 8,
+            },
+            budget_ticks: 200,
         },
     }
 }
@@ -528,26 +545,7 @@ pub(crate) fn herblore_secondaries_newt_scenario() -> Scenario {
         steps.push(bank_fletcher_watch(step_name, arm));
     }
     steps.push(bank_fletcher_close_seed_bank());
-    // Pack is empty of seed after deposit; clearinv only after bank accepts seed.
-    steps.push(Step {
-        name: "tele to Betty's shop stand before Start",
-        kind: StepKind::Perform {
-            send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, &tele_args(shop.level, shop.x, shop.z));
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::ArrivedNear {
-                x: shop.x,
-                z: shop.z,
-                level: shop.level,
-                radius: 6,
-            },
-            budget_ticks: 200,
-        },
-    });
+    steps.push(herblore_newt_tele_step(shop));
     for (step_name, arm) in [
         (
             "confirm no seeded eye of newt in pack before Start",
@@ -630,6 +628,30 @@ pub(crate) fn herblore_secondaries_newt_scenario() -> Scenario {
             terminal_shot: Some("herblore_secondaries_newt"),
             nav: gold_script_nav(),
             ..Default::default()
+        },
+    }
+}
+
+/// The pre-Start tele step to Betty's shop stand for the newt scenario.
+fn herblore_newt_tele_step(shop: WorldTile) -> Step {
+    // Pack is empty of seed after deposit; clearinv only after bank accepts seed.
+    Step {
+        name: "tele to Betty's shop stand before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, &tele_args(shop.level, shop.x, shop.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: shop.x,
+                z: shop.z,
+                level: shop.level,
+                radius: 6,
+            },
+            budget_ticks: 200,
         },
     }
 }

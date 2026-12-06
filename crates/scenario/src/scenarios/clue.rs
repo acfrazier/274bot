@@ -213,91 +213,7 @@ const GUARDIAN_WATCH_TICKS: u32 = 900;
 /// Operator amendment (design-combat.md): NPCs without Attack are never engaged.
 pub(crate) fn sherlock_guardian_scenario() -> Scenario {
     let mut steps = script_live_seed_steps();
-    steps.push(Step {
-        name: "set melee stats to 40",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setstat attack 40");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 0, min: 40 },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(bank_fletcher_watch(
-        "acknowledge Attack 40",
-        Proof::Stat { id: 0, min: 40 },
-    ));
-    steps.push(Step {
-        name: "set strength 40",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setstat strength 40");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 2, min: 40 },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(bank_fletcher_watch(
-        "acknowledge Strength 40",
-        Proof::Stat { id: 2, min: 40 },
-    ));
-    steps.push(Step {
-        name: "set defence 40",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setstat defence 40");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 1, min: 40 },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(bank_fletcher_watch(
-        "acknowledge Defence 40",
-        Proof::Stat { id: 1, min: 40 },
-    ));
-    steps.push(Step {
-        name: "set hitpoints 40",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setstat hitpoints 40");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 3, min: 40 },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(bank_fletcher_watch(
-        "acknowledge Hitpoints 40",
-        Proof::Stat { id: 3, min: 40 },
-    ));
-    steps.push(Step {
-        name: "set prayer 43",
-        kind: StepKind::Perform {
-            send: Box::new(|c, _| {
-                cheat(c, "setstat prayer 43");
-                true
-            }),
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 5, min: 43 },
-            budget_ticks: 200,
-        },
-    });
-    steps.push(bank_fletcher_watch(
-        "acknowledge Prayer 43",
-        Proof::Stat { id: 5, min: 43 },
-    ));
+    steps.extend(sherlock_stat_steps());
     steps.push(Step {
         name: "clear pack and give guardian kit",
         kind: StepKind::Perform {
@@ -387,4 +303,79 @@ pub(crate) fn sherlock_guardian_scenario() -> Scenario {
             ..Default::default()
         },
     }
+}
+
+fn sherlock_stat_steps() -> Vec<Step> {
+    vec![
+        Step {
+            name: "set melee stats to 40",
+            kind: StepKind::Perform {
+                send: Box::new(|c, _| {
+                    cheat(c, "setstat attack 40");
+                    true
+                }),
+            },
+            wait: Wait {
+                arm: Proof::Stat { id: 0, min: 40 },
+                budget_ticks: 200,
+            },
+        },
+        bank_fletcher_watch("acknowledge Attack 40", Proof::Stat { id: 0, min: 40 }),
+        Step {
+            name: "set strength 40",
+            kind: StepKind::Perform {
+                send: Box::new(|c, _| {
+                    cheat(c, "setstat strength 40");
+                    true
+                }),
+            },
+            wait: Wait {
+                arm: Proof::Stat { id: 2, min: 40 },
+                budget_ticks: 200,
+            },
+        },
+        bank_fletcher_watch("acknowledge Strength 40", Proof::Stat { id: 2, min: 40 }),
+        Step {
+            name: "set defence 40",
+            kind: StepKind::Perform {
+                send: Box::new(|c, _| {
+                    cheat(c, "setstat defence 40");
+                    true
+                }),
+            },
+            wait: Wait {
+                arm: Proof::Stat { id: 1, min: 40 },
+                budget_ticks: 200,
+            },
+        },
+        bank_fletcher_watch("acknowledge Defence 40", Proof::Stat { id: 1, min: 40 }),
+        Step {
+            name: "set hitpoints 40",
+            kind: StepKind::Perform {
+                send: Box::new(|c, _| {
+                    cheat(c, "setstat hitpoints 40");
+                    true
+                }),
+            },
+            wait: Wait {
+                arm: Proof::Stat { id: 3, min: 40 },
+                budget_ticks: 200,
+            },
+        },
+        bank_fletcher_watch("acknowledge Hitpoints 40", Proof::Stat { id: 3, min: 40 }),
+        Step {
+            name: "set prayer 43",
+            kind: StepKind::Perform {
+                send: Box::new(|c, _| {
+                    cheat(c, "setstat prayer 43");
+                    true
+                }),
+            },
+            wait: Wait {
+                arm: Proof::Stat { id: 5, min: 43 },
+                budget_ticks: 200,
+            },
+        },
+        bank_fletcher_watch("acknowledge Prayer 43", Proof::Stat { id: 5, min: 43 }),
+    ]
 }

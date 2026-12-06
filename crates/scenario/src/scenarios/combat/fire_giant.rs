@@ -242,19 +242,19 @@ pub(crate) fn fire_giant_bank_scenario() -> Scenario {
 /// have been earned, never seeded. The 25-Lobster restock plus amulet and rope
 /// leaves one cargo slot free. Exact upstream-preparation stats bound the cycle.
 pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
-    let mut scenario = remaining_prepared_combat_bank_scenario(
-        CombatSite {
+    let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
+        site: CombatSite {
             name: "fire_giant_bank_prepared",
             card: "FireGiant",
             tele: FIRE_GIANT_ROOM,
             radius: 10,
         },
-        CombatFood {
+        food: CombatFood {
             food_alias: "lobster",
             food_id: LOBSTER_ID,
             food_count: FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD,
         },
-        CombatKit {
+        kit: CombatKit {
             weapon_alias: "rune_scimitar",
             weapon_id: RUNE_SCIMITAR_ID,
             extra_give: &[
@@ -266,10 +266,10 @@ pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
             bank_alias: "lobster",
             bank_food_count: 40,
         },
-        BANK_PRESSURE_PREPARED_LEVEL,
-        FIRE_GIANT_BANK_PREPARED_DEADLINE,
-        BANK_QUALIFICATION_WATCH_TICKS,
-        &[
+        prepared_level: BANK_PRESSURE_PREPARED_LEVEL,
+        deadline: FIRE_GIANT_BANK_PREPARED_DEADLINE,
+        watch_ticks: BANK_QUALIFICATION_WATCH_TICKS,
+        watches: &[
             (
                 "watch the prepared barrel wash-up before the bank walk",
                 Proof::ArrivedNear {
@@ -320,7 +320,7 @@ pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
                 },
             ),
         ],
-    );
+    });
     insert_waterfall_quest(&mut scenario);
     insert_setstat_drain_before_hostile_tele(&mut scenario);
     scenario
@@ -330,19 +330,19 @@ pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
 /// 24-lobster restock, Waterfall return, and fresh Strength. Earned Big bones
 /// stay required; bones are never seeded.
 pub(crate) fn fire_giant_camelot_prepared_scenario() -> Scenario {
-    let mut scenario = remaining_prepared_combat_bank_scenario(
-        CombatSite {
+    let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
+        site: CombatSite {
             name: "fire_giant_camelot_prepared",
             card: "FireGiant",
             tele: FIRE_GIANT_ROOM,
             radius: 10,
         },
-        CombatFood {
+        food: CombatFood {
             food_alias: "lobster",
             food_id: LOBSTER_ID,
             food_count: FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD,
         },
-        CombatKit {
+        kit: CombatKit {
             weapon_alias: "rune_scimitar",
             weapon_id: RUNE_SCIMITAR_ID,
             extra_give: &[
@@ -356,10 +356,10 @@ pub(crate) fn fire_giant_camelot_prepared_scenario() -> Scenario {
             bank_alias: "lobster",
             bank_food_count: 40,
         },
-        BANK_PRESSURE_PREPARED_LEVEL,
-        FIRE_GIANT_BANK_PREPARED_DEADLINE,
-        BANK_QUALIFICATION_WATCH_TICKS,
-        &[
+        prepared_level: BANK_PRESSURE_PREPARED_LEVEL,
+        deadline: FIRE_GIANT_BANK_PREPARED_DEADLINE,
+        watch_ticks: BANK_QUALIFICATION_WATCH_TICKS,
+        watches: &[
             (
                 "watch Magic XP from the Camelot escape teleport after Start",
                 Proof::StatXpGain {
@@ -420,7 +420,7 @@ pub(crate) fn fire_giant_camelot_prepared_scenario() -> Scenario {
                 },
             ),
         ],
-    );
+    });
     insert_camelot_escape_stock(&mut scenario);
     insert_waterfall_quest(&mut scenario);
     insert_setstat_drain_before_hostile_tele(&mut scenario);

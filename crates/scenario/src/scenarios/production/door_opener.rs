@@ -112,16 +112,7 @@ fn door_opener_variant(
         name: "close the selected loc if it is still open",
         kind: StepKind::Perform {
             send: Box::new(move |c, snapshot| {
-                if let Some(loc) = snapshot.locs().iter().find(|loc| {
-                    loc.id == open_id
-                        && loc.tile.level == packed.level
-                        && (loc.tile.x - packed.x)
-                            .abs()
-                            .max((loc.tile.z - packed.z).abs())
-                            <= 3
-                }) {
-                    op_loc(c, loc.tile.x, loc.tile.z, loc.id);
-                }
+                close_open_door_if_present(c, snapshot, open_id, packed);
                 true
             }),
         },
@@ -154,5 +145,25 @@ fn door_opener_variant(
             nav: gold_script_nav(),
             ..Default::default()
         },
+    }
+}
+
+/// Closes the selected loc when it is still open within the packed radius;
+/// the `Start` proof observes the open id becoming present afterwards.
+fn close_open_door_if_present(
+    c: &mut Client,
+    snapshot: &GameSnapshot,
+    open_id: i32,
+    packed: WorldTile,
+) {
+    if let Some(loc) = snapshot.locs().iter().find(|loc| {
+        loc.id == open_id
+            && loc.tile.level == packed.level
+            && (loc.tile.x - packed.x)
+                .abs()
+                .max((loc.tile.z - packed.z).abs())
+                <= 3
+    }) {
+        op_loc(c, loc.tile.x, loc.tile.z, loc.id);
     }
 }

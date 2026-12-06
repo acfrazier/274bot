@@ -59,16 +59,6 @@ const ROUND_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject {
     value: ScriptInjectValue::Num(400.0),
 }];
 
-fn watch(name: &'static str, arm: Proof, budget_ticks: u32) -> Step {
-    Step {
-        name,
-        kind: StepKind::Perform {
-            send: Box::new(|_, _| true),
-        },
-        wait: Wait { arm, budget_ticks },
-    }
-}
-
 /// Smallest native round then a further enter. Tickets are earned, not seeded.
 pub(crate) fn ranging_guild_round_scenario() -> Scenario {
     let mut steps = script_live_seed_steps();
@@ -138,7 +128,7 @@ pub(crate) fn ranging_guild_round_scenario() -> Scenario {
             },
         ),
     ] {
-        steps.push(watch(name, arm, 60));
+        steps.push(watch_step(name, arm, 60));
     }
     steps.push(start_catalog_step());
     for (name, arm) in [
@@ -192,7 +182,7 @@ pub(crate) fn ranging_guild_round_scenario() -> Scenario {
             },
         ),
     ] {
-        steps.push(watch(name, arm, RANGING_GUILD_ROUND_WATCH_TICKS));
+        steps.push(watch_step(name, arm, RANGING_GUILD_ROUND_WATCH_TICKS));
     }
     Scenario {
         name: "ranging_guild_round",
@@ -281,7 +271,7 @@ pub(crate) fn ranging_guild_redeem_scenario() -> Scenario {
             },
         ),
     ] {
-        steps.push(watch(name, arm, 60));
+        steps.push(watch_step(name, arm, 60));
     }
     steps.push(start_catalog_step());
     for (name, arm) in [
@@ -300,7 +290,7 @@ pub(crate) fn ranging_guild_redeem_scenario() -> Scenario {
             },
         ),
     ] {
-        steps.push(watch(name, arm, SCRIPT_GOLD_WATCH_TICKS));
+        steps.push(watch_step(name, arm, SCRIPT_GOLD_WATCH_TICKS));
     }
     Scenario {
         name: "ranging_guild_redeem",
@@ -401,7 +391,7 @@ pub(crate) fn ranging_guild_bank_scenario() -> Scenario {
             },
         ),
     ] {
-        steps.push(watch(name, arm, 60));
+        steps.push(watch_step(name, arm, 60));
     }
     steps.push(start_catalog_step());
     for (name, arm, ticks) in [
@@ -469,7 +459,7 @@ pub(crate) fn ranging_guild_bank_scenario() -> Scenario {
             RANGING_GUILD_ROUND_WATCH_TICKS,
         ),
     ] {
-        steps.push(watch(name, arm, ticks));
+        steps.push(watch_step(name, arm, ticks));
     }
     Scenario {
         name: "ranging_guild_bank",
@@ -577,7 +567,7 @@ pub(crate) fn ranging_guild_full_scenario() -> Scenario {
             },
         ),
     ] {
-        steps.push(watch(name, arm, 60));
+        steps.push(watch_step(name, arm, 60));
     }
     steps.push(start_catalog_step());
     for (name, arm, ticks) in [
@@ -701,7 +691,7 @@ pub(crate) fn ranging_guild_full_scenario() -> Scenario {
             SCRIPT_GOLD_WATCH_TICKS,
         ),
     ] {
-        steps.push(watch(name, arm, ticks));
+        steps.push(watch_step(name, arm, ticks));
     }
     Scenario {
         name: "ranging_guild_full",
