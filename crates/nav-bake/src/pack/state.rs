@@ -2,7 +2,9 @@
 
 use api::snapshot::{LocLayer, WorldTile};
 use nav_planner::pack::PackError;
-use nav_planner::transport::{SlotContent, StateTables};
+use nav_planner::transport::{
+    OperateAction, Sequence, SlotContent, StateTables, StateValue, StateVar,
+};
 
 type EncodedStateSections = (Vec<u8>, Vec<u8>);
 
@@ -41,32 +43,42 @@ fn encode_stat(tables: &StateTables) -> Result<Vec<u8>, PackError> {
     out.extend_from_slice(b"loc_slots");
     out.extend_from_slice(&short(tables.vars.len(), "STAT variable")?.to_le_bytes());
     for var in &tables.vars {
-        if !(2..=8).contains(&var.values.len()) {
-            return Err(PackError::BadLength(
-                "STAT variable must have 2..=8 values".into(),
-            ));
-        }
-        out.push(0); // loc_slots kind index
-        out.push(byte(var.values.len(), "STAT value")?);
-        for value in &var.values {
-            if !(1..=4).contains(&value.probes.len()) {
-                return Err(PackError::BadLength(
-                    "STAT value must have 1..=4 probes".into(),
-                ));
-            }
-            out.push(byte(value.probes.len(), "STAT probe")?);
-            for probe in &value.probes {
-                put_tile(&mut out, probe.tile);
-                out.push(layer(probe.layer));
-                let loc = match probe.content {
-                    SlotContent::Loc(id) => id,
-                    SlotContent::Empty => -1,
-                };
-                out.extend_from_slice(&loc.to_le_bytes());
-            }
-        }
+        write_stat_var(&mut out, var)?;
     }
     Ok(out)
+}
+
+fn write_stat_var(out: &mut Vec<u8>, var: &StateVar) -> Result<(), PackError> {
+    if !(2..=8).contains(&var.values.len()) {
+        return Err(PackError::BadLength(
+            "STAT variable must have 2..=8 values".into(),
+        ));
+    }
+    out.push(0); // loc_slots kind index
+    out.push(byte(var.values.len(), "STAT value")?);
+    for value in &var.values {
+        write_stat_value(out, value)?;
+    }
+    Ok(())
+}
+
+fn write_stat_value(out: &mut Vec<u8>, value: &StateValue) -> Result<(), PackError> {
+    if !(1..=4).contains(&value.probes.len()) {
+        return Err(PackError::BadLength(
+            "STAT value must have 1..=4 probes".into(),
+        ));
+    }
+    out.push(byte(value.probes.len(), "STAT probe")?);
+    for probe in &value.probes {
+        put_tile(out, probe.tile);
+        out.push(layer(probe.layer));
+        let loc = match probe.content {
+            SlotContent::Loc(id) => id,
+            SlotContent::Empty => -1,
+        };
+        out.extend_from_slice(&loc.to_le_bytes());
+    }
+    Ok(())
 }
 
 fn encode_acts(tables: &StateTables) -> Result<Vec<u8>, PackError> {
@@ -76,38 +88,51 @@ fn encode_acts(tables: &StateTables) -> Result<Vec<u8>, PackError> {
     let mut out = Vec::new();
     out.extend_from_slice(&short(tables.actions.len(), "ACTS action")?.to_le_bytes());
     for action in &tables.actions {
-        out.extend_from_slice(&action.loc_id.to_le_bytes());
-        out.push(action.option);
-        put_tile(&mut out, action.at);
-        out.push(layer(action.layer));
-        put_tile(&mut out, action.stand);
-        out.extend_from_slice(&action.ticks.to_le_bytes());
-        out.extend_from_slice(&action.var.0.to_le_bytes());
-        out.push(action.from);
-        out.push(action.to);
-        out.extend_from_slice(&action.life.to_le_bytes());
-        // V21 has no account requirement on an action.
-        out.extend_from_slice(&0u32.to_le_bytes());
+        write_action(&mut out, action);
     }
     out.extend_from_slice(&short(tables.paths.len(), "ACTS path")?.to_le_bytes());
     for path in &tables.paths {
-        if !(2..=64).contains(&path.len()) {
-            return Err(PackError::BadLength(
-                "ACTS path must have 2..=64 tiles".into(),
-            ));
-        }
-        out.extend_from_slice(&short(path.len(), "ACTS path tile")?.to_le_bytes());
-        for tile in path {
-            put_tile(&mut out, *tile);
-        }
+        write_path(&mut out, path)?;
     }
     out.extend_from_slice(&short(tables.sequences.len(), "ACTS sequence")?.to_le_bytes());
     for sequence in &tables.sequences {
-        out.extend_from_slice(&sequence.action.to_le_bytes());
-        out.extend_from_slice(&sequence.path.to_le_bytes());
-        out.extend_from_slice(&sequence.crossing.to_le_bytes());
+        write_sequence(&mut out, sequence);
     }
     Ok(out)
+}
+
+fn write_action(out: &mut Vec<u8>, action: &OperateAction) {
+    out.extend_from_slice(&action.loc_id.to_le_bytes());
+    out.push(action.option);
+    put_tile(out, action.at);
+    out.push(layer(action.layer));
+    put_tile(out, action.stand);
+    out.extend_from_slice(&action.ticks.to_le_bytes());
+    out.extend_from_slice(&action.var.0.to_le_bytes());
+    out.push(action.from);
+    out.push(action.to);
+    out.extend_from_slice(&action.life.to_le_bytes());
+    // V21 has no account requirement on an action.
+    out.extend_from_slice(&0u32.to_le_bytes());
+}
+
+fn write_path(out: &mut Vec<u8>, path: &[WorldTile]) -> Result<(), PackError> {
+    if !(2..=64).contains(&path.len()) {
+        return Err(PackError::BadLength(
+            "ACTS path must have 2..=64 tiles".into(),
+        ));
+    }
+    out.extend_from_slice(&short(path.len(), "ACTS path tile")?.to_le_bytes());
+    for tile in path {
+        put_tile(out, *tile);
+    }
+    Ok(())
+}
+
+fn write_sequence(out: &mut Vec<u8>, sequence: &Sequence) {
+    out.extend_from_slice(&sequence.action.to_le_bytes());
+    out.extend_from_slice(&sequence.path.to_le_bytes());
+    out.extend_from_slice(&sequence.crossing.to_le_bytes());
 }
 
 /// Encode the two state sections when the builder carries any state. Empty

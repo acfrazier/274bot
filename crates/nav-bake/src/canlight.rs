@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::pack::{parse_loc_fields, parse_map_line, section};
+use crate::pack::{parse_loc_fields, parse_map_line, section, LocOnSquare};
 use crate::GenerationError;
 use api::obj_names::LocDefs;
 use api::snapshot::WorldTile;
@@ -157,23 +157,7 @@ fn parse_bank_zones_inner(text: &str) -> Result<Vec<BankZone>, CanlightError> {
             continue;
         }
         if let Some(rest) = line.strip_prefix("data=") {
-            let rest = rest.trim();
-            let Some((kind, pair)) = rest.split_once(',') else {
-                return Err(CanlightError::BankZonesMalformedDataRow { line: line_number });
-            };
-            if kind.trim() != "coord_pair" {
-                return Err(CanlightError::BankZonesDataKindMismatch {
-                    line: line_number,
-                    row: line.to_owned(),
-                });
-            }
-            let Some((from, to)) = pair.split_once(',') else {
-                return Err(CanlightError::BankZonesPairMissingCoordinate { line: line_number });
-            };
-            zones.push(BankZone {
-                from: unpack_packed_coord_inner(from.trim())?,
-                to: unpack_packed_coord_inner(to.trim())?,
-            });
+            zones.push(parse_coord_pair_row(rest, line, line_number)?);
             continue;
         }
         return Err(CanlightError::BankZonesUnexpectedRow {
@@ -198,23 +182,11 @@ pub fn unpack_packed_coord(token: &str) -> Result<WorldTile, GenerationError> {
 
 fn unpack_packed_coord_inner(token: &str) -> Result<WorldTile, CanlightError> {
     let mut parts = token.split('_');
-    let mut next = |component: &'static str| -> Result<i32, CanlightError> {
-        let part = parts
-            .next()
-            .ok_or_else(|| CanlightError::PackedCoordinateMalformed {
-                token: token.to_owned(),
-            })?;
-        part.parse::<i32>()
-            .map_err(|_| CanlightError::PackedCoordinateComponentInvalid {
-                token: token.to_owned(),
-                component,
-            })
-    };
-    let level = next("level")?;
-    let map_x = next("mapX")?;
-    let map_z = next("mapZ")?;
-    let local_x = next("localX")?;
-    let local_z = next("localZ")?;
+    let level = next_component(&mut parts, token, "level")?;
+    let map_x = next_component(&mut parts, token, "mapX")?;
+    let map_z = next_component(&mut parts, token, "mapZ")?;
+    let local_x = next_component(&mut parts, token, "localX")?;
+    let local_z = next_component(&mut parts, token, "localZ")?;
     if parts.next().is_some() {
         return Err(CanlightError::PackedCoordinateMalformed {
             token: token.to_owned(),
@@ -234,18 +206,60 @@ fn unpack_packed_coord_inner(token: &str) -> Result<WorldTile, CanlightError> {
     // Check each product and sum: `i32::MAX * 64` wraps in release and
     // panics in the dev profile. A tile outside the packed key range is an
     // error, never clamped.
-    let expand = |map: i32, local: i32| {
-        map.checked_mul(SQUARE)
-            .and_then(|base| base.checked_add(local))
-            .filter(|&tile| (0..KEY_COORD_MAX).contains(&tile))
-            .ok_or_else(|| CanlightError::PackedCoordinateOutOfRange {
-                token: token.to_owned(),
-            })
-    };
     Ok(WorldTile {
-        x: expand(map_x, local_x)?,
-        z: expand(map_z, local_z)?,
+        x: expand_coord(map_x, local_x, token)?,
+        z: expand_coord(map_z, local_z, token)?,
         level,
+    })
+}
+
+fn next_component(
+    parts: &mut std::str::Split<'_, char>,
+    token: &str,
+    component: &'static str,
+) -> Result<i32, CanlightError> {
+    let part = parts
+        .next()
+        .ok_or_else(|| CanlightError::PackedCoordinateMalformed {
+            token: token.to_owned(),
+        })?;
+    part.parse::<i32>()
+        .map_err(|_| CanlightError::PackedCoordinateComponentInvalid {
+            token: token.to_owned(),
+            component,
+        })
+}
+
+fn expand_coord(map: i32, local: i32, token: &str) -> Result<i32, CanlightError> {
+    map.checked_mul(SQUARE)
+        .and_then(|base| base.checked_add(local))
+        .filter(|&tile| (0..KEY_COORD_MAX).contains(&tile))
+        .ok_or_else(|| CanlightError::PackedCoordinateOutOfRange {
+            token: token.to_owned(),
+        })
+}
+
+fn parse_coord_pair_row(
+    rest: &str,
+    line: &str,
+    line_number: usize,
+) -> Result<BankZone, CanlightError> {
+    let rest = rest.trim();
+    let Some((kind, pair)) = rest.split_once(',') else {
+        return Err(CanlightError::BankZonesMalformedDataRow { line: line_number });
+    };
+    if kind.trim() != "coord_pair" {
+        return Err(CanlightError::BankZonesDataKindMismatch {
+            line: line_number,
+            row: line.to_owned(),
+        });
+    }
+    let Some((from, to)) = pair.split_once(',') else {
+        return Err(CanlightError::BankZonesPairMissingCoordinate { line: line_number });
+    };
+    Ok(BankZone {
+        from: unpack_packed_coord_inner(from.trim())?,
+        to: unpack_packed_coord_inner(to.trim())?,
     })
 }
 /// Bake the static canlight bitset for `collision`'s geometry. `flags` is
@@ -407,10 +421,35 @@ fn stamp_square_active_locs(
     loc_defs: &LocDefs,
     unsafe_locs: &mut [bool],
 ) -> Result<(), PackError> {
-    let mut in_map = false;
-    let mut in_loc = false;
+    let (map_rows, locs) = scan_square_sections(text);
+    let link_below: HashSet<(usize, usize)> = map_rows
+        .iter()
+        .filter(|&&(level, _, _, f)| level == 1 && f & 2 != 0)
+        .map(|&(_, x, z, _)| (x, z))
+        .collect();
+    for loc in &locs {
+        stamp_loc_footprint(
+            collision,
+            (square_x, square_z),
+            loc,
+            link_below.contains(&(loc.x, loc.z)),
+            loc_defs,
+            unsafe_locs,
+        );
+    }
+    Ok(())
+}
+
+/// One scanned MAP row: level, x, z and the row's flags.
+type MapRow = (i32, usize, usize, u32);
+
+/// Collect the MAP rows and level-agnostic LOC placements of one mapsquare
+/// jm2 text, respecting `==== MAP ====` / `==== LOC ====` sections.
+fn scan_square_sections(text: &str) -> (Vec<MapRow>, Vec<LocOnSquare>) {
     let mut map_rows = Vec::new();
     let mut locs = Vec::new();
+    let mut in_map = false;
+    let mut in_loc = false;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() {
@@ -431,45 +470,49 @@ fn stamp_square_active_locs(
             }
         }
     }
-    let link_below: HashSet<(usize, usize)> = map_rows
-        .iter()
-        .filter(|&&(level, _, _, f)| level == 1 && f & 2 != 0)
-        .map(|&(_, x, z, _)| (x, z))
-        .collect();
+    (map_rows, locs)
+}
+
+fn stamp_loc_footprint(
+    collision: &WorldCollision,
+    square: (i32, i32),
+    loc: &LocOnSquare,
+    linked_below: bool,
+    loc_defs: &LocDefs,
+    unsafe_locs: &mut [bool],
+) {
     let plane = collision.width * collision.height;
-    for loc in &locs {
-        let Some(true_level) = game_plane(loc.level, link_below.contains(&(loc.x, loc.z))) else {
-            continue;
-        };
-        let origin_x = square_x * SQUARE + loc.x as i32;
-        let origin_z = square_z * SQUARE + loc.z as i32;
-        let def = loc_defs.loc(loc.loc_id);
-        // Conservative missing-def: treat as active 1×1 so a hole in the
-        // loc table cannot become an all-allowed cell.
-        let active = def.is_none_or(|d| d.active);
-        if !active {
-            continue;
-        }
-        let (width, length) = def.map_or((1, 1), |d| (d.width.max(1), d.length.max(1)));
-        let (span_x, span_z) = if loc.angle == LocAngle::NORTH || loc.angle == LocAngle::SOUTH {
-            (length, width)
-        } else {
-            (width, length)
-        };
-        for dx in 0..span_x {
-            for dz in 0..span_z {
-                mark_unsafe(
-                    collision,
-                    plane,
-                    origin_x + dx,
-                    origin_z + dz,
-                    true_level,
-                    unsafe_locs,
-                );
-            }
+    let Some(true_level) = game_plane(loc.level, linked_below) else {
+        return;
+    };
+    let (square_x, square_z) = square;
+    let origin_x = square_x * SQUARE + loc.x as i32;
+    let origin_z = square_z * SQUARE + loc.z as i32;
+    let def = loc_defs.loc(loc.loc_id);
+    // Conservative missing-def: treat as active 1×1 so a hole in the
+    // loc table cannot become an all-allowed cell.
+    let active = def.is_none_or(|d| d.active);
+    if !active {
+        return;
+    }
+    let (width, length) = def.map_or((1, 1), |d| (d.width.max(1), d.length.max(1)));
+    let (span_x, span_z) = if loc.angle == LocAngle::NORTH || loc.angle == LocAngle::SOUTH {
+        (length, width)
+    } else {
+        (width, length)
+    };
+    for dx in 0..span_x {
+        for dz in 0..span_z {
+            mark_unsafe(
+                collision,
+                plane,
+                origin_x + dx,
+                origin_z + dz,
+                true_level,
+                unsafe_locs,
+            );
         }
     }
-    Ok(())
 }
 
 fn mark_unsafe(

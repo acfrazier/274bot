@@ -67,6 +67,30 @@ pub(crate) fn parse_mapsquare_text(
     passable: &HashSet<i32>,
     collision: &WorldCollision,
 ) -> Option<Mapsquare> {
+    let (mut walk, locs, saw_map) = collect_square_rows(text);
+    if !saw_map {
+        return None;
+    }
+    let (doors, door_sides) = door_edges_for(
+        &locs,
+        mapsquare_x,
+        mapsquare_z,
+        door_ids,
+        collision,
+        &mut walk,
+    );
+    stamp_blocking_locs(&mut walk, &locs, passable, &door_sides);
+    Some(Mapsquare {
+        x: mapsquare_x,
+        z: mapsquare_z,
+        walk,
+        doors,
+    })
+}
+
+/// Scan the jm2 text into the level-0 walk grid, the level-0 loc placements,
+/// and whether a MAP section was seen.
+fn collect_square_rows(text: &str) -> (Vec<u8>, Vec<LocOnSquare>, bool) {
     let mut walk = vec![0u8; SQUARE * SQUARE];
     let mut locs = Vec::new();
     let mut in_map = false;
@@ -84,28 +108,49 @@ pub(crate) fn parse_mapsquare_text(
             continue;
         }
         if in_map {
-            if let Some((level, x, z, flags)) = parse_map_line(line) {
-                // The 274N grid walk is one level-0 plane; upper-level rows
-                // belong to the whole-world collision bake instead.
-                if level == 0 {
-                    walk[z * SQUARE + x] = if flags & 1 != 0 { 0 } else { 1 };
-                }
-            }
+            stamp_map_row(&mut walk, line);
         } else if in_loc {
-            if let Some(loc) = parse_loc_fields(line) {
-                if loc.level == 0 {
-                    locs.push(loc);
-                }
-            }
+            collect_loc_row(&mut locs, line);
         }
     }
-    if !saw_map {
-        return None;
-    }
+    (walk, locs, saw_map)
+}
 
+/// Stamp one MAP row onto the level-0 walk grid.
+fn stamp_map_row(walk: &mut [u8], line: &str) {
+    let Some((level, x, z, flags)) = parse_map_line(line) else {
+        return;
+    };
+    // The 274N grid walk is one level-0 plane; upper-level rows
+    // belong to the whole-world collision bake instead.
+    if level != 0 {
+        return;
+    }
+    walk[z * SQUARE + x] = if flags & 1 != 0 { 0 } else { 1 };
+}
+
+/// Collect one LOC row when it places a level-0 loc.
+fn collect_loc_row(locs: &mut Vec<LocOnSquare>, line: &str) {
+    if let Some(loc) = parse_loc_fields(line) {
+        if loc.level == 0 {
+            locs.push(loc);
+        }
+    }
+}
+
+/// Door edges for the openable door locs, the door-adjacent local tiles, and
+/// the door tiles stamped not walkable.
+fn door_edges_for(
+    locs: &[LocOnSquare],
+    mapsquare_x: i32,
+    mapsquare_z: i32,
+    door_ids: &HashSet<i32>,
+    collision: &WorldCollision,
+    walk: &mut [u8],
+) -> (Vec<DoorEdge>, HashSet<(usize, usize)>) {
     let mut doors = Vec::new();
     let mut door_sides = HashSet::new();
-    for loc in &locs {
+    for loc in locs {
         if let Some(door) = door_edge(loc, mapsquare_x, mapsquare_z, door_ids, collision) {
             walk[loc.z * SQUARE + loc.x] = 0;
             for side in [door.from, door.to] {
@@ -123,7 +168,17 @@ pub(crate) fn parse_mapsquare_text(
             });
         }
     }
-    for loc in &locs {
+    (doors, door_sides)
+}
+
+/// Stamp every blocking, non-passable loc tile that is not a door side.
+fn stamp_blocking_locs(
+    walk: &mut [u8],
+    locs: &[LocOnSquare],
+    passable: &HashSet<i32>,
+    door_sides: &HashSet<(usize, usize)>,
+) {
+    for loc in locs {
         if passable.contains(&loc.loc_id) || !loc_blocks_tile(loc.shape) {
             continue;
         }
@@ -132,13 +187,6 @@ pub(crate) fn parse_mapsquare_text(
         }
         walk[loc.z * SQUARE + loc.x] = 0;
     }
-
-    Some(Mapsquare {
-        x: mapsquare_x,
-        z: mapsquare_z,
-        walk,
-        doors,
-    })
 }
 
 /// One bbox [`StepGrid`] on level 0 covering every listed mapsquare. Tiles
@@ -249,11 +297,20 @@ pub(crate) fn parse_map_line(line: &str) -> Option<(i32, usize, usize, u32)> {
     }
     // The raw `fN` flag byte (client `mapl[level][x][z]`): bit 0 is
     // BLOCK, bit 1 is LINK_BELOW. A row with no `f` token carries no flags.
-    let flags = rest
-        .split_whitespace()
-        .find_map(|tok| tok.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()))
-        .unwrap_or(0);
+    let flags = map_line_flags(rest);
     Some((level, x, z, flags))
+}
+
+/// The `fN` flag of the first token that carries a parseable `f` prefix.
+fn map_line_flags(rest: &str) -> u32 {
+    for tok in rest.split_whitespace() {
+        if let Some(n) = tok.strip_prefix('f') {
+            if let Ok(flags) = n.parse::<u32>() {
+                return flags;
+            }
+        }
+    }
+    0
 }
 
 /// One loc placement inside a mapsquare.

@@ -41,7 +41,7 @@ use api::prereq_steps::CrossingId;
 use api::selected::QuestGate;
 use nav_bake::bake::{self, config_jag_for, content_inputs, BakeRequest, BakedNav};
 use nav_planner::pack::{sha256_hex, PackTable, SectionEntry, REQUIRED};
-use nav_planner::transport::{Condition, EdgeFacts, TransportGraph};
+use nav_planner::transport::{Condition, EdgeFacts, EdgeRef, TransportGraph};
 
 /// Input paths for the standalone crossing projection mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,14 +132,7 @@ fn crossing_export_json(
             standable
         };
         let gates = edge.quest_gates();
-        let state_is = edge
-            .conditions()
-            .iter()
-            .map(|Condition::State(term)| StateIsRow {
-                var: term.var.0,
-                want: term.want,
-            })
-            .collect::<Vec<_>>();
+        let state_is = state_is_rows(edge);
         match crossing_index.entry(crossing) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(crossings.len());
@@ -152,18 +145,7 @@ fn crossing_export_json(
                 });
             }
             std::collections::hash_map::Entry::Occupied(entry) => {
-                let row = &mut crossings[*entry.get()];
-                // A physical crossing is admissible when any represented
-                // source edge admits its exact takeoff.
-                row.admissible |= admissible;
-                if !row.quest_gate_alternatives.contains(&gates) {
-                    row.quest_gate_alternatives.push(gates);
-                }
-                for state in state_is {
-                    if !row.state_is.contains(&state) {
-                        row.state_is.push(state);
-                    }
-                }
+                merge_crossing_row(&mut crossings, entry, admissible, gates, state_is);
             }
         }
     }
@@ -184,12 +166,46 @@ fn crossing_row_source(index: usize, edge_count: usize) -> String {
         format!("graph.teleports[{}]", index - edge_count)
     }
 }
-fn identical_edge_groups(graph: &TransportGraph) -> Result<Vec<Vec<String>>, String> {
-    struct CandidateGroup {
-        first_index: usize,
-        members: Option<Vec<usize>>,
-    }
 
+/// The `state_is` facts of one edge's condition list.
+fn state_is_rows(edge: EdgeRef<'_>) -> Vec<StateIsRow> {
+    edge.conditions()
+        .iter()
+        .map(|Condition::State(term)| StateIsRow {
+            var: term.var.0,
+            want: term.want,
+        })
+        .collect::<Vec<_>>()
+}
+
+/// Fold a repeated crossing edge into its existing export row.
+fn merge_crossing_row<'a>(
+    crossings: &mut [CrossingExportRow<'a>],
+    entry: std::collections::hash_map::OccupiedEntry<'_, CrossingId, usize>,
+    admissible: bool,
+    gates: &'a [QuestGate],
+    state_is: Vec<StateIsRow>,
+) {
+    let row = &mut crossings[*entry.get()];
+    // A physical crossing is admissible when any represented
+    // source edge admits its exact takeoff.
+    row.admissible |= admissible;
+    if !row.quest_gate_alternatives.contains(&gates) {
+        row.quest_gate_alternatives.push(gates);
+    }
+    for state in state_is {
+        if !row.state_is.contains(&state) {
+            row.state_is.push(state);
+        }
+    }
+}
+/// One candidate group of byte-identical edges sharing a crossing.
+struct CandidateGroup {
+    first_index: usize,
+    members: Option<Vec<usize>>,
+}
+
+fn identical_edge_groups(graph: &TransportGraph) -> Result<Vec<Vec<String>>, String> {
     let edge_count = graph.edge_count();
     let edges: Vec<_> = graph.edges().chain(graph.teleports()).collect();
     let mut groups_by_crossing: HashMap<CrossingId, Vec<usize>> = HashMap::new();
@@ -204,41 +220,64 @@ fn identical_edge_groups(graph: &TransportGraph) -> Result<Vec<Vec<String>>, Str
                 edge.option()
             )
         })?;
-        let matching_group = groups_by_crossing.get(&crossing).and_then(|candidates| {
-            candidates.iter().copied().find(|candidate| {
-                edges[groups[*candidate].first_index].to_owned() == (*edge).to_owned()
-            })
-        });
-        if let Some(group_index) = matching_group {
-            let group = &mut groups[group_index];
-            match &mut group.members {
-                Some(members) => members.push(index),
-                None => group.members = Some(vec![group.first_index, index]),
+        match find_matching_group(&edges, &groups, &groups_by_crossing, crossing, *edge) {
+            Some(group_index) => add_group_member(&mut groups, group_index, index),
+            None => {
+                let group_index = groups.len();
+                groups.push(CandidateGroup {
+                    first_index: index,
+                    members: None,
+                });
+                groups_by_crossing
+                    .entry(crossing)
+                    .or_default()
+                    .push(group_index);
             }
-        } else {
-            let group_index = groups.len();
-            groups.push(CandidateGroup {
-                first_index: index,
-                members: None,
-            });
-            groups_by_crossing
-                .entry(crossing)
-                .or_default()
-                .push(group_index);
         }
     }
 
     Ok(groups
         .into_iter()
-        .filter_map(|group| {
-            group.members.map(|members| {
-                members
-                    .into_iter()
-                    .map(|index| crossing_row_source(index, edge_count))
-                    .collect()
-            })
-        })
+        .filter_map(|group| group_source_names(group, edge_count))
         .collect())
+}
+
+/// The group whose first edge is byte-identical to `edge`, if any.
+fn find_matching_group(
+    edges: &[EdgeRef<'_>],
+    groups: &[CandidateGroup],
+    groups_by_crossing: &HashMap<CrossingId, Vec<usize>>,
+    crossing: CrossingId,
+    edge: EdgeRef<'_>,
+) -> Option<usize> {
+    let candidates = groups_by_crossing.get(&crossing)?;
+    for candidate in candidates {
+        if edges[groups[*candidate].first_index].to_owned() == edge.to_owned() {
+            return Some(*candidate);
+        }
+    }
+    None
+}
+
+/// Record `index` as a member of its group, starting the member list on
+/// the group's second member.
+fn add_group_member(groups: &mut [CandidateGroup], group_index: usize, index: usize) {
+    let group = &mut groups[group_index];
+    match &mut group.members {
+        Some(members) => members.push(index),
+        None => group.members = Some(vec![group.first_index, index]),
+    }
+}
+
+/// The source names of a group's members, when the group has any.
+fn group_source_names(group: CandidateGroup, edge_count: usize) -> Option<Vec<String>> {
+    let members = group.members?;
+    Some(
+        members
+            .into_iter()
+            .map(|index| crossing_row_source(index, edge_count))
+            .collect(),
+    )
 }
 
 fn export_crossings(inputs: &ExportInputs) -> Result<(), String> {
@@ -307,17 +346,24 @@ struct BakeInputs {
     out: PathBuf,
     flags_out: PathBuf,
 }
+/// Explicit-mode options collected from the command line before the
+/// required-field checks.
+#[derive(Default)]
+struct BakeOptions {
+    revision: Option<u16>,
+    content: Option<PathBuf>,
+    cache_dir: Option<PathBuf>,
+    engine_dir: Option<PathBuf>,
+    game_data_dir: Option<PathBuf>,
+    server_loc_dat_377: Option<PathBuf>,
+    nav_shadow_out: Option<PathBuf>,
+    out: Option<PathBuf>,
+    explicit_flags: Option<PathBuf>,
+}
+
 fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInputs, String> {
     let args: Vec<String> = args.into_iter().map(|s| s.as_ref().to_string()).collect();
-    let mut revision = None;
-    let mut content = None;
-    let mut cache_dir = None;
-    let mut engine_dir = None;
-    let mut game_data_dir = None;
-    let mut server_loc_dat_377 = None;
-    let mut nav_shadow_out = None;
-    let mut out = None;
-    let mut explicit_flags = None;
+    let mut options = BakeOptions::default();
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         if !flag.starts_with("--") {
@@ -329,62 +375,79 @@ fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInp
         if value.starts_with("--") || value.is_empty() {
             return Err(format!("{flag} needs a value"));
         }
-        match flag.as_str() {
-            "--revision" => {
-                if revision.is_some() {
-                    return Err("duplicate explicit option --revision".into());
-                }
-                let parsed = value
-                    .parse::<u16>()
-                    .map_err(|_| "--revision must be 274, 289 or 377".to_string())?;
-                if !matches!(parsed, 274 | 289 | 377) {
-                    return Err("--revision must be 274, 289 or 377".into());
-                }
-                revision = Some(parsed);
-            }
-            "--content" if content.is_none() => content = Some(PathBuf::from(value)),
-            "--cache" if cache_dir.is_none() => cache_dir = Some(PathBuf::from(value)),
-            "--engine" if engine_dir.is_none() => engine_dir = Some(PathBuf::from(value)),
-            "--game-data-dir" if game_data_dir.is_none() => {
-                game_data_dir = Some(PathBuf::from(value))
-            }
-            "--server-loc-dat" if server_loc_dat_377.is_none() => {
-                server_loc_dat_377 = Some(PathBuf::from(value));
-            }
-            "--nav-shadow" if nav_shadow_out.is_none() => {
-                nav_shadow_out = Some(PathBuf::from(value));
-            }
-            "--out" if out.is_none() => out = Some(PathBuf::from(value)),
-            "--flags-out" if explicit_flags.is_none() => {
-                explicit_flags = Some(PathBuf::from(value));
-            }
-            "--content" | "--cache" | "--engine" | "--game-data-dir" | "--out" | "--flags-out"
-            | "--server-loc-dat" | "--nav-shadow" => {
-                return Err(format!("duplicate explicit option {flag}"));
-            }
-            _ => return Err(format!("unknown explicit option {flag}")),
-        }
+        apply_bake_option(&mut options, flag, value)?;
     }
-    let revision =
-        revision.ok_or_else(|| "explicit mode requires --revision 274|289|377".to_string())?;
-    let content =
-        content.ok_or_else(|| "explicit mode requires --content CONTENT_DIR".to_string())?;
-    let cache_dir =
-        cache_dir.ok_or_else(|| "explicit mode requires --cache CACHE_DIR".to_string())?;
-    let engine_dir =
-        engine_dir.ok_or_else(|| "explicit mode requires --engine ENGINE_DIR".to_string())?;
-    let game_data_dir = game_data_dir
+    finish_bake_inputs(options)
+}
+
+/// Apply one `--flag value` pair to the collected options.
+fn apply_bake_option(options: &mut BakeOptions, flag: &str, value: &str) -> Result<(), String> {
+    match flag {
+        "--revision" => options.revision = Some(parse_revision(value)?),
+        "--content" => first_path_option(&mut options.content, flag, value)?,
+        "--cache" => first_path_option(&mut options.cache_dir, flag, value)?,
+        "--engine" => first_path_option(&mut options.engine_dir, flag, value)?,
+        "--game-data-dir" => first_path_option(&mut options.game_data_dir, flag, value)?,
+        "--server-loc-dat" => first_path_option(&mut options.server_loc_dat_377, flag, value)?,
+        "--nav-shadow" => first_path_option(&mut options.nav_shadow_out, flag, value)?,
+        "--out" => first_path_option(&mut options.out, flag, value)?,
+        "--flags-out" => first_path_option(&mut options.explicit_flags, flag, value)?,
+        _ => return Err(format!("unknown explicit option {flag}")),
+    }
+    Ok(())
+}
+
+/// Record a path option the first time it appears; a repeat is an error.
+fn first_path_option(slot: &mut Option<PathBuf>, flag: &str, value: &str) -> Result<(), String> {
+    if slot.is_some() {
+        return Err(format!("duplicate explicit option {flag}"));
+    }
+    *slot = Some(PathBuf::from(value));
+    Ok(())
+}
+
+/// The `--revision` value: one of the three known game-data revisions.
+fn parse_revision(value: &str) -> Result<u16, String> {
+    let parsed = value
+        .parse::<u16>()
+        .map_err(|_| "--revision must be 274, 289 or 377".to_string())?;
+    if !matches!(parsed, 274 | 289 | 377) {
+        return Err("--revision must be 274, 289 or 377".into());
+    }
+    Ok(parsed)
+}
+
+/// Required-field checks and derived paths for the collected options.
+fn finish_bake_inputs(options: BakeOptions) -> Result<BakeInputs, String> {
+    let revision = options
+        .revision
+        .ok_or_else(|| "explicit mode requires --revision 274|289|377".to_string())?;
+    let content = options
+        .content
+        .ok_or_else(|| "explicit mode requires --content CONTENT_DIR".to_string())?;
+    let cache_dir = options
+        .cache_dir
+        .ok_or_else(|| "explicit mode requires --cache CACHE_DIR".to_string())?;
+    let engine_dir = options
+        .engine_dir
+        .ok_or_else(|| "explicit mode requires --engine ENGINE_DIR".to_string())?;
+    let game_data_dir = options
+        .game_data_dir
         .ok_or_else(|| "explicit mode requires --game-data-dir GAME_DATA_DIR".to_string())?;
-    let out = out.ok_or_else(|| "explicit mode requires --out NAV_PACK".to_string())?;
-    if revision == 377 && server_loc_dat_377.is_none() {
+    let out = options
+        .out
+        .ok_or_else(|| "explicit mode requires --out NAV_PACK".to_string())?;
+    if revision == 377 && options.server_loc_dat_377.is_none() {
         return Err("revision 377 requires --server-loc-dat SERVER_LOC_DAT".into());
     }
-    if revision != 377 && server_loc_dat_377.is_some() {
+    if revision != 377 && options.server_loc_dat_377.is_some() {
         return Err("--server-loc-dat is only supported for revision 377".into());
     }
     let inputs = content_inputs(&content);
     let config_jag = config_jag_for(revision, &cache_dir).map_err(|error| error.to_string())?;
-    let flags_out = explicit_flags.unwrap_or_else(|| flags_path_for(&out));
+    let flags_out = options
+        .explicit_flags
+        .unwrap_or_else(|| flags_path_for(&out));
     Ok(BakeInputs {
         revision,
         content_dir: content,
@@ -393,31 +456,43 @@ fn parse_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Result<BakeInp
         config_jag,
         engine_dir,
         game_data_dir,
-        server_loc_dat_377,
-        nav_shadow_out,
+        server_loc_dat_377: options.server_loc_dat_377,
+        nav_shadow_out: options.nav_shadow_out,
         out,
         flags_out,
     })
 }
 
 fn section_digests(path: &str) -> Result<Vec<(SectionEntry, [u8; 32])>, String> {
-    let format_error = |error: &dyn std::fmt::Display| format!("{path}: {error}");
-    let mut reader = File::open(path).map_err(|error| format_error(&error))?;
+    let mut reader = File::open(path).map_err(|error| section_error(path, &error))?;
     let length = reader
         .metadata()
-        .map_err(|error| format_error(&error))?
+        .map_err(|error| section_error(path, &error))?
         .len();
-    let table = PackTable::read(&mut reader, length).map_err(|error| format_error(&error))?;
+    let table =
+        PackTable::read(&mut reader, length).map_err(|error| section_error(path, &error))?;
     table
         .entries()
         .iter()
-        .map(|entry| {
-            entry
-                .sha256(&mut reader)
-                .map(|digest| (*entry, digest))
-                .map_err(|error| format_error(&error))
-        })
+        .map(|entry| section_digest(path, entry, &mut reader))
         .collect()
+}
+
+/// One entry's digest, tagged with its `path: error` failure context.
+fn section_digest(
+    path: &str,
+    entry: &SectionEntry,
+    reader: &mut File,
+) -> Result<(SectionEntry, [u8; 32]), String> {
+    let digest = entry
+        .sha256(reader)
+        .map_err(|error| section_error(path, &error))?;
+    Ok((*entry, digest))
+}
+
+/// One `path: error` message for a section-read failure.
+fn section_error(path: &str, error: &dyn std::fmt::Display) -> String {
+    format!("{path}: {error}")
 }
 
 fn print_sections(args: &[String]) -> Result<(), String> {
@@ -468,40 +543,20 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if let Some((mode, rest)) = args.split_first() {
         if mode == "--sections" {
-            return match print_sections(rest) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("nav-pack: {error}");
-                    ExitCode::FAILURE
-                }
-            };
+            return fail(print_sections(rest));
         }
     }
     if args.first().is_some_and(|arg| arg == "--export-crossings") {
-        let inputs = match parse_export_args(&args) {
-            Ok(inputs) => inputs,
-            Err(error) => {
-                eprintln!("nav-pack: {error}");
-                return ExitCode::FAILURE;
-            }
-        };
-        return match export_crossings(&inputs) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("nav-pack: {error}");
-                ExitCode::FAILURE
-            }
+        return match parse_export_args(&args) {
+            Ok(inputs) => fail(export_crossings(&inputs)),
+            Err(error) => fail(Err(error)),
         };
     }
     let inputs = match parse_args(args) {
         Ok(inputs) => inputs,
-        Err(error) => {
-            eprintln!("nav-pack: {error}");
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return fail(Err(error)),
     };
     let gates = content_inputs(&inputs.content_dir).gates;
-
     let baked = match bake_world(&inputs, &gates) {
         Ok(baked) => baked,
         Err(error) => {
@@ -513,6 +568,17 @@ fn main() -> ExitCode {
         eprintln!("nav-pack: {note}");
     }
     write_outputs(&inputs, &baked)
+}
+
+/// Print one mode result and map it to the process exit code.
+fn fail(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("nav-pack: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn bake_world(inputs: &BakeInputs, gates: &Path) -> Result<BakedNav, nav_bake::GenerationError> {
