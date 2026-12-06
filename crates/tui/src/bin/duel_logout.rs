@@ -279,13 +279,15 @@ impl TuiSession {
             }
             if needs_bootstrap {
                 let candidate_pen = pair.candidate_pen();
-                if pair.both_connected() && candidate_pen.is_some() {
-                    let nav_world = self.core.nav_world();
-                    if let Some(receipt) =
-                        duel_arena_bootstrap(self, logouts, pair, candidate_pen, nav_world)
-                    {
-                        return receipt;
-                    }
+                let nav_world = if pair.both_connected() && candidate_pen.is_some() {
+                    self.core.nav_world()
+                } else {
+                    None
+                };
+                if let Some(receipt) =
+                    duel_arena_bootstrap(self, logouts, pair, candidate_pen, nav_world)
+                {
+                    return receipt;
                 }
             }
             let (outcome, stage) = duel_arena_duel_step(logouts, pair);

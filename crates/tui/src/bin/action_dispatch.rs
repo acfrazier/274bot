@@ -24,6 +24,7 @@ pub(super) fn dispatch(session: &mut TuiSession, app: &mut TuiApp, action: AppAc
     dispatch_marks(session, app, &action);
     dispatch_fleet(session, app, &action);
     dispatch_fleet2(session, app, &action);
+    dispatch_script_run(session, app, &action);
     dispatch_scripts(session, app, &action);
     dispatch_scripts2(session, app, &action);
     dispatch_script_load(session, app, &action);
@@ -128,15 +129,21 @@ fn dispatch_fleet2(session: &mut TuiSession, app: &mut TuiApp, action: &AppActio
     }
 }
 
-#[cfg(feature = "js")]
-fn dispatch_scripts(session: &mut TuiSession, app: &mut TuiApp, action: &AppAction) {
+/// The script run controls, handled in every feature build.
+fn dispatch_script_run(session: &mut TuiSession, app: &mut TuiApp, action: &AppAction) {
     match action {
         AppAction::ScriptParams => session.open_params(app),
         AppAction::ScriptStart(sel) => session.script_start(app, sel),
         AppAction::ScriptPause => session.script_toggle_pause(app),
         AppAction::ScriptStop => session.script_stop(app),
-        AppAction::ScriptDeferCatalog => session.defer_rs2b0t_catalog(app),
         _ => {}
+    }
+}
+
+#[cfg(feature = "js")]
+fn dispatch_scripts(session: &mut TuiSession, app: &mut TuiApp, action: &AppAction) {
+    if matches!(action, AppAction::ScriptDeferCatalog) {
+        session.defer_rs2b0t_catalog(app);
     }
 }
 

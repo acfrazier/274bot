@@ -411,13 +411,15 @@ pub fn run_model_demo(models: Vec<NamedWireframe>) -> Result<(), String> {
 /// The demo's terminal: a crossterm-backed ratatui terminal.
 type DemoTerminal = Terminal<CrosstermBackend<std::io::Stdout>>;
 
-/// The demo's terminal state: the terminal, the phosphor buffer and the
-/// frame clock's two instants.
+/// The demo's terminal state: the terminal, the phosphor buffer, the
+/// frame clock's two instants and the guard that restores the terminal
+/// when the demo ends.
 struct DemoState {
     terminal: DemoTerminal,
     phosphor: Phosphor,
     start: Instant,
     last: Instant,
+    guard: TerminalGuard,
 }
 
 fn run_headed(mut show: DemoShow) -> Result<(), String> {
@@ -426,6 +428,7 @@ fn run_headed(mut show: DemoShow) -> Result<(), String> {
         mut phosphor,
         start,
         mut last,
+        guard: _guard,
     } = setup_demo()?;
     let result = demo_loop(&mut terminal, &mut phosphor, &mut show, start, &mut last);
     drop(terminal);
@@ -473,12 +476,12 @@ fn demo_loop(
 }
 
 /// Raw mode, the alternate screen and the phosphor buffer: the demo's
-/// terminal setup. The guard's drop restores both when the result is
-/// returned.
+/// terminal setup. A failed setup drops the guard here; a successful one
+/// hands it back so it lives until the demo ends.
 fn setup_demo() -> Result<DemoState, String> {
     enable_raw_mode().map_err(|e| format!("raw mode: {e}"))?;
     RAW_MODE.store(true, Ordering::SeqCst);
-    let _guard = TerminalGuard;
+    let guard = TerminalGuard;
     let mut stdout = std::io::stdout();
     crossterm::execute!(stdout, EnterAlternateScreen)
         .map_err(|e| format!("terminal setup: {e}"))?;
@@ -494,6 +497,7 @@ fn setup_demo() -> Result<DemoState, String> {
         phosphor,
         start,
         last,
+        guard,
     })
 }
 

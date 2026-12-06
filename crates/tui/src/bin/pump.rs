@@ -445,6 +445,7 @@ impl TuiSession {
     }
 }
 
+#[cfg(feature = "js")]
 fn heading_is_catalog(heading: Option<&ScriptChoice>) -> bool {
     let Some(sel) = heading else {
         return false;

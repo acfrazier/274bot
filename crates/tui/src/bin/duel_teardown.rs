@@ -229,8 +229,12 @@ impl LiveDuelLogout {
     }
 
     fn plan_approaching(&mut self, actor_tile: api::snapshot::WorldTile) {
-        let Some((target, approach)) = self.target.zip(self.approach) else {
-            self.failure = Some("duel trapdoor target or approach was not retained".into());
+        let Some(target) = self.target else {
+            self.failure = Some("duel trapdoor target was not retained".into());
+            return;
+        };
+        let Some(approach) = self.approach else {
+            self.failure = Some("duel trapdoor approach was not retained".into());
             return;
         };
         if actor_tile == approach {

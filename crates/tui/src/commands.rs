@@ -188,17 +188,17 @@ fn base_script_command(name: &str) -> Option<Command> {
 }
 
 fn extended_script_command(name: &str) -> Option<Command> {
-    Some(match name {
+    match name {
         #[cfg(any(feature = "js", feature = "luau"))]
-        "Load" => Command::ScriptLoad,
+        "Load" => Some(Command::ScriptLoad),
         #[cfg(feature = "js")]
-        "Reload" | "Confirm" => Command::ScriptReload,
+        "Reload" | "Confirm" => Some(Command::ScriptReload),
         #[cfg(feature = "js")]
-        "Cancel" => Command::ScriptReloadCancel,
+        "Cancel" => Some(Command::ScriptReloadCancel),
         #[cfg(feature = "js")]
-        "Failures" => Command::ScriptFailures,
-        _ => return None,
-    })
+        "Failures" => Some(Command::ScriptFailures),
+        _ => None,
+    }
 }
 
 /// The script pane's key for `c`, if any (`SCRIPT_KEYS`, the same letters
@@ -434,6 +434,7 @@ fn base_group(command: Command) -> Group {
         | Command::MapTeleport
         | Command::MapWilderness => Group::Map,
         Command::LogSave | Command::LogSessionFile => Group::Logs,
+        #[cfg(any(feature = "js", feature = "luau"))]
         _ => unreachable!("feature-gated commands are handled by js_group"),
     }
 }

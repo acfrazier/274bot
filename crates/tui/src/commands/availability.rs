@@ -38,6 +38,7 @@ impl Command {
             .or_else(|| session_preconditions(self))
             .or_else(|| script_preconditions(self))
             .or_else(|| reload_preconditions(self))
+            .or_else(|| map_preconditions(self))
             .unwrap_or(&[])
     }
 
@@ -113,12 +114,23 @@ fn script_preconditions(command: Command) -> Option<&'static [Unavailable]> {
 
 /// The missing preconditions of the reload commands.
 fn reload_preconditions(command: Command) -> Option<&'static [Unavailable]> {
-    use Unavailable::*;
     match command {
         #[cfg(feature = "js")]
-        Command::ScriptReload => Some(&[NoReloadCard]),
+        Command::ScriptReload => Some(&[Unavailable::NoReloadCard]),
         #[cfg(feature = "js")]
-        Command::ScriptReloadCancel => Some(&[NoReloadWaiting]),
+        Command::ScriptReloadCancel => Some(&[Unavailable::NoReloadWaiting]),
+        _ => None,
+    }
+}
+
+/// The missing preconditions of the map commands.
+fn map_preconditions(command: Command) -> Option<&'static [Unavailable]> {
+    use Unavailable::*;
+    match command {
+        Command::MapSearch | Command::MapRecenter | Command::MapGroup | Command::MapWilderness => {
+            Some(&[MapClosed])
+        }
+        Command::MapWalk | Command::MapTeleport => Some(&[MapClosed, NoTile]),
         _ => None,
     }
 }
@@ -237,6 +249,7 @@ const UNAVAILABLE_TEXT: &[(Unavailable, &str)] = &[
         Unavailable::NoParams,
         "the selected script has no parameters",
     ),
+    #[cfg(feature = "js")]
     (
         Unavailable::NoReloadWaiting,
         "no reload awaiting confirmation",

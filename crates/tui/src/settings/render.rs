@@ -169,9 +169,9 @@ fn row_context(pane: &SettingsPane<'_>) -> RowContext {
         RELOAD_PATHS_LABEL.to_string()
     };
     let folder_hint = if pane.state.folder_editing {
-        "[type path; Enter/Esc done]"
+        " [type path; Enter/Esc done]"
     } else {
-        "[Enter edit]"
+        " [Enter edit]"
     };
     let event_index = pane.state.random_event_index % frontend_core::GUARDIAN_EVENTS.len();
     let (event_key, event_label) = frontend_core::GUARDIAN_EVENTS[event_index];

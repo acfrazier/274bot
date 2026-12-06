@@ -105,7 +105,10 @@ pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, 
         return session.finish_live_exit(&mut app, result);
     }
     RAW_MODE.store(true, Ordering::SeqCst);
-    let mut terminal = guarded_terminal(std::io::stdout())?;
+    let (mut terminal, _guard) = match guarded_terminal(std::io::stdout()) {
+        Ok(setup) => setup,
+        Err(error) => return session.finish_live_exit(&mut app, Err(error)),
+    };
     let mut deferred = Vec::new();
     let result = run_headed_loop(&mut session, &mut app, &mut terminal, &mut deferred);
     drop(terminal);
@@ -124,10 +127,13 @@ fn run_headless(session: &mut TuiSession, app: &mut TuiApp) -> Result<i32, Strin
     }
 }
 
+/// Raw-mode terminal setup. A failed setup drops the guard here, restoring
+/// the terminal; a successful one hands the guard back so it lives for the
+/// whole event loop.
 fn guarded_terminal(
     mut stdout: std::io::Stdout,
-) -> Result<Terminal<CrosstermBackend<std::io::Stdout>>, String> {
-    let _guard = TerminalGuard;
+) -> Result<(Terminal<CrosstermBackend<std::io::Stdout>>, TerminalGuard), String> {
+    let guard = TerminalGuard;
     ALT_SCREEN.store(true, Ordering::SeqCst);
     crossterm::execute!(
         stdout,
@@ -138,7 +144,8 @@ fn guarded_terminal(
     install_tui_panic_hook();
     crate::stderr_capture::capture();
     let backend = CrosstermBackend::new(stdout);
-    Terminal::new(backend).map_err(|e| e.to_string())
+    let terminal = Terminal::new(backend).map_err(|e| e.to_string())?;
+    Ok((terminal, guard))
 }
 
 fn run_headed_loop<B: ratatui::backend::Backend>(

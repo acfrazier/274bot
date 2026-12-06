@@ -22,7 +22,9 @@ use crate::servers::ServersPane;
 use crate::status::StatusPane;
 use crate::vector::radar::{view_centre, RadarView};
 
-use super::types::{CatalogEntry, MapMode, TuiApp, WalkSendMode};
+#[cfg(feature = "js")]
+use super::types::CatalogEntry;
+use super::types::{MapMode, TuiApp, WalkSendMode};
 
 impl TuiApp {
     /// Render the loadouts popup overlay (call after [`Self::draw`]).
@@ -445,8 +447,7 @@ fn map_info_lines(app: &TuiApp) -> Vec<Line<'static>> {
         .map(|catalogue| catalogue.entries().len())
         .unwrap_or(app.map_pois.len());
     let send = send_label(app);
-    let mut info = vec![Line::from(send.clone())];
-    info.extend(map_danger_lines(app, &send));
+    let mut info = map_danger_lines(app, &send);
     info.push(Line::from(if let Some(err) = &app.error {
         format!("status: {}", frontend_core::notice_line(err))
     } else {

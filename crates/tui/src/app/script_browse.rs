@@ -1,5 +1,10 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+#[cfg(feature = "js")]
+use crossterm::event::KeyModifiers;
+#[cfg(any(feature = "js", feature = "luau"))]
+use crossterm::event::{KeyCode, KeyEvent};
+#[cfg(feature = "js")]
 use ratatui::layout::Rect;
+#[cfg(any(feature = "js", feature = "luau"))]
 use ratatui::widgets::{Block, Borders};
 
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -11,7 +16,11 @@ use crate::script_shape::rs2b0t_root_has_index;
 #[cfg(any(feature = "js", feature = "luau"))]
 use super::construct::default_load_browse_dir;
 
-use super::types::{AppAction, CatalogEntry, TuiApp};
+#[cfg(any(feature = "js", feature = "luau"))]
+use super::types::AppAction;
+#[cfg(feature = "js")]
+use super::types::CatalogEntry;
+use super::types::TuiApp;
 
 #[cfg(feature = "js")]
 fn is_dir_entry(entry: &std::fs::DirEntry) -> bool {

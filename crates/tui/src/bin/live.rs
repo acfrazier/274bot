@@ -173,7 +173,7 @@ impl TuiSession {
         self.live_stop_wait_started = None;
         let budget = frontend_core::live::budget_s_from_env();
         arm_live_soak(self, budget);
-        self.install_live_runner(scenario, names, budget, settings_inject, inputs.deadline)?;
+        self.install_live_runner(scenario, names, budget, settings_inject)?;
         #[cfg(feature = "js")]
         self.stage_live_start(LiveStartDispatch {
             fleet_start: inputs.fleet_start,
@@ -188,7 +188,22 @@ impl TuiSession {
         if let Some(card_name) = inputs.start_script {
             self.stage_live_compiled_start(&card_name, names)?;
         }
+        self.start_live_clock(budget, inputs.deadline);
         Ok(())
+    }
+
+    /// Start the live core deadline and the pair-setup timing. Runs after
+    /// the Start is staged so the catalog fill and the transpile do not eat
+    /// into the core and pair-setup deadlines.
+    fn start_live_clock(&mut self, budget: Option<Duration>, scenario_deadline: Duration) {
+        let live_started = Instant::now();
+        self.live_core_deadline =
+            self.core
+                .live_runner()
+                .core_deadline(budget, scenario_deadline, live_started);
+        self.core
+            .live_runner()
+            .configure_pair_setup_timing(live_started, self.live_core_deadline);
     }
 
     /// Mint the ephemeral vault for the scenario's profiles and unlock it.
@@ -213,7 +228,6 @@ impl TuiSession {
         names: &[String],
         budget: Option<Duration>,
         settings_inject: Option<serde_json::Map<String, serde_json::Value>>,
-        scenario_deadline: Duration,
     ) -> Result<(), String> {
         let play_config = self.launcher.play_config();
         let runner = self.core.live_scenario_runner(
@@ -230,14 +244,6 @@ impl TuiSession {
             self.load_and_login(name);
         }
         self.focus(&names[0]);
-        let live_started = Instant::now();
-        self.live_core_deadline =
-            self.core
-                .live_runner()
-                .core_deadline(budget, scenario_deadline, live_started);
-        self.core
-            .live_runner()
-            .configure_pair_setup_timing(live_started, self.live_core_deadline);
         Ok(())
     }
 

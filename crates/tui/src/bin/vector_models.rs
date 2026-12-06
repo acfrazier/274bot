@@ -4,7 +4,12 @@
 use super::*;
 
 pub(super) fn run_vector_models(args: &Args) -> Result<(), String> {
-    let (cache_dir, unpack_dir) = vector_models_selection(args)?;
+    let VectorModelsSelection {
+        cache_dir,
+        unpack_dir,
+        _permit,
+        _launcher,
+    } = vector_models_selection(args)?;
     if let Err(reason) = crate::vector::model::boot_local_snapshot(&cache_dir, &unpack_dir) {
         eprintln!(
             "tui-play: continuing without a complete snapshot ({reason}); models not in the local cache will be skipped"
@@ -19,7 +24,17 @@ pub(super) fn run_vector_models(args: &Args) -> Result<(), String> {
     crate::vector::run_model_demo(catalog.loaded)
 }
 
-fn vector_models_selection(args: &Args) -> Result<(PathBuf, PathBuf), String> {
+/// The operator profile's cache and unpack directories, with the instance
+/// permit and the launcher (which holds the local state service) that keep
+/// the instance lock until the demo finishes.
+struct VectorModelsSelection {
+    cache_dir: PathBuf,
+    unpack_dir: PathBuf,
+    _permit: frontend_core::launch::InstancePermit,
+    _launcher: frontend_core::launch::ProfileLauncher,
+}
+
+fn vector_models_selection(args: &Args) -> Result<VectorModelsSelection, String> {
     let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
@@ -38,10 +53,12 @@ fn vector_models_selection(args: &Args) -> Result<(PathBuf, PathBuf), String> {
     let selection = launcher
         .selection(None)
         .map_err(|error| error.to_string())?;
-    Ok((
-        selection.cache_dir().to_path_buf(),
-        selection.unpack_dir().to_path_buf(),
-    ))
+    Ok(VectorModelsSelection {
+        cache_dir: selection.cache_dir().to_path_buf(),
+        unpack_dir: selection.unpack_dir().to_path_buf(),
+        _permit: permit,
+        _launcher: launcher,
+    })
 }
 
 fn empty_catalog_error(

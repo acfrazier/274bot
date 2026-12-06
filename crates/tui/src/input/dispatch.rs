@@ -10,6 +10,7 @@ use crate::log_pane::LogPaneState;
 use crate::new_profile::NewProfileView;
 use crate::overlay::{ConfirmKind, Modal};
 use crate::palette::PaletteState;
+#[cfg(feature = "js")]
 use crate::profile_import::ImportView;
 
 impl TuiApp {
