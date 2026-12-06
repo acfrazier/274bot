@@ -12,205 +12,10 @@ impl<R> GameplaySeat<R> {
         walk: Option<RequestId>,
         reserved_policy: bool,
     ) -> Result<(), SeatError> {
-        if class == EmissionClass::Host || (class == EmissionClass::Release) != release.is_some() {
-            return Err(SeatError::InvalidAuthority);
-        }
-        if matches!(source, EmissionSource::InvalidExternal(_)) {
-            self.dropped += 1;
-            return Err(SeatError::ProtocolDefect);
-        }
-        if let EmissionSource::Mirror { owner, .. } | EmissionSource::PendingMirror { owner, .. } =
-            source
-        {
-            if owner.namespace() != RequestNamespace::Isolate
-                || self.live.iter().any(|entry| entry.id == owner)
-                || self.results.iter().any(|result| result.id == owner)
-            {
-                self.dropped += 1;
-                return Err(SeatError::ProtocolDefect);
-            }
-        }
-        if self.stopped {
-            self.dropped += 1;
+        if !self.push_gate(class, release.is_some(), source, reserved_policy)? {
             return Ok(());
         }
-        if self.held && class == EmissionClass::Gameplay {
-            self.dropped += 1;
-            return Ok(());
-        }
-        if release.is_none()
-            && !reserved_policy
-            && self
-                .queued
-                .iter()
-                .filter(|row| row.release.is_none() && !row.reserved_policy)
-                .count()
-                >= MAX_INTERACT_REQS
-        {
-            self.dropped += 1;
-            return Ok(());
-        }
-        let (authority, witness, proof, boundary) = match source {
-            EmissionSource::Root => (
-                None,
-                AdmissionWitness::Admitted,
-                EmissionProof::Proven,
-                AuthorityBoundary::Preserved,
-            ),
-            EmissionSource::InvalidExternal(_) => {
-                unreachable!("invalid external lineage preflighted")
-            }
-            EmissionSource::Owner(owner)
-                if matches!(
-                    self.lookup(owner),
-                    AuthorityStatus::Revoked | AuthorityStatus::Expired
-                ) =>
-            {
-                let expired = self.lookup(owner) == AuthorityStatus::Expired;
-                (
-                    None,
-                    AdmissionWitness::Admitted,
-                    if expired {
-                        EmissionProof::ExpiredLookup
-                    } else {
-                        EmissionProof::Proven
-                    },
-                    if expired {
-                        AuthorityBoundary::Preserved
-                    } else {
-                        AuthorityBoundary::Revoked
-                    },
-                )
-            }
-            EmissionSource::Owner(owner)
-                if self.results.iter().any(|result| {
-                    result.id == owner
-                        && matches!(result.outcome, SeatTerminal::Done | SeatTerminal::Failed)
-                        && !result.authority_revoked
-                }) =>
-            {
-                // A new post-completion push is a root action. Rows emitted
-                // before a same-batch terminal pinned their lease at ingress.
-                (
-                    None,
-                    AdmissionWitness::Admitted,
-                    EmissionProof::Proven,
-                    AuthorityBoundary::Preserved,
-                )
-            }
-            EmissionSource::Owner(owner)
-            | EmissionSource::Mirror { owner, .. }
-            | EmissionSource::Pending { owner, .. }
-            | EmissionSource::PendingMirror { owner, .. } => {
-                let pending = matches!(
-                    source,
-                    EmissionSource::Pending { .. } | EmissionSource::PendingMirror { .. }
-                );
-                let (parent, owner_session) = match source {
-                    EmissionSource::Owner(_) => {
-                        if let Some(entry) = self.entry(owner) {
-                            (entry.parent, self.captured_session(owner))
-                        } else {
-                            self.dropped += 1;
-                            return Err(SeatError::ProtocolDefect);
-                        }
-                    }
-                    EmissionSource::Mirror { parent, .. } => (parent, None),
-                    EmissionSource::Pending { parent, kind, .. } => (
-                        parent,
-                        matches!(kind.policy().class(), RequestClass::Session(_)).then_some(owner),
-                    ),
-                    EmissionSource::PendingMirror { pending, kind, .. } => (
-                        Some(pending),
-                        matches!(kind.policy().class(), RequestClass::Session(_))
-                            .then_some(pending),
-                    ),
-                    EmissionSource::Root | EmissionSource::InvalidExternal(_) => unreachable!(),
-                };
-                if parent.is_some_and(|id| self.lookup(id) == AuthorityStatus::Pending)
-                    && !matches!(source, EmissionSource::PendingMirror { .. })
-                {
-                    self.dropped += 1;
-                    return Err(SeatError::ProtocolDefect);
-                }
-                let (chain, mut len) =
-                    if let EmissionSource::PendingMirror {
-                        pending, parent, ..
-                    } = source
-                    {
-                        let mut chain = [None; MAX_LINEAGE_DEPTH];
-                        chain[0] = Some(pending);
-                        let (ancestors, length) =
-                            parent.map_or(([None; MAX_LINEAGE_DEPTH], 0), |id| self.chain(id));
-                        for (to, from) in chain[1..].iter_mut().zip(ancestors[..length].iter()) {
-                            *to = *from;
-                        }
-                        (chain, (length + 1).min(MAX_LINEAGE_DEPTH))
-                    } else {
-                        parent.map_or(([None; MAX_LINEAGE_DEPTH], 0), |id| self.chain(id))
-                    };
-                let mut ancestors = [owner; MAX_LINEAGE_DEPTH];
-                for (slot, ancestor) in ancestors.iter_mut().zip(chain[..len].iter().flatten()) {
-                    *slot = *ancestor;
-                }
-                let session = owner_session.or_else(|| {
-                    chain[..len]
-                        .iter()
-                        .flatten()
-                        .copied()
-                        .find_map(|id| self.captured_session(id))
-                });
-                if let Some(session) = session
-                    .filter(|session| *session != owner && !ancestors[..len].contains(session))
-                {
-                    if len == ancestors.len() {
-                        return Err(SeatError::InvalidAuthority);
-                    }
-                    ancestors[len] = session;
-                    len += 1;
-                }
-                let lease = CapturedAuthority::new(owner, &ancestors[..len], session)
-                    .map_err(|_| SeatError::InvalidAuthority)?;
-                let status = if matches!(
-                    source,
-                    EmissionSource::Mirror { .. } | EmissionSource::PendingMirror { .. }
-                ) {
-                    if owner.get() < self.mirror_floor {
-                        AuthorityStatus::Expired
-                    } else if self.mirror_revoked.contains(&owner) {
-                        AuthorityStatus::Revoked
-                    } else {
-                        AuthorityStatus::Live
-                    }
-                } else {
-                    self.lookup(owner)
-                };
-                let ancestor_revoked = ancestors[..len].iter().copied().any(|id| {
-                    matches!(
-                        self.lookup(id),
-                        AuthorityStatus::Revoked | AuthorityStatus::Expired
-                    )
-                });
-                (
-                    Some(lease),
-                    if pending {
-                        AdmissionWitness::Pending
-                    } else {
-                        AdmissionWitness::Admitted
-                    },
-                    if status == AuthorityStatus::Expired {
-                        EmissionProof::ExpiredLookup
-                    } else {
-                        EmissionProof::Proven
-                    },
-                    if status == AuthorityStatus::Revoked || ancestor_revoked {
-                        AuthorityBoundary::Revoked
-                    } else {
-                        AuthorityBoundary::Preserved
-                    },
-                )
-            }
-        };
+        let (authority, witness, proof, boundary) = self.admission(source)?;
         if let Some(release) = release {
             if !self.reserve_release(release)? {
                 return Ok(());
@@ -246,4 +51,236 @@ impl<R> GameplaySeat<R> {
         Ok(())
     }
 
+    /// The pre-admission gate: `Ok(false)` drops the push silently, an error refuses it.
+    fn push_gate(
+        &mut self,
+        class: EmissionClass,
+        has_release: bool,
+        source: EmissionSource,
+        reserved_policy: bool,
+    ) -> Result<bool, SeatError> {
+        if class == EmissionClass::Host || (class == EmissionClass::Release) != has_release {
+            return Err(SeatError::InvalidAuthority);
+        }
+        if matches!(source, EmissionSource::InvalidExternal(_)) {
+            self.dropped += 1;
+            return Err(SeatError::ProtocolDefect);
+        }
+        if let EmissionSource::Mirror { owner, .. } | EmissionSource::PendingMirror { owner, .. } =
+            source
+        {
+            if owner.namespace() != RequestNamespace::Isolate
+                || self.live.iter().any(|entry| entry.id == owner)
+                || self.results.iter().any(|result| result.id == owner)
+            {
+                self.dropped += 1;
+                return Err(SeatError::ProtocolDefect);
+            }
+        }
+        if self.stopped {
+            self.dropped += 1;
+            return Ok(false);
+        }
+        if self.held && class == EmissionClass::Gameplay {
+            self.dropped += 1;
+            return Ok(false);
+        }
+        if !has_release
+            && !reserved_policy
+            && self
+                .queued
+                .iter()
+                .filter(|row| row.release.is_none() && !row.reserved_policy)
+                .count()
+                >= MAX_INTERACT_REQS
+        {
+            self.dropped += 1;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// The authority, admission witness, proof and boundary one admitted source carries.
+    fn admission(&mut self, source: EmissionSource) -> Result<SeatAdmission, SeatError> {
+        match source {
+            EmissionSource::Root => Ok(root_admission()),
+            EmissionSource::InvalidExternal(_) => {
+                unreachable!("invalid external lineage preflighted")
+            }
+            EmissionSource::Owner(owner)
+                if matches!(
+                    self.lookup(owner),
+                    AuthorityStatus::Revoked | AuthorityStatus::Expired
+                ) =>
+            {
+                let expired = self.lookup(owner) == AuthorityStatus::Expired;
+                Ok((
+                    None,
+                    AdmissionWitness::Admitted,
+                    if expired {
+                        EmissionProof::ExpiredLookup
+                    } else {
+                        EmissionProof::Proven
+                    },
+                    if expired {
+                        AuthorityBoundary::Preserved
+                    } else {
+                        AuthorityBoundary::Revoked
+                    },
+                ))
+            }
+            EmissionSource::Owner(owner)
+                if self.results.iter().any(|result| {
+                    result.id == owner
+                        && matches!(result.outcome, SeatTerminal::Done | SeatTerminal::Failed)
+                        && !result.authority_revoked
+                }) =>
+            {
+                // A new post-completion push is a root action. Rows emitted
+                // before a same-batch terminal pinned their lease at ingress.
+                Ok(root_admission())
+            }
+            EmissionSource::Owner(_)
+            | EmissionSource::Mirror { .. }
+            | EmissionSource::Pending { .. }
+            | EmissionSource::PendingMirror { .. } => self.lineage_admission(source),
+        }
+    }
+
+    /// Admission of a row that names an owner: its captured lineage lease and status.
+    fn lineage_admission(&mut self, source: EmissionSource) -> Result<SeatAdmission, SeatError> {
+        let owner = match source {
+            EmissionSource::Owner(owner)
+            | EmissionSource::Mirror { owner, .. }
+            | EmissionSource::Pending { owner, .. }
+            | EmissionSource::PendingMirror { owner, .. } => owner,
+            EmissionSource::Root | EmissionSource::InvalidExternal(_) => {
+                unreachable!("lineage admission names an owner")
+            }
+        };
+        let pending = matches!(
+            source,
+            EmissionSource::Pending { .. } | EmissionSource::PendingMirror { .. }
+        );
+        let (parent, owner_session) = match source {
+            EmissionSource::Owner(_) => {
+                if let Some(entry) = self.entry(owner) {
+                    (entry.parent, self.captured_session(owner))
+                } else {
+                    self.dropped += 1;
+                    return Err(SeatError::ProtocolDefect);
+                }
+            }
+            EmissionSource::Mirror { parent, .. } => (parent, None),
+            EmissionSource::Pending { parent, kind, .. } => (
+                parent,
+                matches!(kind.policy().class(), RequestClass::Session(_)).then_some(owner),
+            ),
+            EmissionSource::PendingMirror { pending, kind, .. } => (
+                Some(pending),
+                matches!(kind.policy().class(), RequestClass::Session(_)).then_some(pending),
+            ),
+            EmissionSource::Root | EmissionSource::InvalidExternal(_) => unreachable!(),
+        };
+        if parent.is_some_and(|id| self.lookup(id) == AuthorityStatus::Pending)
+            && !matches!(source, EmissionSource::PendingMirror { .. })
+        {
+            self.dropped += 1;
+            return Err(SeatError::ProtocolDefect);
+        }
+        let (chain, mut len) = if let EmissionSource::PendingMirror {
+            pending, parent, ..
+        } = source
+        {
+            let mut chain = [None; MAX_LINEAGE_DEPTH];
+            chain[0] = Some(pending);
+            let (ancestors, length) =
+                parent.map_or(([None; MAX_LINEAGE_DEPTH], 0), |id| self.chain(id));
+            for (to, from) in chain[1..].iter_mut().zip(ancestors[..length].iter()) {
+                *to = *from;
+            }
+            (chain, (length + 1).min(MAX_LINEAGE_DEPTH))
+        } else {
+            parent.map_or(([None; MAX_LINEAGE_DEPTH], 0), |id| self.chain(id))
+        };
+        let mut ancestors = [owner; MAX_LINEAGE_DEPTH];
+        for (slot, ancestor) in ancestors.iter_mut().zip(chain[..len].iter().flatten()) {
+            *slot = *ancestor;
+        }
+        let session = owner_session.or_else(|| {
+            chain[..len]
+                .iter()
+                .flatten()
+                .copied()
+                .find_map(|id| self.captured_session(id))
+        });
+        if let Some(session) =
+            session.filter(|session| *session != owner && !ancestors[..len].contains(session))
+        {
+            if len == ancestors.len() {
+                return Err(SeatError::InvalidAuthority);
+            }
+            ancestors[len] = session;
+            len += 1;
+        }
+        let lease = CapturedAuthority::new(owner, &ancestors[..len], session)
+            .map_err(|_| SeatError::InvalidAuthority)?;
+        let status = if matches!(
+            source,
+            EmissionSource::Mirror { .. } | EmissionSource::PendingMirror { .. }
+        ) {
+            if owner.get() < self.mirror_floor {
+                AuthorityStatus::Expired
+            } else if self.mirror_revoked.contains(&owner) {
+                AuthorityStatus::Revoked
+            } else {
+                AuthorityStatus::Live
+            }
+        } else {
+            self.lookup(owner)
+        };
+        let ancestor_revoked = ancestors[..len].iter().copied().any(|id| {
+            matches!(
+                self.lookup(id),
+                AuthorityStatus::Revoked | AuthorityStatus::Expired
+            )
+        });
+        Ok((
+            Some(lease),
+            if pending {
+                AdmissionWitness::Pending
+            } else {
+                AdmissionWitness::Admitted
+            },
+            if status == AuthorityStatus::Expired {
+                EmissionProof::ExpiredLookup
+            } else {
+                EmissionProof::Proven
+            },
+            if status == AuthorityStatus::Revoked || ancestor_revoked {
+                AuthorityBoundary::Revoked
+            } else {
+                AuthorityBoundary::Preserved
+            },
+        ))
+    }
+
+}
+
+/// The authority, witness, proof and boundary a pushed row is admitted with.
+type SeatAdmission = (
+    Option<CapturedAuthority>,
+    AdmissionWitness,
+    EmissionProof,
+    AuthorityBoundary,
+);
+
+/// A root action admitted with no captured authority.
+fn root_admission() -> SeatAdmission {
+    (
+        None,
+        AdmissionWitness::Admitted,
+        EmissionProof::Proven,
+        AuthorityBoundary::Preserved,
+    )
 }
