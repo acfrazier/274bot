@@ -170,7 +170,10 @@ impl RouteJob {
         }
     }
 
-    fn outcome_food_route(&self, outcome: &RouteJobOutcome) -> Option<Arc<script::quester::FoodRoute>> {
+    fn outcome_food_route(
+        &self,
+        outcome: &RouteJobOutcome,
+    ) -> Option<Arc<script::quester::FoodRoute>> {
         if !matches!(self.kind, Some(RouteDemandKind::Advisory { .. })) {
             return None;
         }
@@ -353,8 +356,6 @@ impl RouteJob {
             &self.state,
             carried.chain(worn),
         )?;
-        Some(
-            crate::walk_map::ActionError::InsufficientItems { detail: shortfall }.to_string(),
-        )
+        Some(crate::walk_map::ActionError::InsufficientItems { detail: shortfall }.to_string())
     }
 }

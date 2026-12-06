@@ -1,5 +1,5 @@
-use super::{failed, spend_unit, RouteStepContext, RouteStepOutcome};
 use super::*;
+use super::{failed, spend_unit, RouteStepContext, RouteStepOutcome};
 
 impl RouteJob {
     pub(super) fn step_fetchable_stage(
@@ -75,7 +75,10 @@ impl RouteJob {
         spend_unit(ctx)
     }
 
-    fn step_restore_fetchable(&mut self, ctx: &mut RouteStepContext<'_>) -> Option<RouteStepOutcome> {
+    fn step_restore_fetchable(
+        &mut self,
+        ctx: &mut RouteStepContext<'_>,
+    ) -> Option<RouteStepOutcome> {
         let Some(cursor) = self.fetchable_cursor.as_mut() else {
             return failed(RouteJobError::ResultShape);
         };

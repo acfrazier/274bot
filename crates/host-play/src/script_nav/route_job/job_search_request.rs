@@ -190,7 +190,9 @@ impl RouteJob {
                 },
                 self.preflights.missing,
             ),
-            RouteSearchPurpose::Blocking => self.blocking_search_request(options, avoid, max_settles)?,
+            RouteSearchPurpose::Blocking => {
+                self.blocking_search_request(options, avoid, max_settles)?
+            }
             RouteSearchPurpose::Unresolved => (
                 SearchRequest::UnresolvedQuestGates {
                     from: self.request.from,
@@ -210,9 +212,7 @@ impl RouteJob {
                     max_settles,
                     relaxation: nav_planner::router::GateRelaxation::EstablishableFalse,
                 },
-                self.preflights
-                    .actionable
-                    .ok_or(RouteJobError::Search)?,
+                self.preflights.actionable.ok_or(RouteJobError::Search)?,
             ),
             RouteSearchPurpose::Entrance => (
                 SearchRequest::EntranceRequirements {

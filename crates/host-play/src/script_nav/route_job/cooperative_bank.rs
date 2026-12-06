@@ -1,12 +1,12 @@
-use super::{failed, spend_unit, RouteStepContext, RouteStepOutcome};
 use super::*;
+use super::{failed, spend_unit, RouteStepContext, RouteStepOutcome};
 
 /// Item a bank plan step touches, when the step changes inventory or worn state.
 fn bank_step_item_id(step: &BankStep) -> Option<i32> {
     match step {
-        BankStep::Withdraw { id, .. } | BankStep::WithdrawXAmount { id, .. } | BankStep::Wear { id } => {
-            Some(*id)
-        }
+        BankStep::Withdraw { id, .. }
+        | BankStep::WithdrawXAmount { id, .. }
+        | BankStep::Wear { id } => Some(*id),
         _ => None,
     }
 }
