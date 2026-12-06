@@ -34,6 +34,101 @@ pub(crate) fn is_crossing_variant<'a, 'b>(
         }
 }
 
+/// Resolve the crossing's loc-state conditions against the latest preceding
+/// operate value, returning `false` when one does not hold.
+async fn crossing_conditions_hold<'a>(
+    state: &WorldState,
+    edge: EdgeFactsRef<'a>,
+    actions_last_to_first: impl Iterator<Item = Option<&'a OperateAction>> + Clone,
+) -> bool {
+    // Variants of this crossing have the same loc conditions. Resolve each
+    // once, using the latest preceding operate value when there is one.
+    for condition in edge.conditions() {
+        let Condition::State(term) = condition;
+        let mut planned = None;
+        for action in actions_last_to_first.clone() {
+            work_unit().await;
+            if let Some(action) = action.filter(|action| action.var == term.var) {
+                planned = Some(action.to);
+                break;
+            }
+        }
+        if planned.or_else(|| state.state_value(term.var)) != Some(term.want) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The fewest-unmet-facts variant of the crossing: its `(unmet, index)`
+/// key, lowest graph index on a tie, `None` when no variant exists.
+async fn best_variant<'a>(
+    graph: &TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+    edge: EdgeFactsRef<'a>,
+) -> Option<(usize, usize)> {
+    let mut best: Option<(usize, usize)> = None;
+    for (index, candidate) in graph.edges().enumerate() {
+        work_unit().await;
+        if !is_crossing_variant(state, relax, edge, candidate) {
+            continue;
+        }
+        let key = (unmet_item_facts(state, candidate), index);
+        if best.is_none_or(|current| key < current) {
+            best = Some(key);
+        }
+    }
+    best
+}
+
+/// The best crossing variant [`best_variant`] chose, for the carried-form
+/// scan: its graph index, borrowed edge, whether it carries a worn gate, and
+/// its unmet-fact count.
+struct ChosenVariant<'a> {
+    index: usize,
+    edge: EdgeRef<'a>,
+    is_worn: bool,
+    unmet: usize,
+}
+
+/// The carried-form scan of the best variant: the lowest worn index seen
+/// and whether a carried form ties the best variant's unmet facts.
+async fn carried_form_scan<'a>(
+    graph: &'a TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+    edge: EdgeFactsRef<'a>,
+    chosen: ChosenVariant<'a>,
+) -> (Option<usize>, bool) {
+    let mut lowest_worn = chosen.is_worn.then_some(chosen.index);
+    let mut carried_too = false;
+    for (other, candidate) in graph.edges().enumerate() {
+        work_unit().await;
+        if other == chosen.index
+            || !is_crossing_variant(state, relax, edge, candidate)
+            || unmet_item_facts(state, candidate) != chosen.unmet
+        {
+            continue;
+        }
+        let (worn_index, worn, carried): (usize, EdgeRef<'a>, EdgeRef<'a>) = if chosen.is_worn {
+            (chosen.index, chosen.edge, candidate)
+        } else {
+            (other, candidate, chosen.edge)
+        };
+        if worn.has_carried_form(carried) {
+            carried_too = true;
+            if lowest_worn.is_none_or(|current| worn_index < current) {
+                lowest_worn = Some(worn_index);
+            }
+            if chosen.is_worn {
+                break;
+            }
+        }
+    }
+    (lowest_worn, carried_too)
+}
+
 /// The variant of `edge`'s crossing a relaxed diagnosis reports. A relaxed
 /// search ignores carry and wear gates, so every variant of a crossing
 /// costs the same and the search keeps whichever it met first. Content
@@ -64,61 +159,25 @@ pub(crate) async fn diagnostic_variant<'a>(
     edge: EdgeFactsRef<'a>,
     actions_last_to_first: impl Iterator<Item = Option<&'a OperateAction>> + Clone,
 ) -> Option<DiagnosticVariant> {
-    // Variants of this crossing have the same loc conditions. Resolve each
-    // once, using the latest preceding operate value when there is one.
-    for condition in edge.conditions() {
-        let Condition::State(term) = condition;
-        let mut planned = None;
-        for action in actions_last_to_first.clone() {
-            work_unit().await;
-            if let Some(action) = action.filter(|action| action.var == term.var) {
-                planned = Some(action.to);
-                break;
-            }
-        }
-        if planned.or_else(|| state.state_value(term.var)) != Some(term.want) {
-            return None;
-        }
+    if !crossing_conditions_hold(state, edge, actions_last_to_first).await {
+        return None;
     }
-    let mut best: Option<(usize, usize)> = None;
-    for (index, candidate) in graph.edges().enumerate() {
-        work_unit().await;
-        if !is_crossing_variant(state, relax, edge, candidate) {
-            continue;
-        }
-        let key = (unmet_item_facts(state, candidate), index);
-        if best.is_none_or(|current| key < current) {
-            best = Some(key);
-        }
-    }
-    let (unmet, index) = best?;
+    let (unmet, index) = best_variant(graph, state, relax, edge).await?;
     let chosen = graph.edge(index)?;
     let chosen_is_worn = !chosen.worn_req().is_empty();
-    let mut lowest_worn = chosen_is_worn.then_some(index);
-    let mut carried_too = false;
-    for (other, candidate) in graph.edges().enumerate() {
-        work_unit().await;
-        if other == index
-            || !is_crossing_variant(state, relax, edge, candidate)
-            || unmet_item_facts(state, candidate) != unmet
-        {
-            continue;
-        }
-        let (worn_index, worn, carried) = if chosen_is_worn {
-            (index, chosen, candidate)
-        } else {
-            (other, candidate, chosen)
-        };
-        if worn.has_carried_form(carried) {
-            carried_too = true;
-            if lowest_worn.is_none_or(|current| worn_index < current) {
-                lowest_worn = Some(worn_index);
-            }
-            if chosen_is_worn {
-                break;
-            }
-        }
-    }
+    let (lowest_worn, carried_too) = carried_form_scan(
+        graph,
+        state,
+        relax,
+        edge,
+        ChosenVariant {
+            index,
+            edge: chosen,
+            is_worn: chosen_is_worn,
+            unmet,
+        },
+    )
+    .await;
     Some(DiagnosticVariant {
         index: if carried_too {
             lowest_worn.unwrap_or(index)
@@ -139,6 +198,24 @@ pub(crate) fn unmet_item_facts<'a>(state: &WorldState, edge: impl EdgeFacts<'a>)
         + usize::from(!state.worn_req_allows(edge))
 }
 
+/// Apply one edge's demand changes to `required`: each return reduces
+/// demand, each consumed row recomputes it, each `item_req` raises it to
+/// the row's count.
+fn apply_edge_demands<'a, E: EdgeFacts<'a>>(required: &mut HashMap<i32, i32>, edge: E) {
+    for &(id, count) in edge.item_returns() {
+        let demand = required.entry(id).or_default();
+        *demand = demand.saturating_sub(count).max(0);
+    }
+    for &(id, packed_count) in edge.consumed_req() {
+        let demand = required.entry(id).or_default();
+        *demand = edge.required_supply_before(id, packed_count, *demand);
+    }
+    for &(id, count) in edge.item_req() {
+        let demand = required.entry(id).or_default();
+        *demand = (*demand).max(count);
+    }
+}
+
 pub(crate) fn missing_item_reqs_over<'a, E: EdgeFacts<'a>>(
     edges_last_to_first: impl Iterator<Item = (E, bool)>,
     state: &WorldState,
@@ -148,18 +225,7 @@ pub(crate) fn missing_item_reqs_over<'a, E: EdgeFacts<'a>>(
     for (edge, carried_too) in edges_last_to_first {
         // Work backwards so a balance-dependent debit has one exact
         // inverse and earlier charge returns reduce only later demand.
-        for &(id, count) in edge.item_returns() {
-            let demand = required.entry(id).or_default();
-            *demand = demand.saturating_sub(count).max(0);
-        }
-        for &(id, packed_count) in edge.consumed_req() {
-            let demand = required.entry(id).or_default();
-            *demand = edge.required_supply_before(id, packed_count, *demand);
-        }
-        for &(id, count) in edge.item_req() {
-            let demand = required.entry(id).or_default();
-            *demand = (*demand).max(count);
-        }
+        apply_edge_demands(&mut required, edge);
         if !edge.worn_req().is_empty() && !edge.worn_req().iter().any(|id| state.worn.contains(id))
         {
             let ids = edge.worn_req().to_vec();
@@ -464,6 +530,21 @@ impl MissingReqAccumulator {
         })
     }
 
+    /// Update one demand row of `self.required`, failing once the carry-ID
+    /// cap is exceeded.
+    fn update_demand(
+        &mut self,
+        id: i32,
+        apply: impl FnOnce(i32) -> i32,
+    ) -> Result<(), SearchCursorError> {
+        let demand = missing_demand_slot(&mut self.required, id)?;
+        *demand = apply(*demand);
+        if self.required.len() > self.max_carry_ids {
+            return Err(SearchCursorError::ResultNotRepresentable);
+        }
+        Ok(())
+    }
+
     pub(crate) async fn include_edge<'a>(
         &mut self,
         edge: EdgeFactsRef<'a>,
@@ -478,27 +559,17 @@ impl MissingReqAccumulator {
             .ok_or(SearchCursorError::ResultNotRepresentable)?;
         for &(id, count) in edge.item_returns() {
             work_unit().await;
-            let demand = missing_demand_slot(&mut self.required, id)?;
-            *demand = demand.saturating_sub(count).max(0);
-            if self.required.len() > self.max_carry_ids {
-                return Err(SearchCursorError::ResultNotRepresentable);
-            }
+            self.update_demand(id, |demand| demand.saturating_sub(count).max(0))?;
         }
         for &(id, packed_count) in edge.consumed_req() {
             work_unit().await;
-            let demand = missing_demand_slot(&mut self.required, id)?;
-            *demand = edge.required_supply_before(id, packed_count, *demand);
-            if self.required.len() > self.max_carry_ids {
-                return Err(SearchCursorError::ResultNotRepresentable);
-            }
+            self.update_demand(id, |demand| {
+                edge.required_supply_before(id, packed_count, demand)
+            })?;
         }
         for &(id, count) in edge.item_req() {
             work_unit().await;
-            let demand = missing_demand_slot(&mut self.required, id)?;
-            *demand = (*demand).max(count);
-            if self.required.len() > self.max_carry_ids {
-                return Err(SearchCursorError::ResultNotRepresentable);
-            }
+            self.update_demand(id, |demand| demand.max(count))?;
         }
         if !edge.worn_req().is_empty() {
             let mut worn = false;

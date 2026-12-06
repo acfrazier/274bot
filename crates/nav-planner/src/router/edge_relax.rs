@@ -374,44 +374,72 @@ impl<'a> ReverseClosure<'a> {
     pub(crate) async fn cross_transports(
         &mut self,
     ) -> Result<Option<ReverseProof>, SearchCursorError> {
-        let graph = self.graph;
-        let state = self.state;
-        if self.use_teleports {
-            for edge in graph.teleports() {
-                work_unit().await;
-                if self.seen.contains(&edge.to())
-                    && edge
-                        .takeoff()
-                        .is_none_or(|takeoff| self.seen.contains(&takeoff))
-                    && proof_edge_allowed(state, edge, self.relax, self.inventory_can_grow)
-                {
-                    return Ok(Some(ReverseProof::Abandoned));
-                }
-            }
+        if self.cross_usable_teleports().await? {
+            return Ok(Some(ReverseProof::Abandoned));
         }
         let admitted = self.seen.len();
-        for index in 0..graph.edge_count() {
+        if let Some(proof) = self.cross_edge_rows().await? {
+            return Ok(Some(proof));
+        }
+        if let Some(proof) = self.cross_essence_returns().await? {
+            return Ok(Some(proof));
+        }
+        Ok((self.seen.len() == admitted).then_some(ReverseProof::Unreachable))
+    }
+
+    /// One usable teleport landing in the closure with a seen take-off (or
+    /// no take-off at all) abandons the proof: every tile could precede it.
+    async fn cross_usable_teleports(&self) -> Result<bool, SearchCursorError> {
+        if !self.use_teleports {
+            return Ok(false);
+        }
+        for edge in self.graph.teleports() {
             work_unit().await;
-            let edge = graph.edge(index).expect("edge index in range");
+            if self.seen.contains(&edge.to())
+                && edge
+                    .takeoff()
+                    .is_none_or(|takeoff| self.seen.contains(&takeoff))
+                && proof_edge_allowed(self.state, edge, self.relax, self.inventory_can_grow)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Admit every ordinary edge row whose landing (or player delta) is in
+    /// the closure, returning the first proof a take-off admits.
+    async fn cross_edge_rows(&mut self) -> Result<Option<ReverseProof>, SearchCursorError> {
+        for index in 0..self.graph.edge_count() {
+            work_unit().await;
+            let edge = self.graph.edge(index).expect("edge index in range");
             if (edge.player_delta().is_some() || self.seen.contains(&edge.to()))
-                && proof_edge_allowed(state, edge, self.relax, self.inventory_can_grow)
+                && proof_edge_allowed(self.state, edge, self.relax, self.inventory_can_grow)
             {
                 if let Some(proof) = self.admit_edge_takeoffs(index).await? {
                     return Ok(Some(proof));
                 }
             }
         }
-        if let Some(session) = self.essence {
-            if self.seen.contains(&session.return_tile) {
-                for &portal in ESSENCE_MINE_PORTALS {
-                    work_unit().await;
-                    if let Some(proof) = self.admit_takeoffs(portal, session.return_tile).await? {
-                        return Ok(Some(proof));
-                    }
-                }
+        Ok(None)
+    }
+
+    /// Admit every essence-return portal take-off when the closure holds
+    /// the session's return tile, returning the first proof one admits.
+    async fn cross_essence_returns(&mut self) -> Result<Option<ReverseProof>, SearchCursorError> {
+        let Some(session) = self.essence else {
+            return Ok(None);
+        };
+        if !self.seen.contains(&session.return_tile) {
+            return Ok(None);
+        }
+        for &portal in ESSENCE_MINE_PORTALS {
+            work_unit().await;
+            if let Some(proof) = self.admit_takeoffs(portal, session.return_tile).await? {
+                return Ok(Some(proof));
             }
         }
-        Ok((self.seen.len() == admitted).then_some(ReverseProof::Unreachable))
+        Ok(None)
     }
 
     /// Mirror forward footprint admission, including rotated force-approach

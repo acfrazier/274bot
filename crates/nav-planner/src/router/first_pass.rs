@@ -3,11 +3,11 @@ use super::compact::CompactRoute;
 use super::edge_relax::edge_allowed;
 use super::edge_relax::ProofGates;
 use super::edge_relax::Relax;
-use super::first_route::fill_goal_zone_key_cooperative;
-use super::first_route::goal_zone_key_len_cooperative;
 use super::first_route::zone_goal_proof_cooperative;
+use super::first_route::ZoneGoalProof;
 use super::goals::FirstGoals;
 use super::goals::Goals;
+use super::goals::KernelOutcome;
 use super::goals::SearchStop;
 use super::kernel::search_kernel;
 use super::missing_diag::edge_backtrace_from_predecessors;
@@ -29,9 +29,8 @@ use super::search_options::TargetQuery;
 use super::sync::work_unit;
 use super::target_costs::ReverseProof;
 use super::target_costs::SearchCapacities;
-use super::zone_index::first_zone_index_width;
-use super::zone_index::FirstZonePartitions;
 use super::*;
+mod partitions;
 
 #[derive(Clone, Copy)]
 pub(crate) enum FirstRouteMaterialization {
@@ -236,155 +235,91 @@ pub(crate) async fn into_compact_first_search(
     })
 }
 
-pub(crate) async fn first_search_core_compact(
+/// The policy every first-goal core pass runs with: find options, the edge
+/// relaxation and the settle allowance.
+#[derive(Clone, Copy)]
+pub(crate) struct CorePolicy<'a> {
+    pub(crate) options: FindOptions,
+    pub(crate) relax: Relax,
+    pub(crate) flimits: FirstLimits<'a>,
+}
+
+/// The capacities and proof a zone goal proof leaves, or `None` when no zone
+/// filter is active and no proof runs.
+async fn zone_goal_proof_capacity(
     env: SearchEnv<'_, '_>,
-    query: TargetQuery<'_>,
+    from: WorldTile,
+    targets: &[WorldTile],
     options: FindOptions,
     relax: Relax,
-    flimits: FirstLimits<'_>,
     zones: Option<&ZoneFilter<'_>>,
-    materialization: FirstRouteMaterialization,
-) -> Result<CompactFirstPass, SearchCursorError> {
-    let SearchEnv {
-        collision,
-        graph,
-        state,
-        ..
-    } = env;
-    let TargetQuery {
+) -> Result<Option<(SearchCapacities, ReverseProof)>, SearchCursorError> {
+    let Some(zones) = zones else {
+        return Ok(None);
+    };
+    let proof = zone_goal_proof_cooperative(ZoneGoalProof {
+        env,
         from,
         targets,
-        fallback,
-    } = query;
-    let FirstLimits {
-        budget,
-        reachable_budget,
-        progress,
-    } = flimits;
-    if targets.is_empty() {
-        return Ok(CompactFirstPass {
-            preferred: Err(RouteError::NoPath),
-            fallback: (!fallback.is_empty()).then_some(FirstFallbackCandidate::Undecided),
-            settled: 0,
-            capacities: SearchCapacities::default(),
-            proof: ReverseProof::NotRun,
-            completion_partitions: 0,
-        });
-    }
-    for &target in targets {
-        work_unit().await;
-        if target == from {
-            let route = first_route_candidate_from_predecessors(
-                materialization,
-                from,
-                from,
-                0.0,
-                &Predecessors::empty(),
-                options.essence,
-            )
-            .await?;
-            return Ok(CompactFirstPass {
-                preferred: Ok(route),
-                fallback: None,
-                settled: 0,
-                capacities: SearchCapacities::default(),
-                proof: ReverseProof::NotRun,
-                completion_partitions: 0,
-            });
-        }
-    }
+        opts: options,
+        relax,
+        zones,
+        cooperative_storage: true,
+    })
+    .await?;
+    Ok(Some((
+        SearchCapacities {
+            reverse: proof.seen,
+            reverse_queue: proof.queue,
+            zone_mask_words: zones.mask_words(),
+            ..SearchCapacities::default()
+        },
+        proof.proof,
+    )))
+}
 
-    let mut goal_proof_capacity = SearchCapacities::default();
-    if fallback.is_empty() {
-        if let Some(zones) = zones {
-            let proof =
-                zone_goal_proof_cooperative(env, from, targets, options, relax, zones, true)
-                    .await?;
-            goal_proof_capacity = SearchCapacities {
-                reverse: proof.seen,
-                reverse_queue: proof.queue,
-                zone_mask_words: zones.mask_words(),
-                ..SearchCapacities::default()
-            };
-            if proof.proof == ReverseProof::Unreachable {
-                return Ok(CompactFirstPass {
-                    preferred: Err(RouteError::NoPath),
-                    fallback: None,
-                    settled: 0,
-                    capacities: goal_proof_capacity,
-                    proof: proof.proof,
-                    completion_partitions: 0,
-                });
-            }
-        }
-    }
-
-    let mut inventory_can_grow = false;
+/// Whether any admissible edge returns items, which lets the inventory grow
+/// mid-search and widens the reachability proof.
+async fn inventory_can_grow_scan(
+    graph: &TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+    allow_teleports: bool,
+) -> bool {
     for edge in graph
         .edges()
-        .chain(graph.teleports().filter(|_| options.allow_teleports))
+        .chain(graph.teleports().filter(|_| allow_teleports))
     {
         work_unit().await;
         if !edge.item_returns().is_empty() && edge_allowed(state, edge, relax) {
-            inventory_can_grow = true;
-            break;
+            return true;
         }
     }
-    let gates = ProofGates {
-        collision,
-        graph,
-        state,
-        essence: options.essence.as_ref(),
-        from,
-        use_teleports: options.allow_teleports,
-        allow_wilderness: options.allow_wilderness,
-        relax,
-        inventory_can_grow,
-        cooperative_storage: true,
-    };
-    let first = FirstGoals::new_cooperative(
-        gates,
-        targets,
-        fallback,
-        budget,
-        reachable_budget,
-        options.prefer_target_order,
-    )
-    .await?;
-    let mut goals = Goals::First(Box::new(first));
-    let search = search_kernel(
-        env,
-        from,
-        KernelPolicy {
-            model: CostModel::running(),
-            budget: reachable_budget,
-            use_teleports: options.allow_teleports,
-            allow_wilderness: options.allow_wilderness,
-            essence: options.essence.as_ref(),
-            relax,
-        },
-        zones,
-        &mut goals,
-        KernelLimits {
-            deadline: None,
-            cooperative_table_init: true,
-            progress,
-        },
-    )
-    .await;
-    if search.stop == SearchStop::Allocation {
-        return Err(SearchCursorError::Allocation);
-    }
-    let Goals::First(first) = goals else {
-        unreachable!("a first-goal search keeps its goals");
-    };
+    false
+}
+
+/// The preferred and fallback answers one completed first-goal search leaves.
+async fn first_pass_answers(
+    materialization: FirstRouteMaterialization,
+    from: WorldTile,
+    first: &FirstGoals<'_>,
+    outcome: &KernelOutcome,
+    options: FindOptions,
+    fallback: &[WorldTile],
+) -> Result<
+    (
+        Result<FirstRouteCandidate, RouteError>,
+        Option<FirstFallbackCandidate>,
+    ),
+    SearchCursorError,
+> {
     let preferred = if let Some((destination, cost)) = first.preferred.found {
         Ok(first_route_candidate_from_predecessors(
             materialization,
             from,
             destination,
             cost.ticks,
-            &search.came_from,
+            &outcome.came_from,
             options.essence,
         )
         .await?)
@@ -401,7 +336,7 @@ pub(crate) async fn first_search_core_compact(
                     from,
                     destination,
                     cost.ticks,
-                    &search.came_from,
+                    &outcome.came_from,
                     options.essence,
                 )
                 .await?,
@@ -410,16 +345,177 @@ pub(crate) async fn first_search_core_compact(
             (None, None) => Some(FirstFallbackCandidate::Undecided),
         }
     };
-    let mut capacities = search.capacities;
-    capacities.include(goal_proof_capacity);
+    Ok((preferred, fallback_result))
+}
+
+/// The empty-target pass: no path, with an undecided fallback when goals
+/// exist.
+fn empty_target_pass(fallback: &[WorldTile]) -> CompactFirstPass {
+    CompactFirstPass {
+        preferred: Err(RouteError::NoPath),
+        fallback: (!fallback.is_empty()).then_some(FirstFallbackCandidate::Undecided),
+        settled: 0,
+        capacities: SearchCapacities::default(),
+        proof: ReverseProof::NotRun,
+        completion_partitions: 0,
+    }
+}
+
+/// The zero-tick route for a target that is the origin tile itself.
+async fn origin_target_pass(
+    materialization: FirstRouteMaterialization,
+    from: WorldTile,
+    options: FindOptions,
+) -> Result<CompactFirstPass, SearchCursorError> {
+    let route = first_route_candidate_from_predecessors(
+        materialization,
+        from,
+        from,
+        0.0,
+        &Predecessors::empty(),
+        options.essence,
+    )
+    .await?;
     Ok(CompactFirstPass {
+        preferred: Ok(route),
+        fallback: None,
+        settled: 0,
+        capacities: SearchCapacities::default(),
+        proof: ReverseProof::NotRun,
+        completion_partitions: 0,
+    })
+}
+
+/// Assemble the finished pass from the kernel outcome, the goal answers and
+/// the goal-side proof capacity.
+fn finish_first_pass(
+    preferred: Result<FirstRouteCandidate, RouteError>,
+    fallback_result: Option<FirstFallbackCandidate>,
+    search: &KernelOutcome,
+    proof_capacities: SearchCapacities,
+) -> CompactFirstPass {
+    let mut capacities = search.capacities;
+    capacities.include(proof_capacities);
+    CompactFirstPass {
         preferred,
         fallback: fallback_result,
         settled: search.settled,
         capacities,
         proof: search.proof,
         completion_partitions: 0,
-    })
+    }
+}
+
+pub(crate) async fn first_search_core_compact(
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
+    core: CorePolicy<'_>,
+    zones: Option<&ZoneFilter<'_>>,
+    materialization: FirstRouteMaterialization,
+) -> Result<CompactFirstPass, SearchCursorError> {
+    let CorePolicy {
+        options,
+        relax,
+        flimits,
+    } = core;
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        ..
+    } = env;
+    let from = query.from;
+    let (targets, fallback) = (query.targets, query.fallback);
+    if targets.is_empty() {
+        return Ok(empty_target_pass(fallback));
+    }
+    for &target in targets {
+        work_unit().await;
+        if target == from {
+            return origin_target_pass(materialization, from, options).await;
+        }
+    }
+
+    let mut goal_proof_capacity = SearchCapacities::default();
+    if fallback.is_empty() {
+        if let Some((capacities, proof)) =
+            zone_goal_proof_capacity(env, from, targets, options, relax, zones).await?
+        {
+            goal_proof_capacity = capacities;
+            if proof == ReverseProof::Unreachable {
+                return Ok(CompactFirstPass {
+                    preferred: Err(RouteError::NoPath),
+                    fallback: None,
+                    settled: 0,
+                    capacities: goal_proof_capacity,
+                    proof,
+                    completion_partitions: 0,
+                });
+            }
+        }
+    }
+
+    let first = FirstGoals::new_cooperative(
+        ProofGates {
+            collision,
+            graph,
+            state,
+            essence: options.essence.as_ref(),
+            from,
+            use_teleports: options.allow_teleports,
+            allow_wilderness: options.allow_wilderness,
+            relax,
+            inventory_can_grow: inventory_can_grow_scan(
+                graph,
+                state,
+                relax,
+                options.allow_teleports,
+            )
+            .await,
+            cooperative_storage: true,
+        },
+        targets,
+        fallback,
+        flimits.budget,
+        flimits.reachable_budget,
+        options.prefer_target_order,
+    )
+    .await?;
+    let mut goals = Goals::First(Box::new(first));
+    let search = search_kernel(
+        env,
+        from,
+        KernelPolicy {
+            model: CostModel::running(),
+            budget: flimits.reachable_budget,
+            use_teleports: options.allow_teleports,
+            allow_wilderness: options.allow_wilderness,
+            essence: options.essence.as_ref(),
+            relax,
+        },
+        zones,
+        &mut goals,
+        KernelLimits {
+            deadline: None,
+            cooperative_table_init: true,
+            progress: flimits.progress,
+        },
+    )
+    .await;
+    if search.stop == SearchStop::Allocation {
+        return Err(SearchCursorError::Allocation);
+    }
+    let Goals::First(first) = goals else {
+        unreachable!("a first-goal search keeps its goals");
+    };
+    let (preferred, fallback_result) =
+        first_pass_answers(materialization, from, &first, &search, options, fallback).await?;
+    Ok(finish_first_pass(
+        preferred,
+        fallback_result,
+        &search,
+        goal_proof_capacity,
+    ))
 }
 
 // First-zone partition indices address the source goal slices; their key
@@ -445,6 +541,41 @@ pub(crate) async fn first_cursor_search(
     into_compact_first_search(pass, graph, flimits.reachable_budget).await
 }
 
+/// Complete the owned safe filter when the graph has a zone table.
+async fn complete_safe_filter(
+    graph: &TransportGraph,
+    owned: Option<&mut ZoneFilterOwned>,
+) -> Result<(), SearchCursorError> {
+    if let (Some(filter), Some(table)) = (owned, graph.zones.as_ref()) {
+        complete_owned_zone_filter(filter, table).await?;
+    }
+    Ok(())
+}
+
+/// Whether any target is the origin tile itself.
+async fn first_target_is_origin(targets: &[WorldTile], from: WorldTile) -> bool {
+    for &target in targets {
+        work_unit().await;
+        if target == from {
+            return true;
+        }
+    }
+    false
+}
+
+/// One core pass folded into the fallback-only answer shape.
+async fn core_first_pass(
+    env: SearchEnv<'_, '_>,
+    query: TargetQuery<'_>,
+    core: CorePolicy<'_>,
+    zones: Option<&ZoneFilter<'_>>,
+    materialization: FirstRouteMaterialization,
+    fallback_only: bool,
+) -> Result<CompactFirstPass, SearchCursorError> {
+    let pass = first_search_core_compact(env, query, core, zones, materialization).await?;
+    Ok(into_first_pass(pass, fallback_only))
+}
+
 pub(crate) async fn first_cursor_search_with_output(
     env: SearchEnv<'_, '_>,
     query: TargetQuery<'_>,
@@ -467,102 +598,46 @@ pub(crate) async fn first_cursor_search_with_output(
     };
 
     let mut safe_owned = new_owned_zone_filter(graph, state, &[from], ZoneExempt::NONE).await?;
-    if let (Some(filter), Some(table)) = (safe_owned.as_mut(), graph.zones.as_ref()) {
-        complete_owned_zone_filter(filter, table).await?;
-    }
+    complete_safe_filter(graph, safe_owned.as_mut()).await?;
     let safe_view = owned_zone_filter_view(graph, safe_owned.as_ref())?;
-    let mut target_is_origin = false;
-    for &target in targets {
-        work_unit().await;
-        if target == from {
-            target_is_origin = true;
-            break;
-        }
-    }
-    let Some(filter) = safe_view.as_ref() else {
-        let pass =
-            first_search_core_compact(env, query, options, relax, flimits, None, materialization)
-                .await?;
-        return Ok(into_first_pass(pass, fallback_only));
-    };
-    if targets.is_empty() || target_is_origin {
-        let pass = first_search_core_compact(
-            env,
-            query,
-            options,
-            relax,
-            flimits,
-            Some(filter),
-            materialization,
-        )
-        .await?;
-        return Ok(into_first_pass(pass, fallback_only));
-    }
-
-    let partition_capacity = targets
-        .len()
-        .checked_add(fallback.len())
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let offset_capacity = partition_capacity
-        .checked_add(1)
-        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    let max_zone_ids = graph
-        .zones
-        .as_ref()
-        .map_or(0, |table| table.max_zones_per_tile());
-    let mut partitions = FirstZonePartitions::try_new(
-        first_zone_index_width(partition_capacity, max_zone_ids),
-        partition_capacity,
-        offset_capacity,
-    )?;
-    let mut key_count = 0usize;
-    for (index, &target) in targets.iter().chain(fallback.iter()).enumerate() {
-        work_unit().await;
-        let key_len = goal_zone_key_len_cooperative(graph, filter, target).await?;
-        key_count = key_count
-            .checked_add(key_len)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        partitions.push_key_offset(key_count)?;
-        if key_len != 0 || options.zones != ZoneExempt::NONE {
-            partitions.push_index(index)?;
-        }
-    }
-    let mut zone_keys = Vec::new();
-    zone_keys
-        .try_reserve_exact(key_count)
-        .map_err(|_| SearchCursorError::Allocation)?;
-    zone_keys.resize(key_count, 0);
-    for (index, &target) in targets.iter().chain(fallback.iter()).enumerate() {
-        work_unit().await;
-        let range = partitions.target_key_range(index)?;
-        fill_goal_zone_key_cooperative(graph, filter, target, &mut zone_keys[range]).await?;
-    }
-    partitions.sort_by_key(&zone_keys).await;
-    if partitions.is_empty() {
-        let pass = first_search_core_compact(
-            env,
-            query,
-            options,
-            relax,
-            flimits,
-            Some(filter),
-            materialization,
-        )
-        .await?;
-        return Ok(into_first_pass(pass, fallback_only));
-    }
-
-    let mut merged = first_search_core_compact(
-        env,
-        query,
+    let core_origin = first_target_is_origin(targets, from).await;
+    let core = CorePolicy {
         options,
         relax,
         flimits,
-        Some(filter),
-        materialization,
-    )
-    .await?;
-    if !options.prefer_target_order
+    };
+    let Some(filter) = safe_view.as_ref() else {
+        return core_first_pass(env, query, core, None, materialization, fallback_only).await;
+    };
+    if targets.is_empty() || core_origin {
+        return core_first_pass(
+            env,
+            query,
+            core,
+            Some(filter),
+            materialization,
+            fallback_only,
+        )
+        .await;
+    }
+
+    let (partitions, zone_keys) =
+        partitions::first_zone_table(graph, filter, targets, fallback, core.options.zones).await?;
+    if partitions.is_empty() {
+        return core_first_pass(
+            env,
+            query,
+            core,
+            Some(filter),
+            materialization,
+            fallback_only,
+        )
+        .await;
+    }
+
+    let mut merged =
+        core_first_pass(env, query, core, Some(filter), materialization, false).await?;
+    if !core.options.prefer_target_order
         && (matches!(
             merged.fallback.as_ref(),
             Some(FirstFallbackCandidate::Routed(_))
@@ -571,151 +646,32 @@ pub(crate) async fn first_cursor_search_with_output(
             Err(RouteError::NoPath | RouteError::BudgetExhausted)
         ))
     {
-        return Ok(into_first_pass(merged, fallback_only));
+        return Ok(merged);
     }
 
-    for granted in [ZoneExempt::NONE, options.zones]
+    for granted in [ZoneExempt::NONE, core.options.zones]
         .into_iter()
-        .take(1 + usize::from(options.zones != ZoneExempt::NONE))
+        .take(1 + usize::from(core.options.zones != ZoneExempt::NONE))
     {
-        let mut start = 0usize;
-        while start < partitions.len() {
-            work_unit().await;
-            let first_index = partitions.target_index_at(start)?;
-            let first_key_range = partitions.target_key_range(first_index)?;
-            let first_key = &zone_keys[first_key_range];
-            let mut end = start + 1;
-            while end < partitions.len() {
-                work_unit().await;
-                let index = partitions.target_index_at(end)?;
-                let key_range = partitions.target_key_range(index)?;
-                let key = &zone_keys[key_range];
-                if key != first_key {
-                    break;
-                }
-                end += 1;
-            }
-            if first_key.is_empty() && granted == ZoneExempt::NONE {
-                start = end;
-                continue;
-            }
-            let mut preferred_count = 0usize;
-            let mut fallback_count = 0usize;
-            for position in start..end {
-                work_unit().await;
-                let index = partitions.target_index_at(position)?;
-                if index < targets.len() {
-                    preferred_count += 1;
-                } else {
-                    fallback_count += 1;
-                }
-            }
-            let mut preferred = Vec::new();
-            preferred
-                .try_reserve_exact(preferred_count)
-                .map_err(|_| SearchCursorError::Allocation)?;
-            let mut fallbacks = Vec::new();
-            fallbacks
-                .try_reserve_exact(fallback_count)
-                .map_err(|_| SearchCursorError::Allocation)?;
-            for position in start..end {
-                work_unit().await;
-                let index = partitions.target_index_at(position)?;
-                if index < targets.len() {
-                    preferred.push(targets[index]);
-                } else {
-                    fallbacks.push(fallback[index - targets.len()]);
-                }
-            }
-            let endpoint = preferred
-                .first()
-                .or_else(|| fallbacks.first())
-                .copied()
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-            let mut completion =
-                new_owned_zone_filter(graph, state, &[from, endpoint], granted).await?;
-            if let (Some(completion), Some(table)) = (completion.as_mut(), graph.zones.as_ref()) {
-                complete_owned_zone_filter(completion, table).await?;
-            }
-            let completion_view = owned_zone_filter_view(graph, completion.as_ref())?;
-            let mut pass = if preferred.is_empty() {
-                let mut fallback_pass = first_search_core_compact(
-                    env,
-                    TargetQuery {
-                        from,
-                        targets: &fallbacks,
-                        fallback: &[],
-                    },
-                    options,
-                    relax,
-                    flimits,
-                    completion_view.as_ref(),
-                    materialization,
-                )
-                .await?;
-                let answer = match std::mem::replace(
-                    &mut fallback_pass.preferred,
-                    Err(RouteError::NoPath),
-                ) {
-                    Ok(route) => FirstFallbackCandidate::Routed(route),
-                    Err(error) => FirstFallbackCandidate::Failed(error),
-                };
-                fallback_pass.fallback = Some(answer);
-                fallback_pass
-            } else {
-                first_search_core_compact(
-                    env,
-                    TargetQuery {
-                        from,
-                        targets: &preferred,
-                        fallback: &fallbacks,
-                    },
-                    options,
-                    relax,
-                    flimits,
-                    completion_view.as_ref(),
-                    materialization,
-                )
-                .await?
-            };
-            pass.completion_partitions = 0;
-            pass.capacities.zone_mask_words = pass
-                .capacities
-                .zone_mask_words
-                .checked_add(filter.mask_words())
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-            merged.settled = merged
-                .settled
-                .checked_add(pass.settled)
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-            merged.completion_partitions = merged
-                .completion_partitions
-                .checked_add(1)
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-            merged.capacities.include(pass.capacities);
-            choose_first_route(
-                &mut merged.preferred,
-                pass.preferred,
-                options.prefer_target_order.then_some(targets),
-            )
-            .await;
-            if merged.preferred.is_ok() {
-                // The final result suppresses fallback whenever preferred wins.
-                // Release that obsolete trace before the next partition search.
-                merged.fallback = None;
-            } else if let Some(answer) = pass.fallback {
-                merge_first_fallback(&mut merged.fallback, answer);
-            }
-            start = end;
-        }
-        if merged.preferred.is_ok() {
-            merged.fallback = None;
-            break;
-        }
-        if matches!(
-            merged.fallback.as_ref(),
-            Some(FirstFallbackCandidate::Routed(_))
-        ) {
+        if !partitions::granted_sweep(
+            partitions::SweepInputs {
+                merged: &mut merged,
+                env,
+                core,
+                materialization,
+                graph,
+                state,
+                from,
+                filter,
+                targets,
+                fallback,
+                partitions: &partitions,
+                zone_keys: &zone_keys,
+            },
+            granted,
+        )
+        .await?
+        {
             break;
         }
     }

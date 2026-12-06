@@ -309,29 +309,34 @@ pub(crate) async fn fill_goal_zone_key_cooperative(
 /// An open proof always leaves the full forward-search budget intact.
 pub(crate) const ZONE_GOAL_PROOF_STEPS: usize = 64;
 
-pub(crate) fn zone_goal_proof(
-    env: SearchEnv<'_, '_>,
-    from: WorldTile,
-    targets: &[WorldTile],
-    opts: FindOptions,
-    relax: Relax,
-    zones: &ZoneFilter<'_>,
-) -> ReverseReport {
-    drive_to_completion(zone_goal_proof_cooperative(
-        env, from, targets, opts, relax, zones, false,
-    ))
-    .unwrap_or_default()
+/// The inputs one goal-side backward proof runs with: the search's world,
+/// the goal set, its gates and the cooperative storage choice.
+pub(crate) struct ZoneGoalProof<'a> {
+    pub(crate) env: SearchEnv<'a, 'a>,
+    pub(crate) from: WorldTile,
+    pub(crate) targets: &'a [WorldTile],
+    pub(crate) opts: FindOptions,
+    pub(crate) relax: Relax,
+    pub(crate) zones: &'a ZoneFilter<'a>,
+    pub(crate) cooperative_storage: bool,
+}
+
+pub(crate) fn zone_goal_proof(proof: ZoneGoalProof<'_>) -> ReverseReport {
+    drive_to_completion(zone_goal_proof_cooperative(proof)).unwrap_or_default()
 }
 
 pub(crate) async fn zone_goal_proof_cooperative(
-    env: SearchEnv<'_, '_>,
-    from: WorldTile,
-    targets: &[WorldTile],
-    opts: FindOptions,
-    relax: Relax,
-    zones: &ZoneFilter<'_>,
-    cooperative_storage: bool,
+    proof: ZoneGoalProof<'_>,
 ) -> Result<ReverseReport, SearchCursorError> {
+    let ZoneGoalProof {
+        env,
+        from,
+        targets,
+        opts,
+        relax,
+        zones,
+        cooperative_storage,
+    } = proof;
     let SearchEnv {
         collision,
         graph,

@@ -71,6 +71,78 @@ pub(crate) fn reconstruct(
     came_from.reconstruct(to, graph, model, essence)
 }
 
+/// The running state of a packed backtrack reconstruction: the legs and
+/// ticks collected so far and the walk run still open.
+struct PackedReconstruction {
+    legs_rev: Vec<Leg>,
+    walk_rev: Vec<WorldTile>,
+    ticks: f64,
+}
+
+/// Close the open walk run as one `Walk` leg, costing it at the run rate.
+fn close_walk_run(reconstruction: &mut PackedReconstruction, model: CostModel) {
+    reconstruction.ticks += walk_ticks(&reconstruction.walk_rev, model);
+    reconstruction.walk_rev.reverse();
+    reconstruction.legs_rev.push(Leg::Walk {
+        tiles: std::mem::take(&mut reconstruction.walk_rev),
+    });
+}
+
+/// Start a new walk run at the backtrack's current tile.
+fn start_walk_run(reconstruction: &mut PackedReconstruction, tile: WorldTile) {
+    reconstruction.walk_rev = vec![tile];
+}
+
+/// Append one owned transport edge as its own `Transport` leg.
+fn push_transport_leg(reconstruction: &mut PackedReconstruction, edge: TransportEdge) {
+    reconstruction.ticks += edge.ticks as f64;
+    reconstruction.legs_rev.push(Leg::Transport {
+        edge: Box::new(edge),
+    });
+}
+
+/// The sequence legs one transport backtrace step appends after its owned
+/// edge: the action's walk path and the operate leg, when the edge carries
+/// a sequence.
+fn push_sequence_legs(
+    reconstruction: &mut PackedReconstruction,
+    sequence: Option<(&OperateAction, &[WorldTile], EdgeRef<'_>)>,
+    model: CostModel,
+) {
+    if let Some((action, path, _)) = sequence {
+        reconstruction.ticks += f64::from(action.ticks) + walk_ticks(path, model);
+        reconstruction.legs_rev.push(Leg::Walk {
+            tiles: path.to_vec(),
+        });
+        reconstruction.legs_rev.push(Leg::Operate {
+            action: Box::new(action.clone()),
+        });
+    }
+}
+
+/// One owned transport edge with the sequence parts it carries: the owned
+/// crossing edge (its landing retargeted to the backtrace tile when the
+/// edge moves the player) and the sequence parts.
+struct TransportTraceStep<'a> {
+    edge: TransportEdge,
+    sequence: Option<(&'a OperateAction, &'a [WorldTile], EdgeRef<'a>)>,
+}
+
+/// Locate one edge backtrace step's owned edge and sequence parts.
+fn transport_trace_step(
+    graph: &TransportGraph,
+    tile: WorldTile,
+    index: usize,
+) -> TransportTraceStep<'_> {
+    let row = graph.edge(index).expect("edge index in range");
+    let sequence = graph.sequence_parts(row);
+    let mut edge = sequence.map_or(row, |(_, _, crossing)| crossing).to_owned();
+    if edge.player_delta().is_some() {
+        edge.to = tile;
+    }
+    TransportTraceStep { edge, sequence }
+}
+
 pub(crate) fn reconstruct_packed(
     came_from: &Predecessors,
     to: WorldTile,
@@ -81,71 +153,43 @@ pub(crate) fn reconstruct_packed(
     let mut trace = came_from
         .backtrace(to)
         .expect("successful search retains the target predecessor");
-    let mut walk_rev = vec![to];
-    let mut legs_rev = Vec::new();
-    let mut ticks = 0.0;
+    let mut reconstruction = PackedReconstruction {
+        legs_rev: Vec::new(),
+        walk_rev: vec![to],
+        ticks: 0.0,
+    };
     while let Some(step) = trace.next() {
         match step {
-            BacktraceStep::Walk { .. } => walk_rev.push(trace.current_tile()),
+            BacktraceStep::Walk { .. } => reconstruction.walk_rev.push(trace.current_tile()),
             BacktraceStep::Transport { tile, index } => {
-                ticks += walk_ticks(&walk_rev, model);
-                walk_rev.reverse();
-                legs_rev.push(Leg::Walk { tiles: walk_rev });
-                let row = graph.edge(index).expect("edge index in range");
-                let sequence = graph.sequence_parts(row);
-                let mut edge = sequence.map_or(row, |(_, _, crossing)| crossing).to_owned();
-                if edge.player_delta().is_some() {
-                    edge.to = tile;
-                }
-                ticks += edge.ticks as f64;
-                legs_rev.push(Leg::Transport {
-                    edge: Box::new(edge),
-                });
-                if let Some((action, path, _)) = sequence {
-                    ticks += f64::from(action.ticks) + walk_ticks(path, model);
-                    legs_rev.push(Leg::Walk {
-                        tiles: path.to_vec(),
-                    });
-                    legs_rev.push(Leg::Operate {
-                        action: Box::new(action.clone()),
-                    });
-                }
-                walk_rev = vec![trace.current_tile()];
+                close_walk_run(&mut reconstruction, model);
+                let step = transport_trace_step(graph, tile, index);
+                push_transport_leg(&mut reconstruction, step.edge);
+                push_sequence_legs(&mut reconstruction, step.sequence, model);
+                start_walk_run(&mut reconstruction, trace.current_tile());
             }
             BacktraceStep::Teleport { index, .. } => {
-                ticks += walk_ticks(&walk_rev, model);
-                walk_rev.reverse();
-                legs_rev.push(Leg::Walk { tiles: walk_rev });
+                close_walk_run(&mut reconstruction, model);
                 let edge = graph
                     .teleport(index)
                     .expect("teleport index in range")
                     .to_owned();
-                ticks += edge.ticks as f64;
-                legs_rev.push(Leg::Transport {
-                    edge: Box::new(edge),
-                });
-                walk_rev = vec![trace.current_tile()];
+                push_transport_leg(&mut reconstruction, edge);
+                start_walk_run(&mut reconstruction, trace.current_tile());
             }
             BacktraceStep::EssenceReturn { portal, .. } => {
-                ticks += walk_ticks(&walk_rev, model);
-                walk_rev.reverse();
-                legs_rev.push(Leg::Walk { tiles: walk_rev });
+                close_walk_run(&mut reconstruction, model);
                 let session = essence.expect("essence return implies a latched session");
                 let edge =
                     crate::essence::essence_return_edge(ESSENCE_MINE_PORTALS[portal], session);
-                ticks += edge.ticks as f64;
-                legs_rev.push(Leg::Transport {
-                    edge: Box::new(edge),
-                });
-                walk_rev = vec![trace.current_tile()];
+                push_transport_leg(&mut reconstruction, edge);
+                start_walk_run(&mut reconstruction, trace.current_tile());
             }
         }
     }
-    ticks += walk_ticks(&walk_rev, model);
-    walk_rev.reverse();
-    legs_rev.push(Leg::Walk { tiles: walk_rev });
-    legs_rev.reverse();
-    (legs_rev, ticks)
+    close_walk_run(&mut reconstruction, model);
+    reconstruction.legs_rev.reverse();
+    (reconstruction.legs_rev, reconstruction.ticks)
 }
 
 /// The tick cost of one collapsed walk leg: `tiles.len() − 1` steps at the

@@ -2,6 +2,7 @@
 use super::compact::CompactRoute;
 use super::edge_relax::Relax;
 use super::first_route::zone_goal_proof_cooperative;
+use super::first_route::ZoneGoalProof;
 use super::goals::FirstTargets;
 use super::goals::Goals;
 use super::goals::SearchStop;
@@ -15,7 +16,6 @@ use super::search_options::FindOptions;
 use super::search_options::KernelLimits;
 use super::search_options::KernelPolicy;
 use super::search_options::SearchEnv;
-use super::sync::reverse_cooperative;
 use super::sync::work_unit;
 use super::target_costs::ReverseProof;
 use super::target_costs::SearchCapacities;
@@ -41,56 +41,8 @@ impl RouteTrace {
         came_from: &Predecessors,
         essence: Option<EssenceSession>,
     ) -> Result<Self, SearchCursorError> {
-        let mut trace = came_from
-            .backtrace(destination)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        let mut count = 0usize;
-        while trace.next().is_some() {
-            work_unit().await;
-            count = count
-                .checked_add(1)
-                .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        }
-        if trace.current_tile() != origin {
-            return Err(SearchCursorError::ResultNotRepresentable);
-        }
-        let mut steps = Vec::new();
-        steps
-            .try_reserve_exact(count)
-            .map_err(|_| SearchCursorError::Allocation)?;
-        let mut trace = came_from
-            .backtrace(destination)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        while let Some(step) = trace.next() {
-            work_unit().await;
-            let (tag, value) = match step {
-                BacktraceStep::Walk { tile } => {
-                    let parent = trace.current_tile();
-                    let direction = STEPS
-                        .iter()
-                        .position(|&(dx, dz)| {
-                            parent.level == tile.level
-                                && parent.x.checked_add(dx) == Some(tile.x)
-                                && parent.z.checked_add(dz) == Some(tile.z)
-                        })
-                        .ok_or(SearchCursorError::ResultNotRepresentable)?;
-                    (0u32, direction)
-                }
-                BacktraceStep::Transport { index, .. } => (1, index),
-                BacktraceStep::Teleport { index, .. } => (2, index),
-                BacktraceStep::EssenceReturn { portal, .. } => (3, portal),
-            };
-            let value =
-                u32::try_from(value).map_err(|_| SearchCursorError::ResultNotRepresentable)?;
-            if value >= 1 << 30 {
-                return Err(SearchCursorError::ResultNotRepresentable);
-            }
-            steps.push((tag << 30) | value);
-        }
-        if steps.len() != count || trace.current_tile() != origin {
-            return Err(SearchCursorError::ResultNotRepresentable);
-        }
-        reverse_cooperative(&mut steps).await;
+        let count = count_trace_steps(origin, destination, came_from).await?;
+        let steps = pack_trace_steps(origin, destination, came_from, count).await?;
         Ok(Self {
             origin,
             destination,
@@ -177,15 +129,45 @@ impl RouteTrace {
     }
 }
 
+/// The inputs one compact route's predecessor reconstruction runs with.
+pub(crate) struct CompactRouteFromPredecessors<'a> {
+    pub(crate) origin: WorldTile,
+    pub(crate) destination: WorldTile,
+    pub(crate) ticks: f64,
+    pub(crate) came_from: &'a Predecessors,
+    pub(crate) graph: &'a TransportGraph,
+    pub(crate) essence: Option<EssenceSession>,
+    pub(crate) settles: usize,
+}
+
 pub(crate) async fn compact_route_from_predecessors(
+    route: CompactRouteFromPredecessors<'_>,
+) -> Result<CompactRoute, SearchCursorError> {
+    let CompactRouteFromPredecessors {
+        origin,
+        destination,
+        ticks,
+        came_from,
+        graph,
+        essence,
+        settles,
+    } = route;
+    let size = count_compact_route_size(origin, destination, came_from, graph).await?;
+    let mut encoding = RouteEncoding::new(size, graph, settles, None).await?;
+    encode_compact_route_steps(&mut encoding, origin, destination, came_from, graph).await?;
+    encoding
+        .finish(origin, destination, ticks, essence, graph)
+        .await
+}
+
+/// Count the encoding size of one predecessor backtrack, verifying it ends
+/// at the route origin.
+async fn count_compact_route_size(
     origin: WorldTile,
     destination: WorldTile,
-    ticks: f64,
     came_from: &Predecessors,
     graph: &TransportGraph,
-    essence: Option<EssenceSession>,
-    settles: usize,
-) -> Result<CompactRoute, SearchCursorError> {
+) -> Result<EncodingSize, SearchCursorError> {
     let mut trace = came_from
         .backtrace(destination)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
@@ -203,9 +185,18 @@ pub(crate) async fn compact_route_from_predecessors(
     if trace.current_tile() != origin {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
+    Ok(size)
+}
 
-    let mut encoding = RouteEncoding::new(size, graph, settles, None).await?;
-
+/// Push every predecessor backtrack step into the route encoding, resolving
+/// sequence crossings, and verify the trace ends at the route origin.
+async fn encode_compact_route_steps(
+    encoding: &mut RouteEncoding,
+    origin: WorldTile,
+    destination: WorldTile,
+    came_from: &Predecessors,
+    graph: &TransportGraph,
+) -> Result<(), SearchCursorError> {
     let mut trace = came_from
         .backtrace(destination)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
@@ -235,31 +226,112 @@ pub(crate) async fn compact_route_from_predecessors(
     if trace.current_tile() != origin {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
-    encoding
-        .finish(origin, destination, ticks, essence, graph)
-        .await
+    Ok(())
 }
+
+/// Count the steps of a predecessor backtrack, verifying it ends at the
+/// route origin.
+async fn count_trace_steps(
+    origin: WorldTile,
+    destination: WorldTile,
+    came_from: &Predecessors,
+) -> Result<usize, SearchCursorError> {
+    let mut trace = came_from
+        .backtrace(destination)
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    let mut count = 0usize;
+    while trace.next().is_some() {
+        work_unit().await;
+        count = count
+            .checked_add(1)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    }
+    if trace.current_tile() != origin {
+        return Err(SearchCursorError::ResultNotRepresentable);
+    }
+    Ok(count)
+}
+
+/// Pack every predecessor backtrack step into tag/value words, verifying the
+/// trace ends at the route origin and yields exactly `count` steps.
+async fn pack_trace_steps(
+    origin: WorldTile,
+    destination: WorldTile,
+    came_from: &Predecessors,
+    count: usize,
+) -> Result<Vec<u32>, SearchCursorError> {
+    let mut steps = Vec::new();
+    steps
+        .try_reserve_exact(count)
+        .map_err(|_| SearchCursorError::Allocation)?;
+    let mut trace = came_from
+        .backtrace(destination)
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    while let Some(step) = trace.next() {
+        work_unit().await;
+        let (tag, value) = match step {
+            BacktraceStep::Walk { tile } => {
+                let parent = trace.current_tile();
+                let direction = STEPS
+                    .iter()
+                    .position(|&(dx, dz)| {
+                        parent.level == tile.level
+                            && parent.x.checked_add(dx) == Some(tile.x)
+                            && parent.z.checked_add(dz) == Some(tile.z)
+                    })
+                    .ok_or(SearchCursorError::ResultNotRepresentable)?;
+                (0u32, direction)
+            }
+            BacktraceStep::Transport { index, .. } => (1, index),
+            BacktraceStep::Teleport { index, .. } => (2, index),
+            BacktraceStep::EssenceReturn { portal, .. } => (3, portal),
+        };
+        let value = u32::try_from(value).map_err(|_| SearchCursorError::ResultNotRepresentable)?;
+        if value >= 1 << 30 {
+            return Err(SearchCursorError::ResultNotRepresentable);
+        }
+        steps.push((tag << 30) | value);
+    }
+    if steps.len() != count || trace.current_tile() != origin {
+        return Err(SearchCursorError::ResultNotRepresentable);
+    }
+    Ok(steps)
+}
+/// The inputs one single-target compact search runs with.
+pub(crate) struct SingleCompactSearch<'a> {
+    pub(crate) env: SearchEnv<'a, 'a>,
+    pub(crate) from: WorldTile,
+    pub(crate) to: WorldTile,
+    pub(crate) options: FindOptions,
+    pub(crate) limits: CursorLimits<'a>,
+    pub(crate) zones: Option<&'a ZoneFilter<'a>>,
+    pub(crate) deadline: Option<Instant>,
+}
+
 pub(crate) async fn run_single_compact_search(
-    env: SearchEnv<'_, '_>,
-    from: WorldTile,
-    to: WorldTile,
-    options: FindOptions,
-    limits: CursorLimits<'_>,
-    zones: Option<&ZoneFilter<'_>>,
-    deadline: Option<Instant>,
+    search: SingleCompactSearch<'_>,
 ) -> Result<(Result<CompactRoute, RouteError>, SearchCapacities, usize), SearchCursorError> {
+    let SingleCompactSearch {
+        env,
+        from,
+        to,
+        options,
+        limits,
+        zones,
+        deadline,
+    } = search;
     let SearchEnv { graph, .. } = env;
     let CursorLimits { budget, progress } = limits;
     if from == to {
-        let route = compact_route_from_predecessors(
-            from,
-            to,
-            0.0,
-            &Predecessors::empty(),
+        let route = compact_route_from_predecessors(CompactRouteFromPredecessors {
+            origin: from,
+            destination: to,
+            ticks: 0.0,
+            came_from: &Predecessors::empty(),
             graph,
-            options.essence,
-            budget,
-        )
+            essence: options.essence,
+            settles: budget,
+        })
         .await?;
         return Ok((Ok(route), SearchCapacities::default(), 0));
     }
@@ -290,16 +362,18 @@ pub(crate) async fn run_single_compact_search(
     let route = match goals {
         Goals::Single {
             cost: Some(cost), ..
-        } => Ok(compact_route_from_predecessors(
-            from,
-            to,
-            cost.ticks,
-            &search.came_from,
-            graph,
-            options.essence,
-            budget,
-        )
-        .await?),
+        } => Ok(
+            compact_route_from_predecessors(CompactRouteFromPredecessors {
+                origin: from,
+                destination: to,
+                ticks: cost.ticks,
+                came_from: &search.came_from,
+                graph,
+                essence: options.essence,
+                settles: budget,
+            })
+            .await?,
+        ),
         _ if search.stop == SearchStop::Budget => Err(RouteError::BudgetExhausted),
         _ => Err(RouteError::NoPath),
     };
@@ -326,15 +400,15 @@ pub(crate) async fn run_nearest_compact_search(
     for &target in targets {
         work_unit().await;
         if target == from {
-            let route = compact_route_from_predecessors(
-                from,
-                from,
-                0.0,
-                &Predecessors::empty(),
+            let route = compact_route_from_predecessors(CompactRouteFromPredecessors {
+                origin: from,
+                destination: from,
+                ticks: 0.0,
+                came_from: &Predecessors::empty(),
                 graph,
-                options.essence,
-                budget,
-            )
+                essence: options.essence,
+                settles: budget,
+            })
             .await?;
             return Ok((Ok(route), 0));
         }
@@ -370,16 +444,18 @@ pub(crate) async fn run_nearest_compact_search(
         Goals::Nearest {
             found: Some((goal, cost)),
             ..
-        } => Ok(compact_route_from_predecessors(
-            from,
-            goal,
-            cost.ticks,
-            &search.came_from,
-            graph,
-            options.essence,
-            budget,
-        )
-        .await?),
+        } => Ok(
+            compact_route_from_predecessors(CompactRouteFromPredecessors {
+                origin: from,
+                destination: goal,
+                ticks: cost.ticks,
+                came_from: &search.came_from,
+                graph,
+                essence: options.essence,
+                settles: budget,
+            })
+            .await?,
+        ),
         _ if search.stop == SearchStop::Budget => Err(RouteError::BudgetExhausted),
         _ => Err(RouteError::NoPath),
     };
@@ -454,6 +530,15 @@ pub(crate) async fn goal_requires_zone_completion(
     false
 }
 
+/// The shared world and goal of one single-target cursor search's passes.
+struct SingleCursorPass<'a> {
+    env: SearchEnv<'a, 'a>,
+    from: WorldTile,
+    to: WorldTile,
+    options: FindOptions,
+    limits: CursorLimits<'a>,
+}
+
 pub(crate) async fn single_cursor_search(
     env: SearchEnv<'_, '_>,
     from: WorldTile,
@@ -461,28 +546,36 @@ pub(crate) async fn single_cursor_search(
     options: FindOptions,
     limits: CursorLimits<'_>,
 ) -> Result<(Result<CompactRoute, RouteError>, usize), SearchCursorError> {
-    let SearchEnv { graph, state, .. } = env;
+    let SearchEnv { graph, .. } = env;
     if from == to {
-        let (result, _, settled) =
-            run_single_compact_search(env, from, to, options, limits, None, None).await?;
+        let (result, _, settled) = run_single_compact_search(SingleCompactSearch {
+            env,
+            from,
+            to,
+            options,
+            limits,
+            zones: None,
+            deadline: None,
+        })
+        .await?;
         return Ok((result, settled));
     }
 
-    let mut safe_owned = new_owned_zone_filter(graph, state, &[from], ZoneExempt::NONE).await?;
+    let mut safe_owned = new_owned_zone_filter(graph, env.state, &[from], ZoneExempt::NONE).await?;
     if let (Some(filter), Some(table)) = (safe_owned.as_mut(), graph.zones.as_ref()) {
         complete_owned_zone_filter(filter, table).await?;
     }
     let safe_view = owned_zone_filter_view(graph, safe_owned.as_ref())?;
     let safe_impossible = if let Some(filter) = safe_view.as_ref() {
-        zone_goal_proof_cooperative(
+        zone_goal_proof_cooperative(ZoneGoalProof {
             env,
             from,
-            std::slice::from_ref(&to),
-            options,
-            Relax::Strict,
-            filter,
-            true,
-        )
+            targets: std::slice::from_ref(&to),
+            opts: options,
+            relax: Relax::Strict,
+            zones: filter,
+            cooperative_storage: true,
+        })
         .await?
         .proof
             == ReverseProof::Unreachable
@@ -490,56 +583,98 @@ pub(crate) async fn single_cursor_search(
         false
     };
     let mut forward_settled = 0usize;
-    let mut result = if safe_impossible {
+    let safe_result = if safe_impossible {
         Err(RouteError::NoPath)
     } else {
-        let (result, _, settled) =
-            run_single_compact_search(env, from, to, options, limits, safe_view.as_ref(), None)
-                .await?;
+        let (result, _, settled) = run_single_compact_search(SingleCompactSearch {
+            env,
+            from,
+            to,
+            options,
+            limits,
+            zones: safe_view.as_ref(),
+            deadline: None,
+        })
+        .await?;
         forward_settled = settled;
         result
     };
 
+    let mut result = safe_result;
     if matches!(
         result,
         Err(RouteError::NoPath | RouteError::BudgetExhausted)
     ) {
         if let Some(filter) = safe_view.as_ref() {
             let goal_completion = goal_requires_zone_completion(graph, filter, to).await;
-            for granted in [ZoneExempt::NONE, options.zones]
-                .into_iter()
-                .take(1 + usize::from(options.zones != ZoneExempt::NONE))
-            {
-                if granted == ZoneExempt::NONE && !goal_completion {
-                    continue;
-                }
-                let mut completion =
-                    new_owned_zone_filter(graph, state, &[from, to], granted).await?;
-                if let (Some(filter), Some(table)) = (completion.as_mut(), graph.zones.as_ref()) {
-                    complete_owned_zone_filter(filter, table).await?;
-                }
-                let completion_view = owned_zone_filter_view(graph, completion.as_ref())?;
-                let (completion_result, _, settled) = run_single_compact_search(
+            let (retried_result, retried_settled) = retry_single_cursor_completions(
+                SingleCursorPass {
                     env,
                     from,
                     to,
                     options,
                     limits,
-                    completion_view.as_ref(),
-                    None,
-                )
-                .await?;
-                forward_settled = forward_settled
-                    .checked_add(settled)
-                    .ok_or(SearchCursorError::ResultNotRepresentable)?;
-                result = completion_result;
-                if !matches!(
-                    result,
-                    Err(RouteError::NoPath | RouteError::BudgetExhausted)
-                ) {
-                    break;
-                }
-            }
+                },
+                result,
+                forward_settled,
+                goal_completion,
+            )
+            .await?;
+            result = retried_result;
+            forward_settled = retried_settled;
+        }
+    }
+    Ok((result, forward_settled))
+}
+
+/// Retry the single target under each zone-exemption grant, updating the
+/// running result and settled count until a grant routes or the grants run
+/// out.
+async fn retry_single_cursor_completions(
+    pass: SingleCursorPass<'_>,
+    mut result: Result<CompactRoute, RouteError>,
+    mut forward_settled: usize,
+    goal_completion: bool,
+) -> Result<(Result<CompactRoute, RouteError>, usize), SearchCursorError> {
+    let SingleCursorPass {
+        env,
+        from,
+        to,
+        options,
+        limits,
+    } = pass;
+    let SearchEnv { graph, state, .. } = env;
+    for granted in [ZoneExempt::NONE, options.zones]
+        .into_iter()
+        .take(1 + usize::from(options.zones != ZoneExempt::NONE))
+    {
+        if granted == ZoneExempt::NONE && !goal_completion {
+            continue;
+        }
+        let mut completion = new_owned_zone_filter(graph, state, &[from, to], granted).await?;
+        if let (Some(filter), Some(table)) = (completion.as_mut(), graph.zones.as_ref()) {
+            complete_owned_zone_filter(filter, table).await?;
+        }
+        let completion_view = owned_zone_filter_view(graph, completion.as_ref())?;
+        let (completion_result, _, settled) = run_single_compact_search(SingleCompactSearch {
+            env,
+            from,
+            to,
+            options,
+            limits,
+            zones: completion_view.as_ref(),
+            deadline: None,
+        })
+        .await?;
+        forward_settled = forward_settled
+            .checked_add(settled)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        result = completion_result;
+        if !matches!(
+            result,
+            Err(RouteError::NoPath | RouteError::BudgetExhausted)
+        ) {
+            break;
         }
     }
     Ok((result, forward_settled))

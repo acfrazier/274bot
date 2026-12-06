@@ -4,6 +4,7 @@ use super::compact::Route;
 use super::edge_relax::Relax;
 use super::first_route::zone_filter;
 use super::first_route::zone_goal_proof;
+use super::first_route::ZoneGoalProof;
 use super::goals::Goals;
 use super::goals::KernelOutcome;
 use super::goals::SearchStop;
@@ -112,19 +113,20 @@ pub(crate) fn find_bounded_impl(
 
     let run = |zones: Option<&ZoneFilter<'_>>| run_single_search(env, from, to, policy, zones);
     let safe_impossible = zones.as_ref().is_some_and(|filter| {
-        zone_goal_proof(
+        zone_goal_proof(ZoneGoalProof {
             env,
             from,
-            &[to],
-            FindOptions {
+            targets: &[to],
+            opts: FindOptions {
                 allow_teleports: use_teleports,
                 allow_wilderness,
                 essence: essence.copied(),
                 ..FindOptions::default()
             },
-            Relax::Strict,
-            filter,
-        )
+            relax: Relax::Strict,
+            zones: filter,
+            cooperative_storage: false,
+        })
         .proof
             == ReverseProof::Unreachable
     });
@@ -258,6 +260,28 @@ pub(crate) struct PackedCandidate<K> {
     pub(crate) action_index: usize,
 }
 
+/// One packed candidate relaxation's mutable search state: the table and
+/// heap it relaxes against, the table's capacity cap, the pending limit and
+/// the pending-limit outcome slot.
+struct RelaxRun<'table, 'heap, 'pending> {
+    table: &'table mut PackedSearchTable,
+    heap: &'heap mut PackedMinMaxHeap,
+    maximum_table_capacity: usize,
+    pending_limit: usize,
+    pending_after_limit: &'pending mut bool,
+}
+
+/// The located-candidate inputs one `relax_packed_lookup_result` applies.
+struct LocatedCandidate<K> {
+    lookup: PackedLookup,
+    key: K,
+    cost: f64,
+    parent: u32,
+    action: u8,
+    action_index: u32,
+}
+
+/// Relax one packed candidate into the search table and heap.
 #[inline(always)]
 pub(crate) fn relax_packed<'table, 'heap, 'pending, B: Budget>(
     table: &'table mut PackedSearchTable,
@@ -278,67 +302,139 @@ pub(crate) fn relax_packed<'table, 'heap, 'pending, B: Budget>(
     // Put the attribute on the poll body to retain forced inlining.
     #[inline(always)]
     async move {
-        let balance = key.tie();
-        if balance > 0x3fff {
-            return Err(SearchStop::Budget);
-        }
-        let action_index = u32::try_from(action_index).map_err(|_| SearchStop::Budget)?;
-        if action_index > 0x00ff_ffff {
-            return Err(SearchStop::Budget);
-        }
-        let lookup = loop {
-            // Legacy searches do not construct and poll a lookup future per edge.
-            // Cooperative searches retain their collision-by-collision suspension.
-            let result = if SYNCHRONOUS_WORK.get() {
-                table.locate_for_insert(key.tile(), balance)
-            } else {
-                table.locate(key.tile(), balance).await
-            };
-            match result {
-                Ok(lookup) => break lookup,
-                Err(()) if pending_limit == 0 => {
-                    *pending_after_limit = true;
-                    return Ok(());
-                }
-                Err(()) => match table.try_grow(maximum_table_capacity) {
-                    Ok(true) => heap
-                        .try_grow_to(table.capacity())
-                        .map_err(|_| SearchStop::Allocation)?,
-                    Ok(false) => return Err(SearchStop::Budget),
-                    Err(_) => return Err(SearchStop::Allocation),
-                },
-            }
+        let mut run = RelaxRun {
+            table,
+            heap,
+            maximum_table_capacity,
+            pending_limit,
+            pending_after_limit,
         };
-        match lookup {
-            PackedLookup::Found(id) => {
-                if table.is_settled(id) || table.slot(id).cost() <= cost {
-                    return Ok(());
-                }
-                table.update(id, action, action_index, cost);
-                heap.decrease_key(table, id, parent);
-            }
-            PackedLookup::Vacant(id) => {
-                let mut id = id;
-                if pending_limit == 0 {
-                    *pending_after_limit = true;
-                    return Ok(());
-                }
-                if heap.len() >= pending_limit {
-                    let worst = heap.worst_id(table).await.ok_or(SearchStop::Budget)?;
-                    if !table
-                        .compare_candidate(cost, key.tile(), balance, worst)
-                        .is_lt()
-                    {
-                        return Ok(());
-                    }
-                    let removed = heap.remove_worst(table).await.ok_or(SearchStop::Budget)?;
-                    table.tombstone(removed).await;
-                    id = table.vacant_id().ok_or(SearchStop::Budget)?;
-                }
-                table.insert(id, key.tile(), balance, action, action_index, cost);
-                heap.push(table, id, parent);
-            }
-        }
-        Ok(())
+        relax_packed_candidate::<B>(&mut run, key, cost, parent, action, action_index).await
     }
+}
+
+/// Validate one packed candidate and relax it into the table and heap.
+#[inline(always)]
+async fn relax_packed_candidate<B: Budget>(
+    run: &mut RelaxRun<'_, '_, '_>,
+    key: B::Key,
+    cost: f64,
+    parent: u32,
+    action: u8,
+    action_index: usize,
+) -> Result<(), SearchStop> {
+    let balance = key.tie();
+    if balance > 0x3fff {
+        return Err(SearchStop::Budget);
+    }
+    let action_index = u32::try_from(action_index).map_err(|_| SearchStop::Budget)?;
+    if action_index > 0x00ff_ffff {
+        return Err(SearchStop::Budget);
+    }
+    let lookup = relax_packed_lookup::<B>(run, key, balance).await?;
+    relax_packed_lookup_result::<B>(
+        run,
+        LocatedCandidate {
+            lookup,
+            key,
+            cost,
+            parent,
+            action,
+            action_index,
+        },
+    )
+    .await
+}
+
+/// Locate the candidate's tile in the table, growing the table and heap
+/// while the pending limit allows it.
+#[inline(always)]
+async fn relax_packed_lookup<B: Budget>(
+    run: &mut RelaxRun<'_, '_, '_>,
+    key: B::Key,
+    balance: u32,
+) -> Result<PackedLookup, SearchStop> {
+    let lookup = loop {
+        // Legacy searches do not construct and poll a lookup future per edge.
+        // Cooperative searches retain their collision-by-collision suspension.
+        let result = if SYNCHRONOUS_WORK.get() {
+            run.table.locate_for_insert(key.tile(), balance)
+        } else {
+            run.table.locate(key.tile(), balance).await
+        };
+        match result {
+            Ok(lookup) => break lookup,
+            Err(()) if run.pending_limit == 0 => {
+                *run.pending_after_limit = true;
+                return Err(SearchStop::Budget);
+            }
+            Err(()) => match run.table.try_grow(run.maximum_table_capacity) {
+                Ok(true) => run
+                    .heap
+                    .try_grow_to(run.table.capacity())
+                    .map_err(|_| SearchStop::Allocation)?,
+                Ok(false) => return Err(SearchStop::Budget),
+                Err(_) => return Err(SearchStop::Allocation),
+            },
+        }
+    };
+    Ok(lookup)
+}
+
+/// Apply one located candidate: improve a settled-eligible slot, or insert
+/// a new one after the pending-limit and worst-candidate checks.
+#[inline(always)]
+async fn relax_packed_lookup_result<B: Budget>(
+    run: &mut RelaxRun<'_, '_, '_>,
+    located: LocatedCandidate<B::Key>,
+) -> Result<(), SearchStop> {
+    let LocatedCandidate {
+        lookup,
+        key,
+        cost,
+        parent,
+        action,
+        action_index,
+    } = located;
+    match lookup {
+        PackedLookup::Found(id) => {
+            if run.table.is_settled(id) || run.table.slot(id).cost() <= cost {
+                return Ok(());
+            }
+            run.table.update(id, action, action_index, cost);
+            run.heap.decrease_key(run.table, id, parent);
+        }
+        PackedLookup::Vacant(id) => {
+            let mut id = id;
+            if run.pending_limit == 0 {
+                *run.pending_after_limit = true;
+                return Ok(());
+            }
+            if run.heap.len() >= run.pending_limit {
+                let worst = run
+                    .heap
+                    .worst_id(run.table)
+                    .await
+                    .ok_or(SearchStop::Budget)?;
+                if !run
+                    .table
+                    .compare_candidate(cost, key.tile(), key.tie(), worst)
+                    .is_lt()
+                {
+                    return Ok(());
+                }
+                let removed = run
+                    .heap
+                    .remove_worst(run.table)
+                    .await
+                    .ok_or(SearchStop::Budget)?;
+                run.table.tombstone(removed).await;
+                id = run.table.vacant_id().ok_or(SearchStop::Budget)?;
+            }
+            run.table
+                .insert(id, key.tile(), key.tie(), action, action_index, cost);
+            run.heap.push(run.table, id, parent);
+        }
+    }
+    Ok(())
 }

@@ -11,6 +11,7 @@ use super::route_trace::complete_owned_zone_filter;
 use super::route_trace::run_nearest_compact_search;
 use super::route_trace::run_single_compact_search;
 use super::route_trace::single_cursor_search;
+use super::route_trace::SingleCompactSearch;
 use super::search_options::CursorLimits;
 use super::search_options::KernelLimits;
 use super::search_options::KernelPolicy;
@@ -196,15 +197,29 @@ pub(crate) fn blocking_zone_keys(
     (!keys.is_empty()).then_some(keys)
 }
 
-pub(crate) async fn blocking_frontier_cooperative(
-    env: SearchEnv<'_, '_>,
+/// The inputs one blocking-zone frontier flood runs with.
+pub(crate) struct BlockingFrontier<'a> {
+    env: SearchEnv<'a, 'a>,
     from: WorldTile,
-    targets: &[WorldTile],
+    targets: &'a [WorldTile],
     options: FindOptions,
-    filter: &ZoneFilter<'_>,
-    blockers: &mut HashSet<u16>,
-    limits: CursorLimits<'_>,
+    filter: &'a ZoneFilter<'a>,
+    blockers: &'a mut HashSet<u16>,
+    limits: CursorLimits<'a>,
+}
+
+pub(crate) async fn blocking_frontier_cooperative(
+    flood: BlockingFrontier<'_>,
 ) -> Result<(SearchStop, usize), SearchCursorError> {
+    let BlockingFrontier {
+        env,
+        from,
+        targets,
+        options,
+        filter,
+        blockers,
+        limits,
+    } = flood;
     let CursorLimits { budget, progress } = limits;
     let mut goals = Goals::Frontier {
         targets: FirstTargets::new_cooperative(targets).await?,
@@ -321,8 +336,16 @@ pub(crate) async fn blocking_single_target_cooperative(
     }
     drop(strict);
 
-    let (relaxed, _, relaxed_settled) =
-        run_single_compact_search(env, from, target, options, limits, None, None).await?;
+    let (relaxed, _, relaxed_settled) = run_single_compact_search(SingleCompactSearch {
+        env,
+        from,
+        to: target,
+        options,
+        limits,
+        zones: None,
+        deadline: None,
+    })
+    .await?;
     forward_settled = forward_settled
         .checked_add(relaxed_settled)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
@@ -348,37 +371,232 @@ pub(crate) async fn blocking_single_target_cooperative(
     ))
 }
 
-pub(crate) async fn blocking_cursor_search(
-    env: SearchEnv<'_, '_>,
+/// The zone keys the zone-free witness route crosses, collected before the
+/// frontier floods so a cut flood still has a cause to report.
+async fn witness_route_blockers(
+    graph: &TransportGraph,
+    filter: &mut ZoneFilterOwned,
+    table: &ZoneTable,
+    route: &CompactRoute,
     from: WorldTile,
+    goal: WorldTile,
+) -> Result<HashSet<u16>, SearchCursorError> {
+    let witness_key = {
+        let view = filter
+            .view(table)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        goal_zone_key_cooperative(graph, &view, goal).await?
+    };
+    filter.select_destination((!witness_key.is_empty()).then_some(goal));
+    let mut blockers = HashSet::new();
+    blockers
+        .try_reserve(table.zones().len())
+        .map_err(|_| SearchCursorError::Allocation)?;
+    let view = filter
+        .view(table)
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    route_blockers_cooperative(graph, &view, route, from, goal, &mut blockers).await?;
+    Ok(blockers)
+}
+
+/// Every target grouped under the zone key its goal sits in, ordered by key
+/// and then input position.
+async fn goal_zone_partitions(
+    graph: &TransportGraph,
+    filter: &ZoneFilterOwned,
+    table: &ZoneTable,
+    targets: &[WorldTile],
+) -> Result<Vec<(Vec<u16>, usize, WorldTile)>, SearchCursorError> {
+    let mut partitions = Vec::new();
+    partitions
+        .try_reserve_exact(targets.len())
+        .map_err(|_| SearchCursorError::Allocation)?;
+    for (index, &goal) in targets.iter().enumerate() {
+        work_unit().await;
+        let view = filter
+            .view(table)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        let key = goal_zone_key_cooperative(graph, &view, goal).await?;
+        partitions.push((key, index, goal));
+    }
+    sort_unstable_by_cooperative(&mut partitions, |left, right| match left.0.cmp(&right.0) {
+        Ordering::Equal => left.1.cmp(&right.1),
+        other => other,
+    })
+    .await;
+    Ok(partitions)
+}
+
+/// The goals of one zone-key partition, in input order.
+async fn partition_goals(
+    partition: &[(Vec<u16>, usize, WorldTile)],
+) -> Result<Vec<WorldTile>, SearchCursorError> {
+    let mut goals = Vec::new();
+    goals
+        .try_reserve_exact(partition.len())
+        .map_err(|_| SearchCursorError::Allocation)?;
+    for (_, _, goal) in partition {
+        work_unit().await;
+        goals.push(*goal);
+    }
+    Ok(goals)
+}
+
+/// What one zone-key flood proves about the blocking zones.
+enum PartitionFlood {
+    /// The flood ended below its cap without reaching a goal: strict failure
+    /// is proved for this partition.
+    Proved,
+    /// A strict route reaches a goal: no zone is the cause.
+    Reached,
+    /// The flood ran out of allowance, so strict failure is unproved. The
+    /// route that ignores the zones shows where they could be crossed, and
+    /// nothing more: a safe detour may exist.
+    Cut,
+}
+
+/// The remaining allowance one flood may spend: the settle budget less
+/// everything the request already spent, less the frontier reserve.
+struct PartitionFloodBudget<'a> {
+    budget: usize,
+    progress: Option<&'a AtomicUsize>,
+    settled: usize,
+}
+
+/// One zone-key flood with its search inputs: the partition's goals, the
+/// frontier blockers, and the allowance the request has left.
+struct PartitionFloodRun<'a> {
+    env: SearchEnv<'a, 'a>,
+    from: WorldTile,
+    options: FindOptions,
+    filter: &'a mut ZoneFilterOwned,
+    table: &'a ZoneTable,
+    key: &'a [u16],
+    goals: &'a [WorldTile],
+    blockers: &'a mut HashSet<u16>,
+    budget: PartitionFloodBudget<'a>,
+}
+
+/// Flood one zone-key partition and report what it proved plus the settled
+/// count it adds to the request total.
+async fn flood_partition(
+    run: PartitionFloodRun<'_>,
+) -> Result<(PartitionFlood, usize), SearchCursorError> {
+    let PartitionFloodRun {
+        env,
+        from,
+        options,
+        filter,
+        table,
+        key,
+        goals,
+        blockers,
+        budget,
+    } = run;
+    work_unit().await;
+    filter.select_destination((!key.is_empty()).then_some(goals[0]));
+    let view = filter
+        .view(table)
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    // The shared progress counter already holds every settle this
+    // request spent, the witness search included.
+    let spent = budget.progress.map_or(budget.settled, |counter| {
+        counter.load(AtomicOrdering::Relaxed)
+    });
+    let flood_cap = NODE_BUDGET.min(
+        budget
+            .budget
+            .saturating_sub(spent)
+            .saturating_sub(FRONTIER_CAP_RESERVE),
+    );
+    let (stop, flood_settled) = blocking_frontier_cooperative(BlockingFrontier {
+        env,
+        from,
+        targets: goals,
+        options,
+        filter: &view,
+        blockers,
+        limits: CursorLimits {
+            budget: flood_cap,
+            progress: budget.progress,
+        },
+    })
+    .await?;
+    let settled = budget
+        .settled
+        .checked_add(flood_settled)
+        .ok_or(SearchCursorError::ResultNotRepresentable)?;
+    Ok((
+        match stop {
+            SearchStop::Exhausted => PartitionFlood::Proved,
+            SearchStop::Completed => PartitionFlood::Reached,
+            _ => PartitionFlood::Cut,
+        },
+        settled,
+    ))
+}
+
+/// Validate a blocking diagnosis and prepare the owned zone filter. `None`
+/// answers the request at once because no zone can block it; `Some(table)`
+/// continues with `filter` complete for that table.
+async fn blocking_setup<'g>(
+    graph: &'g TransportGraph,
     targets: &[WorldTile],
     diagnosis: BlockerDiagnosis,
-    options: FindOptions,
-    mut filter: ZoneFilterOwned,
-    limits: CursorLimits<'_>,
-) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
-    let SearchEnv { graph, .. } = env;
-    let CursorLimits { budget, progress } = limits;
+    options: &FindOptions,
+    filter: &mut ZoneFilterOwned,
+) -> Result<Option<&'g ZoneTable>, SearchCursorError> {
     if diagnosis == BlockerDiagnosis::SingleTarget && targets.len() != 1 {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
     if options.zones.is_all() {
-        return Ok((None, 0));
+        return Ok(None);
     }
     let Some(table) = graph.zones.as_ref() else {
-        return Ok((None, 0));
+        return Ok(None);
     };
     if filter.zone_count() != table.zones().len() {
         return Err(SearchCursorError::ResultNotRepresentable);
     }
-    complete_owned_zone_filter(&mut filter, table).await?;
-    if diagnosis == BlockerDiagnosis::SingleTarget {
-        let view = filter
-            .view(table)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        return blocking_single_target_cooperative(env, from, targets[0], options, &view, limits)
-            .await;
+    complete_owned_zone_filter(filter, table).await?;
+    Ok(Some(table))
+}
+
+/// The exclusive end of the partition run starting at `start`: every
+/// following row carries the same zone key.
+async fn partition_end(partitions: &[(Vec<u16>, usize, WorldTile)], start: usize) -> usize {
+    let mut end = start + 1;
+    while end < partitions.len() && partitions[end].0 == partitions[start].0 {
+        work_unit().await;
+        end += 1;
     }
+    end
+}
+
+/// The frontier diagnosis inputs: every goal, the search options and the
+/// request allowance.
+struct FrontierDiagnosis<'a> {
+    targets: &'a [WorldTile],
+    options: FindOptions,
+    limits: CursorLimits<'a>,
+}
+
+/// The zone-free witness proof and the partition floods over it: once every
+/// strict frontier flood has run, what the blocking zones amount to.
+async fn frontier_proof(
+    env: SearchEnv<'_, '_>,
+    from: WorldTile,
+    filter: &mut ZoneFilterOwned,
+    table: &ZoneTable,
+    diagnosis: FrontierDiagnosis<'_>,
+) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
+    let FrontierDiagnosis {
+        targets,
+        options,
+        limits,
+    } = diagnosis;
+    let SearchEnv { graph, .. } = env;
+    let CursorLimits { budget, progress } = limits;
     // The frontier below proves strict failure while collecting its blockers.
     // Repeating the failed strict search first spends time and budget without
     // adding evidence. A reachable strict goal makes that frontier return None.
@@ -387,9 +605,8 @@ pub(crate) async fn blocking_cursor_search(
     // search serves all goals, so an unreachable first goal cannot spend the
     // allowance a reachable later goal needs. Without a zone-free route to
     // any goal, zones are not the cause.
-    let (witness, witness_settled) =
+    let (witness, mut forward_settled) =
         run_nearest_compact_search(env, from, targets, options, limits).await?;
-    let mut forward_settled = witness_settled;
     let Ok(witness_route) = witness else {
         return Ok((None, forward_settled));
     };
@@ -397,50 +614,17 @@ pub(crate) async fn blocking_cursor_search(
     // exceed the whole allowance. Name the zones on the route that ignores
     // them first, so a cut flood still has a cause to report. Drop the route
     // before the flood starts another full-budget search.
-    let witness_goal = witness_route.destination();
-    let witness_key = {
-        let view = filter
-            .view(table)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        goal_zone_key_cooperative(graph, &view, witness_goal).await?
-    };
-    filter.select_destination((!witness_key.is_empty()).then_some(witness_goal));
-    let mut witness_blockers = HashSet::new();
-    witness_blockers
-        .try_reserve(table.zones().len())
-        .map_err(|_| SearchCursorError::Allocation)?;
-    {
-        let view = filter
-            .view(table)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        route_blockers_cooperative(
-            graph,
-            &view,
-            &witness_route,
-            from,
-            witness_goal,
-            &mut witness_blockers,
-        )
-        .await?;
-    }
+    let witness_blockers = witness_route_blockers(
+        graph,
+        filter,
+        table,
+        &witness_route,
+        from,
+        witness_route.destination(),
+    )
+    .await?;
     drop(witness_route);
-    let mut partitions = Vec::new();
-    partitions
-        .try_reserve_exact(targets.len())
-        .map_err(|_| SearchCursorError::Allocation)?;
-    for (index, &goal) in targets.iter().enumerate() {
-        work_unit().await;
-        let filter_view = filter
-            .view(table)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        let key = goal_zone_key_cooperative(graph, &filter_view, goal).await?;
-        partitions.push((key, index, goal));
-    }
-    sort_unstable_by_cooperative(&mut partitions, |left, right| match left.0.cmp(&right.0) {
-        Ordering::Equal => left.1.cmp(&right.1),
-        other => other,
-    })
-    .await;
+    let partitions = goal_zone_partitions(graph, filter, table, targets).await?;
     let mut blockers = HashSet::new();
     blockers
         .try_reserve(table.zones().len())
@@ -448,58 +632,29 @@ pub(crate) async fn blocking_cursor_search(
     let mut start = 0usize;
     while start < partitions.len() {
         work_unit().await;
-        let mut end = start + 1;
-        while end < partitions.len() && partitions[end].0 == partitions[start].0 {
-            work_unit().await;
-            end += 1;
-        }
-        let mut goals = Vec::new();
-        goals
-            .try_reserve_exact(end - start)
-            .map_err(|_| SearchCursorError::Allocation)?;
-        for (_, _, goal) in &partitions[start..end] {
-            work_unit().await;
-            goals.push(*goal);
-        }
-        let key = &partitions[start].0;
-        filter.select_destination((!key.is_empty()).then_some(goals[0]));
-        let view = filter
-            .view(table)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        // The shared progress counter already holds every settle this
-        // request spent, the witness search included.
-        let spent = progress.map_or(forward_settled, |counter| {
-            counter.load(AtomicOrdering::Relaxed)
-        });
-        let flood_cap = NODE_BUDGET.min(
-            budget
-                .saturating_sub(spent)
-                .saturating_sub(FRONTIER_CAP_RESERVE),
-        );
-        let (stop, settled) = blocking_frontier_cooperative(
+        let end = partition_end(&partitions, start).await;
+        let goals = partition_goals(&partitions[start..end]).await?;
+        let result = flood_partition(PartitionFloodRun {
             env,
             from,
-            &goals,
             options,
-            &view,
-            &mut blockers,
-            CursorLimits {
-                budget: flood_cap,
+            filter: &mut *filter,
+            table,
+            key: &partitions[start].0,
+            goals: &goals,
+            blockers: &mut blockers,
+            budget: PartitionFloodBudget {
+                budget,
                 progress,
+                settled: forward_settled,
             },
-        )
+        })
         .await?;
-        forward_settled = forward_settled
-            .checked_add(settled)
-            .ok_or(SearchCursorError::ResultNotRepresentable)?;
-        match stop {
-            SearchStop::Exhausted => {}
-            // A strict route reaches a goal: no zone is the cause.
-            SearchStop::Completed => return Ok((None, forward_settled)),
-            // The flood ran out of allowance, so strict failure is unproved.
-            // The route that ignores the zones shows where they could be
-            // crossed, and nothing more: a safe detour may exist.
-            _ => {
+        forward_settled = result.1;
+        match result.0 {
+            PartitionFlood::Proved => {}
+            PartitionFlood::Reached => return Ok((None, forward_settled)),
+            PartitionFlood::Cut => {
                 return Ok((
                     blocking_zone_keys_cooperative(table, witness_blockers)
                         .await?
@@ -518,4 +673,39 @@ pub(crate) async fn blocking_cursor_search(
             .map(ZoneCause::Proven),
         forward_settled,
     ))
+}
+
+pub(crate) async fn blocking_cursor_search(
+    env: SearchEnv<'_, '_>,
+    from: WorldTile,
+    targets: &[WorldTile],
+    diagnosis: BlockerDiagnosis,
+    options: FindOptions,
+    mut filter: ZoneFilterOwned,
+    limits: CursorLimits<'_>,
+) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
+    let SearchEnv { graph, .. } = env;
+    let Some(table) = blocking_setup(graph, targets, diagnosis, &options, &mut filter).await?
+    else {
+        return Ok((None, 0));
+    };
+    if diagnosis == BlockerDiagnosis::SingleTarget {
+        let view = filter
+            .view(table)
+            .ok_or(SearchCursorError::ResultNotRepresentable)?;
+        return blocking_single_target_cooperative(env, from, targets[0], options, &view, limits)
+            .await;
+    }
+    frontier_proof(
+        env,
+        from,
+        &mut filter,
+        table,
+        FrontierDiagnosis {
+            targets,
+            options,
+            limits,
+        },
+    )
+    .await
 }

@@ -4,6 +4,7 @@ use super::edge_relax::Relax;
 use super::first_route::goal_zone_key;
 use super::first_route::zone_filter;
 use super::first_route::zone_goal_proof;
+use super::first_route::ZoneGoalProof;
 use super::goals::Goals;
 use super::goals::KernelOutcome;
 use super::goals::SearchStop;
@@ -148,19 +149,43 @@ pub fn find_many_with_avoid_bounded_until<'a>(
 ) -> RoutesToTargets<'a> {
     let SearchEnv { graph, state, .. } = env;
     let Some(filter) = zone_filter(graph, state, &[from], &ZoneExempt::NONE) else {
-        return many_search(env, from, targets, opts, budget, deadline, None);
+        return many_search(
+            env,
+            ManySearchQuery {
+                from,
+                targets,
+                opts,
+                budget,
+                deadline,
+                zones: None,
+            },
+        );
     };
-    let mut partitions = std::collections::BTreeMap::<Vec<u16>, Vec<usize>>::new();
-    for (index, &target) in targets.iter().enumerate() {
-        let key = goal_zone_key(&filter, &graph.wilderness, target);
-        if !key.is_empty() || opts.zones != ZoneExempt::NONE {
-            partitions.entry(key).or_default().push(index);
-        }
-    }
+    let partitions = zone_partitions(&filter, &graph.wilderness, targets, opts);
     if partitions.is_empty() {
-        return many_search(env, from, targets, opts, budget, deadline, Some(&filter));
+        return many_search(
+            env,
+            ManySearchQuery {
+                from,
+                targets,
+                opts,
+                budget,
+                deadline,
+                zones: Some(&filter),
+            },
+        );
     }
-    let shared = many_search(env, from, targets, opts, budget, deadline, Some(&filter));
+    let shared = many_search(
+        env,
+        ManySearchQuery {
+            from,
+            targets,
+            opts,
+            budget,
+            deadline,
+            zones: Some(&filter),
+        },
+    );
     let mut results = shared.results;
     let mut settled = shared.settled;
     let mut complete = shared.complete;
@@ -170,56 +195,32 @@ pub fn find_many_with_avoid_bounded_until<'a>(
     } else {
         Predecessors::empty()
     };
-    let mut retained_capacity = shared_tree.capacity();
     let mut completions = Vec::with_capacity(partitions.len());
+    let ctx = SweepCtx {
+        env,
+        from,
+        targets,
+        opts,
+        budget,
+        deadline,
+        graph,
+        state,
+        filter: &filter,
+    };
+    let mut fold = PartitionFold {
+        results: &mut results,
+        settled: &mut settled,
+        complete: &mut complete,
+        capacities: &mut capacities,
+        retained_capacity: shared_tree.capacity(),
+        completions: &mut completions,
+    };
     for exemptions in [ZoneExempt::NONE, opts.zones]
         .into_iter()
         .take(1 + usize::from(opts.zones != ZoneExempt::NONE))
     {
         for (key, partition) in &partitions {
-            if key.is_empty() && exemptions == ZoneExempt::NONE {
-                continue;
-            }
-            let indices: Vec<_> = partition
-                .iter()
-                .copied()
-                .filter(|&index| {
-                    matches!(
-                        results[index],
-                        Err(TargetError::NoPath | TargetError::BudgetExhausted)
-                    )
-                })
-                .collect();
-            if indices.is_empty() {
-                continue;
-            }
-            let goals: Vec<_> = indices.iter().map(|&index| targets[index]).collect();
-            let completion = zone_filter(graph, state, &[from, goals[0]], &exemptions);
-            let pass = many_search(
-                env,
-                from,
-                &goals,
-                opts,
-                budget,
-                deadline,
-                completion.as_ref(),
-            );
-            for (&index, &result) in indices.iter().zip(&pass.results) {
-                results[index] = result;
-            }
-            settled += pass.settled;
-            complete &= pass.complete;
-            let mut peak = pass.capacities;
-            peak.predecessors += retained_capacity;
-            peak.zone_mask_words += filter.mask_words();
-            capacities.include(peak);
-            let tree = if pass.results.iter().any(Result::is_ok) {
-                retained_capacity += pass.came_from.capacity();
-                pass.came_from
-            } else {
-                Predecessors::empty()
-            };
-            completions.push((indices, tree));
+            partition_sweep(&ctx, &mut fold, key, partition, exemptions);
         }
     }
     RoutesToTargets {
@@ -235,43 +236,148 @@ pub fn find_many_with_avoid_bounded_until<'a>(
     }
 }
 
-pub(crate) fn many_search<'a>(
-    env: SearchEnv<'a, '_>,
+/// The zone-key partition table of the targets, keyed by packed zone key.
+fn zone_partitions(
+    filter: &ZoneFilter<'_>,
+    wilderness: &crate::transport::WildernessRules,
+    targets: &[WorldTile],
+    opts: FindOptions,
+) -> std::collections::BTreeMap<Vec<u16>, Vec<usize>> {
+    let mut partitions = std::collections::BTreeMap::<Vec<u16>, Vec<usize>>::new();
+    for (index, &target) in targets.iter().enumerate() {
+        let key = goal_zone_key(filter, wilderness, target);
+        if !key.is_empty() || opts.zones != ZoneExempt::NONE {
+            partitions.entry(key).or_default().push(index);
+        }
+    }
+    partitions
+}
+
+/// The input positions of one partition whose safe result is still
+/// unresolved.
+fn unresolved_indices(
+    partition: &[usize],
+    results: &[Result<TargetCost, TargetError>],
+) -> Vec<usize> {
+    partition
+        .iter()
+        .copied()
+        .filter(|&index| {
+            matches!(
+                results[index],
+                Err(TargetError::NoPath | TargetError::BudgetExhausted)
+            )
+        })
+        .collect()
+}
+
+/// The fixed search inputs one [`many_search`] call runs with.
+pub(crate) struct ManySearchQuery<'a, 'f> {
     from: WorldTile,
     targets: &'a [WorldTile],
     opts: FindOptions,
     budget: usize,
     deadline: Option<Instant>,
-    zones: Option<&ZoneFilter<'_>>,
+    zones: Option<&'f ZoneFilter<'f>>,
+}
+
+/// The fixed inputs every partition sweep runs with.
+struct SweepCtx<'g, 'w, 'f> {
+    env: SearchEnv<'g, 'w>,
+    from: WorldTile,
+    targets: &'g [WorldTile],
+    opts: FindOptions,
+    budget: usize,
+    deadline: Option<Instant>,
+    graph: &'g TransportGraph,
+    state: &'w WorldState,
+    filter: &'f ZoneFilter<'f>,
+}
+
+/// The mutable fold state the partition sweeps accumulate into.
+struct PartitionFold<'a> {
+    results: &'a mut Vec<Result<TargetCost, TargetError>>,
+    settled: &'a mut usize,
+    complete: &'a mut bool,
+    capacities: &'a mut SearchCapacities,
+    retained_capacity: usize,
+    completions: &'a mut Vec<(Vec<usize>, Predecessors)>,
+}
+
+/// One exemption/partition sweep: searches the run's unresolved goals under
+/// the partition's completion filter and folds the fresh costs, settled
+/// count, completeness and capacity peaks into the shared answer.
+fn partition_sweep(
+    ctx: &SweepCtx<'_, '_, '_>,
+    fold: &mut PartitionFold<'_>,
+    key: &[u16],
+    partition: &[usize],
+    exemptions: ZoneExempt,
+) {
+    if key.is_empty() && exemptions == ZoneExempt::NONE {
+        return;
+    }
+    let indices = unresolved_indices(partition, fold.results);
+    if indices.is_empty() {
+        return;
+    }
+    let goals: Vec<_> = indices.iter().map(|&index| ctx.targets[index]).collect();
+    let completion = zone_filter(ctx.graph, ctx.state, &[ctx.from, goals[0]], &exemptions);
+    let pass = many_search(
+        ctx.env,
+        ManySearchQuery {
+            from: ctx.from,
+            targets: &goals,
+            opts: ctx.opts,
+            budget: ctx.budget,
+            deadline: ctx.deadline,
+            zones: completion.as_ref(),
+        },
+    );
+    for (&index, &result) in indices.iter().zip(&pass.results) {
+        fold.results[index] = result;
+    }
+    *fold.settled += pass.settled;
+    *fold.complete &= pass.complete;
+    let mut peak = pass.capacities;
+    peak.predecessors += fold.retained_capacity;
+    peak.zone_mask_words += ctx.filter.mask_words();
+    fold.capacities.include(peak);
+    let tree = if pass.results.iter().any(Result::is_ok) {
+        fold.retained_capacity += pass.came_from.capacity();
+        pass.came_from
+    } else {
+        Predecessors::empty()
+    };
+    fold.completions.push((indices, tree));
+}
+
+pub(crate) fn many_search<'a>(
+    env: SearchEnv<'a, '_>,
+    query: ManySearchQuery<'a, '_>,
 ) -> RoutesToTargets<'a> {
     let SearchEnv { graph, .. } = env;
-    let mut unique = HashMap::with_capacity(targets.len());
-    let mut input_indices = Vec::with_capacity(targets.len());
-    let mut costs = Vec::new();
-    let mut proof_capacity = SearchCapacities::default();
-    for &target in targets {
-        let index = *unique.entry(target).or_insert_with(|| {
-            costs.push(if target == from {
-                Ok(TargetCost {
-                    ticks: 0.0,
-                    settled_at: 0,
-                })
-            } else if let Some(zones) = zones {
-                let proof = zone_goal_proof(env, from, &[target], opts, Relax::Strict, zones);
-                proof_capacity.reverse = proof_capacity.reverse.max(proof.seen);
-                proof_capacity.reverse_queue = proof_capacity.reverse_queue.max(proof.queue);
-                if proof.proof == ReverseProof::Unreachable {
-                    Err(TargetError::NoPath)
-                } else {
-                    Err(TargetError::NotSettled)
-                }
-            } else {
-                Err(TargetError::NotSettled)
-            });
-            costs.len() - 1
-        });
-        input_indices.push(index);
-    }
+    let ManySearchQuery {
+        from,
+        targets,
+        opts,
+        budget,
+        deadline,
+        zones,
+    } = query;
+    let mut seed = CostSeed {
+        unique: HashMap::with_capacity(targets.len()),
+        costs: Vec::new(),
+        proof_capacity: SearchCapacities::default(),
+        input_indices: Vec::with_capacity(targets.len()),
+    };
+    seed_many_costs(env, from, targets, opts, zones, &mut seed);
+    let CostSeed {
+        unique,
+        mut costs,
+        mut proof_capacity,
+        input_indices,
+    } = seed;
     let remaining = costs
         .iter()
         .filter(|&&result| result == Err(TargetError::NotSettled))
@@ -329,5 +435,63 @@ pub(crate) fn many_search<'a>(
         capacities: search.capacities,
         complete: search.stop != SearchStop::Deadline,
         completions: Vec::new(),
+    }
+}
+
+/// The deduped target-cost seed state: unique positions, per-goal costs,
+/// the proof capacity and the input index list.
+struct CostSeed {
+    unique: HashMap<WorldTile, usize>,
+    costs: Vec<Result<TargetCost, TargetError>>,
+    proof_capacity: SearchCapacities,
+    input_indices: Vec<usize>,
+}
+
+/// Seeds the deduped target costs: the origin is free, a zone filter turns
+/// unreachable goals into NoPath, and every other goal stays unsettled.
+fn seed_many_costs(
+    env: SearchEnv<'_, '_>,
+    from: WorldTile,
+    targets: &[WorldTile],
+    opts: FindOptions,
+    zones: Option<&ZoneFilter<'_>>,
+    seed: &mut CostSeed,
+) {
+    let CostSeed {
+        unique,
+        costs,
+        proof_capacity,
+        input_indices,
+    } = seed;
+    for &target in targets {
+        let index = *unique.entry(target).or_insert_with(|| {
+            costs.push(if target == from {
+                Ok(TargetCost {
+                    ticks: 0.0,
+                    settled_at: 0,
+                })
+            } else if let Some(zones) = zones {
+                let proof = zone_goal_proof(ZoneGoalProof {
+                    env,
+                    from,
+                    targets: std::slice::from_ref(&target),
+                    opts,
+                    relax: Relax::Strict,
+                    zones,
+                    cooperative_storage: false,
+                });
+                proof_capacity.reverse = proof_capacity.reverse.max(proof.seen);
+                proof_capacity.reverse_queue = proof_capacity.reverse_queue.max(proof.queue);
+                if proof.proof == ReverseProof::Unreachable {
+                    Err(TargetError::NoPath)
+                } else {
+                    Err(TargetError::NotSettled)
+                }
+            } else {
+                Err(TargetError::NotSettled)
+            });
+            costs.len() - 1
+        });
+        input_indices.push(index);
     }
 }

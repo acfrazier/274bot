@@ -68,8 +68,8 @@ pub fn find_missing_item_reqs_with_avoid(
     state: &WorldState,
     avoid: &[AvoidRect],
 ) -> Option<Vec<MissingReq>> {
-    find_missing_item_reqs_with_avoid_bounded(
-        SearchEnv {
+    find_missing_item_reqs_with_avoid_bounded(MissingReqsBounded {
+        env: SearchEnv {
             collision,
             graph,
             state,
@@ -78,19 +78,36 @@ pub fn find_missing_item_reqs_with_avoid(
         from,
         to,
         opts,
-        NODE_BUDGET,
-    )
+        budget: NODE_BUDGET,
+    })
+}
+
+/// The bounded diagnostic search's inputs.
+pub struct MissingReqsBounded<'a> {
+    /// The search world: collision, graph, state and avoidance rects.
+    pub env: SearchEnv<'a, 'a>,
+    /// The tile the search starts from.
+    pub from: WorldTile,
+    /// The tile the search aims at.
+    pub to: WorldTile,
+    /// The caller's find options.
+    pub opts: FindOptions,
+    /// The node-expansion cap both passes share.
+    pub budget: usize,
 }
 
 /// [`find_missing_item_reqs_with_avoid`] with an injectable node-expansion
 /// cap. Production inspect uses the default-budget form.
 pub fn find_missing_item_reqs_with_avoid_bounded(
-    env: SearchEnv<'_, '_>,
-    from: WorldTile,
-    to: WorldTile,
-    opts: FindOptions,
-    budget: usize,
+    search: MissingReqsBounded<'_>,
 ) -> Option<Vec<MissingReq>> {
+    let MissingReqsBounded {
+        env,
+        from,
+        to,
+        opts,
+        budget,
+    } = search;
     let SearchEnv { graph, state, .. } = env;
     let search = |relax| {
         first_search(

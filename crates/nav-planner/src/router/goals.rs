@@ -327,34 +327,15 @@ impl<'a> FirstGoals<'a> {
         cost: TargetCost,
     ) -> Result<Settle, SearchCursorError> {
         let settled = cost.settled_at;
-        if self.preferred.ordered {
-            if let Some((_, found)) = self.preferred.found {
-                if cost.ticks > found.ticks || settled > self.preferred.budget {
-                    return Ok(Settle::Stop);
-                }
-                if self.preferred.targets.contains(&tile) {
-                    self.preferred.accept_ordered(tile, cost).await;
-                }
-                return Ok(if self.preferred.found_rank == Some(0) {
-                    Settle::Stop
-                } else {
-                    Settle::Continue
-                });
-            }
+        if self.settle_ordered_found(tile, cost).await? {
+            return Ok(self.settle_ordered_decision());
         }
         if settled > self.preferred.budget {
             self.preferred.close(RouteError::BudgetExhausted);
             self.decide_fallback(settled - 1, settled).await?;
             return Ok(Settle::Spent);
         }
-        let accepted = if self.preferred.ordered {
-            self.preferred.live()
-                && self.preferred.targets.contains(&tile)
-                && self.preferred.accept_ordered(tile, cost).await
-        } else {
-            self.preferred.accept(tile, cost)
-        };
-        if accepted {
+        if self.accept_preferred(tile, cost).await {
             return Ok(
                 if self.preferred.ordered && self.preferred.found_rank != Some(0) {
                     Settle::Continue
@@ -363,6 +344,61 @@ impl<'a> FirstGoals<'a> {
                 },
             );
         }
+        self.settle_unaccepted(tile, cost, settled).await
+    }
+
+    /// An ordered search with a goal already found decides the settle by
+    /// the incumbent: `true` when this settle is handled here and the search
+    /// stops or continues on the found rank.
+    async fn settle_ordered_found(
+        &mut self,
+        tile: WorldTile,
+        cost: TargetCost,
+    ) -> Result<bool, SearchCursorError> {
+        if !self.preferred.ordered {
+            return Ok(false);
+        }
+        let Some((_, found)) = self.preferred.found else {
+            return Ok(false);
+        };
+        if cost.ticks > found.ticks || cost.settled_at > self.preferred.budget {
+            return Ok(true);
+        }
+        if self.preferred.targets.contains(&tile) {
+            self.preferred.accept_ordered(tile, cost).await;
+        }
+        Ok(true)
+    }
+
+    /// The decision an ordered found-settle reports: the first rank stops,
+    /// later ranks continue.
+    fn settle_ordered_decision(&self) -> Settle {
+        if self.preferred.found_rank == Some(0) {
+            Settle::Stop
+        } else {
+            Settle::Continue
+        }
+    }
+
+    /// Accept one preferred settle under the ordered or ordinary policy.
+    async fn accept_preferred(&mut self, tile: WorldTile, cost: TargetCost) -> bool {
+        if self.preferred.ordered {
+            self.preferred.live()
+                && self.preferred.targets.contains(&tile)
+                && self.preferred.accept_ordered(tile, cost).await
+        } else {
+            self.preferred.accept(tile, cost)
+        }
+    }
+
+    /// The settle tail when no preferred goal accepted: record a late
+    /// fallback goal, step the open preferred proof, and decide the search.
+    async fn settle_unaccepted(
+        &mut self,
+        tile: WorldTile,
+        cost: TargetCost,
+        settled: usize,
+    ) -> Result<Settle, SearchCursorError> {
         // A late fallback goal counts only if its own proof lifts the budget.
         // Other nodes need no fallback future.
         if self.fallback.live() && self.fallback.targets.contains(&tile) {
