@@ -12,7 +12,7 @@ impl<R> GameplaySeat<R> {
         walk: Option<RequestId>,
         reserved_policy: bool,
     ) -> Result<(), SeatError> {
-        if !self.push_gate(class, release.is_some(), source, reserved_policy)? {
+        if !self.push_gate(class, release, source, reserved_policy)? {
             return Ok(());
         }
         let (authority, witness, proof, boundary) = self.admission(source)?;
@@ -55,11 +55,11 @@ impl<R> GameplaySeat<R> {
     fn push_gate(
         &mut self,
         class: EmissionClass,
-        has_release: bool,
+        release: Option<api::script_contract::Release>,
         source: EmissionSource,
         reserved_policy: bool,
     ) -> Result<bool, SeatError> {
-        if class == EmissionClass::Host || (class == EmissionClass::Release) != has_release {
+        if class == EmissionClass::Host || (class == EmissionClass::Release) != release.is_some() {
             return Err(SeatError::InvalidAuthority);
         }
         if matches!(source, EmissionSource::InvalidExternal(_)) {
@@ -77,23 +77,15 @@ impl<R> GameplaySeat<R> {
                 return Err(SeatError::ProtocolDefect);
             }
         }
-        if self.stopped {
-            self.dropped += 1;
-            return Ok(false);
-        }
-        if self.held && class == EmissionClass::Gameplay {
-            self.dropped += 1;
-            return Ok(false);
-        }
-        if !has_release
+        let over_cap = release.is_none()
             && !reserved_policy
             && self
                 .queued
                 .iter()
                 .filter(|row| row.release.is_none() && !row.reserved_policy)
                 .count()
-                >= MAX_INTERACT_REQS
-        {
+                >= MAX_INTERACT_REQS;
+        if self.stopped || (self.held && class == EmissionClass::Gameplay) || over_cap {
             self.dropped += 1;
             return Ok(false);
         }
