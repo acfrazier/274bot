@@ -15,14 +15,18 @@ use super::*;
 /// `%treequest` gates need a unique completed-journal proof to enter the
 /// graph. The `spirit_tree_tele` members guard applies to every destination.
 pub(super) fn spirit_tree_edges(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
+    world: LocWorld<'_>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
     gates: &ObservableGates,
     audit: &mut VarpGateAudit,
 ) {
+    let LocWorld {
+        content_root,
+        ids,
+        positions,
+        ..
+    } = world;
     let gnome = content_root
         .join("scripts")
         .join("areas")

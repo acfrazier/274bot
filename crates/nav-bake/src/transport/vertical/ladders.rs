@@ -9,14 +9,17 @@ use super::script::parse_script;
 /// Ladder/stairs edges (m8aq `resolvePlacements` — one edge per placement,
 /// `at` the loc tile, `to` the resolved landing).
 pub(in crate::transport) fn ladder_stair_edges(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
-    collision: &WorldCollision,
+    world: LocWorld<'_>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
+    let LocWorld {
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    } = world;
     let scripts = content_root
         .join("scripts")
         .join("ladders+stairs")
@@ -30,13 +33,13 @@ pub(in crate::transport) fn ladder_stair_edges(
             parse_script(&text, kind, &mut rules);
         }
     }
-    let world = ClimbWorld {
+    let climb = ClimbWorld {
         ids,
         positions,
         loc_defs,
         collision,
     };
-    resolve_ladder_stair_rules(&rules, &HashMap::new(), world, graph, skipped);
+    resolve_ladder_stair_rules(&rules, &HashMap::new(), climb, graph, skipped);
 }
 
 /// Every `(loc id, option)` handler body; `None` marks a duplicate, which
@@ -46,14 +49,17 @@ type Handlers = HashMap<(i32, i32), Option<(String, String)>>;
 /// Complete the same vertical extractor with direct area/quest climbs after
 /// specialized producers. Their already-derived edges and prices stay intact.
 pub(in crate::transport) fn scripted_climb_edges(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
-    collision: &WorldCollision,
+    world: LocWorld<'_>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
+    let LocWorld {
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    } = world;
     let climb_ticks =
         fs::read_to_string(content_root.join("scripts/ladders+stairs/scripts/ladders.rs2"))
             .ok()

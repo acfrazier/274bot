@@ -62,14 +62,17 @@ struct LeverPick {
 /// Bake every recognised lever gate in name order. A gate that fails any
 /// check is skipped with its reason counted in `skipped`.
 pub(in crate::transport) fn lever_gate_edges(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
+    world: LocWorld<'_>,
     graph: &mut TransportGraph,
-    collision: &WorldCollision,
     skipped: &mut HashMap<&'static str, usize>,
 ) -> LeverGateBake {
+    let LocWorld {
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    } = world;
     let blocks = read_blocks(content_root);
     let lever_blocks = lever_blocks_of(&blocks, ids);
     let mut names: Vec<&String> = lever_blocks.keys().collect();

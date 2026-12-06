@@ -170,14 +170,18 @@ struct LocConfig {
 }
 
 pub(super) fn legends_edges(
-    content_root: &Path,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
-    graph: &mut TransportGraph,
-    collision: &WorldCollision,
-    skipped: &mut HashMap<&'static str, usize>,
+    world: LocWorld<'_>,
     quests: Option<&QuestSource<'_>>,
+    graph: &mut TransportGraph,
+    skipped: &mut HashMap<&'static str, usize>,
 ) {
+    let LocWorld {
+        content_root,
+        positions,
+        loc_defs,
+        collision,
+        ..
+    } = world;
     let site = LegendsSite {
         content_root,
         positions,

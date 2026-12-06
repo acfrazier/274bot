@@ -19,7 +19,7 @@ use crate::pack::{
 };
 use crate::transport::{
     assert_transmitted_varp_reqs, derive_transports_for_bake, require_members_guards,
-    require_wilderness_teleport_legality,
+    require_wilderness_teleport_legality, BakeInputs,
 };
 use nav_planner::canlight::BANK_ZONES_REL;
 use nav_planner::collision::WorldCollision;
@@ -350,12 +350,14 @@ fn derive_validated_transports(
 > {
     let doors = (&content.door_ids, content.parsed_door_configs.as_slice());
     let (graph, audit, nav_shadow) = derive_transports_for_bake(
-        content.content_root,
-        &content.loc_defs,
-        collision,
-        doors,
-        Some(quest_source),
-        game_data,
+        BakeInputs {
+            content_root: content.content_root,
+            loc_defs: &content.loc_defs,
+            collision,
+            preloaded_doors: Some(doors),
+            quests: Some(quest_source),
+            game_data: Some(game_data),
+        },
         shadow,
     )?;
     assert_transmitted_varp_reqs(content.content_root, &graph);

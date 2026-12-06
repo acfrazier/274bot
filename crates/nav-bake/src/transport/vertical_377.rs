@@ -4,14 +4,17 @@ use super::*;
 use std::collections::hash_map::Entry;
 
 pub(in crate::transport) fn supplemental_edges_377(
-    content_root: &Path,
-    ids: &HashMap<String, i32>,
-    positions: &HashMap<i32, Vec<Placement>>,
-    loc_defs: &LocDefs,
-    collision: &WorldCollision,
+    world: LocWorld<'_>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
+    let LocWorld {
+        content_root,
+        ids,
+        positions,
+        loc_defs,
+        collision,
+    } = world;
     let ladder_source =
         fs::read_to_string(content_root.join("scripts/ladders+stairs/scripts/ladders.rs2")).ok();
     let climb_ticks = ladder_source.as_deref().and_then(climb_helper_ticks);
