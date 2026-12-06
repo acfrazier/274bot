@@ -32,9 +32,7 @@ impl<R> GameplaySeat<R> {
     /// but free an otherwise unused physical reservation for a later walk.
     pub(crate) fn discard_unarmed_walk(&mut self, id: RequestId) {
         if let Some(slot) = self.walk_releases.iter_mut().find(|slot| {
-            slot.is_some_and(|reserved| {
-                reserved.id == id && reserved.state == WalkReleaseState::Reserved
-            })
+            matches!(slot, Some(reserved) if reserved.id == id && reserved.state == WalkReleaseState::Reserved)
         }) {
             *slot = None;
         }
@@ -60,9 +58,7 @@ impl<R> GameplaySeat<R> {
     /// queued AbortWalk keeps custody until that release is delivered.
     pub fn walk_terminal(&mut self, id: RequestId) {
         if let Some(slot) = self.walk_releases.iter_mut().find(|slot| {
-            slot.is_some_and(|reserved| {
-                reserved.id == id && reserved.state == WalkReleaseState::Armed
-            })
+            matches!(slot, Some(reserved) if reserved.id == id && reserved.state == WalkReleaseState::Armed)
         }) {
             *slot = None;
         }

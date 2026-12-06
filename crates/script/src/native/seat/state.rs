@@ -70,7 +70,7 @@ impl<R> GameplaySeat<R> {
         if let Some(slot) = self
             .machine_phases
             .iter_mut()
-            .find(|slot| slot.is_some_and(|(owner, _)| owner == id))
+            .find(|slot| matches!(slot, Some((owner, _)) if *owner == id))
         {
             *slot = Some((id, phase));
             return Ok(());

@@ -45,7 +45,7 @@ impl<R> GameplaySeat<R> {
                 if let Some(slot) = self
                     .walk_releases
                     .iter_mut()
-                    .find(|slot| slot.is_some_and(|armed| armed.id == id))
+                    .find(|slot| matches!(slot, Some(armed) if armed.id == id))
                 {
                     *slot = None;
                 }
@@ -140,9 +140,7 @@ impl<R> GameplaySeat<R> {
                 self.dropped += 1;
                 if let Some(id) = row.walk {
                     if let Some(slot) = self.walk_releases.iter_mut().find(|slot| {
-                        slot.is_some_and(|reserved| {
-                            reserved.id == id && reserved.state == WalkReleaseState::Reserved
-                        })
+                        matches!(slot, Some(reserved) if reserved.id == id && reserved.state == WalkReleaseState::Reserved)
                     }) {
                         *slot = None;
                     }

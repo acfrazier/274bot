@@ -77,14 +77,17 @@ impl<R> GameplaySeat<R> {
             next = self
                 .entry(current)
                 .and_then(|entry| entry.parent)
-                .or_else(|| {
-                    self.results
-                        .iter()
-                        .find(|result| result.id == current && !result.authority_revoked)
-                        .and_then(|result| result.prior_parent)
-                });
+                .or_else(|| self.revoked_prior_parent(current));
         }
         (chain, len)
+    }
+
+    /// The prior parent of a result that still carries one and has not lost its authority.
+    fn revoked_prior_parent(&self, current: RequestId) -> Option<RequestId> {
+        self.results
+            .iter()
+            .find(|result| result.id == current && !result.authority_revoked)
+            .and_then(|result| result.prior_parent)
     }
 
     pub(super) fn captured_session(&self, id: RequestId) -> Option<RequestId> {
@@ -221,13 +224,19 @@ impl<R> GameplaySeat<R> {
 
     pub(super) fn revoke_leases(&mut self, id: RequestId) {
         for row in self.queued.iter_mut().chain(&mut self.in_flight) {
-            if row.authority.as_ref().is_some_and(|lease| {
-                lease.owner() == id || lease.ancestors().any(|ancestor| ancestor == id)
-            }) {
+            if row.authority.as_ref().is_some_and(|lease| lease_covers(lease, id)) {
                 row.boundary = AuthorityBoundary::Revoked;
             }
         }
     }
+}
+
+/// Whether a lease belongs to `id` or to one of its ancestors.
+fn lease_covers(lease: &api::script_contract::CapturedAuthority, id: RequestId) -> bool {
+    lease.owner() == id || lease.ancestors().any(|ancestor| ancestor == id)
+}
+
+impl<R> GameplaySeat<R> {
 
     /// A mirror has no seat credit or terminal. Its local failure revokes
     /// only captured rows, and the adapter cascades this control to every
