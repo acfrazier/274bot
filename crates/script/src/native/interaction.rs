@@ -48,4 +48,3 @@ pub enum InteractionDispatch<'a> {
     /// settled it: `accepted` is the dispatch result.
     Settled(&'a InteractionReceipt),
 }
-

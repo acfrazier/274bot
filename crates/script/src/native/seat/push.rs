@@ -264,7 +264,6 @@ impl<R> GameplaySeat<R> {
             },
         ))
     }
-
 }
 
 /// The authority, witness, proof and boundary a pushed row is admitted with.

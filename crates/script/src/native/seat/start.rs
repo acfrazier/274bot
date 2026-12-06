@@ -180,7 +180,11 @@ impl<R> GameplaySeat<R> {
         Ok(Admission::Admitted)
     }
 
-    pub(super) fn refuse(&mut self, id: RequestId, reason: Refusal) -> Result<Admission, SeatError> {
+    pub(super) fn refuse(
+        &mut self,
+        id: RequestId,
+        reason: Refusal,
+    ) -> Result<Admission, SeatError> {
         self.publish(id, SeatTerminal::Refused(reason), None, false)?;
         Ok(Admission::Refused(reason))
     }
@@ -221,5 +225,4 @@ impl<R> GameplaySeat<R> {
     pub fn push_policy(&mut self, payload: R, source: EmissionSource) -> Result<(), SeatError> {
         self.push_with_walk(payload, EmissionClass::Lifecycle, source, None, None, true)
     }
-
 }

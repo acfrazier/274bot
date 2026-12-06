@@ -228,7 +228,12 @@ impl TickCycle {
         self.checked_request_id().is_some()
     }
 
-    pub(super) fn off_step(&mut self, tick: u64, reason: OffReason, policy: &mut TickPolicy) -> CycleStep {
+    pub(super) fn off_step(
+        &mut self,
+        tick: u64,
+        reason: OffReason,
+        policy: &mut TickPolicy,
+    ) -> CycleStep {
         if let Some(step) = self.service_fallback(tick, policy) {
             return step;
         }

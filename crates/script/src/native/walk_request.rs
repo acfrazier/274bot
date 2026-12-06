@@ -169,4 +169,3 @@ pub enum WalkEnd {
     NeedsStep(Arc<[api::prereq_steps::ActionableGate]>),
     GateRefused(Arc<api::prereq_knowledge::RefusalObservation>),
 }
-

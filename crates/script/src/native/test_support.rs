@@ -56,4 +56,3 @@ macro_rules! require_local_game_data_for_test {
         }
     };
 }
-

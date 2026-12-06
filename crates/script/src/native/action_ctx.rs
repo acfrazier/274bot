@@ -201,7 +201,6 @@ impl<'a> ActionContext<'a> {
     }
 }
 
-
 fn npc_at_index(npcs: &[api::snapshot::NpcView], index: usize) -> Option<&api::snapshot::NpcView> {
     npcs.iter().find(|npc| npc.index == index)
 }

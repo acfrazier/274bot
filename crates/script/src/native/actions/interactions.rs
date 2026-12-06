@@ -24,7 +24,11 @@ impl ActionContext<'_> {
     /// superseded one (a later emit, pick or assessment replaced it) is
     /// `Unsent`: its queued action, if one remains, has lost its authority
     /// (`HostAction::live`), so the host drops it and no receipt will come.
-    fn interaction_queued(&self, ledger: &crate::native::ledger::Ledger, request: NonZeroU64) -> bool {
+    fn interaction_queued(
+        &self,
+        ledger: &crate::native::ledger::Ledger,
+        request: NonZeroU64,
+    ) -> bool {
         ledger.interaction_request == Some(request)
             && ledger.owner.as_ref().is_some_and(|owner| {
                 owner.run == self.run()
@@ -94,5 +98,4 @@ impl ActionContext<'_> {
                 && owner.walk_unsent(request)
         })
     }
-
 }

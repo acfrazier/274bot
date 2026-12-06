@@ -108,4 +108,3 @@ pub trait NativeMachine: Send + 'static {
         crate::combat::RaisedPrayers::empty()
     }
 }
-

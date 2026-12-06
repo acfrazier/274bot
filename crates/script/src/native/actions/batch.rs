@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 /// Whether `emit` may queue `request`: a game interaction the host dispatches
 /// once, not a route (the typed walk owns those), bank selection, broker
 /// channel, script mouse, inspect request/ack, SetCameraYaw, host run policy,
@@ -32,7 +31,10 @@ pub(super) fn batch_shape_error() -> ActionError {
     ActionError::Unavailable(Arc::clone(&REASON))
 }
 
-pub(super) fn selected_protect_component(revision: api::selected::ClientRevision, component_id: i32) -> bool {
+pub(super) fn selected_protect_component(
+    revision: api::selected::ClientRevision,
+    component_id: i32,
+) -> bool {
     const PROTECT_NAMES: [&str; 3] = [
         "Protect from Magic",
         "Protect from Missiles",
@@ -100,11 +102,7 @@ fn validate_wire(rows: &[Option<InteractReq>; BATCH_ROWS], len: usize) -> Result
 }
 
 /// One row's wire cost and whether it ends the batch.
-fn row_cost(
-    request: &InteractReq,
-    len: usize,
-    eats: &mut i32,
-) -> Result<(i32, bool), ActionError> {
+fn row_cost(request: &InteractReq, len: usize, eats: &mut i32) -> Result<(i32, bool), ActionError> {
     match request {
         InteractReq::SideTab { tab: 0 } if len == 1 => Ok((0, true)),
         InteractReq::IfButton { .. }

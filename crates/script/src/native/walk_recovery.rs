@@ -210,11 +210,7 @@ impl WalkRecovery {
         };
     }
 
-    pub(crate) fn correlates(
-        &self,
-        receipt: &WalkReceipt,
-        frame: WalkRecoveryFrame<'_>,
-    ) -> bool {
+    pub(crate) fn correlates(&self, receipt: &WalkReceipt, frame: WalkRecoveryFrame<'_>) -> bool {
         matches!(self.phase, Phase::Following { floor, request, .. }
         if frame.evidence.run == floor.run && receipt.evidence.meets(floor)
             && request.is_none_or(|id| id == receipt.request_id))
@@ -328,8 +324,9 @@ impl WalkRecovery {
                     Retry::DifferentTile(from) => {
                         alternative.or_else(|| fresh_if_moved(fresh, from, frame.here))
                     }
-                    Retry::ChangedRisk(from) => alternative
-                        .or_else(|| fresh_if_risk_changed(fresh, from, recovery.risk.as_ref(), frame)),
+                    Retry::ChangedRisk(from) => alternative.or_else(|| {
+                        fresh_if_risk_changed(fresh, from, recovery.risk.as_ref(), frame)
+                    }),
                 })
             }
             _ => Err(Poll::Pending),
@@ -411,7 +408,9 @@ fn risk_changed(before: &RiskInput, after: &RiskInput) -> bool {
     let before_live = &before.live[..usize::from(before.live_len)];
     let after_live = &after.live[..usize::from(after.live_len)];
     let same_live = before_live.len() == after_live.len()
-        && before_live.iter().all(|row| live_row_present(row, after_live));
+        && before_live
+            .iter()
+            .all(|row| live_row_present(row, after_live));
     !before.missing_facts()
         && !after.missing_facts()
         && !before.overflow()
@@ -423,7 +422,10 @@ fn risk_changed(before: &RiskInput, after: &RiskInput) -> bool {
             || !same_live)
 }
 
-fn live_row_present(row: &crate::combat::risk::LiveRow, live: &[crate::combat::risk::LiveRow]) -> bool {
+fn live_row_present(
+    row: &crate::combat::risk::LiveRow,
+    live: &[crate::combat::risk::LiveRow],
+) -> bool {
     live.iter()
         .any(|other| row.actor == other.actor && row.ident == other.ident)
 }

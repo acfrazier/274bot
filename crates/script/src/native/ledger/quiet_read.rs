@@ -23,4 +23,3 @@ pub(crate) struct QuietRead {
     /// compatibility read's `renew_hold`.
     pub hold_until: Instant,
 }
-

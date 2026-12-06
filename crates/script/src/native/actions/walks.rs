@@ -67,9 +67,7 @@ impl ActionContext<'_> {
             return None;
         }
         ledger.assess_receipt.as_ref().filter(|receipt| {
-            ledger
-                .assess_request
-                .map(NonZeroU64::get) == Some(request_id)
+            ledger.assess_request.map(NonZeroU64::get) == Some(request_id)
                 && receipt.request_id == request_id
                 && receipt.evidence.run == self.run()
         })
@@ -176,7 +174,6 @@ impl ActionContext<'_> {
             .filter(|progress| progress.request.get() == request_id)
             .map(|progress| (progress.seq, progress.baseline, progress.clock))
     }
-
 }
 
 /// The owner of the current assessment on this ledger, replacing a stale or revoked one.

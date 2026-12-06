@@ -51,7 +51,6 @@ mod action_handle;
 pub use action_handle::*;
 mod action_error;
 pub use action_error::*;
-mod walk_recovery;
 pub mod abi;
 mod actions;
 pub mod custody;
@@ -63,6 +62,7 @@ pub mod seat;
 pub mod seat_rows;
 pub mod services;
 pub mod snapshot_source;
+mod walk_recovery;
 pub use request::NativeRequest;
 pub use run_policy::RunPolicyLease;
 pub use services::{
@@ -92,4 +92,3 @@ pub use ledger::{
 pub use nav_planner::contract::AVOID_CATALOG_IDS;
 
 pub type SettingsBag = serde_json::Map<String, serde_json::Value>;
-

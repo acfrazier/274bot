@@ -619,6 +619,5 @@ pub struct ClientAdapterFactsInput<'a> {
     pub projection_scene: Option<ProjectionSceneInput<'a>>,
 }
 
-
 mod widgets;
 pub use widgets::*;

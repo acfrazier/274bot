@@ -112,4 +112,3 @@ pub struct WalkEvent {
     pub kind: WalkEventKind,
     pub detail: Arc<str>,
 }
-

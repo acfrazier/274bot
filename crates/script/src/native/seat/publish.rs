@@ -224,7 +224,11 @@ impl<R> GameplaySeat<R> {
 
     pub(super) fn revoke_leases(&mut self, id: RequestId) {
         for row in self.queued.iter_mut().chain(&mut self.in_flight) {
-            if row.authority.as_ref().is_some_and(|lease| lease_covers(lease, id)) {
+            if row
+                .authority
+                .as_ref()
+                .is_some_and(|lease| lease_covers(lease, id))
+            {
                 row.boundary = AuthorityBoundary::Revoked;
             }
         }
@@ -237,7 +241,6 @@ fn lease_covers(lease: &api::script_contract::CapturedAuthority, id: RequestId) 
 }
 
 impl<R> GameplaySeat<R> {
-
     /// A mirror has no seat credit or terminal. Its local failure revokes
     /// only captured rows, and the adapter cascades this control to every
     /// descendant mirror owner it has already put on the wire.
@@ -275,5 +278,4 @@ impl<R> GameplaySeat<R> {
             }
         }
     }
-
 }

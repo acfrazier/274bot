@@ -157,9 +157,18 @@ impl HookCharacterization {
     fn notification_order(&self, family: &str) -> Option<HookOrder> {
         self.is_queued_notification(family)
             .then_some(HookOrder::QueuedNotificationsBeforeDecision)
-            .or_else(|| self.is_ordered_hunt_notification(family).then_some(HookOrder::HuntNotificationsBeforeDecision))
-            .or_else(|| self.is_hunt_notification_and_effect(family).then_some(HookOrder::HuntNotificationsAndEffects))
-            .or_else(|| self.is_hunt_effect(family).then_some(HookOrder::HuntEffectAfterNotes))
+            .or_else(|| {
+                self.is_ordered_hunt_notification(family)
+                    .then_some(HookOrder::HuntNotificationsBeforeDecision)
+            })
+            .or_else(|| {
+                self.is_hunt_notification_and_effect(family)
+                    .then_some(HookOrder::HuntNotificationsAndEffects)
+            })
+            .or_else(|| {
+                self.is_hunt_effect(family)
+                    .then_some(HookOrder::HuntEffectAfterNotes)
+            })
     }
     /// Callback multiplicity in the current row pass.
     pub fn multiplicity(&self, family: &str) -> HookMultiplicity {

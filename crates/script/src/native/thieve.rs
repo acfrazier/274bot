@@ -116,9 +116,7 @@ impl NativeMachine for Thieve {
         }
         let snapshot = cx.snapshot();
         let now = cx.active_now();
-        let area_anchor = args
-            .anchor
-            .or(snapshot.here().map(|here| here.value));
+        let area_anchor = args.anchor.or(snapshot.here().map(|here| here.value));
         let core = ThieveCore::new(
             now,
             args.deadline,
@@ -225,7 +223,6 @@ impl NativeMachine for Thieve {
         })
     }
 }
-
 
 mod support;
 use support::*;

@@ -186,5 +186,4 @@ impl<R> GameplaySeat<R> {
     pub fn late_controls(&self) -> u64 {
         self.late_controls
     }
-
 }

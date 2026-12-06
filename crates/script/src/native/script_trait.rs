@@ -89,4 +89,3 @@ pub trait Script: Send {
         None
     }
 }
-

@@ -94,4 +94,3 @@ pub fn log_hold_resume(action: &str, resume: HoldResume) {
         "native action {action} resumed after a guardian hold and {what}: {text}"
     );
 }
-

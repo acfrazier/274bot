@@ -57,4 +57,3 @@ pub trait NativeOutput {
     fn log(&mut self, level: api::hostlog::Level, message: &str);
     fn settings_applied(&mut self, revision: u64);
 }
-

@@ -41,11 +41,11 @@ fn apply_stage_cross(request: &mut WalkRequest, stage: Option<&[Arc<str>]>) {
     }
 }
 
-mod quiet;
-mod emit;
-mod picks;
-mod walks;
-mod interactions;
-mod holds;
 mod batch;
+mod emit;
+mod holds;
+mod interactions;
+mod picks;
+mod quiet;
+mod walks;
 use batch::*;

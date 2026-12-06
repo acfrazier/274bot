@@ -62,4 +62,3 @@ pub(crate) struct WalkProgress {
     pub(crate) seq: u32,
     pub(crate) clock: u32,
 }
-

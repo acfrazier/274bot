@@ -594,8 +594,7 @@ impl Walk {
         let data = api::game_data::for_revision(cx.revision())
             .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?;
         let quests = data.try_quests();
-        let gate_status_observed =
-            quest_list_status_observed(gates, quests.as_deref(), snapshot);
+        let gate_status_observed = quest_list_status_observed(gates, quests.as_deref(), snapshot);
         if first_observation || tick != started {
             api::host_log!(
                 api::hostlog::Category::NavTrace,

@@ -145,7 +145,11 @@ impl TickCycle {
         }
     }
 
-    pub(super) fn drive_idle(&mut self, signals: &CycleSignals<'_>, policy: &mut TickPolicy) -> CycleStep {
+    pub(super) fn drive_idle(
+        &mut self,
+        signals: &CycleSignals<'_>,
+        policy: &mut TickPolicy,
+    ) -> CycleStep {
         if signals.target_ready && !signals.menu_open && self.checked_request_id().is_none() {
             self.start_batch(signals, false, policy)
         } else {
@@ -172,7 +176,13 @@ impl TickCycle {
         let success = fresh == Some(AnimClass::Null)
             && self.spec.depletes
             && self.evidence.success(tick, tick);
-        let rolled = is_rolled(fresh, RollFacts { act_line: self.evidence.contains_act(tick, tick), success });
+        let rolled = is_rolled(
+            fresh,
+            RollFacts {
+                act_line: self.evidence.contains_act(tick, tick),
+                success,
+            },
+        );
 
         if fallback.is_some_and(|obligation| obligation.is_due_now()) && edge && rolled {
             fallback = None;
@@ -305,7 +315,13 @@ impl TickCycle {
             let success = self.spec.depletes
                 && fresh == Some(AnimClass::Null)
                 && self.evidence.success(tick, tick);
-            if is_rolled(fresh, RollFacts { act_line: self.evidence.contains_act(tick, tick), success }) {
+            if is_rolled(
+                fresh,
+                RollFacts {
+                    act_line: self.evidence.contains_act(tick, tick),
+                    success,
+                },
+            ) {
                 return self.finish_armed_roll(
                     signals,
                     tick,
@@ -369,11 +385,20 @@ impl TickCycle {
             let success = self.spec.depletes
                 && fresh == Some(AnimClass::Null)
                 && self.evidence.success(tick, tick);
-            if is_rolled(fresh, RollFacts { act_line: self.evidence.contains_act(tick, tick), success }) {
+            if is_rolled(
+                fresh,
+                RollFacts {
+                    act_line: self.evidence.contains_act(tick, tick),
+                    success,
+                },
+            ) {
                 return self.finish_armed_roll(
                     signals,
                     tick,
-                    ArmedRoll { late: true, success },
+                    ArmedRoll {
+                        late: true,
+                        success,
+                    },
                     CycleReason::LateRoll,
                     policy,
                 );
@@ -524,7 +549,12 @@ impl TickCycle {
         }
     }
 
-    pub(super) fn service_act(&mut self, tick: u64, edge: bool, _policy: &mut TickPolicy) -> CycleStep {
+    pub(super) fn service_act(
+        &mut self,
+        tick: u64,
+        edge: bool,
+        _policy: &mut TickPolicy,
+    ) -> CycleStep {
         match self.phase {
             Phase::Armed {
                 act: ActState::Owed(obligation),
@@ -549,7 +579,11 @@ impl TickCycle {
         }
     }
 
-    pub(super) fn service_fallback(&mut self, tick: u64, policy: &mut TickPolicy) -> Option<CycleStep> {
+    pub(super) fn service_fallback(
+        &mut self,
+        tick: u64,
+        policy: &mut TickPolicy,
+    ) -> Option<CycleStep> {
         let Phase::Native {
             fallback: Some(obligation),
             roll_due,
@@ -708,7 +742,9 @@ pub(super) struct RollFacts {
 }
 
 pub(super) fn is_rolled(fresh: Option<AnimClass>, roll: RollFacts) -> bool {
-    fresh == Some(AnimClass::Roll) || (fresh == Some(AnimClass::Skill) && !roll.act_line) || roll.success
+    fresh == Some(AnimClass::Roll)
+        || (fresh == Some(AnimClass::Skill) && !roll.act_line)
+        || roll.success
 }
 
 /// One armed roll's verdict inputs: whether it came late and whether it succeeded.

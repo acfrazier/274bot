@@ -232,7 +232,6 @@ impl<R> GameplaySeat<R> {
         self.in_flight.retain(|row| !row.reserved_policy);
         self.dropped += (before - self.queued.len() - self.in_flight.len()) as u64;
     }
-
 }
 
 /// Whether a queued or in-flight row still carries `release`.

@@ -138,5 +138,3 @@ impl CompiledCard {
         version == self.schema_version || self.reads_schema_versions.contains(&version)
     }
 }
-
-

@@ -297,13 +297,11 @@ impl ThieveCore {
     fn pending_receipt_decision(&self, now: Duration) -> Option<Decision> {
         let attempt = self.pending?;
         if self.require_receipt && attempt.accepted.is_none() {
-            return Some(
-                if now.saturating_sub(attempt.started) >= RECEIPT_DEADLINE {
-                    Decision::Failed(Failure::ReceiptTimeout)
-                } else {
-                    Decision::Wait
-                },
-            );
+            return Some(if now.saturating_sub(attempt.started) >= RECEIPT_DEADLINE {
+                Decision::Failed(Failure::ReceiptTimeout)
+            } else {
+                Decision::Wait
+            });
         }
         if attempt.accepted == Some(false) {
             return Some(Decision::Failed(Failure::DispatchRejected));
@@ -352,8 +350,7 @@ impl ThieveCore {
         }
         let new_dialogue = observation.chat_dialog_open
             && (!attempt.before_chat_dialog_open
-                || observation.chat_dialog_fingerprint
-                    != attempt.before_chat_dialog_fingerprint);
+                || observation.chat_dialog_fingerprint != attempt.before_chat_dialog_fingerprint);
         if new_dialogue {
             self.pending = None;
             self.next_attempt = now.saturating_add(RETRY_GAP);

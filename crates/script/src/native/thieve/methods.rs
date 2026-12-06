@@ -112,7 +112,11 @@ impl Thieve {
     }
 
     /// The stats, target choice and chat of one tick, for the approach observation.
-    fn observe_target(&mut self, cx: &ActionContext<'_>, snapshot: SnapshotView<'_>) -> TargetFacts {
+    fn observe_target(
+        &mut self,
+        cx: &ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+    ) -> TargetFacts {
         let skills = snapshot.stats();
         let skill = skills.and_then(|stats| thieving_stat(stats.value));
         let inventory = snapshot.inventory();
@@ -247,14 +251,18 @@ impl Thieve {
             return None;
         }
         let center = self.area_anchor.expect("approach anchor was checked");
-        let attempt = match self.walk_retry.next(crate::native::WalkRecoveryFrame::new(cx)) {
+        let attempt = match self
+            .walk_retry
+            .next(crate::native::WalkRecoveryFrame::new(cx))
+        {
             Poll::Pending => return Some(Poll::Pending),
             Poll::Ready(Err(failure)) => {
                 return Some(Poll::Ready(Err(failure.into_action_error())))
             }
             Poll::Ready(Ok(attempt)) => attempt,
         };
-        match crate::native::defer_budget(self.begin_walk(center, u16::from(self.args.radius), cx)) {
+        match crate::native::defer_budget(self.begin_walk(center, u16::from(self.args.radius), cx))
+        {
             Poll::Pending => return Some(Poll::Pending),
             Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
             Poll::Ready(Ok(_)) => {}
@@ -450,7 +458,11 @@ impl Thieve {
             .is_some_and(|action| target.action.eq_ignore_ascii_case(action))
     }
 
-    pub(super) fn poll_core_during_modal(&mut self, now: Duration, tick: u64) -> Result<(), ActionError> {
+    pub(super) fn poll_core_during_modal(
+        &mut self,
+        now: Duration,
+        tick: u64,
+    ) -> Result<(), ActionError> {
         // Keep action and receipt deadlines live without advancing the attempt
         // observation while OneOp owns the modal. The one attempt the
         // empty-anchor wait produced keeps its deadline suspension.

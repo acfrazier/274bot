@@ -269,8 +269,8 @@ impl DeathRecovery {
     }
     /// The respawn wait's result is frozen and not read; the tick wait starts after it.
     fn respawn<H: Host>(&mut self, host: &mut H) -> Option<Ticked<Value, H>> {
-        let respawned = host
-            .observe(|scene| scene.ingame().unwrap_or(false) && scene.here().is_some());
+        let respawned =
+            host.observe(|scene| scene.ingame().unwrap_or(false) && scene.here().is_some());
         if !respawned && !host.bound_reached() {
             return Some(Ok(Tick::Wait));
         }

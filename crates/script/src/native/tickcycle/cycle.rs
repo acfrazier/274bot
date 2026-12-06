@@ -186,5 +186,4 @@ impl TickCycle {
     pub(crate) fn has_unresolved_requests(&self) -> bool {
         self.pending_batch_id.is_some() || self.checked_request_id().is_some()
     }
-
 }

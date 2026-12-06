@@ -192,11 +192,17 @@ impl<R> GameplaySeat<R> {
             .count()
     }
 
-    pub(super) fn projected_leaves(&self, removed: &[Option<RequestId>], parent: Option<RequestId>) -> usize {
+    pub(super) fn projected_leaves(
+        &self,
+        removed: &[Option<RequestId>],
+        parent: Option<RequestId>,
+    ) -> usize {
         self.live
             .iter()
             .filter(|entry| !removed.contains(&Some(entry.id)))
-            .filter(|entry| parent != Some(entry.id) && !self.has_live_child_outside(entry.id, removed))
+            .filter(|entry| {
+                parent != Some(entry.id) && !self.has_live_child_outside(entry.id, removed)
+            })
             .count()
             + 1
     }
@@ -207,5 +213,4 @@ impl<R> GameplaySeat<R> {
             .iter()
             .any(|child| !removed.contains(&Some(child.id)) && child.parent == Some(id))
     }
-
 }

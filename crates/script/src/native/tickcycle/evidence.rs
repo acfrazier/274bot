@@ -150,4 +150,3 @@ impl Obligation {
         self.request_id.is_none() && self.deadline < 0
     }
 }
-

@@ -180,5 +180,4 @@ impl<R> GameplaySeat<R> {
             false,
         )
     }
-
 }

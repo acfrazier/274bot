@@ -193,4 +193,3 @@ pub fn with_test_tick<R>(
     };
     f(&mut tick)
 }
-

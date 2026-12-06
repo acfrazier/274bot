@@ -75,7 +75,10 @@ impl WalkGoals {
         Self::from_parts(goals, preferred_len)
     }
 
-    pub(super) fn from_parts(goals: Vec<WorldTile>, preferred_len: usize) -> Result<Self, WalkGoalsError> {
+    pub(super) fn from_parts(
+        goals: Vec<WorldTile>,
+        preferred_len: usize,
+    ) -> Result<Self, WalkGoalsError> {
         if goals.is_empty() {
             return Err(WalkGoalsError::Empty);
         }
@@ -116,4 +119,3 @@ impl WalkGoals {
             )
     }
 }
-

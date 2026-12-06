@@ -23,6 +23,6 @@ mod pick;
 pub(crate) use pick::*;
 mod core;
 pub use core::*;
-mod completion;
 mod budget;
+mod completion;
 pub use budget::*;

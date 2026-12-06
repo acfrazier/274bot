@@ -248,12 +248,12 @@ pub(super) fn group(kind: NativeKind) -> Option<NativeKind> {
     }
 }
 
-mod state;
-mod walks;
-mod publish;
-mod revoke;
 mod cancel;
-mod start;
-mod push;
 mod dispatch;
 mod lifecycle;
+mod publish;
+mod push;
+mod revoke;
+mod start;
+mod state;
+mod walks;

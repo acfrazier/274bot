@@ -90,5 +90,4 @@ impl<R> GameplaySeat<R> {
                 _ => None,
             })
     }
-
 }

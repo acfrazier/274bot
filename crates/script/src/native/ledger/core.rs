@@ -284,5 +284,4 @@ impl Ledger {
         };
         Some((lease, deadline_tick))
     }
-
 }

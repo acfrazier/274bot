@@ -110,10 +110,8 @@ pub(super) fn select_target<'a>(
     {
         return first_ready_target(npc, targets, effective_level);
     }
-    let npc = reach::choose_npc_matching(cx, area, &avoid, |npc| {
-        any_target_matches(npc, targets)
-    })
-    .any()?;
+    let npc = reach::choose_npc_matching(cx, area, &avoid, |npc| any_target_matches(npc, targets))
+        .any()?;
     first_target(npc, targets)
 }
 
@@ -137,7 +135,11 @@ fn any_target_matches(npc: &NpcView, targets: &[Target]) -> bool {
 }
 
 /// Whether a configured target matches this NPC and the account's level clears its gate.
-pub(super) fn ready_target_matches(npc: &NpcView, targets: &[Target], effective_level: Option<i32>) -> bool {
+pub(super) fn ready_target_matches(
+    npc: &NpcView,
+    targets: &[Target],
+    effective_level: Option<i32>,
+) -> bool {
     targets.iter().any(|target| {
         matches_target(npc, target)
             && level_ready(effective_level, target.required_level) == Some(true)

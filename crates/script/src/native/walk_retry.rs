@@ -135,5 +135,3 @@ impl ReturnStallRecovery {
         self.actions.saturating_add(2)
     }
 }
-
-

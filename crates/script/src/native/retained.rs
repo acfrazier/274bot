@@ -81,4 +81,3 @@ impl RetainedMemory {
         self.walk_handover.take().map(|pending| pending.handover)
     }
 }
-
