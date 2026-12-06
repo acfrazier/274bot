@@ -429,14 +429,8 @@ pub fn check_private_path(path: &Path, kind: PrivateKind) -> io::Result<()> {
 /// The effective user id the owner rule compares against.
 #[cfg(unix)]
 pub(crate) fn current_euid() -> u32 {
-    #[expect(
-        unused_doc_comments,
-        reason = "SAFETY comment for kiss-ai compatibility"
-    )]
-    /// SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe {
-        libc::geteuid()
-    }
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
 }
 
 /// Reads a persisted state file whose contents later decide what the host
