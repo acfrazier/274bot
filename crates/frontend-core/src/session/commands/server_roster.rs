@@ -12,89 +12,22 @@ impl<Io> OperatorSession<Io> {
         if !admitted {
             return;
         }
-        let (previous, edit) = match row {
-            ServerRosterRow::Add => match self.commands.servers.staged_add.take() {
-                Some((expected, profile)) => (
-                    expected,
-                    crate::server_roster::ServerRosterEdit::Add(profile),
-                ),
-                None => {
-                    let _ = self.commands.book.settle(
-                        request,
-                        Subject::Application,
-                        Settlement::Failed(CommandFailure::Rejected(Rejection::NotStaged)),
-                        Some("no server profile staged to add"),
-                    );
-                    return;
-                }
-            },
-            ServerRosterRow::AddPreset => match self.commands.servers.staged_preset.take() {
-                Some((expected, preset)) => (
-                    expected,
-                    crate::server_roster::ServerRosterEdit::AddPreset(preset),
-                ),
-                None => {
-                    let _ = self.commands.book.settle(
-                        request,
-                        Subject::Application,
-                        Settlement::Failed(CommandFailure::Rejected(Rejection::NotStaged)),
-                        Some("no shipped preset staged to add"),
-                    );
-                    return;
-                }
-            },
-            ServerRosterRow::Edit => match self.commands.servers.staged_edit.take() {
-                Some((expected, target, profile)) => (
-                    expected,
-                    crate::server_roster::ServerRosterEdit::Edit { target, profile },
-                ),
-                None => {
-                    let _ = self.commands.book.settle(
-                        request,
-                        Subject::Application,
-                        Settlement::Failed(CommandFailure::Rejected(Rejection::NotStaged)),
-                        Some("no server profile edit staged"),
-                    );
-                    return;
-                }
-            },
-            ServerRosterRow::Remove => match self.commands.servers.staged_remove.take() {
-                Some((expected, target)) => (
-                    expected,
-                    crate::server_roster::ServerRosterEdit::Remove { target },
-                ),
-                None => {
-                    let _ = self.commands.book.settle(
-                        request,
-                        Subject::Application,
-                        Settlement::Failed(CommandFailure::Rejected(Rejection::NotStaged)),
-                        Some("no server profile staged to remove"),
-                    );
-                    return;
-                }
-            },
+        let Some((previous, edit)) = self.take_staged_roster_edit(row, request) else {
+            return;
         };
         if self.commands.servers.pending.is_some() {
-            let msg = "A server roster edit is already saving; wait for it to settle.";
-            self.commands.servers.error = Some(msg.into());
-            self.commands.servers.bump();
-            let _ = self.commands.book.settle(
+            self.refuse_roster(
                 request,
-                Subject::Application,
-                Settlement::Failed(CommandFailure::Rejected(Rejection::WriteRefused)),
-                Some(msg),
+                "A server roster edit is already saving; wait for it to settle.",
+                CommandFailure::Rejected(Rejection::WriteRefused),
             );
             return;
         }
         let Some(service) = self.local_state.clone() else {
-            let msg = "Local state service is not open for server roster edits.";
-            self.commands.servers.error = Some(msg.into());
-            self.commands.servers.bump();
-            let _ = self.commands.book.settle(
+            self.refuse_roster(
                 request,
-                Subject::Application,
-                Settlement::Failed(CommandFailure::Failed(FailureKind::WriteFailed)),
-                Some(msg),
+                "Local state service is not open for server roster edits.",
+                CommandFailure::Failed(FailureKind::WriteFailed),
             );
             return;
         };
@@ -127,6 +60,103 @@ impl<Io> OperatorSession<Io> {
                 );
             }
         }
+    }
+
+    /// Take the staged edit `row` names, refusing the row when nothing is
+    /// staged for it.
+    fn take_staged_roster_edit(
+        &mut self,
+        row: ServerRosterRow,
+        request: RequestId,
+    ) -> Option<(
+        crate::server_roster::StoreVersion,
+        crate::server_roster::ServerRosterEdit,
+    )> {
+        let staged = match row {
+            ServerRosterRow::Add => {
+                self.commands
+                    .servers
+                    .staged_add
+                    .take()
+                    .map(|(expected, profile)| {
+                        (
+                            expected,
+                            crate::server_roster::ServerRosterEdit::Add(profile),
+                        )
+                    })
+            }
+            ServerRosterRow::AddPreset => {
+                self.commands
+                    .servers
+                    .staged_preset
+                    .take()
+                    .map(|(expected, preset)| {
+                        (
+                            expected,
+                            crate::server_roster::ServerRosterEdit::AddPreset(preset),
+                        )
+                    })
+            }
+            ServerRosterRow::Edit => {
+                self.commands
+                    .servers
+                    .staged_edit
+                    .take()
+                    .map(|(expected, target, profile)| {
+                        (
+                            expected,
+                            crate::server_roster::ServerRosterEdit::Edit { target, profile },
+                        )
+                    })
+            }
+            ServerRosterRow::Remove => {
+                self.commands
+                    .servers
+                    .staged_remove
+                    .take()
+                    .map(|(expected, target)| {
+                        (
+                            expected,
+                            crate::server_roster::ServerRosterEdit::Remove { target },
+                        )
+                    })
+            }
+        };
+        if staged.is_none() {
+            self.refuse_unstaged(
+                request,
+                match row {
+                    ServerRosterRow::Add => "no server profile staged to add",
+                    ServerRosterRow::AddPreset => "no shipped preset staged to add",
+                    ServerRosterRow::Edit => "no server profile edit staged",
+                    ServerRosterRow::Remove => "no server profile staged to remove",
+                },
+            );
+        }
+        staged
+    }
+
+    /// Refuse a server roster row that names no staged edit.
+    fn refuse_unstaged(&mut self, request: RequestId, msg: &str) {
+        let _ = self.commands.book.settle(
+            request,
+            Subject::Application,
+            Settlement::Failed(CommandFailure::Rejected(Rejection::NotStaged)),
+            Some(msg),
+        );
+    }
+
+    /// Show why a server roster row cannot save, bump the desk and settle
+    /// the row as failed.
+    fn refuse_roster(&mut self, request: RequestId, msg: &str, failure: CommandFailure) {
+        self.commands.servers.error = Some(msg.into());
+        self.commands.servers.bump();
+        let _ = self.commands.book.settle(
+            request,
+            Subject::Application,
+            Settlement::Failed(failure),
+            Some(msg),
+        );
     }
 
     /// Poll the non-blocking server roster snapshot and any in-flight mutation.

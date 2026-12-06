@@ -3,9 +3,9 @@
 //! slot IO replacement the lifecycle tests use.
 
 #[cfg(any(test, feature = "test-support"))]
-use std::sync::Arc;
-#[cfg(any(test, feature = "test-support"))]
 use host_play::Play;
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use vault::Vault;
 

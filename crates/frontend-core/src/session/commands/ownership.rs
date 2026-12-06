@@ -190,19 +190,10 @@ impl<Io> OperatorSession<Io> {
                 self.commands.book.observe(&event);
             }
             let slot = arm.slot();
-            let current = self.play.as_ref().is_some_and(|play| play.holds_arm(arm));
-            if !current {
+            if !play_holds_arm(self.play.as_ref(), arm) {
                 self.commands.book.slot_retired(slot);
             }
-            self.commands.book.reports().any(|report| {
-                report.members().iter().any(|member| {
-                    member.scope() == Scope::Slot(slot)
-                        && matches!(
-                            member.pending(),
-                            Some(crate::command::Pending::Posted { .. })
-                        )
-                })
-            })
+            reports_hold_slot(self.commands.book.reports(), slot)
         });
         debug_assert!(self.commands.watched.is_empty());
         self.commands.watched = watched;
@@ -230,10 +221,7 @@ impl<Io> OperatorSession<Io> {
                     Settlement::Cancelled(Cancellation::ScopeInvalidated),
                     Some("operation report evicted".to_string()),
                 )),
-                Some(report) => report.outcome(&owned.name).and_then(|outcome| {
-                    terminal_of(owned.command, outcome)
-                        .map(|terminal| (terminal, outcome.reason().map(str::to_string)))
-                }),
+                Some(report) => owned_terminal(owned.command, report, &owned.name),
             };
             match (still_pending, settled) {
                 (false, _) => {
@@ -258,10 +246,7 @@ impl<Io> OperatorSession<Io> {
                     Settlement::Cancelled(Cancellation::ScopeInvalidated),
                     Some("operation report evicted".to_string()),
                 )),
-                Some(report) => report.members().first().and_then(|member| {
-                    terminal_of(command, member.outcome())
-                        .map(|terminal| (terminal, member.outcome().reason().map(str::to_string)))
-                }),
+                Some(report) => app_terminal(command, report),
             };
             match settled {
                 Some((terminal, detail)) => {
@@ -272,4 +257,49 @@ impl<Io> OperatorSession<Io> {
             }
         }
     }
+}
+
+fn play_holds_arm(play: Option<&host_play::Play>, arm: &Arc<SlotArm>) -> bool {
+    play.is_some_and(|held| held.holds_arm(arm))
+}
+
+fn member_waits_post(member: &crate::command::MemberReport, slot: SlotKey) -> bool {
+    member.scope() == Scope::Slot(slot)
+        && matches!(
+            member.pending(),
+            Some(crate::command::Pending::Posted { .. })
+        )
+}
+
+fn reports_hold_slot<'a>(
+    reports: impl Iterator<Item = &'a crate::command::CommandReport>,
+    slot: SlotKey,
+) -> bool {
+    for report in reports {
+        for member in report.members() {
+            if member_waits_post(member, slot) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn owned_terminal(
+    command: OperatorCommand,
+    report: &crate::operations::OperationReport,
+    name: &str,
+) -> Option<(Settlement<Completion, CommandFailure>, Option<String>)> {
+    let outcome = report.outcome(name)?;
+    let terminal = terminal_of(command, outcome)?;
+    Some((terminal, outcome.reason().map(str::to_string)))
+}
+
+fn app_terminal(
+    command: OperatorCommand,
+    report: &crate::operations::OperationReport,
+) -> Option<(Settlement<Completion, CommandFailure>, Option<String>)> {
+    let member = report.members().first()?;
+    let terminal = terminal_of(command, member.outcome())?;
+    Some((terminal, member.outcome().reason().map(str::to_string)))
 }

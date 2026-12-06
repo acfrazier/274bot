@@ -55,17 +55,8 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
         submitted: &mut Submitted,
     ) {
-        let names = if command == OperatorCommand::SaveProfile {
-            self.admitted_names(request)
-        } else {
-            Vec::new()
-        };
-        let admitted = if command == OperatorCommand::CreateProfile {
-            application_admitted
-        } else {
-            !names.is_empty()
-        };
-        if !admitted {
+        let names = self.write_names(request, command);
+        if !self.write_admitted(command, application_admitted, &names) {
             self.release_names(names);
             return;
         }
@@ -98,20 +89,7 @@ impl<Io> OperatorSession<Io> {
             match editor.save(self, scripts, command) {
                 Ok(submission) => Some(submission),
                 Err(error) => {
-                    let (reason, detail) = match error {
-                        crate::SaveRefused::StillSaving => {
-                            (Rejection::ProfileSaving, error.to_string())
-                        }
-                        crate::SaveRefused::Refused => (
-                            Rejection::VaultRefused,
-                            editor
-                                .save_state()
-                                .notice()
-                                .and_then(|notice| notice.error())
-                                .unwrap_or("profile form save was refused")
-                                .to_owned(),
-                        ),
-                    };
+                    let (reason, detail) = self.save_refusal(error, editor);
                     self.settle_profile_write_rejected(
                         request, command, &names, reason, detail, submitted,
                     );
@@ -127,22 +105,7 @@ impl<Io> OperatorSession<Io> {
                 let (source, destination) = editor_submission
                     .unwrap_or_else(|| (write.rename_from.clone(), write.profile.username.clone()));
                 let result = self.apply_staged_profile_write(write);
-                match &result {
-                    Ok(op) => {
-                        if let Some(editor) = models.editor.as_deref_mut() {
-                            editor.submitted(self, *op, source.as_deref(), &destination);
-                        } else if let Some(form_save) = models.form_save.as_deref_mut() {
-                            form_save.submitted(self, *op, source.as_deref(), &destination);
-                        }
-                    }
-                    Err(reason) => {
-                        if let Some(editor) = models.editor.as_deref_mut() {
-                            editor.refused(reason.clone());
-                        } else if let Some(form_save) = models.form_save.as_deref_mut() {
-                            form_save.refused(reason.clone());
-                        }
-                    }
-                }
+                self.notify_write_outcome(&mut models, &result, source.as_deref(), &destination);
                 self.settle_form_write(request, command, result, submitted);
             }
             None => {
@@ -230,15 +193,7 @@ impl<Io> OperatorSession<Io> {
                 },
             );
         }
-        let applied = match &result {
-            Ok(op) => Applied::Operation(*op),
-            Err(reason) => Applied::Rejected(rejection(reason), Some(reason.clone())),
-        };
-        if command == OperatorCommand::CreateProfile {
-            self.settle_app(request, command, applied, submitted);
-        } else {
-            self.settle_member(request, command, &username, applied, submitted);
-        }
+        self.settle_imported_write(request, command, &username, &result, submitted);
         true
     }
 
@@ -283,5 +238,97 @@ impl<Io> OperatorSession<Io> {
             }
         }
         self.release_names(names);
+    }
+
+    /// The admitted writer names a `SaveProfile` row carries.
+    fn write_names(&mut self, request: RequestId, command: OperatorCommand) -> Vec<String> {
+        if command == OperatorCommand::SaveProfile {
+            self.admitted_names(request)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether a profile-write row may proceed: creation needs the
+    /// application admitted, every other row needs its names.
+    fn write_admitted(
+        &self,
+        command: OperatorCommand,
+        application_admitted: bool,
+        names: &[String],
+    ) -> bool {
+        if command == OperatorCommand::CreateProfile {
+            application_admitted
+        } else {
+            !names.is_empty()
+        }
+    }
+
+    /// Map a refused form save to the rejection and detail shown to the
+    /// operator.
+    fn save_refusal(
+        &self,
+        error: crate::SaveRefused,
+        editor: &crate::profile_editor::ProfileEditor,
+    ) -> (Rejection, String) {
+        match error {
+            crate::SaveRefused::StillSaving => (Rejection::ProfileSaving, error.to_string()),
+            crate::SaveRefused::Refused => (
+                Rejection::VaultRefused,
+                editor
+                    .save_state()
+                    .notice()
+                    .and_then(|notice| notice.error())
+                    .unwrap_or("profile form save was refused")
+                    .to_owned(),
+            ),
+        }
+    }
+
+    /// Tell the form model whether the staged write took or was refused.
+    fn notify_write_outcome(
+        &mut self,
+        models: &mut crate::models::Models<'_>,
+        result: &Result<OperationId, String>,
+        source: Option<&str>,
+        destination: &str,
+    ) {
+        match result {
+            Ok(op) => {
+                if let Some(editor) = models.editor.as_deref_mut() {
+                    editor.submitted(self, *op, source, destination);
+                } else if let Some(form_save) = models.form_save.as_deref_mut() {
+                    form_save.submitted(self, *op, source, destination);
+                }
+            }
+            Err(reason) => {
+                if let Some(editor) = models.editor.as_deref_mut() {
+                    editor.refused(reason.clone());
+                } else if let Some(form_save) = models.form_save.as_deref_mut() {
+                    form_save.refused(reason.clone());
+                }
+            }
+        }
+    }
+
+    /// Settle the row an imported write came from with its result.
+    #[cfg(feature = "js")]
+    fn settle_imported_write(
+        &mut self,
+        request: RequestId,
+        command: OperatorCommand,
+        username: &str,
+        result: &Result<OperationId, String>,
+        submitted: &mut Submitted,
+    ) {
+        let applied = match result {
+            Ok(op) => Applied::Operation(*op),
+            Err(reason) => Applied::Rejected(rejection(reason), Some(reason.clone())),
+        };
+        if command == OperatorCommand::CreateProfile {
+            self.settle_app(request, command, applied, submitted);
+        } else {
+            self.settle_member(request, command, username, applied, submitted);
+        }
     }
 }

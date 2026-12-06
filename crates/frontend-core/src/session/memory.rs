@@ -12,12 +12,8 @@ impl<Io> OperatorSession<Io> {
             .as_ref()
             .and_then(|play| play.arm(name))
             .and_then(|arm| arm.lowmem_handshake())
-            .or_else(|| {
-                self.deferred
-                    .get(name)
-                    .map(|spawn| spawn.profile.settings.lowmem)
-            })
-            .or_else(|| self.vault.as_ref()?.get(name).map(|p| p.settings.lowmem))
+            .or_else(|| deferred_lowmem(self, name))
+            .or_else(|| vault_lowmem(self, name))
     }
 
     /// Applied vs queued memory mode, plus any Relog-now in flight.
@@ -104,18 +100,37 @@ impl<Io> OperatorSession<Io> {
     pub(super) fn finish_memory_relogs(&mut self) {
         let statuses = &self.statuses;
         let play = self.play.as_ref();
-        self.mem_relog.retain(|name, previous| {
-            let logged_in = statuses
-                .iter()
-                .find(|status| status.username == *name)
-                .is_some_and(|status| status.ingame);
-            let arm = play.and_then(|play| play.arm(name));
-            let failed = arm.as_ref().is_some_and(|arm| arm.login_held_by_error());
-            let new_session = arm
-                .as_ref()
-                .and_then(|arm| arm.session_key())
-                .is_some_and(|current| Some(current) != *previous);
-            !((logged_in && new_session) || failed || arm.is_none())
-        });
+        self.mem_relog
+            .retain(|name, previous| relog_still_holds(statuses, play, name, previous));
     }
+}
+
+fn deferred_lowmem<Io>(session: &OperatorSession<Io>, name: &str) -> Option<bool> {
+    session
+        .deferred
+        .get(name)
+        .map(|spawn| spawn.profile.settings.lowmem)
+}
+
+fn vault_lowmem<Io>(session: &OperatorSession<Io>, name: &str) -> Option<bool> {
+    session.vault.as_ref()?.get(name).map(|p| p.settings.lowmem)
+}
+
+fn relog_still_holds(
+    statuses: &[SlotStatus],
+    play: Option<&Play>,
+    name: &str,
+    previous: &Option<SessionKey>,
+) -> bool {
+    let logged_in = statuses
+        .iter()
+        .find(|status| status.username == name)
+        .is_some_and(|status| status.ingame);
+    let arm = play.and_then(|play| play.arm(name));
+    let failed = arm.as_ref().is_some_and(|arm| arm.login_held_by_error());
+    let new_session = arm
+        .as_ref()
+        .and_then(|arm| arm.session_key())
+        .is_some_and(|current| Some(current) != *previous);
+    !((logged_in && new_session) || failed || arm.is_none())
 }

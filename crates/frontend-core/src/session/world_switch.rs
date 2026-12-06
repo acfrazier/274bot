@@ -90,19 +90,7 @@ impl<Io> OperatorSession<Io> {
             return Applied::Rejected(Rejection::NotApplicable, Some(why));
         }
         let subject = Subject::Profile(self.profile_identity_or_synthetic(name));
-        let row = self
-            .fleet_view()
-            .rows()
-            .iter()
-            .find(|row| row.name() == name);
-        let refused = match refusal(row, world) {
-            Some(refused) => Some(refused),
-            None if self.profile_write_pending(name) => {
-                Some((SkipReason::ProfileSaving, "profile is being saved"))
-            }
-            None => None,
-        };
-        if let Some((reason, why)) = refused {
+        if let Some((reason, why)) = self.switch_skip(name, world) {
             let _ = self.commands.book.settle(
                 request,
                 subject,
@@ -135,6 +123,23 @@ impl<Io> OperatorSession<Io> {
         Applied::Later
     }
 
+    /// Why `name` cannot switch to `world` now: the row's own refusal, or
+    /// a profile write still being saved. `None` admits it.
+    fn switch_skip(&self, name: &str, world: u16) -> Option<(SkipReason, &'static str)> {
+        let row = self
+            .fleet_view()
+            .rows()
+            .iter()
+            .find(|row| row.name() == name);
+        match refusal(row, world) {
+            Some(refused) => Some(refused),
+            None if self.profile_write_pending(name) => {
+                Some((SkipReason::ProfileSaving, "profile is being saved"))
+            }
+            None => None,
+        }
+    }
+
     /// Move every unsettled member on: post the relog of a member whose
     /// save is durable, settle a failed save without logging out, and
     /// settle a relog from the slot. Called by every poll.
@@ -162,65 +167,133 @@ impl<Io> OperatorSession<Io> {
             return false;
         }
         match switch.stage {
-            SwitchStage::Saving(op) => {
-                let Some(outcome) = self
-                    .operations
-                    .get(op)
-                    .and_then(|report| report.outcome(&switch.name))
-                else {
-                    self.settle_switch(
-                        switch,
-                        Settlement::Cancelled(Cancellation::ScopeInvalidated),
-                        Some("the world save's report is gone"),
-                    );
-                    return false;
-                };
-                if outcome.is_pending() {
-                    return true;
-                }
-                if !outcome.is_completed() {
-                    let terminal = super::commands::terminal_of(
-                        crate::OperatorCommand::SetWorld(WorldChoice::World(switch.world)),
-                        outcome,
-                    )
-                    .unwrap_or(Settlement::Failed(CommandFailure::Failed(
-                        FailureKind::WriteFailed,
-                    )));
-                    let detail = match outcome.reason() {
-                        Some(reason) => format!("world not saved: {reason}"),
-                        None => "world not saved".to_owned(),
-                    };
-                    self.settle_switch(switch, terminal, Some(&detail));
-                    return false;
-                }
-                if !self.members().contains(&switch.name) {
-                    self.settle_switch(
-                        switch,
-                        Settlement::Cancelled(Cancellation::ScopeInvalidated),
-                        Some("the bot was removed"),
-                    );
-                    return false;
-                }
-                // The bot may have left the game while the save was
-                // written: its next login uses the saved world.
-                let row = self
-                    .fleet_view()
-                    .rows()
-                    .iter()
-                    .find(|row| row.name() == switch.name);
-                if let Some((reason, why)) = refusal(row, switch.world) {
-                    let detail = format!("world saved; {why}");
-                    self.settle_switch(
-                        switch,
-                        Settlement::Completed(Completion::Skipped(reason)),
-                        Some(&detail),
-                    );
-                    return false;
-                }
-                self.post_world_switch(switch)
-            }
+            SwitchStage::Saving(op) => self.advance_saving_switch(switch, op),
             SwitchStage::Relogging(previous) => self.settle_relog(switch, previous),
         }
+    }
+
+    /// The save-stage step: settle a gone or failed save, a removed bot or
+    /// a world the row now refuses; post the relog once the save is durable.
+    fn advance_saving_switch(&mut self, switch: &mut WorldSwitch, op: OperationId) -> bool {
+        let Some(outcome) = self
+            .operations
+            .get(op)
+            .and_then(|report| report.outcome(&switch.name))
+        else {
+            self.settle_switch(
+                switch,
+                Settlement::Cancelled(Cancellation::ScopeInvalidated),
+                Some("the world save's report is gone"),
+            );
+            return false;
+        };
+        if outcome.is_pending() {
+            return true;
+        }
+        if !outcome.is_completed() {
+            let (terminal, detail) = failed_save_settlement(switch.world, outcome);
+            self.settle_switch(switch, terminal, Some(&detail));
+            return false;
+        }
+        if !self.members().contains(&switch.name) {
+            self.settle_switch(
+                switch,
+                Settlement::Cancelled(Cancellation::ScopeInvalidated),
+                Some("the bot was removed"),
+            );
+            return false;
+        }
+        // The bot may have left the game while the save was
+        // written: its next login uses the saved world.
+        let row = self
+            .fleet_view()
+            .rows()
+            .iter()
+            .find(|row| row.name() == switch.name);
+        if let Some((reason, why)) = refusal(row, switch.world) {
+            let detail = format!("world saved; {why}");
+            self.settle_switch(
+                switch,
+                Settlement::Completed(Completion::Skipped(reason)),
+                Some(&detail),
+            );
+            return false;
+        }
+        self.post_world_switch(switch)
+    }
+
+    /// The relog's outcome from the slot's ready session: `None` while no
+    /// new session is ready, `Some` once it settles the member.
+    fn relog_outcome(
+        &self,
+        arm: &host_play::SlotArm,
+        previous: Option<SessionKey>,
+        world: u16,
+    ) -> Option<(Settlement<Completion, CommandFailure>, Option<String>)> {
+        let (_, landed) = arm
+            .ready_session()
+            .filter(|(key, _)| Some(*key) != previous)?;
+        Some(match landed {
+            Some(landed) if landed == world => (Settlement::Completed(Completion::Done), None),
+            other => (
+                Settlement::Failed(CommandFailure::Failed(FailureKind::WorldRejected)),
+                Some(match other {
+                    Some(world) => format!("logged in on world {world} instead"),
+                    None => "logged in without a public world".to_owned(),
+                }),
+            ),
+        })
+    }
+
+    /// The relog's outcome from the slot's status row: `None` while the
+    /// login is still owed, `Some` once a failure settles the member.
+    fn relog_terminal(
+        &self,
+        arm: &host_play::SlotArm,
+        status: &host_play::SlotStatus,
+        previous: Option<SessionKey>,
+    ) -> Option<(Settlement<Completion, CommandFailure>, Option<String>)> {
+        if arm.login_held_by_error() {
+            return Some(status_failed(
+                FailureKind::WorldRejected,
+                &status
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "the world was refused".to_owned()),
+            ));
+        }
+        if let Some(error) = status.terminal_startup_error() {
+            return Some(status_failed(FailureKind::LoginFailed, error));
+        }
+        if status.worker_terminal.is_some() {
+            return Some(status_failed(
+                FailureKind::WorkerEnded,
+                &status
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "worker ended".to_owned()),
+            ));
+        }
+        if !arm.login_wanted() && arm.session_key().is_none_or(|key| Some(key) == previous) {
+            // No login is owed and no new session began. A command the book
+            // posted (Log in, Log out, Relog now, another switch) settled the
+            // member when its post was recorded, so the login was withdrawn
+            // by the slot's latch or by a row posted outside the book (the
+            // logout Remove posts first): name the latch, as the book does
+            // (`CommandBook::withdrawn_words`), or say only "cancelled"
+            // when there is none. (A new session that is not ready yet owes
+            // no login either; it settles above once ready.)
+            let latch = arm.login_latch_reason().map(|reason| match reason {
+                LoginLatchReason::OperatorLogout => ParkReason::OperatorLogout,
+                LoginLatchReason::PersistedLogout => ParkReason::PersistedLogout,
+                LoginLatchReason::RepeatedUnexpectedLogouts { .. } => ParkReason::RepeatGuard,
+            });
+            return Some((
+                Settlement::Cancelled(Cancellation::Superseded),
+                crate::command::CommandBook::withdrawn_words(latch).map(str::to_owned),
+            ));
+        }
+        None
     }
 
     /// Post the member's `SwitchWorld` row: `false` when it settled
@@ -294,72 +367,14 @@ impl<Io> OperatorSession<Io> {
             );
             return false;
         };
-        if let Some((_, world)) = arm
-            .ready_session()
-            .filter(|(key, _)| Some(*key) != previous)
-        {
-            let (terminal, detail) = match world {
-                Some(world) if world == switch.world => {
-                    (Settlement::Completed(Completion::Done), None)
-                }
-                other => (
-                    Settlement::Failed(CommandFailure::Failed(FailureKind::WorldRejected)),
-                    Some(match other {
-                        Some(world) => format!("logged in on world {world} instead"),
-                        None => "logged in without a public world".to_owned(),
-                    }),
-                ),
-            };
+        if let Some((terminal, detail)) = self.relog_outcome(&arm, previous, switch.world) {
             self.settle_switch(switch, terminal, detail.as_deref());
             return false;
         }
         let Some(status) = self.statuses.iter().find(|s| s.username == switch.name) else {
             return true;
         };
-        let (terminal, detail) = if arm.login_held_by_error() {
-            (
-                Settlement::Failed(CommandFailure::Failed(FailureKind::WorldRejected)),
-                Some(
-                    status
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "the world was refused".to_owned()),
-                ),
-            )
-        } else if let Some(error) = status.terminal_startup_error() {
-            (
-                Settlement::Failed(CommandFailure::Failed(FailureKind::LoginFailed)),
-                Some(error.to_owned()),
-            )
-        } else if status.worker_terminal.is_some() {
-            (
-                Settlement::Failed(CommandFailure::Failed(FailureKind::WorkerEnded)),
-                Some(
-                    status
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "worker ended".to_owned()),
-                ),
-            )
-        } else if !arm.login_wanted() && arm.session_key().is_none_or(|key| Some(key) == previous) {
-            // No login is owed and no new session began. A command the book
-            // posted (Log in, Log out, Relog now, another switch) settled the
-            // member when its post was recorded, so the login was withdrawn
-            // by the slot's latch or by a row posted outside the book (the
-            // logout Remove posts first): name the latch, as the book does
-            // (`CommandBook::withdrawn_words`), or say only "cancelled"
-            // when there is none. (A new session that is not ready yet owes
-            // no login either; it settles above once ready.)
-            let latch = arm.login_latch_reason().map(|reason| match reason {
-                LoginLatchReason::OperatorLogout => ParkReason::OperatorLogout,
-                LoginLatchReason::PersistedLogout => ParkReason::PersistedLogout,
-                LoginLatchReason::RepeatedUnexpectedLogouts { .. } => ParkReason::RepeatGuard,
-            });
-            (
-                Settlement::Cancelled(Cancellation::Superseded),
-                crate::command::CommandBook::withdrawn_words(latch).map(str::to_owned),
-            )
-        } else {
+        let Some((terminal, detail)) = self.relog_terminal(&arm, status, previous) else {
             return true;
         };
         self.settle_switch(switch, terminal, detail.as_deref());
@@ -374,4 +389,32 @@ impl<Io> OperatorSession<Io> {
     ) {
         self.settle_brief(switch.request, switch.subject, terminal, detail);
     }
+}
+
+fn failed_save_settlement(
+    world: u16,
+    outcome: &crate::operations::Outcome,
+) -> (Settlement<Completion, CommandFailure>, String) {
+    let terminal = super::commands::terminal_of(
+        crate::OperatorCommand::SetWorld(WorldChoice::World(world)),
+        outcome,
+    )
+    .unwrap_or(Settlement::Failed(CommandFailure::Failed(
+        FailureKind::WriteFailed,
+    )));
+    let detail = match outcome.reason() {
+        Some(reason) => format!("world not saved: {reason}"),
+        None => "world not saved".to_owned(),
+    };
+    (terminal, detail)
+}
+
+fn status_failed(
+    kind: FailureKind,
+    detail: &str,
+) -> (Settlement<Completion, CommandFailure>, Option<String>) {
+    (
+        Settlement::Failed(CommandFailure::Failed(kind)),
+        Some(detail.to_owned()),
+    )
 }

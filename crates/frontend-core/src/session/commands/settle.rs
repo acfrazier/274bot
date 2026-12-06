@@ -160,7 +160,7 @@ impl<Io> OperatorSession<Io> {
         let rows = crate::selection::profile_rows(self);
         marks
             .iter()
-            .filter(|identity| !rows.iter().any(|(_, id)| id == identity))
+            .filter(|identity| !row_holds(&rows, identity))
             .map(|identity| {
                 crate::BulkRow::new(
                     format!("profile#{}", identity.raw()),
@@ -180,7 +180,6 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
         submitted: &mut Submitted,
     ) {
-        use crate::views::Phase;
         let planned = self.planned_marks();
         let mut rows = match planned.as_ref() {
             Some(marks) => self.gone_marks(Some(marks)),
@@ -188,50 +187,11 @@ impl<Io> OperatorSession<Io> {
         };
         let mut eligible = Vec::new();
         for name in self.admitted_names(request) {
-            let phase = self.fleet_view().row(&name).map(|row| row.phase());
-            let member = self.members().contains(&name);
-            let skip = match phase.filter(|_| member) {
-                Some(Phase::Ready) => Some((SkipReason::AlreadyLoggedIn, "already logged in")),
-                Some(
-                    Phase::Preparing
-                    | Phase::Waiting
-                    | Phase::Queued
-                    | Phase::Connecting
-                    | Phase::Loading,
-                ) => Some((SkipReason::AlreadyLoggingIn, "already logging in")),
-                _ => None,
-            };
-            match skip {
-                Some((reason, text)) => {
-                    rows.push(crate::BulkRow::new(
-                        &name,
-                        crate::BulkOutcome::skipped(text),
-                    ));
-                    let command = OperatorCommand::Login;
-                    self.settle_member(
-                        request,
-                        command,
-                        &name,
-                        Applied::Skipped(reason),
-                        submitted,
-                    );
-                }
-                None => {
-                    if !member {
-                        let op = self.operations.open(crate::operations::ActionKind::Load);
-                        self.load_member(op, &name, surface);
-                    }
-                    eligible.push(name);
-                }
-            }
+            self.settle_login_row(request, name, surface, &mut rows, submitted, &mut eligible);
         }
         if !eligible.is_empty() {
             submitted.operation = Some(self.login_members(&eligible, surface));
-            rows.extend(
-                eligible
-                    .into_iter()
-                    .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::DONE)),
-            );
+            rows.extend(done_rows(eligible));
         }
         submitted.set_bulk(crate::bulk::BulkReport::new(
             "Log in marked",
@@ -239,6 +199,53 @@ impl<Io> OperatorSession<Io> {
             rows,
             None,
         ));
+    }
+
+    fn settle_login_row<S: SlotSurface<Io = Io>>(
+        &mut self,
+        request: RequestId,
+        name: String,
+        surface: &mut S,
+        rows: &mut Vec<crate::BulkRow>,
+        submitted: &mut Submitted,
+        eligible: &mut Vec<String>,
+    ) {
+        use crate::views::Phase;
+        let phase = self.fleet_view().row(&name).map(|row| row.phase());
+        let member = self.members().contains(&name);
+        let skip = match phase.filter(|_| member) {
+            Some(Phase::Ready) => Some((SkipReason::AlreadyLoggedIn, "already logged in")),
+            Some(
+                Phase::Preparing
+                | Phase::Waiting
+                | Phase::Queued
+                | Phase::Connecting
+                | Phase::Loading,
+            ) => Some((SkipReason::AlreadyLoggingIn, "already logging in")),
+            _ => None,
+        };
+        match skip {
+            Some((reason, text)) => {
+                rows.push(crate::BulkRow::new(
+                    &name,
+                    crate::BulkOutcome::skipped(text),
+                ));
+                self.settle_member(
+                    request,
+                    OperatorCommand::Login,
+                    &name,
+                    Applied::Skipped(reason),
+                    submitted,
+                );
+            }
+            None => {
+                if !member {
+                    let op = self.operations.open(crate::operations::ActionKind::Load);
+                    self.load_member(op, &name, surface);
+                }
+                eligible.push(name);
+            }
+        }
     }
 
     /// Log out the marked profiles that are logged in or logging in (the
@@ -250,7 +257,6 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
         submitted: &mut Submitted,
     ) {
-        use crate::bot_projection::LogoutEligibility;
         let planned = self.planned_marks();
         let mut rows = match planned.as_ref() {
             Some(marks) => self.gone_marks(Some(marks)),
@@ -258,37 +264,12 @@ impl<Io> OperatorSession<Io> {
         };
         let mut eligible = Vec::new();
         for name in self.admitted_names(request) {
-            let member = self.members().contains(&name);
-            let logout = self
-                .fleet_view()
-                .row(&name)
-                .filter(|_| member)
-                .map(|row| row.logout_eligibility())
-                .unwrap_or(LogoutEligibility::NotLoggedIn);
-            if logout.eligible() {
-                eligible.push(name);
-            } else {
-                rows.push(crate::BulkRow::new(
-                    &name,
-                    crate::BulkOutcome::skipped(LogoutEligibility::REFUSAL),
-                ));
-                let skipped = Applied::Skipped(SkipReason::NotLoggedIn);
-                self.settle_member(request, OperatorCommand::Logout, &name, skipped, submitted);
-            }
+            self.settle_logout_row(request, name, &mut rows, submitted, &mut eligible);
         }
         if !eligible.is_empty() {
-            if let Some(scripts) = surface.models().scripts.as_deref_mut() {
-                for name in &eligible {
-                    scripts.cancel_queued_as(name, "logged out");
-                }
-                scripts.publish_start_places(self);
-            }
+            self.cancel_queued_logouts(surface, &eligible);
             submitted.operation = Some(self.logout_members(&eligible));
-            rows.extend(
-                eligible
-                    .into_iter()
-                    .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::DONE)),
-            );
+            rows.extend(done_rows(eligible));
         }
         submitted.set_bulk(crate::bulk::BulkReport::new(
             "Log out marked",
@@ -296,6 +277,47 @@ impl<Io> OperatorSession<Io> {
             rows,
             None,
         ));
+    }
+
+    fn settle_logout_row(
+        &mut self,
+        request: RequestId,
+        name: String,
+        rows: &mut Vec<crate::BulkRow>,
+        submitted: &mut Submitted,
+        eligible: &mut Vec<String>,
+    ) {
+        use crate::bot_projection::LogoutEligibility;
+        let member = self.members().contains(&name);
+        let logout = self
+            .fleet_view()
+            .row(&name)
+            .filter(|_| member)
+            .map(|row| row.logout_eligibility())
+            .unwrap_or(LogoutEligibility::NotLoggedIn);
+        if logout.eligible() {
+            eligible.push(name);
+        } else {
+            rows.push(crate::BulkRow::new(
+                &name,
+                crate::BulkOutcome::skipped(LogoutEligibility::REFUSAL),
+            ));
+            let skipped = Applied::Skipped(SkipReason::NotLoggedIn);
+            self.settle_member(request, OperatorCommand::Logout, &name, skipped, submitted);
+        }
+    }
+
+    fn cancel_queued_logouts<S: SlotSurface<Io = Io>>(
+        &mut self,
+        surface: &mut S,
+        eligible: &[String],
+    ) {
+        if let Some(scripts) = surface.models().scripts.as_deref_mut() {
+            for name in eligible {
+                scripts.cancel_queued_as(name, "logged out");
+            }
+            scripts.publish_start_places(self);
+        }
     }
 
     /// Quit: shut every member's slot down and close the play session.
@@ -400,4 +422,18 @@ impl<Io> OperatorSession<Io> {
             Err(reason) => self.owner_result(request, command, name, Err(reason)),
         }
     }
+}
+
+fn row_holds(
+    rows: &[(String, crate::selection::ProfileIdentity)],
+    identity: &crate::selection::ProfileIdentity,
+) -> bool {
+    rows.iter().any(|(_, id)| id == identity)
+}
+
+fn done_rows(names: impl IntoIterator<Item = String>) -> Vec<crate::BulkRow> {
+    names
+        .into_iter()
+        .map(|name| crate::BulkRow::new(name, crate::BulkOutcome::DONE))
+        .collect()
 }

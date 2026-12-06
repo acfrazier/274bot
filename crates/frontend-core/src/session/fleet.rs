@@ -3,7 +3,7 @@
 
 use api::identity::RequestId;
 
-use super::commands::{Applied, Submitted};
+use super::commands::{no_model, Applied, Submitted};
 use crate::command::{FleetOrder, OperatorCommand, Rejection, SkipReason};
 use crate::selection::ProfileIdentity;
 use crate::surface::SlotSurface;
@@ -365,11 +365,4 @@ impl<Io> OperatorSession<Io> {
             _ => Applied::Done,
         }
     }
-}
-
-fn no_model(what: &str) -> Applied {
-    Applied::Rejected(
-        Rejection::NoModel,
-        Some(format!("{what}: this front end holds none")),
-    )
 }

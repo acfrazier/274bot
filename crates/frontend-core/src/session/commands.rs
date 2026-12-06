@@ -56,6 +56,15 @@ pub(super) use types::{Applied, NamePool};
 pub use types::{GuardianEdit, SubmitError, Submitted, SurvivalEdit, Targets};
 use types::{GuardianEditKind, OwnedMember, Post};
 
+/// The one refusal every front end gives a command whose subject holds no
+/// model; the shared body of the former per-module `no_model` copies.
+pub(in crate::session) fn no_model(what: &str) -> Applied {
+    Applied::Rejected(
+        Rejection::NoModel,
+        Some(format!("{what}: this front end holds none")),
+    )
+}
+
 impl<Io> OperatorSession<Io> {
     /// Issue `command` for `targets`: the one entry point for an operator
     /// mutation. See the module documentation for how members settle.
@@ -202,8 +211,43 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
     ) -> Result<Submitted, SubmitError> {
         let command = self.route_paint_control(command, targets, surface);
-        // A planned command runs over the plan's frozen marks, never the
-        // lent ones.
+        let (mut plan, targets) = self.take_submission_plan(command, targets, surface)?;
+        let resolved = match plan.as_ref() {
+            Some(plan) => self.resolve_targets(command, targets, Some(&plan.marks)),
+            None => {
+                let models = surface.models();
+                self.resolve_targets(command, targets, models.marks())
+            }
+        };
+        if let Err(error) = resolved {
+            return self.restore_or_end_plan(plan, error, surface);
+        }
+        let request = match self.open_command(command) {
+            Ok(request) => request,
+            Err(error) => {
+                if let Some(plan) = plan {
+                    self.commands.fleet_plan = Some(plan);
+                }
+                return Err(error);
+            }
+        };
+        let mut submitted = self.begin_submission(command, request, plan.take(), surface);
+        self.dispatch(command, targets, now, surface, &mut submitted);
+        self.finish_submission(command, request, surface);
+        self.settle_after_dispatch(command, request, submitted.operation);
+        Ok(submitted)
+    }
+
+    /// Take the waiting fleet plan when `targets` names it, validate the
+    /// plan's Quester disclosures, and freeze the target set to the plan's
+    /// marks. A planned command runs over the plan's frozen marks, never
+    /// the lent ones.
+    fn take_submission_plan<'a, S: SlotSurface<Io = Io>>(
+        &mut self,
+        command: OperatorCommand,
+        targets: Targets<'a>,
+        surface: &mut S,
+    ) -> Result<(Option<crate::FleetPlan>, Targets<'a>), SubmitError> {
         let mut plan = if matches!(targets, Targets::Plan) {
             Some(self.take_plan_for(command)?)
         } else {
@@ -217,39 +261,41 @@ impl<Io> OperatorSession<Io> {
         } else {
             targets
         };
-        let resolved = match plan.as_ref() {
-            Some(plan) => self.resolve_targets(command, targets, Some(&plan.marks)),
-            None => {
-                let models = surface.models();
-                self.resolve_targets(command, targets, models.marks())
+        Ok((plan, targets))
+    }
+
+    /// Put a refused submission's plan back for another try or a Cancel;
+    /// when every frozen target is gone, end the plan with its report
+    /// naming each one skipped.
+    fn restore_or_end_plan<S: SlotSurface<Io = Io>>(
+        &mut self,
+        plan: Option<crate::FleetPlan>,
+        error: SubmitError,
+        surface: &mut S,
+    ) -> Result<Submitted, SubmitError> {
+        match plan {
+            Some(plan) if matches!(error, SubmitError::NoTarget(_)) => {
+                self.end_emptied_plan(plan, surface)
             }
-        };
-        if let Err(error) = resolved {
-            return match plan {
-                // Every frozen target is gone: the plan ends here, its
-                // result naming each one skipped.
-                Some(plan) if matches!(error, SubmitError::NoTarget(_)) => {
-                    self.end_emptied_plan(plan, surface)
-                }
-                // Nothing ran: the plan stays for another try or a Cancel.
-                Some(plan) => {
-                    self.commands.fleet_plan = Some(plan);
-                    Err(error)
-                }
-                None => Err(error),
-            };
+            Some(plan) => {
+                self.commands.fleet_plan = Some(plan);
+                Err(error)
+            }
+            None => Err(error),
         }
-        let request = match self.open_command(command) {
-            Ok(request) => request,
-            Err(error) => {
-                if let Some(plan) = plan {
-                    self.commands.fleet_plan = Some(plan);
-                }
-                return Err(error);
-            }
-        };
+    }
+
+    /// Open the recording for `request` and stage the planned run's catalog
+    /// root when a plan is executing.
+    fn begin_submission<S: SlotSurface<Io = Io>>(
+        &mut self,
+        command: OperatorCommand,
+        request: RequestId,
+        plan: Option<crate::FleetPlan>,
+        surface: &mut S,
+    ) -> Submitted {
         self.commands.planned = plan;
-        let mut submitted = Submitted {
+        let submitted = Submitted {
             request,
             operation: None,
             removal: None,
@@ -259,8 +305,7 @@ impl<Io> OperatorSession<Io> {
         };
         self.commands.posts.clear();
         self.commands.recording = command.settles() == Settles::IntentApplied;
-        let planned = self.commands.planned.is_some();
-        if planned {
+        if self.commands.planned.is_some() {
             let root = self
                 .commands
                 .planned
@@ -273,16 +318,37 @@ impl<Io> OperatorSession<Io> {
                 }
             }
         }
-        self.dispatch(command, targets, now, surface, &mut submitted);
-        if planned {
+        submitted
+    }
+
+    /// Clear the planned-run script flag after dispatch and record the
+    /// command's posts.
+    fn finish_submission<S: SlotSurface<Io = Io>>(
+        &mut self,
+        command: OperatorCommand,
+        request: RequestId,
+        surface: &mut S,
+    ) {
+        if self.commands.planned.is_some() {
             if let Some(scripts) = surface.models().scripts.as_deref_mut() {
                 scripts.set_planned_run(false);
             }
         }
         self.commands.recording = false;
         self.record_posts(request, command);
-        let ran_plan = self.commands.planned.take();
-        if let Some(op) = submitted.operation {
+    }
+
+    /// Settle the dispatch: own the owner-settled members, drain the
+    /// watched slots, settle the owned arms, log the refusals and open the
+    /// ran plan's fleet result (focusing a remembered member after a
+    /// planned Log in with nothing selected, as Load all does).
+    fn settle_after_dispatch(
+        &mut self,
+        command: OperatorCommand,
+        request: RequestId,
+        operation: Option<OperationId>,
+    ) {
+        if let Some(op) = operation {
             if command.settles() == Settles::Owner {
                 self.own_members(request, command, op);
             }
@@ -299,6 +365,7 @@ impl<Io> OperatorSession<Io> {
         self.drain_watched();
         self.settle_owned();
         self.log_refusals(request, command);
+        let ran_plan = self.commands.planned.take();
         if let Some(plan) = ran_plan {
             // A planned Log in can load the first members: with nothing
             // selected, focus the remembered (else first) one, as Load all
@@ -311,7 +378,6 @@ impl<Io> OperatorSession<Io> {
             }
             self.open_fleet_result(Some(request), plan);
         }
-        Ok(submitted)
     }
 
     /// A staged host paint control never dispatches as `ScriptPaintInput`.
@@ -387,23 +453,16 @@ impl<Io> OperatorSession<Io> {
         let mut names = std::mem::take(&mut self.commands.names);
         self.commands.pool.clear(&mut names);
         let application_target = matches!(targets, Targets::Application);
+        if let Err(error) = self.check_admission(command, targets) {
+            self.commands.names = names;
+            return Err(error);
+        }
         match (command.subject(), targets) {
-            (SubjectKind::Application, Targets::Application) => {}
-            (SubjectKind::Profile, Targets::Application)
-                if command.accepts_subject(SubjectKind::Application) => {}
-            (SubjectKind::Application, _) | (SubjectKind::Profile, Targets::Application) => {
-                self.commands.names = names;
-                return Err(SubmitError::WrongTargets(command));
-            }
             (SubjectKind::Profile, Targets::Profile(name)) => {
                 self.commands.pool.push(&mut names, name);
             }
             (SubjectKind::Profile, Targets::Profiles(list)) => {
-                for name in list {
-                    if !names.contains(name) {
-                        self.commands.pool.push(&mut names, name);
-                    }
-                }
+                self.pool_profiles(&mut names, list);
             }
             (SubjectKind::Profile, Targets::Selected) => {
                 if let Some(name) = self.selected.as_deref() {
@@ -413,26 +472,83 @@ impl<Io> OperatorSession<Io> {
             (SubjectKind::Profile, Targets::Everyone) => self.everyone(command, &mut names),
             (SubjectKind::Profile, Targets::Marked | Targets::Plan) => {
                 if let Some(marks) = marks {
-                    for (name, identity) in crate::selection::profile_rows(self) {
-                        if marks.contains(identity) && !names.contains(&name) {
-                            names.push(name);
-                        }
-                    }
-                    // The saved Load order, as Load all admits them; a
-                    // name the order lacks follows by name.
-                    names.sort_by(|a, b| {
-                        let rank = |name: &str| self.order_rank(name).unwrap_or(usize::MAX);
-                        rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
-                    });
+                    self.pool_marked(&mut names, marks);
                 }
             }
+            _ => {}
         }
         let mut targets = std::mem::take(&mut self.commands.targets);
         targets.clear();
+        self.build_targets(command, application_target, &names, &mut targets);
+        let empty = targets.is_empty();
+        self.commands.names = names;
+        self.commands.targets = targets;
+        if empty {
+            return Err(SubmitError::NoTarget(command));
+        }
+        Ok(())
+    }
+
+    /// Whether `command`'s subject admits `targets`: an application row
+    /// takes the Application target; a profile row takes profile targets,
+    /// or the Application target when the command accepts an application
+    /// subject.
+    fn check_admission(
+        &self,
+        command: OperatorCommand,
+        targets: Targets<'_>,
+    ) -> Result<(), SubmitError> {
+        match (command.subject(), targets) {
+            (SubjectKind::Application, Targets::Application) => {}
+            (SubjectKind::Profile, Targets::Application)
+                if command.accepts_subject(SubjectKind::Application) => {}
+            (SubjectKind::Application, _) | (SubjectKind::Profile, Targets::Application) => {
+                return Err(SubmitError::WrongTargets(command));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Pool the named profiles of a `Profiles` target, skipping names the
+    /// pool already holds.
+    fn pool_profiles(&mut self, names: &mut Vec<String>, list: &[String]) {
+        for name in list {
+            if !names.contains(name) {
+                self.commands.pool.push(names, name);
+            }
+        }
+    }
+
+    /// Pool the marked (or plan-frozen) names in the saved Load order: the
+    /// order as Load all admits them, then any name the order lacks by
+    /// name.
+    fn pool_marked(&self, names: &mut Vec<String>, marks: &crate::MarkedSelection) {
+        for (name, identity) in crate::selection::profile_rows(self) {
+            if marks.contains(identity) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names.sort_by(|a, b| {
+            (self.order_rank(a).unwrap_or(usize::MAX), a)
+                .cmp(&(self.order_rank(b).unwrap_or(usize::MAX), b))
+        });
+    }
+
+    /// The submission's `(Subject, Scope)` pairs: the application's shared
+    /// state, or one entry per resolved member at its running slot's arm
+    /// (else the process scope).
+    fn build_targets(
+        &self,
+        command: OperatorCommand,
+        application_target: bool,
+        names: &[String],
+        targets: &mut Vec<(Subject, Scope)>,
+    ) {
         if command.subject() == SubjectKind::Application || application_target {
             targets.push((Subject::Application, Scope::Process));
         } else {
-            for name in &names {
+            for name in names {
                 let subject = Subject::Profile(self.profile_identity_or_synthetic(name));
                 let scope = self
                     .play
@@ -442,13 +558,6 @@ impl<Io> OperatorSession<Io> {
                 targets.push((subject, scope));
             }
         }
-        let empty = targets.is_empty();
-        self.commands.names = names;
-        self.commands.targets = targets;
-        if empty {
-            return Err(SubmitError::NoTarget(command));
-        }
-        Ok(())
     }
 
     /// The members of a row's "all".

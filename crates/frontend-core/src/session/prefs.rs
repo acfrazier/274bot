@@ -10,7 +10,7 @@
 use api::identity::RequestId;
 use host_play::local_state::QueuedUpdate;
 
-use super::commands::Applied;
+use super::commands::{no_model, Applied};
 use crate::command::{DrawSwitch, Rejection};
 use crate::map_bake::MapBakeChoice;
 use crate::nav_prefs::NavPreference;
@@ -238,13 +238,6 @@ fn luau_unavailable() -> Applied {
     Applied::Rejected(
         Rejection::NotApplicable,
         Some(crate::luau_prefs::UNAVAILABLE_REFUSAL.into()),
-    )
-}
-
-fn no_model(what: &str) -> Applied {
-    Applied::Rejected(
-        Rejection::NoModel,
-        Some(format!("{what}: this front end holds none")),
     )
 }
 

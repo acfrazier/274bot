@@ -4,9 +4,9 @@
 
 use std::fmt::Write as _;
 
-use super::super::commands::Applied;
+use super::super::commands::{no_model, Applied};
 use super::classify::{classify, prepare_copy};
-use super::prompt::{no_model, prompt_text, reject, write_skips, Prompted};
+use super::prompt::{prompt_text, reject, write_skips, Prompted};
 use crate::bulk::{BulkOutcome, BulkRow};
 use crate::command::CardKind;
 use crate::fleet::CardChoice;

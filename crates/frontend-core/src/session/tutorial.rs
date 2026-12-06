@@ -558,12 +558,14 @@ impl<Io> OperatorSession<Io> {
         let Some(name) = self.selected.as_deref() else {
             return;
         };
-        let Some(slot) = self.tutorial.slots.get_mut(name) else {
+        let Some(slot) = self
+            .tutorial
+            .slots
+            .get_mut(name)
+            .filter(|slot| slot.ours && !slot.drained)
+        else {
             return;
         };
-        if !slot.ours || slot.drained {
-            return;
-        }
         let pending = statuses
             .iter()
             .any(|status| status.username == name && status.tutorial_pending);

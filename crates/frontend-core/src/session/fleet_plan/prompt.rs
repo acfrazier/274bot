@@ -221,10 +221,3 @@ pub(super) fn write_result_part(
 pub(super) fn reject(reason: String) -> Applied {
     Applied::Rejected(Rejection::NotApplicable, Some(reason))
 }
-
-pub(super) fn no_model(what: &str) -> Applied {
-    Applied::Rejected(
-        Rejection::NoModel,
-        Some(format!("{what}: this front end holds none")),
-    )
-}

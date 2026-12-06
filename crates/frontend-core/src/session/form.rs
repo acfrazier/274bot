@@ -8,6 +8,7 @@ use crate::command::FailureKind;
 use crate::command::{
     FormClose, OperatorCommand, ProfileDraftField, Rejection, SkipReason, SubjectKind,
 };
+use crate::models::Models;
 use crate::profile_editor::{FormLeave, FormOpen};
 use crate::rs2b0t_import::ConflictPolicy;
 #[cfg(feature = "js")]
@@ -42,6 +43,20 @@ impl FormRow {
             Self::Discard => OperatorCommand::DiscardProfileEdits,
             Self::KeepEditing => OperatorCommand::KeepEditing,
             Self::Close(close) => OperatorCommand::CloseProfileForm(close),
+            Self::ImportPath
+            | Self::ImportPreview
+            | Self::ImportPolicy(_)
+            | Self::ImportIncludeUnusable(_)
+            | Self::ImportBack
+            | Self::ImportDeletePrompt(_)
+            | Self::ImportDeleteExport => self.import_command(),
+        }
+    }
+
+    /// The import-row half of [`FormRow::command`]; `command` routes every
+    /// import row through here.
+    fn import_command(self) -> OperatorCommand {
+        match self {
             Self::ImportPath => OperatorCommand::EditProfileImportPath,
             Self::ImportPreview => OperatorCommand::PreviewProfileImport,
             Self::ImportPolicy(policy) => OperatorCommand::SetProfileImportPolicy(policy),
@@ -49,6 +64,12 @@ impl FormRow {
             Self::ImportBack => OperatorCommand::ReturnToProfileImportPath,
             Self::ImportDeletePrompt(on) => OperatorCommand::SetProfileImportDeletePrompt(on),
             Self::ImportDeleteExport => OperatorCommand::DeleteProfileImportExport,
+            Self::Open
+            | Self::OpenNew
+            | Self::Edit(_)
+            | Self::Discard
+            | Self::KeepEditing
+            | Self::Close(_) => unreachable!("command() routes import rows through import_command"),
         }
     }
 }
@@ -85,246 +106,298 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
     ) -> Applied {
         let mut models = surface.models();
-        let no_model = || {
-            Applied::Rejected(
-                Rejection::NoModel,
-                Some("form row requires its frontend model".into()),
-            )
-        };
-        let not_staged = || {
-            Applied::Rejected(
-                Rejection::NotStaged,
-                Some("form row has no staged input".into()),
-            )
-        };
-        let not_applicable = || {
-            Applied::Rejected(
-                Rejection::NotApplicable,
-                Some("form row does not apply in the current state".into()),
-            )
-        };
         match row {
-            FormRow::Open => {
-                let Some(name) = name else {
-                    return not_applicable();
-                };
-                if self.profile(name).is_none() {
-                    return Applied::Rejected(
-                        Rejection::UnknownProfile,
-                        Some(format!("profile form: no profile {name}")),
-                    );
-                }
-                if let Some(editor) = models.editor.as_deref_mut() {
-                    return match editor.request_open(self, name) {
-                        FormOpen::Opened | FormOpen::Kept => Applied::Done,
-                        FormOpen::Staged => Applied::Skipped(SkipReason::DecisionStaged),
-                    };
-                }
-                if let Some(save) = models.form_save.as_deref_mut() {
-                    save.form_changed();
-                    return Applied::Done;
-                }
-                no_model()
-            }
-            FormRow::OpenNew => {
-                if let Some(editor) = models.editor.as_deref_mut() {
-                    return match editor.request_open(self, "") {
-                        FormOpen::Opened | FormOpen::Kept => Applied::Done,
-                        FormOpen::Staged => Applied::Skipped(SkipReason::DecisionStaged),
-                    };
-                }
-                if let Some(save) = models.form_save.as_deref_mut() {
-                    save.form_changed();
-                    return Applied::Done;
-                }
-                no_model()
-            }
-            FormRow::Edit(_) => {
-                if let Some(editor) = models.editor.as_deref_mut() {
-                    if !editor.is_open() {
-                        return not_applicable();
-                    }
-                    editor.edited();
-                    return Applied::Done;
-                }
-                if let Some(save) = models.form_save.as_deref_mut() {
-                    save.edited();
-                    return Applied::Done;
-                }
-                no_model()
-            }
-            FormRow::Discard => {
-                let Some(editor) = models.editor.as_deref_mut() else {
-                    return no_model();
-                };
-                if editor.discard(self).is_some() {
-                    Applied::Done
-                } else {
-                    not_staged()
-                }
-            }
-            FormRow::KeepEditing => {
-                let Some(editor) = models.editor.as_deref_mut() else {
-                    return no_model();
-                };
-                if editor.pending().is_none() {
-                    return not_staged();
-                }
-                editor.keep_editing();
-                Applied::Done
-            }
-            FormRow::Close(close) => {
-                if let Some(editor) = models.editor.as_deref_mut() {
-                    if !editor.is_open() {
-                        // No form to close, so nothing to confirm. Closing
-                        // Profiles (its Close and its ✕) still goes ahead;
-                        // a form's Cancel has no form to cancel.
-                        return match close {
-                            FormClose::Window => Applied::Done,
-                            FormClose::Form => not_applicable(),
-                        };
-                    }
-                    let leave = match close {
-                        FormClose::Form => FormLeave::CloseForm,
-                        FormClose::Window => FormLeave::CloseWindow,
-                    };
-                    return if editor.request_close(self, leave) {
-                        Applied::Done
-                    } else {
-                        Applied::Skipped(SkipReason::DecisionStaged)
-                    };
-                }
-                if let Some(save) = models.form_save.as_deref_mut() {
-                    save.form_changed();
-                    return Applied::Done;
-                }
-                no_model()
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportPath => {
-                if models.import.is_none() {
-                    return no_model();
-                }
-                if let Some(editor) = models.editor.as_deref_mut() {
-                    if editor.is_open() {
-                        if editor.dirty(self) || editor.saving(self) {
-                            editor.stage_leave(
-                                self,
-                                FormLeave::OpenImport,
-                                "",
-                                "import rs2b0t profiles",
-                            );
-                            return Applied::Skipped(SkipReason::DecisionStaged);
-                        }
-                        editor.close();
-                    }
-                }
-                Applied::Done
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportPreview => {
-                let Some(scripts) = models.scripts.as_deref() else {
-                    return no_model();
-                };
-                let Some(import) = models.import.as_deref_mut() else {
-                    return no_model();
-                };
-                if import.stage() != ImportStage::Path {
-                    return not_applicable();
-                }
-                match import.preview(self, scripts) {
-                    Ok(()) => Applied::Done,
-                    Err(error) => {
-                        Applied::Rejected(Rejection::NotApplicable, Some(error.to_string()))
-                    }
-                }
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportPolicy(policy) => {
-                let Some(scripts) = models.scripts.as_deref() else {
-                    return no_model();
-                };
-                let Some(import) = models.import.as_deref_mut() else {
-                    return no_model();
-                };
-                if import.stage() != ImportStage::Preview {
-                    return not_applicable();
-                }
-                import.set_policy(self, scripts, policy);
-                Applied::Done
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportIncludeUnusable(include) => {
-                let Some(scripts) = models.scripts.as_deref() else {
-                    return no_model();
-                };
-                let Some(import) = models.import.as_deref_mut() else {
-                    return no_model();
-                };
-                if import.stage() != ImportStage::Preview {
-                    return not_applicable();
-                }
-                import.set_include_unusable(self, scripts, include);
-                Applied::Done
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportBack => {
-                let Some(import) = models.import.as_deref_mut() else {
-                    return no_model();
-                };
-                if import.stage() != ImportStage::Preview {
-                    return not_applicable();
-                }
-                import.back();
-                Applied::Done
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportDeletePrompt(on) => {
-                let Some(import) = models.import.as_deref_mut() else {
-                    return no_model();
-                };
-                if on {
-                    if !import.can_delete(self) {
-                        return not_applicable();
-                    }
-                    import.ask_delete();
-                } else {
-                    import.cancel_delete();
-                }
-                Applied::Done
-            }
-            #[cfg(feature = "js")]
-            FormRow::ImportDeleteExport => {
-                let Some(import) = models.import.as_deref_mut() else {
-                    return no_model();
-                };
-                if !import.delete_asked() {
-                    return not_staged();
-                }
-                if !import.can_delete(self) {
-                    return not_applicable();
-                }
-                match import.confirm_delete(self) {
-                    Ok(()) => Applied::Done,
-                    Err(error) => {
-                        Applied::Failed(FailureKind::WriteFailed, Some(error.to_string()))
-                    }
-                }
-            }
-            #[cfg(not(feature = "js"))]
-            FormRow::ImportPath
-            | FormRow::ImportPreview
-            | FormRow::ImportPolicy(_)
-            | FormRow::ImportIncludeUnusable(_)
-            | FormRow::ImportBack
-            | FormRow::ImportDeletePrompt(_)
-            | FormRow::ImportDeleteExport => Applied::Rejected(
-                Rejection::NotApplicable,
-                Some(
-                    script::surface::SurfaceError::NoFactory(script::surface::SurfaceKind::Js)
-                        .to_string(),
-                ),
-            ),
+            FormRow::Open => self.form_open(name, &mut models),
+            FormRow::OpenNew => self.form_open_new(&mut models),
+            FormRow::Edit(_) => self.form_edit(&mut models),
+            FormRow::Discard => self.form_discard(&mut models),
+            FormRow::KeepEditing => self.form_keep_editing(&mut models),
+            FormRow::Close(close) => self.form_close(close, &mut models),
+            rest => self.apply_import_row(rest, &mut models),
         }
     }
+
+    /// The profile-form Open row for `name`: the editor takes the open, or
+    /// the form-save model records the change.
+    fn form_open(&mut self, name: Option<&str>, models: &mut Models<'_>) -> Applied {
+        let Some(name) = name else {
+            return not_applicable();
+        };
+        if self.profile(name).is_none() {
+            return Applied::Rejected(
+                Rejection::UnknownProfile,
+                Some(format!("profile form: no profile {name}")),
+            );
+        }
+        if let Some(editor) = models.editor.as_deref_mut() {
+            return match editor.request_open(self, name) {
+                FormOpen::Opened | FormOpen::Kept => Applied::Done,
+                FormOpen::Staged => Applied::Skipped(SkipReason::DecisionStaged),
+            };
+        }
+        if let Some(save) = models.form_save.as_deref_mut() {
+            save.form_changed();
+            return Applied::Done;
+        }
+        no_model()
+    }
+
+    /// The profile-form OpenNew row: a blank draft, through the editor or
+    /// the form-save model.
+    fn form_open_new(&mut self, models: &mut Models<'_>) -> Applied {
+        if let Some(editor) = models.editor.as_deref_mut() {
+            return match editor.request_open(self, "") {
+                FormOpen::Opened | FormOpen::Kept => Applied::Done,
+                FormOpen::Staged => Applied::Skipped(SkipReason::DecisionStaged),
+            };
+        }
+        if let Some(save) = models.form_save.as_deref_mut() {
+            save.form_changed();
+            return Applied::Done;
+        }
+        no_model()
+    }
+
+    /// The profile-form Edit row: one keystroke in an open draft.
+    fn form_edit(&mut self, models: &mut Models<'_>) -> Applied {
+        if let Some(editor) = models.editor.as_deref_mut() {
+            if !editor.is_open() {
+                return not_applicable();
+            }
+            editor.edited();
+            return Applied::Done;
+        }
+        if let Some(save) = models.form_save.as_deref_mut() {
+            save.edited();
+            return Applied::Done;
+        }
+        no_model()
+    }
+
+    /// The profile-form Discard row: drops the staged edits.
+    fn form_discard(&mut self, models: &mut Models<'_>) -> Applied {
+        let Some(editor) = models.editor.as_deref_mut() else {
+            return no_model();
+        };
+        if editor.discard(self).is_some() {
+            Applied::Done
+        } else {
+            not_staged()
+        }
+    }
+
+    /// The profile-form KeepEditing row: keeps staged edits past a leave
+    /// prompt.
+    fn form_keep_editing(&mut self, models: &mut Models<'_>) -> Applied {
+        let Some(editor) = models.editor.as_deref_mut() else {
+            return no_model();
+        };
+        if editor.pending().is_none() {
+            return not_staged();
+        }
+        editor.keep_editing();
+        Applied::Done
+    }
+
+    /// The profile-form Close row: closes the form or the whole window,
+    /// staging a leave prompt when the draft is dirty.
+    fn form_close(&mut self, close: FormClose, models: &mut Models<'_>) -> Applied {
+        if let Some(editor) = models.editor.as_deref_mut() {
+            if !editor.is_open() {
+                // No form to close, so nothing to confirm. Closing
+                // Profiles (its Close and its ✕) still goes ahead;
+                // a form's Cancel has no form to cancel.
+                return match close {
+                    FormClose::Window => Applied::Done,
+                    FormClose::Form => not_applicable(),
+                };
+            }
+            let leave = match close {
+                FormClose::Form => FormLeave::CloseForm,
+                FormClose::Window => FormLeave::CloseWindow,
+            };
+            return if editor.request_close(self, leave) {
+                Applied::Done
+            } else {
+                Applied::Skipped(SkipReason::DecisionStaged)
+            };
+        }
+        if let Some(save) = models.form_save.as_deref_mut() {
+            save.form_changed();
+            return Applied::Done;
+        }
+        no_model()
+    }
+
+    /// The rs2b0t profile-import rows. Without the `js` feature the import
+    /// factory does not exist, so every import row is refused.
+    #[cfg(feature = "js")]
+    fn apply_import_row(&mut self, row: FormRow, models: &mut Models<'_>) -> Applied {
+        match row {
+            FormRow::ImportPath => self.import_path(models),
+            FormRow::ImportPreview => self.import_preview(models),
+            FormRow::ImportPolicy(policy) => self.import_policy(policy, models),
+            FormRow::ImportIncludeUnusable(include) => {
+                self.import_include_unusable(include, models)
+            }
+            FormRow::ImportBack => self.import_back(models),
+            FormRow::ImportDeletePrompt(on) => self.import_delete_prompt(on, models),
+            FormRow::ImportDeleteExport => self.import_delete_export(models),
+            _ => unreachable!("apply_form_row routes only import rows through apply_import_row"),
+        }
+    }
+
+    /// The import path row: stages the rs2b0t import, closing an open
+    /// profile form first when its edits are clean.
+    #[cfg(feature = "js")]
+    fn import_path(&mut self, models: &mut Models<'_>) -> Applied {
+        if models.import.is_none() {
+            return no_model();
+        }
+        if let Some(editor) = models.editor.as_deref_mut() {
+            if editor.is_open() {
+                if editor.dirty(self) || editor.saving(self) {
+                    editor.stage_leave(self, FormLeave::OpenImport, "", "import rs2b0t profiles");
+                    return Applied::Skipped(SkipReason::DecisionStaged);
+                }
+                editor.close();
+            }
+        }
+        Applied::Done
+    }
+
+    /// The import preview row: runs the staged rs2b0t import path.
+    #[cfg(feature = "js")]
+    fn import_preview(&mut self, models: &mut Models<'_>) -> Applied {
+        let Some(scripts) = models.scripts.as_deref() else {
+            return no_model();
+        };
+        let Some(import) = models.import.as_deref_mut() else {
+            return no_model();
+        };
+        if import.stage() != ImportStage::Path {
+            return not_applicable();
+        }
+        match import.preview(self, scripts) {
+            Ok(()) => Applied::Done,
+            Err(error) => Applied::Rejected(Rejection::NotApplicable, Some(error.to_string())),
+        }
+    }
+
+    /// The import policy row: sets one hostile random's response policy.
+    #[cfg(feature = "js")]
+    fn import_policy(&mut self, policy: ConflictPolicy, models: &mut Models<'_>) -> Applied {
+        let Some(scripts) = models.scripts.as_deref() else {
+            return no_model();
+        };
+        let Some(import) = models.import.as_deref_mut() else {
+            return no_model();
+        };
+        if import.stage() != ImportStage::Preview {
+            return not_applicable();
+        }
+        import.set_policy(self, scripts, policy);
+        Applied::Done
+    }
+
+    /// The import include-unusable row: toggles whether unusable profiles
+    /// join the import.
+    #[cfg(feature = "js")]
+    fn import_include_unusable(&mut self, include: bool, models: &mut Models<'_>) -> Applied {
+        let Some(scripts) = models.scripts.as_deref() else {
+            return no_model();
+        };
+        let Some(import) = models.import.as_deref_mut() else {
+            return no_model();
+        };
+        if import.stage() != ImportStage::Preview {
+            return not_applicable();
+        }
+        import.set_include_unusable(self, scripts, include);
+        Applied::Done
+    }
+
+    /// The import back row: returns from the preview to the path stage.
+    #[cfg(feature = "js")]
+    fn import_back(&mut self, models: &mut Models<'_>) -> Applied {
+        let Some(import) = models.import.as_deref_mut() else {
+            return no_model();
+        };
+        if import.stage() != ImportStage::Preview {
+            return not_applicable();
+        }
+        import.back();
+        Applied::Done
+    }
+
+    /// The import delete-prompt row: asks (or cancels) the confirm-delete
+    /// prompt for the staged import.
+    #[cfg(feature = "js")]
+    fn import_delete_prompt(&mut self, on: bool, models: &mut Models<'_>) -> Applied {
+        let Some(import) = models.import.as_deref_mut() else {
+            return no_model();
+        };
+        if on {
+            if !import.can_delete(self) {
+                return not_applicable();
+            }
+            import.ask_delete();
+        } else {
+            import.cancel_delete();
+        }
+        Applied::Done
+    }
+
+    /// The import delete-export row: confirms the staged delete of the
+    /// import export.
+    #[cfg(feature = "js")]
+    fn import_delete_export(&mut self, models: &mut Models<'_>) -> Applied {
+        let Some(import) = models.import.as_deref_mut() else {
+            return no_model();
+        };
+        if !import.delete_asked() {
+            return not_staged();
+        }
+        if !import.can_delete(self) {
+            return not_applicable();
+        }
+        match import.confirm_delete(self) {
+            Ok(()) => Applied::Done,
+            Err(error) => Applied::Failed(FailureKind::WriteFailed, Some(error.to_string())),
+        }
+    }
+
+    /// Without the `js` feature the rs2b0t import factory does not exist,
+    /// so every import row is refused.
+    #[cfg(not(feature = "js"))]
+    fn apply_import_row(&mut self, _row: FormRow, _models: &mut Models<'_>) -> Applied {
+        Applied::Rejected(
+            Rejection::NotApplicable,
+            Some(
+                script::surface::SurfaceError::NoFactory(script::surface::SurfaceKind::Js)
+                    .to_string(),
+            ),
+        )
+    }
+}
+
+fn no_model() -> Applied {
+    Applied::Rejected(
+        Rejection::NoModel,
+        Some("form row requires its frontend model".into()),
+    )
+}
+
+fn not_staged() -> Applied {
+    Applied::Rejected(
+        Rejection::NotStaged,
+        Some("form row has no staged input".into()),
+    )
+}
+
+fn not_applicable() -> Applied {
+    Applied::Rejected(
+        Rejection::NotApplicable,
+        Some("form row does not apply in the current state".into()),
+    )
 }

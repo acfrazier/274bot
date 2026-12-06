@@ -142,10 +142,11 @@ pub use selection::{
     ProfileIdentity, StopReport, EMPTY_MARKS_HINT,
 };
 pub use session::{
-    pick_focus, ArmMirror, DrawPolicy, GameInputEvent, GuardianEdit, MapDesk, MemoryNotice,
-    Notice as OperatorNotice, OperatorSession, Removal, ScriptStart, Selection, SettingEvent,
-    SettingEventState, SlotTransition, StartSettled, SubmitError, Submitted, SurvivalEdit, Targets,
-    Transition, TutorialSkipRefusal, SLOT_REMOVE_TIMEOUT, TUTORIAL_SKIP_CHEAT, TUTORIAL_SKIP_LABEL,
+    pick_focus, ArmMirror, DrawPolicy, GameInputEvent, GuardianEdit, GuardianRandom, MapDesk,
+    MemoryNotice, Notice as OperatorNotice, OperatorSession, Removal, ScriptStart, Selection,
+    SettingEvent, SettingEventState, SlotTransition, StartSettled, SubmitError, Submitted,
+    SurvivalEdit, Targets, Transition, TutorialSkipRefusal, SLOT_REMOVE_TIMEOUT,
+    TUTORIAL_SKIP_CHEAT, TUTORIAL_SKIP_LABEL,
 };
 pub use setting::{Setting, SettingStatus};
 pub use slot_view::{SlotView, StatusBuf};

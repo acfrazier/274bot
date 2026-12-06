@@ -148,10 +148,7 @@ impl<Io> OperatorSession<Io> {
             snapshot
                 .equipment()
                 .iter()
-                .filter_map(|item| {
-                    let name = item.def.name.as_deref()?.trim();
-                    (!name.is_empty()).then(|| (name.to_string(), item.def.id))
-                })
+                .filter_map(observed_item)
                 .collect()
         })
     }
@@ -186,4 +183,9 @@ fn no_model() -> Applied {
         Rejection::NoModel,
         Some("loadout form: this front end holds none".into()),
     )
+}
+
+fn observed_item(item: &api::snapshot::ItemView) -> Option<(String, i32)> {
+    let name = item.def.name.as_deref()?.trim();
+    (!name.is_empty()).then(|| (name.to_string(), item.def.id))
 }

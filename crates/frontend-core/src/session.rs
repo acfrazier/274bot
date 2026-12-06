@@ -40,6 +40,7 @@ pub fn pick_focus(names: &[String], last: Option<&str>) -> Option<String> {
     names.first().cloned()
 }
 
+mod arm_mirror;
 mod commands;
 mod fixtures;
 mod fleet;
@@ -68,6 +69,8 @@ mod tutorial;
 mod types;
 mod vault_rows;
 mod world_switch;
+pub use arm_mirror::ArmMirror;
+use arm_mirror::ArmMirrorKind;
 pub(crate) use commands::StagedProfileWrite;
 pub use commands::{GuardianEdit, SubmitError, Submitted, SurvivalEdit, Targets};
 pub use map::{GameInputEvent, MapDesk};
@@ -76,11 +79,11 @@ use native_settings::{PendingDelivery, PendingPreparation};
 pub use prefs::{DrawPolicy, Notice, SettingEvent, SettingEventState, RENDER_ALL_WARNING_ACK_KEY};
 use settle::deliver_settings;
 pub use tutorial::{TutorialSkipRefusal, TUTORIAL_SKIP_CHEAT, TUTORIAL_SKIP_LABEL};
+use types::{DeferredSpawn, PendingRemoval, PendingWrite, ScriptStartKind};
 pub use types::{
-    ArmMirror, MemoryNotice, Removal, ScriptStart, Selection, SlotTransition, StartSettled,
+    GuardianRandom, MemoryNotice, Removal, ScriptStart, Selection, SlotTransition, StartSettled,
     Transition,
 };
-use types::{ArmMirrorKind, DeferredSpawn, PendingRemoval, PendingWrite, ScriptStartKind};
 pub(crate) use types::{ScriptAssignmentWrite, TransitionKind};
 
 pub struct OperatorSession<Io> {
