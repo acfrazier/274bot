@@ -56,7 +56,7 @@ impl ClimbLadder {
                 before_level: None,
             });
         };
-        let before_level = host.observe(|scene| scene.latest_here().map(|tile| tile.level));
+        let before_level = host.observe(latest_level);
         let tile = ladder.tile();
         host.emit(InteractReq::Loc {
             x: tile.x,
@@ -79,11 +79,7 @@ impl ClimbLadder {
                 Tick::Done(false)
             }
             Phase::Watch => {
-                let changed = host.observe(|scene| {
-                    scene
-                        .latest_here()
-                        .is_some_and(|tile| Some(tile.level) != self.before_level)
-                });
+                let changed = host.observe(|scene| left_level(scene, self.before_level));
                 if changed {
                     Tick::Done(true)
                 } else if host.bound_reached() {
@@ -94,4 +90,16 @@ impl ClimbLadder {
             }
         })
     }
+}
+
+/// The level of the tile the player last stood on, if known.
+fn latest_level<S: SceneView>(scene: &S) -> Option<i32> {
+    scene.latest_here().map(|tile| tile.level)
+}
+
+/// Whether the player has moved off the level `before` recorded at the ladder.
+fn left_level<S: SceneView>(scene: &S, before: Option<i32>) -> bool {
+    scene
+        .latest_here()
+        .is_some_and(|tile| Some(tile.level) != before)
 }

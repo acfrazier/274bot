@@ -97,19 +97,8 @@ impl ArmAutocastTask {
     }
 
     fn validate<H: Host>(&self, host: &mut H) -> Result<bool, H::Halt> {
-        if host.has(ENABLED) && host.ask(ENABLED, &[])? == Value::Bool(false) {
-            return Ok(false);
-        }
-        if truthy(&host.ask(ARMED, &[])?) {
-            return Ok(false);
-        }
-        if now_ms() < self.state.retry_at_ms {
-            return Ok(false);
-        }
-        if host
-            .ask(CASTS_LEFT, &[])?
-            .as_f64()
-            .is_some_and(|casts_left| casts_left < 1.0)
+        if (host.has(ENABLED) && host.ask(ENABLED, &[])? == Value::Bool(false))
+            || self.waiting(host)?
         {
             return Ok(false);
         }
@@ -124,6 +113,18 @@ impl ArmAutocastTask {
             return Ok(false);
         }
         Ok(truthy(&host.ask(CONTAINS_STAFF, &[staff])?))
+    }
+
+    /// Whether the controller must hold off: armed, inside its retry backoff,
+    /// or out of casts.
+    fn waiting<H: Host>(&self, host: &mut H) -> Result<bool, H::Halt> {
+        if truthy(&host.ask(ARMED, &[])?) || now_ms() < self.state.retry_at_ms {
+            return Ok(true);
+        }
+        Ok(host
+            .ask(CASTS_LEFT, &[])?
+            .as_f64()
+            .is_some_and(|casts_left| casts_left < 1.0))
     }
 
     fn record<H: Host>(&mut self, host: &mut H) -> Result<(), H::Halt> {

@@ -209,26 +209,29 @@ pub fn validate_saved_setting_value(
 /// integer. Preserve fractional and out-of-range numbers for typed consumers
 /// to reject rather than silently rounding them.
 fn coerce_number(value: &Value) -> Value {
-    let Some(number) = value.as_number() else {
-        return value.clone();
-    };
-    if number.is_i64() || number.is_u64() {
-        return value.clone();
+    match value.as_number().and_then(exact_integer) {
+        Some(integer) => integer,
+        None => value.clone(),
     }
-    let Some(number) = number.as_f64() else {
-        return value.clone();
-    };
+}
+
+/// The integer that a non-integer JSON number holds exactly, when it fits in
+/// `u64` (non-negative) or `i64` (negative).
+fn exact_integer(number: &serde_json::Number) -> Option<Value> {
+    if number.is_i64() || number.is_u64() {
+        return None;
+    }
+    let number = number.as_f64()?;
     if !number.is_finite() || number.fract() != 0.0 {
-        return value.clone();
+        return None;
     }
     if number >= 0.0 {
-        if number < u64::MAX as f64 {
-            return Value::from(number as u64);
-        }
+        (number < u64::MAX as f64).then(|| Value::from(number as u64))
     } else if number >= i64::MIN as f64 {
-        return Value::from(number as i64);
+        Some(Value::from(number as i64))
+    } else {
+        None
     }
-    value.clone()
 }
 
 fn coerce_tile(value: &Value) -> Value {
@@ -338,12 +341,17 @@ pub fn setting_visible(show_if: Option<&str>, bag: &Map<String, Value>) -> bool 
     match bag.get(&key) {
         Some(Value::Array(items)) => items
             .iter()
-            .any(|item| any_of.iter().any(|v| v == &value_as_setting_str(item))),
+            .any(|item| any_of_holds(&any_of, &value_as_setting_str(item))),
         other => {
             let current = other.map(value_as_setting_str).unwrap_or_default();
-            any_of.iter().any(|v| v == &current)
+            any_of_holds(&any_of, &current)
         }
     }
+}
+
+/// Whether one of the `anyOf` tokens equals `value` (case-sensitive).
+fn any_of_holds<S: AsRef<str>>(any_of: &[S], value: &str) -> bool {
+    any_of.iter().any(|v| v.as_ref() == value)
 }
 
 /// The `(key, anyOf)` of a `showIf` text: the strict manifest's JSON object,

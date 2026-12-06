@@ -198,13 +198,17 @@ impl CastSource {
         // magic tab's widgets are posted with the tab, not with the open
         // roots); the host refuses a press on any other component.
         let shown = snapshot.side_tabs().is_some_and(|tabs| {
-            tabs.value.iter().any(|tab| {
-                tab.available
-                    && tab
-                        .widgets
-                        .iter()
-                        .any(|widget| widget.component_id == self.component_id && !widget.hidden)
-            })
+            for tab in tabs.value {
+                if !tab.available {
+                    continue;
+                }
+                for widget in &tab.widgets {
+                    if widget.component_id == self.component_id && !widget.hidden {
+                        return true;
+                    }
+                }
+            }
+            false
         });
         if shown {
             Readiness::Ready

@@ -89,11 +89,12 @@ pub fn compat_quests(selected: &SelectedGameData) -> Option<Vec<CompatQuest>> {
         _ => ClientRevision::R289,
     };
     let display = |id: &str| {
-        identity
-            .rows
-            .iter()
-            .find(|row| row.id == id)
-            .map(|row| row.display.clone())
+        for row in &identity.rows {
+            if row.id == id {
+                return Some(row.display.clone());
+            }
+        }
+        None
     };
     Some(
         identity

@@ -474,12 +474,15 @@ pub fn pickpocket_spot(target: &str) -> Option<&'static PickpocketSpot> {
     PICKPOCKET_SPOTS
         .iter()
         .find(|spot| spot.name.eq_ignore_ascii_case(target))
-        .or_else(|| {
-            PICKPOCKET_SPOTS
-                .iter()
-                .find(|spot| spot.name.eq_ignore_ascii_case("guard"))
-        })
+        .or_else(|| spot_named(PICKPOCKET_SPOTS, "guard"))
         .or_else(|| PICKPOCKET_SPOTS.first())
+}
+
+/// The first pickpocket spot whose target name is `name`, ignoring ASCII case.
+fn spot_named(spots: &'static [PickpocketSpot], name: &str) -> Option<&'static PickpocketSpot> {
+    spots
+        .iter()
+        .find(|spot| spot.name.eq_ignore_ascii_case(name))
 }
 
 /// Frozen Fight/Flee attacker names. Exact display-name match only.

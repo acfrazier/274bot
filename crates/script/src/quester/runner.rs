@@ -171,10 +171,10 @@ fn killed_npc_in_scene(tick: &NativeTick<'_>, outcome: Option<&StepOutcome>) -> 
 }
 
 fn npc_in_scene(tick: &NativeTick<'_>, index: u16) -> bool {
-    tick.cx
-        .snapshot()
-        .npcs()
-        .is_some_and(|npcs| npcs.value.iter().any(|npc| npc.index == usize::from(index)))
+    match tick.cx.snapshot().npcs() {
+        Some(npcs) => npcs.value.iter().any(|npc| npc.index == usize::from(index)),
+        None => false,
+    }
 }
 
 // Continue drains a single progress read may spend on chat pages no step
@@ -592,11 +592,10 @@ impl Quester {
         if self.trace.terminal_logged {
             return;
         }
-        let root_step = self
-            .parked_step
-            .as_ref()
-            .map(|step| Arc::clone(&step.id))
-            .or_else(|| self.current_step().map(|step| Arc::clone(&step.id.0)));
+        let root_step = match &self.parked_step {
+            Some(step) => Some(Arc::clone(&step.id)),
+            None => self.current_step().map(|step| Arc::clone(&step.id.0)),
+        };
         let active_child = self.step.as_ref().and_then(|run| {
             Some((
                 Arc::clone(run.child_recipe_id()?),

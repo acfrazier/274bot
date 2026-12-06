@@ -62,45 +62,57 @@ impl RideSpinningWheel {
     }
 
     pub fn step<H: Host>(&mut self, host: &mut H) -> Ticked<bool, H> {
-        loop {
-            match self.phase {
-                Phase::Check => {
-                    let Some(current) = fibre_count(host)? else {
-                        return Ok(Tick::error(NOT_A_COUNT));
-                    };
-                    if current <= 0.0 {
-                        return Ok(Tick::Done(true));
-                    }
-                    let interrupted = match host.ask(INTERRUPTED, &[])? {
-                        Value::Bool(interrupted) => interrupted,
-                        _ => return Ok(Tick::error("interrupted must return a boolean")),
-                    };
-                    if interrupted {
-                        return Ok(Tick::Done(true));
-                    }
-                    self.phase = Phase::ObserveAfterTick;
-                    return Ok(Tick::Wait);
-                }
-                Phase::ObserveAfterTick => {
-                    let Some(current) = fibre_count(host)? else {
-                        return Ok(Tick::error(NOT_A_COUNT));
-                    };
-                    if current < self.last {
-                        let spun = self.last - current;
-                        self.last = current;
-                        self.idle = 0;
-                        host.ask(RECORD_SPUN, &[json!(spun)])?;
-                    } else {
-                        self.idle = self.idle.saturating_add(1);
-                        if self.idle >= RESPIN_AFTER_TICKS {
-                            return Ok(Tick::Done(true));
-                        }
-                    }
-                    // The source helper rechecks both predicates immediately
-                    // after each observation, before waiting for another tick.
-                    self.phase = Phase::Check;
-                }
+        if matches!(self.phase, Phase::ObserveAfterTick) {
+            if let Some(tick) = self.observe_after_tick(host)? {
+                return Ok(tick);
             }
         }
+        self.check(host)
+    }
+
+    /// The check phase: stop when the fibres run out or the caller interrupts,
+    /// otherwise wait one tick and observe the count after it.
+    fn check<H: Host>(&mut self, host: &mut H) -> Ticked<bool, H> {
+        let Some(current) = fibre_count(host)? else {
+            return Ok(Tick::error(NOT_A_COUNT));
+        };
+        if current <= 0.0 {
+            return Ok(Tick::Done(true));
+        }
+        let interrupted = match host.ask(INTERRUPTED, &[])? {
+            Value::Bool(interrupted) => interrupted,
+            _ => return Ok(Tick::error("interrupted must return a boolean")),
+        };
+        if interrupted {
+            return Ok(Tick::Done(true));
+        }
+        self.phase = Phase::ObserveAfterTick;
+        Ok(Tick::Wait)
+    }
+
+    /// The observation after a wait: records the fibres spun, and stops once
+    /// the wheel has been idle long enough. `None` returns to the check phase.
+    fn observe_after_tick<H: Host>(
+        &mut self,
+        host: &mut H,
+    ) -> Result<Option<Tick<bool, H::Thrown>>, H::Halt> {
+        let Some(current) = fibre_count(host)? else {
+            return Ok(Some(Tick::error(NOT_A_COUNT)));
+        };
+        if current < self.last {
+            let spun = self.last - current;
+            self.last = current;
+            self.idle = 0;
+            host.ask(RECORD_SPUN, &[json!(spun)])?;
+        } else {
+            self.idle = self.idle.saturating_add(1);
+            if self.idle >= RESPIN_AFTER_TICKS {
+                return Ok(Some(Tick::Done(true)));
+            }
+        }
+        // The source helper rechecks both predicates immediately
+        // after each observation, before waiting for another tick.
+        self.phase = Phase::Check;
+        Ok(None)
     }
 }

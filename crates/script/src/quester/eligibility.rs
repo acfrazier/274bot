@@ -200,11 +200,7 @@ fn check_skill(
     skill_gates: &mut Vec<SkillGate>,
     reasons: &mut Vec<BlockReason>,
 ) {
-    let live = stats.and_then(|stats| {
-        stats
-            .iter()
-            .find(|stat| stat.index == i32::from(minimum.skill) && stat.used)
-    });
+    let live = stats.and_then(|stats| find_live_skill(stats, i32::from(minimum.skill)));
     let name = live
         .map(|stat| Arc::from(stat.name.as_str()))
         .unwrap_or_else(|| Arc::from(format!("skill {}", minimum.skill)));
@@ -232,6 +228,11 @@ fn check_skill(
             ),
         )),
     }
+}
+
+/// The live row of skill `index` when the skill is in use.
+fn find_live_skill(stats: &[StatView], index: i32) -> Option<&StatView> {
+    stats.iter().find(|stat| stat.index == index && stat.used)
 }
 
 /// A `mustHave` row blocks only on a shortage the account's bank memory
@@ -310,11 +311,12 @@ fn check_quest_points(
     reasons: &mut Vec<BlockReason>,
 ) {
     let value = view.varps().and_then(|observed| {
-        observed
-            .value
-            .iter()
-            .find(|varp| varp.index == QUEST_POINTS_VARP)
-            .map(|varp| varp.value)
+        for varp in observed.value.iter() {
+            if varp.index == QUEST_POINTS_VARP {
+                return Some(varp.value);
+            }
+        }
+        None
     });
     match value {
         Some(live) if live >= i32::from(required) => {}

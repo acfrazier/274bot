@@ -19,10 +19,7 @@ pub fn covered_289(x: i32, z: i32) -> bool {
         let Some(path) = columns.next() else {
             return false;
         };
-        let Some(stem) = path
-            .strip_prefix("maps/m")
-            .and_then(|path| path.strip_suffix(".jm2"))
-        else {
+        let Some(stem) = path.strip_prefix("maps/m").and_then(strip_jm2) else {
             return false;
         };
         let Some((x, z)) = stem.split_once('_') else {
@@ -30,4 +27,8 @@ pub fn covered_289(x: i32, z: i32) -> bool {
         };
         x.parse::<i32>() == Ok(mx) && z.parse::<i32>() == Ok(mz)
     })
+}
+
+fn strip_jm2(path: &str) -> Option<&str> {
+    path.strip_suffix(".jm2")
 }

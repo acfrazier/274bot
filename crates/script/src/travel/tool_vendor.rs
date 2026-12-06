@@ -107,14 +107,17 @@ fn hop_op(trap: &Trap, hop_action: &str) -> String {
         return hop_action.to_owned();
     }
     trap.present_ops()
-        .find(|op| {
-            let op = op.to_ascii_lowercase();
-            ["climb-down", "enter", "open"]
-                .iter()
-                .any(|word| op.contains(word))
-        })
+        .find(|op| is_climb_op(op))
         .unwrap_or(hop_action)
         .to_owned()
+}
+
+/// The ops a climb-down, enter or open action names, ignoring ASCII case.
+fn is_climb_op(op: &str) -> bool {
+    let op = op.to_ascii_lowercase();
+    ["climb-down", "enter", "open"]
+        .iter()
+        .any(|word| op.contains(word))
 }
 
 /// Frozen `findHop` (`ToolAcquire.ts:672-674`): the nearest loc named `hopLoc` offering `hopAction`, else the
@@ -126,33 +129,39 @@ fn find_hop(hop: &Hop) -> Option<Trap> {
         let mut offering: Option<(i32, Trap)> = None;
         let mut named: Option<(i32, Trap)> = None;
         scene.since_login().for_each_loc(&mut |loc| {
-            if !loc
-                .name
-                .is_some_and(|have| have.trim().to_lowercase() == name)
-            {
+            let named_here = match &loc.name {
+                Some(have) => have.trim().to_lowercase() == name,
+                None => false,
+            };
+            if !named_here {
                 return ControlFlow::Continue(());
             }
-            let offers = loc
-                .actions
-                .iter()
-                .any(|have| !have.is_empty() && &**have != "hidden" && have.to_lowercase() == op);
-            if offers
-                && offering
-                    .as_ref()
-                    .is_none_or(|(distance, _)| loc.distance < *distance)
-            {
+            if offers_op(loc.actions, &op) && closer(&offering, loc.distance) {
                 offering = Some((loc.distance, Trap::of(&loc)));
             }
-            if named
-                .as_ref()
-                .is_none_or(|(distance, _)| loc.distance < *distance)
-            {
+            if closer(&named, loc.distance) {
                 named = Some((loc.distance, Trap::of(&loc)));
             }
             ControlFlow::Continue(())
         });
         offering.or(named).map(|(_, trap)| trap)
     })
+}
+
+/// Whether a loc's present actions include `op` (lower-cased), skipping empty
+/// and `hidden` slots.
+fn offers_op<S: AsRef<str>>(actions: &[S], op: &str) -> bool {
+    actions.iter().any(|have| {
+        let have = have.as_ref();
+        !have.is_empty() && have != "hidden" && have.to_lowercase() == op
+    })
+}
+
+/// Whether a loc at `distance` beats the held `best` candidate: the nearest
+/// wins, and any candidate loses to a missing one.
+fn closer(best: &Option<(i32, Trap)>, distance: i32) -> bool {
+    best.as_ref()
+        .is_none_or(|(best_distance, _)| distance < *best_distance)
 }
 
 /// One `Traversal.walkResilient` leg: a running `walk-resilient` core, or the answer it settled on at begin.

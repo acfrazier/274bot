@@ -162,11 +162,12 @@ pub fn compiled_cards() -> &'static [CompiledCard] {
 }
 
 pub fn compiled_card(id: CompiledId) -> Option<&'static CompiledCard> {
-    REGISTRY
-        .cards()
-        .iter()
-        .find(|card| card.id == id)
-        .or_else(|| INTERNAL_CARDS.iter().find(|card| card.id == id))
+    card_with_id(REGISTRY.cards(), id).or_else(|| card_with_id(INTERNAL_CARDS, id))
+}
+
+/// The card in `cards` whose id is `id`.
+fn card_with_id(cards: &'static [CompiledCard], id: CompiledId) -> Option<&'static CompiledCard> {
+    cards.iter().find(|card| card.id == id)
 }
 
 pub fn compiled_id(name: &str) -> Option<CompiledId> {

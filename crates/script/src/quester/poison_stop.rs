@@ -134,12 +134,14 @@ impl DangerArea<'_> {
             return Some(false);
         }
         let zones = zones?;
-        Some(zones.containing(tile).any(|zone| {
-            self.stage
-                .iter()
-                .chain(self.step)
-                .any(|id| names_zone(zones, zone, id))
-        }))
+        for zone in zones.containing(tile) {
+            for id in self.stage.iter().chain(self.step) {
+                if names_zone(zones, zone, id) {
+                    return Some(true);
+                }
+            }
+        }
+        Some(false)
     }
 
     /// The area's identity: the stage's sequence and every declared id.

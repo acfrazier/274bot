@@ -158,10 +158,12 @@ impl<K: KindBit> ClosestSource<K> {
                     self.next += 1;
                     continue;
                 }
-                if !tick.cx.may_continue_this_tick() {
-                    return Poll::Pending;
-                }
-                let Some(from) = self.origin.resolve(&tick.cx) else {
+                let Some(from) = tick
+                    .cx
+                    .may_continue_this_tick()
+                    .then(|| self.origin.resolve(&tick.cx))
+                    .flatten()
+                else {
                     return Poll::Pending;
                 };
                 let handle = tick.actions.begin_with(&mut tick.cx, |_| {
@@ -184,10 +186,11 @@ impl<K: KindBit> ClosestSource<K> {
             if self.active.is_some() {
                 continue;
             }
-            if self.next == MAX_LISTS {
-                return Poll::Ready(Ok(self.finish()));
-            }
-            return Poll::Pending;
+            return if self.next == MAX_LISTS {
+                Poll::Ready(Ok(self.finish()))
+            } else {
+                Poll::Pending
+            };
         }
     }
 

@@ -39,7 +39,7 @@ impl LoadoutOverlay {
         let compiled = self
             .compiled
             .iter()
-            .filter(|candidate| !self.store.iter().any(|row| row.name == candidate.name));
+            .filter(|candidate| !shadowed(&self.store, candidate));
         let selected =
             crate::loadouts_store::select_loadout(self.store.iter().chain(compiled), name)?;
         self.store
@@ -54,7 +54,7 @@ impl LoadoutOverlay {
         rows.extend(
             self.compiled
                 .iter()
-                .filter(|compiled| !self.store.iter().any(|row| row.name == compiled.name))
+                .filter(|compiled| !shadowed(&self.store, compiled))
                 .map(LoadoutRef::Compiled),
         );
         rows
@@ -69,6 +69,20 @@ pub struct TierFacts {
     pub lost_city: bool,
     pub heroes: bool,
     pub dragon_slayer: bool,
+}
+
+/// Whether an operator row in `store` already carries the name of `candidate`,
+/// which hides the compiled row behind it.
+fn shadowed(store: &[Loadout], candidate: &Loadout) -> bool {
+    store.iter().any(|row| row.name == candidate.name)
+}
+
+/// Whether `candidate` is one of the `available` names and quest-usable.
+fn held_and_usable(available: &[String], candidate: &str, facts: TierFacts) -> bool {
+    available
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(candidate))
+        && quest_usable(candidate, facts)
 }
 
 /// Return strongest-first permissible candidates from an available item list.
@@ -96,12 +110,7 @@ pub fn tier_candidates(
                     || (wanted.eq_ignore_ascii_case("rune platebody")
                         && candidate.eq_ignore_ascii_case("rune chainbody"))
             },
-            |candidate| {
-                available
-                    .iter()
-                    .any(|name| name.eq_ignore_ascii_case(candidate))
-                    && quest_usable(candidate, facts)
-            },
+            |candidate| held_and_usable(available, candidate, facts),
         ) {
             result.push(candidate.to_string());
         }

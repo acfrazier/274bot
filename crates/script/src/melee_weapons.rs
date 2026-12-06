@@ -149,7 +149,7 @@ pub(crate) fn best_melee_weapon_by_where<'a>(
     };
     weapon_names(family)
         .filter(|name| available(name))
-        .filter(|name| !unusable.iter().any(|refused| refused == name))
+        .filter(|name| !is_unusable(unusable, name))
         .filter(|name| permitted(name))
         .filter(|name| f64::from(wield_level(name)) <= attack)
         .min_by_key(|name| order_key(name, order))
@@ -168,7 +168,7 @@ pub fn best_melee_weapon(
         pick.prefer_stab,
         pick.unusable,
         |_| true,
-        |name| available.iter().any(|have| have.eq_ignore_ascii_case(name)),
+        |name| contains_name_ci(available, name),
     )
     .map(str::to_string)
 }
@@ -176,6 +176,16 @@ pub fn best_melee_weapon(
 /// The first family weapon (family order) named in `names`, case-insensitive.
 pub fn known_melee_weapon(family: &[EquipmentNameEntry], names: &[String]) -> Option<String> {
     weapon_names(family)
-        .find(|name| names.iter().any(|have| have.eq_ignore_ascii_case(name)))
+        .find(|name| contains_name_ci(names, name))
         .map(str::to_string)
+}
+
+/// Whether `unusable` lists `name` exactly.
+fn is_unusable(unusable: &[String], name: &str) -> bool {
+    unusable.iter().any(|refused| refused == name)
+}
+
+/// Whether `names` lists `name` case-insensitively.
+fn contains_name_ci(names: &[String], name: &str) -> bool {
+    names.iter().any(|have| have.eq_ignore_ascii_case(name))
 }
