@@ -149,22 +149,6 @@ pub(in crate::quester::families) fn local_in_combat(cx: &ActionContext<'_>) -> b
         .is_some_and(|combat| combat.value.in_combat)
 }
 
-/// Whether an attack landed after `baseline` (`AttackMarks::attack_landed`), the one rule the
-/// compat dialog shares; `fight_going` and `attacker` are its other facts.
-pub(in crate::quester::families) fn attack_after(
-    cx: &ActionContext<'_>,
-    baseline: Option<api::snapshot::AttackMarks>,
-    fight_going: bool,
-    attacker: bool,
-) -> bool {
-    api::snapshot::AttackMarks::attack_landed(
-        baseline,
-        local_attack_marks(cx),
-        fight_going,
-        attacker,
-    )
-}
-
 /// The local player as the target that an attacker's `target` names.
 pub(in crate::quester::families) fn local_target(
     cx: &ActionContext<'_>,
@@ -200,23 +184,28 @@ pub(in crate::quester::families) fn attacker_visible(cx: &ActionContext<'_>, par
         return false;
     };
     let snapshot = cx.snapshot();
-    snapshot.npcs().is_some_and(|npcs| {
-        npcs.value
+    let npc_attacks = match snapshot.npcs() {
+        Some(npcs) => npcs
+            .value
             .iter()
-            .any(|npc| npc_actor(npc, local, partner).attacks())
-    }) || snapshot.players().is_some_and(|players| {
-        players.value.iter().any(|player| {
-            player.index != local.index
-                && api::snapshot::AttackActor {
-                    targets_local_player: player.actor.target == Some(local),
-                    animation: player.actor.animation,
-                    distance: player.actor.distance,
-                    size: 1,
-                    partner: false,
-                }
-                .attacks()
-        })
-    })
+            .any(|npc| npc_actor(npc, local, partner).attacks()),
+        None => false,
+    };
+    npc_attacks
+        || match snapshot.players() {
+            Some(players) => players.value.iter().any(|player| {
+                player.index != local.index
+                    && api::snapshot::AttackActor {
+                        targets_local_player: player.actor.target == Some(local),
+                        animation: player.actor.animation,
+                        distance: player.actor.distance,
+                        size: 1,
+                        partner: false,
+                    }
+                    .attacks()
+            }),
+            None => false,
+        }
 }
 
 /// An observed tick stored as 4 B for equality checks; 2^32 ticks is ~80 years at 600 ms.
@@ -228,19 +217,25 @@ pub(in crate::quester::families) fn combat_attacker_evidence(cx: &ActionContext<
     let snapshot = cx.snapshot();
     // The slot-owned local target is only a face entity, not a hit source, and can be stale after
     // a teleport; it counts only while the actor it names is in the rebuilt scene.
-    let slot_target = snapshot.in_combat().is_some_and(|combat| {
-        combat.value.target.is_some_and(|target| match target.kind {
-            api::snapshot::ActorKind::Npc => snapshot
-                .npcs()
-                .is_none_or(|npcs| npcs.value.iter().any(|npc| npc.index == target.index)),
-            api::snapshot::ActorKind::Player => snapshot.players().is_none_or(|players| {
-                players
-                    .value
-                    .iter()
-                    .any(|player| player.index == target.index)
-            }),
-        })
-    });
+    let slot_target = match snapshot.in_combat() {
+        Some(combat) => match combat.value.target {
+            Some(target) => match target.kind {
+                api::snapshot::ActorKind::Npc => match snapshot.npcs() {
+                    Some(npcs) => npcs.value.iter().any(|npc| npc.index == target.index),
+                    None => true,
+                },
+                api::snapshot::ActorKind::Player => match snapshot.players() {
+                    Some(players) => players
+                        .value
+                        .iter()
+                        .any(|player| player.index == target.index),
+                    None => true,
+                },
+            },
+            None => false,
+        },
+        None => false,
+    };
     let Some(local_index) = snapshot
         .local_player()
         .map(|player| player.value.player.index)
@@ -252,16 +247,19 @@ pub(in crate::quester::families) fn combat_attacker_evidence(cx: &ActionContext<
         index: local_index,
     };
     slot_target
-        || snapshot.npcs().is_some_and(|npcs| {
-            npcs.value
+        || match snapshot.npcs() {
+            Some(npcs) => npcs
+                .value
                 .iter()
-                .any(|npc| npc.target == Some(local_target))
-        })
-        || snapshot.players().is_some_and(|players| {
-            players.value.iter().any(|player| {
+                .any(|npc| npc.target == Some(local_target)),
+            None => false,
+        }
+        || match snapshot.players() {
+            Some(players) => players.value.iter().any(|player| {
                 player.index != local_index && player.actor.target == Some(local_target)
-            })
-        })
+            }),
+            None => false,
+        }
 }
 
 pub(in crate::quester::families) fn observe<'a>(cx: &ActionContext<'a>) -> Option<ChatObs<'a>> {

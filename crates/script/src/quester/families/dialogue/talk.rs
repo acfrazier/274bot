@@ -202,7 +202,11 @@ impl Dialogue {
         obs: &MainObs<'_>,
         now: u64,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
-        if self.combat_closed(cx, obs.open(), obs.in_combat, obs.attacker_evidence) {
+        let signal = super::drive::CombatSignal {
+            in_combat: obs.in_combat,
+            attacker_evidence: obs.attacker_evidence,
+        };
+        if self.combat_closed(cx, obs.open(), signal) {
             return Poll::Ready(Err(ActionError::CombatInterrupted));
         }
         match self.phase {
@@ -461,14 +465,14 @@ pub(in crate::quester::families) fn last_game_message(
     cx: &ActionContext<'_>,
     since: i32,
 ) -> Option<String> {
-    cx.snapshot().chat_lines(since).and_then(|lines| {
-        lines
-            .value
-            .iter()
-            .filter(|line| line.username.is_none() && line.type_ == 0)
-            .max_by_key(|line| line.sequence)
-            .map(|line| line.text.to_string())
-    })
+    let snapshot = cx.snapshot();
+    let lines = snapshot.chat_lines(since)?;
+    lines
+        .value
+        .iter()
+        .filter(|line| line.username.is_none() && line.type_ == 0)
+        .max_by_key(|line| line.sequence)
+        .map(|line| line.text.to_string())
 }
 
 pub(in crate::quester::families) fn inventory_fingerprint(cx: &ActionContext<'_>) -> Option<u64> {

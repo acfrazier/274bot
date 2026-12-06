@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The combat signals one observation carries into `combat_closed`.
+pub(super) struct CombatSignal {
+    pub(super) in_combat: bool,
+    pub(super) attacker_evidence: bool,
+}
+
 impl Dialogue {
     pub(crate) fn last_send(&self) -> Option<DialogueSend> {
         self.last_send
@@ -13,12 +19,15 @@ impl Dialogue {
         &self,
         cx: &ActionContext<'_>,
     ) -> Option<Option<crate::native::WalkEnd>> {
-        (self.phase == Phase::Approach).then(|| {
+        if self.phase != Phase::Approach {
+            return None;
+        }
+        Some(
             (self.walk_request_id != 0)
                 .then(|| cx.walk_receipt(self.walk_request_id))
                 .flatten()
-                .map(|receipt| receipt.end.clone())
-        })
+                .map(|receipt| receipt.end.clone()),
+        )
     }
 
     /// Use the same visible-target and live-reach predicate as `open`.
@@ -34,18 +43,16 @@ impl Dialogue {
     /// A visible target is outside the final two-tile server approach.
     /// Missing actors cannot prove movement; this check needs no reach flood.
     pub(crate) fn target_out_of_range(&self, cx: &ActionContext<'_>) -> bool {
-        cx.snapshot().here().is_some_and(|here| {
-            self.npc_id()
-                .and_then(|id| nearest_talk(cx, id))
-                .and_then(|target| {
-                    api::query::npc_footprint_distance(
-                        here.value,
-                        target.npc.network,
-                        target.npc.size,
-                    )
-                })
-                .is_some_and(|distance| distance > 2)
-        })
+        let snapshot = cx.snapshot();
+        let Some(here) = snapshot.here() else {
+            return false;
+        };
+        self.npc_id()
+            .and_then(|id| nearest_talk(cx, id))
+            .and_then(|target| {
+                api::query::npc_footprint_distance(here.value, target.npc.network, target.npc.size)
+            })
+            .is_some_and(|distance| distance > 2)
     }
 
     /// Quiet ticks this conversation waits after the chat closes, and after
@@ -94,14 +101,22 @@ impl Dialogue {
         &mut self,
         cx: &ActionContext<'_>,
         page_open: bool,
-        in_combat: bool,
-        attacker_evidence: bool,
+        signal: CombatSignal,
     ) -> bool {
-        let attacker = attacker_evidence && attacker_visible(cx, self.npc_index);
-        let landed = attack_after(cx, self.attack_baseline, self.fight_going, attacker);
+        let attacker = signal.attacker_evidence && attacker_visible(cx, self.npc_index);
+        let landed = api::snapshot::AttackMarks::attack_landed(
+            self.attack_baseline,
+            local_attack_marks(cx),
+            self.fight_going,
+            attacker,
+        );
         self.fight_going =
-            api::snapshot::AttackMarks::fight_going(self.fight_going, in_combat, attacker);
-        DialogueOutcome::combat_interrupted(page_open, in_combat, attacker_evidence && landed)
+            api::snapshot::AttackMarks::fight_going(self.fight_going, signal.in_combat, attacker);
+        DialogueOutcome::combat_interrupted(
+            page_open,
+            signal.in_combat,
+            signal.attacker_evidence && landed,
+        )
     }
 
     /// This driver's own Continue was accepted and a later observed tick arrived; an accept on the
@@ -267,13 +282,14 @@ impl Dialogue {
         if receipt.is_none() && tick < self.content_deadline_tick {
             return Poll::Pending;
         }
-        let why = receipt.as_ref().map_or(WalkFailure::Late, |receipt| {
-            WalkFailure::Ended(
+        let why = match receipt.as_ref() {
+            Some(receipt) => WalkFailure::Ended(
                 receipt
                     .failure_detail()
                     .unwrap_or_else(|| Arc::from(format!("{:?}", receipt.end))),
-            )
-        });
+            ),
+            None => WalkFailure::Late,
+        };
         if goal.npc != self.plan_npc {
             if self.approach_replans_left == 0 {
                 self.cancel_route(cx);
@@ -296,12 +312,7 @@ impl Dialogue {
         goal: ApproachGoal,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
         if self.assess_request_id == 0 {
-            if tick < self.due_tick {
-                return Poll::Pending;
-            }
-            std::task::ready!(crate::native::defer_budget(self.start_route(cx, goal)))?;
-            self.walk_recovery.action_submitted();
-            return Poll::Pending;
+            return self.poll_plan_start(cx, tick, goal);
         }
         let Some(receipt) = cx.assess_receipt(self.assess_request_id) else {
             if tick >= self.content_deadline_tick {
@@ -333,6 +344,20 @@ impl Dialogue {
             request_id,
             route_ticks.saturating_add(DIALOGUE_APPROACH_SLACK_TICKS),
         );
+        Poll::Pending
+    }
+
+    fn poll_plan_start(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+        goal: ApproachGoal,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if tick < self.due_tick {
+            return Poll::Pending;
+        }
+        std::task::ready!(crate::native::defer_budget(self.start_route(cx, goal)))?;
+        self.walk_recovery.action_submitted();
         Poll::Pending
     }
 

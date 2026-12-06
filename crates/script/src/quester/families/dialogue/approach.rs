@@ -212,22 +212,28 @@ pub(in crate::quester::families) fn nearest_talk<'a>(
 ) -> Option<TalkTarget<'a>> {
     let npcs = cx.snapshot().npcs()?.value;
     npcs.iter()
-        .filter_map(|npc| {
-            if npc.r#type != Some(wanted as usize) {
-                return None;
-            }
-            let action = npc
-                .actions
-                .iter()
-                .flatten()
-                .find(|action| action.len() >= 4 && action[..4].eq_ignore_ascii_case("talk"))?;
-            Some(TalkTarget {
-                npc,
-                index: npc.index as i32,
-                action,
-                tile: npc.network,
-                distance: reach::npc_distance(cx, npc),
-            })
-        })
+        .filter_map(|npc| talk_target(cx, npc, wanted))
         .min_by_key(|target| target.distance)
+}
+
+fn talk_target<'a>(
+    cx: &ActionContext<'_>,
+    npc: &'a api::snapshot::NpcView,
+    wanted: i32,
+) -> Option<TalkTarget<'a>> {
+    if npc.r#type != Some(wanted as usize) {
+        return None;
+    }
+    let action = npc
+        .actions
+        .iter()
+        .flatten()
+        .find(|action| action.len() >= 4 && action[..4].eq_ignore_ascii_case("talk"))?;
+    Some(TalkTarget {
+        npc,
+        index: npc.index as i32,
+        action,
+        tile: npc.network,
+        distance: reach::npc_distance(cx, npc),
+    })
 }

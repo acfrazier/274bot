@@ -16,7 +16,7 @@ impl Reach {
         let Some(locs) = cx.snapshot().locs() else {
             return Err(ActionError::Failed(Arc::from("no locs")));
         };
-        let Some(door) = nearest_door(&locs.value) else {
+        let Some(door) = nearest_door(locs.value) else {
             return Err(ActionError::Failed(Arc::from("no door")));
         };
         if api::query::door_is_open(door.actions.iter().flatten().map(String::as_str)) {
