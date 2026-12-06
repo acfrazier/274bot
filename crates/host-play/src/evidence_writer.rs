@@ -22,11 +22,13 @@
 
 use client::render::backend::ReadbackPermit;
 use std::collections::VecDeque;
-use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+mod capture;
+mod rgba;
 
 /// How many captures may wait for the background thread.
 pub const DEFAULT_QUEUE_BOUND: usize = 8;
@@ -379,13 +381,7 @@ impl EvidenceWriter {
                 // must still leave a usable writer whose submits fail
                 // loudly instead of hanging the slot. Fall back to a thread
                 // that only marks the writer dead.
-                std::thread::Builder::new()
-                    .name("evidence-writer-dead".into())
-                    .spawn(move || {
-                        fallback_inner.state.lock().alive = false;
-                        fallback_inner.changed.notify_all();
-                    })
-                    .expect("evidence writer fallback thread spawns")
+                spawn_dead_writer_thread(fallback_inner)
             });
         Self {
             inner,
@@ -405,59 +401,60 @@ impl EvidenceWriter {
 
     fn submit_request(&self, request: QueuedRequest) -> EvidenceJob {
         let mut state = self.inner.state.lock();
+        self.wait_for_queue_slot(&mut state);
+        if !state.alive || state.queue.len() >= self.inner.config.bound {
+            return self.drop_full_request(request, state);
+        }
+        self.enqueue_request(state, request)
+    }
+
+    /// Block until a queue slot frees or `submit_wait` elapses.
+    fn wait_for_queue_slot(&self, state: &mut parking_lot::MutexGuard<'_, WriterState>) {
         let deadline = Instant::now() + self.inner.config.submit_wait;
         while state.alive && state.queue.len() >= self.inner.config.bound {
             let now = Instant::now();
             if now >= deadline {
                 break;
             }
-            self.inner.changed.wait_for(&mut state, deadline - now);
+            self.inner.changed.wait_for(state, deadline - now);
         }
-        if !state.alive || state.queue.len() >= self.inner.config.bound {
-            state.stats.submitted += 1;
-            state.stats.dropped += 1;
-            let dropped = state.stats.dropped;
-            let id = state.next_id;
-            state.next_id += 1;
-            let width = request.width();
-            let height = request.height();
-            drop(state);
-            let message = format!(
-                "evidence queue full (bound {}); capture {} dropped (dropped={dropped})",
-                self.inner.config.bound,
-                request.png_path().display(),
-            );
-            println!(
-                "evidence-dropped png={} dropped={dropped}",
-                request.png_path().display()
-            );
-            let outcome = EvidenceOutcome {
-                width,
-                height,
-                png_bytes: 0,
-                convert_ms: 0.0,
-                encode_ms: 0.0,
-                write_ms: 0.0,
-                sync_ms: 0.0,
-                error: Some(message),
-            };
-            return match request {
-                QueuedRequest::Native(request) => {
-                    drop(request);
-                    EvidenceJob::completed(id, outcome)
-                }
-                QueuedRequest::Rgba(RgbaEvidenceRequest {
-                    rgba,
-                    readback_permit,
-                    ..
-                }) => {
-                    drop(rgba);
-                    let job = EvidenceJob::completed(id, outcome);
-                    drop(readback_permit);
-                    job
-                }
-            };
-        }
+    }
+
+    /// Queue is full (or the writer is dead): record the drop and hand back a
+    /// completed job carrying the failure, releasing the request's buffers.
+    fn drop_full_request(
+        &self,
+        request: QueuedRequest,
+        mut state: parking_lot::MutexGuard<'_, WriterState>,
+    ) -> EvidenceJob {
+        state.stats.submitted += 1;
+        state.stats.dropped += 1;
+        let dropped = state.stats.dropped;
+        let id = state.next_id;
+        state.next_id += 1;
+        let width = request.width();
+        let height = request.height();
+        let bound = self.inner.config.bound;
+        let png_path = request.png_path().clone();
+        drop(state);
+        let message = format!(
+            "evidence queue full (bound {}); capture {} dropped (dropped={dropped})",
+            bound,
+            png_path.display(),
+        );
+        println!(
+            "evidence-dropped png={} dropped={dropped}",
+            png_path.display()
+        );
+        complete_dropped_request(request, id, width, height, message)
+    }
+
+    /// Assign the next id, enqueue the request and wake the worker.
+    fn enqueue_request(
+        &self,
+        mut state: parking_lot::MutexGuard<'_, WriterState>,
+        request: QueuedRequest,
+    ) -> EvidenceJob {
         let id = state.next_id;
         state.next_id += 1;
         state.stats.submitted += 1;
@@ -509,6 +506,55 @@ impl Drop for EvidenceWriter {
     }
 }
 
+/// Spawn the fallback writer thread used when the primary spawn fails: it
+/// only marks the writer dead so submits fail loudly instead of hanging.
+fn spawn_dead_writer_thread(inner: Arc<WriterInner>) -> std::thread::JoinHandle<()> {
+    std::thread::Builder::new()
+        .name("evidence-writer-dead".into())
+        .spawn(move || {
+            inner.state.lock().alive = false;
+            inner.changed.notify_all();
+        })
+        .expect("evidence writer fallback thread spawns")
+}
+
+/// Build the completed job for a request dropped because the queue was full,
+/// releasing the request's pixel buffer and readback permit.
+fn complete_dropped_request(
+    request: QueuedRequest,
+    id: u64,
+    width: u32,
+    height: u32,
+    message: String,
+) -> EvidenceJob {
+    let outcome = EvidenceOutcome {
+        width,
+        height,
+        png_bytes: 0,
+        convert_ms: 0.0,
+        encode_ms: 0.0,
+        write_ms: 0.0,
+        sync_ms: 0.0,
+        error: Some(message),
+    };
+    match request {
+        QueuedRequest::Native(request) => {
+            drop(request);
+            EvidenceJob::completed(id, outcome)
+        }
+        QueuedRequest::Rgba(RgbaEvidenceRequest {
+            rgba,
+            readback_permit,
+            ..
+        }) => {
+            drop(rgba);
+            let job = EvidenceJob::completed(id, outcome);
+            drop(readback_permit);
+            job
+        }
+    }
+}
+
 fn worker_loop(inner: Arc<WriterInner>) {
     loop {
         let queued = {
@@ -535,388 +581,16 @@ fn worker_loop(inner: Arc<WriterInner>) {
         }
         let (outcome, png_path, readback_permit) = match request {
             QueuedRequest::Native(request) => {
-                let outcome = write_capture(job.id, &request);
+                let outcome = capture::write_capture(job.id, &request);
                 (outcome, request.png_path, None)
             }
             QueuedRequest::Rgba(request) => {
-                let (outcome, png_path, permit) = write_rgba_capture(job.id, request);
+                let (outcome, png_path, permit) = rgba::write_rgba_capture(job.id, request);
                 (outcome, png_path, Some(permit))
             }
         };
-        {
-            let mut state = inner.state.lock();
-            state.active -= 1;
-            if outcome.error.is_some() {
-                state.stats.failed += 1;
-            } else {
-                state.stats.written += 1;
-            }
-            let mut job_outcome = job.slot.outcome.lock();
-            *job_outcome = Some(outcome.clone());
-            drop(readback_permit);
-            drop(job_outcome);
-            job.slot.ready.notify_all();
-            // Wake flush waiters (and any submitter rechecking state):
-            // completion changes `active`/stats observed under `changed`.
-            inner.changed.notify_all();
-        }
-        if outcome.error.is_some() {
-            println!(
-                "evidence-failed id={} png={} error={}",
-                job.id,
-                png_path.display(),
-                outcome.error.as_deref().unwrap_or("unknown"),
-            );
-        } else {
-            println!(
-                "evidence-written id={} png={} {}x{} bytes={} convert_ms={:.1} encode_ms={:.1} write_ms={:.1} sync_ms={:.1}",
-                job.id,
-                png_path.display(),
-                outcome.width,
-                outcome.height,
-                outcome.png_bytes,
-                outcome.convert_ms,
-                outcome.encode_ms,
-                outcome.write_ms,
-                outcome.sync_ms,
-            );
-        }
-    }
-}
-
-#[derive(Default)]
-struct CaptureTimings {
-    convert_ms: f64,
-    encode_ms: f64,
-    write_ms: f64,
-    sync_ms: f64,
-}
-
-fn write_capture(id: u64, request: &EvidenceRequest) -> EvidenceOutcome {
-    let mut timings = CaptureTimings::default();
-    let pixel_count = (request.width as usize)
-        .checked_mul(request.height as usize)
-        .filter(|count| *count > 0)
-        .unwrap_or(0);
-    if pixel_count == 0 || request.pixels.len() < pixel_count {
-        let error = format!(
-            "id={id}: rendered frame has invalid dimensions/data: {}x{}, {} pixels",
-            request.width,
-            request.height,
-            request.pixels.len()
-        );
-        return finish_with_sidecar(request, error, 0, timings);
-    }
-    let convert_start = Instant::now();
-    let bytes_per_pixel = match request.color {
-        PngColor::Rgba => 4,
-        PngColor::Rgb => 3,
-    };
-    let mut raw = Vec::with_capacity(pixel_count * bytes_per_pixel);
-    for pixel in request.pixels.iter().take(pixel_count) {
-        let red = ((pixel >> 16) & 0xff) as u8;
-        let green = ((pixel >> 8) & 0xff) as u8;
-        let blue = (pixel & 0xff) as u8;
-        match request.color {
-            PngColor::Rgba => raw.extend_from_slice(&[red, green, blue, u8::MAX]),
-            PngColor::Rgb => raw.extend_from_slice(&[red, green, blue]),
-        }
-    }
-    timings.convert_ms = convert_start.elapsed().as_secs_f64() * 1000.0;
-    let encode_start = Instant::now();
-    let mut encoded = Vec::new();
-    let encode_error = {
-        let mut encoder = png::Encoder::new(&mut encoded, request.width, request.height);
-        encoder.set_color(match request.color {
-            PngColor::Rgba => png::ColorType::Rgba,
-            PngColor::Rgb => png::ColorType::Rgb,
-        });
-        encoder.set_depth(png::BitDepth::Eight);
-        match encoder.write_header() {
-            Ok(mut writer) => writer
-                .write_image_data(&raw)
-                .err()
-                .map(|error| error.to_string()),
-            Err(error) => Some(error.to_string()),
-        }
-    };
-    timings.encode_ms = encode_start.elapsed().as_secs_f64() * 1000.0;
-    if let Some(error) = encode_error {
-        let error = format!("id={id}: encode {}: {error}", request.png_path.display());
-        return finish_with_sidecar(request, error, 0, timings);
-    }
-    let write_start = Instant::now();
-    let write_error = std::fs::write(&request.png_path, &encoded)
-        .err()
-        .map(|error| error.to_string());
-    timings.write_ms = write_start.elapsed().as_secs_f64() * 1000.0;
-    if let Some(error) = write_error {
-        let _ = std::fs::remove_file(&request.png_path);
-        let error = format!("id={id}: write {}: {error}", request.png_path.display());
-        return finish_with_sidecar(request, error, 0, timings);
-    }
-    let sync_start = Instant::now();
-    let sync_error = sync_file(&request.png_path)
-        .err()
-        .map(|error| error.to_string());
-    timings.sync_ms = sync_start.elapsed().as_secs_f64() * 1000.0;
-    if let Some(error) = sync_error {
-        let error = format!("id={id}: fsync {}: {error}", request.png_path.display());
-        return finish_with_sidecar(request, error, encoded.len() as u64, timings);
-    }
-    finish_with_sidecar(request, String::new(), encoded.len() as u64, timings)
-}
-
-struct RgbaPngResult {
-    png_bytes: u64,
-    encode_ms: f64,
-    write_ms: f64,
-    sync_ms: f64,
-    error: Option<String>,
-    remove_partial: bool,
-}
-
-impl Default for RgbaPngResult {
-    fn default() -> Self {
-        Self {
-            png_bytes: 0,
-            encode_ms: 0.0,
-            write_ms: 0.0,
-            sync_ms: 0.0,
-            error: None,
-            remove_partial: false,
-        }
-    }
-}
-
-fn create_rgba_parent_dirs(
-    id: u64,
-    png_path: &std::path::Path,
-    sidecar_path: &std::path::Path,
-) -> Option<String> {
-    let png_parent = png_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty());
-    let sidecar_parent = sidecar_path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty());
-    let mut error = None;
-    if let Some(parent) = png_parent {
-        if let Err(dir_error) = std::fs::create_dir_all(parent) {
-            error = Some(format!(
-                "id={id}: create directory {}: {dir_error}",
-                parent.display()
-            ));
-        }
-    }
-    if sidecar_parent != png_parent {
-        if let Some(parent) = sidecar_parent {
-            if let Err(dir_error) = std::fs::create_dir_all(parent) {
-                let detail = format!(
-                    "id={id}: create directory {}: {dir_error}",
-                    parent.display()
-                );
-                error = Some(match error {
-                    Some(png_error) => format!("{png_error} ({detail})"),
-                    None => detail,
-                });
-            }
-        }
-    }
-    error
-}
-
-fn write_rgba_capture(
-    id: u64,
-    request: RgbaEvidenceRequest,
-) -> (EvidenceOutcome, PathBuf, ReadbackPermit) {
-    let png_path = request.png_path;
-    let sidecar_path = request.sidecar_path;
-    let width = request.width;
-    let height = request.height;
-    let rgba = request.rgba;
-    let snapshot_json = request.snapshot_json;
-    #[cfg(feature = "render-diagnostics")]
-    let diagnostic_label = request.diagnostic_label;
-    #[cfg(feature = "render-diagnostics")]
-    let pixel_roi = request.pixel_roi;
-    let readback_permit = request.readback_permit;
-    let mut error = create_rgba_parent_dirs(id, &png_path, &sidecar_path);
-    if error.is_none() {
-        error = validate_rgba_request(id, width, height, &rgba, &readback_permit);
-    }
-    let mut png_write = RgbaPngResult::default();
-    if error.is_none() {
-        png_write = write_rgba_png(&png_path, width, height, &rgba);
-        if let Some(png_error) = png_write.error.take() {
-            if png_write.remove_partial {
-                let _ = std::fs::remove_file(&png_path);
-            }
-            error = Some(format!("id={id}: {png_error}"));
-        }
-    }
-    if let Err(sidecar_error) = std::fs::write(&sidecar_path, snapshot_json.as_bytes())
-        .and_then(|()| sync_file(&sidecar_path))
-    {
-        let detail = format!("id={id}: write {}: {sidecar_error}", sidecar_path.display());
-        error = Some(match error {
-            Some(png_error) => format!("{png_error} ({detail})"),
-            None => detail,
-        });
-    }
-    #[cfg(feature = "render-diagnostics")]
-    if error.is_none() {
-        client::render::diagnostics::dump_png_slot(
-            &rgba,
-            width as i32,
-            height as i32,
-            &diagnostic_label,
-            true,
-            pixel_roi.as_ref(),
-        );
-    }
-    #[cfg(feature = "render-diagnostics")]
-    drop(pixel_roi);
-    #[cfg(feature = "render-diagnostics")]
-    drop(diagnostic_label);
-    drop(rgba);
-    drop(snapshot_json);
-    (
-        EvidenceOutcome {
-            width,
-            height,
-            png_bytes: png_write.png_bytes,
-            convert_ms: 0.0,
-            encode_ms: png_write.encode_ms,
-            write_ms: png_write.write_ms,
-            sync_ms: png_write.sync_ms,
-            error,
-        },
-        png_path,
-        readback_permit,
-    )
-}
-
-fn validate_rgba_request(
-    id: u64,
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    permit: &ReadbackPermit,
-) -> Option<String> {
-    let expected_bytes = usize::try_from(width)
-        .ok()
-        .and_then(|width| {
-            usize::try_from(height)
-                .ok()
-                .and_then(|height| width.checked_mul(height))
-        })
-        .and_then(|pixels| pixels.checked_mul(4))
-        .filter(|bytes| *bytes > 0);
-    let Some(expected_bytes) = expected_bytes else {
-        return Some(format!(
-            "id={id}: RGBA frame has invalid dimensions/data: {width}x{height}, {} bytes",
-            rgba.len()
-        ));
-    };
-    let geometry = permit.geometry();
-    if geometry.width() != width || geometry.height() != height {
-        return Some(format!(
-            "id={id}: RGBA frame dimensions {width}x{height} do not match readback permit {}x{}",
-            geometry.width(),
-            geometry.height()
-        ));
-    }
-    if permit.raw_bytes() != expected_bytes {
-        return Some(format!(
-            "id={id}: RGBA frame byte count {expected_bytes} does not match readback permit {}",
-            permit.raw_bytes()
-        ));
-    }
-    if rgba.len() != expected_bytes {
-        return Some(format!(
-            "id={id}: RGBA frame has invalid byte count: {}x{height} requires {expected_bytes} bytes, got {}",
-            width,
-            rgba.len()
-        ));
-    }
-    None
-}
-
-fn write_rgba_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -> RgbaPngResult {
-    let file = match std::fs::File::create(path) {
-        Ok(file) => file,
-        Err(error) => {
-            return RgbaPngResult {
-                error: Some(format!("write {}: {error}", path.display())),
-                ..RgbaPngResult::default()
-            };
-        }
-    };
-    let mut buffered = BufWriter::new(file);
-    let encode_start = Instant::now();
-    let encode_error = {
-        let mut encoder = png::Encoder::new(&mut buffered, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        match encoder.write_header() {
-            Ok(mut writer) => writer
-                .write_image_data(rgba)
-                .err()
-                .map(|error| error.to_string()),
-            Err(error) => Some(error.to_string()),
-        }
-    };
-    let encode_ms = encode_start.elapsed().as_secs_f64() * 1000.0;
-    if let Some(error) = encode_error {
-        return RgbaPngResult {
-            encode_ms,
-            error: Some(format!("encode {}: {error}", path.display())),
-            remove_partial: true,
-            ..RgbaPngResult::default()
-        };
-    }
-    let write_start = Instant::now();
-    if let Err(error) = buffered.flush() {
-        return RgbaPngResult {
-            encode_ms,
-            write_ms: write_start.elapsed().as_secs_f64() * 1000.0,
-            error: Some(format!("write {}: {error}", path.display())),
-            remove_partial: true,
-            ..RgbaPngResult::default()
-        };
-    }
-    let write_ms = write_start.elapsed().as_secs_f64() * 1000.0;
-    let png_bytes = match buffered.get_ref().metadata() {
-        Ok(metadata) => metadata.len(),
-        Err(error) => {
-            return RgbaPngResult {
-                encode_ms,
-                write_ms,
-                error: Some(format!("write {}: {error}", path.display())),
-                remove_partial: true,
-                ..RgbaPngResult::default()
-            };
-        }
-    };
-    drop(buffered);
-    let sync_start = Instant::now();
-    if let Err(error) = sync_file(path) {
-        return RgbaPngResult {
-            png_bytes,
-            encode_ms,
-            write_ms,
-            sync_ms: sync_start.elapsed().as_secs_f64() * 1000.0,
-            error: Some(format!("fsync {}: {error}", path.display())),
-            ..RgbaPngResult::default()
-        };
-    }
-    RgbaPngResult {
-        png_bytes,
-        encode_ms,
-        write_ms,
-        sync_ms: sync_start.elapsed().as_secs_f64() * 1000.0,
-        ..RgbaPngResult::default()
+        capture::record_capture_outcome(&inner, &job, &outcome, readback_permit);
+        capture::log_capture_result(job.id, &png_path, &outcome);
     }
 }
 
@@ -928,85 +602,6 @@ fn sync_file(path: &std::path::Path) -> std::io::Result<()> {
         .write(true)
         .open(path)?
         .sync_all()
-}
-
-/// Complete one capture: patch the receipt's error key on failure, write
-/// and fsync the sidecar when present, then report. An empty `error` means
-/// the PNG (and sidecar) are durable.
-fn finish_with_sidecar(
-    request: &EvidenceRequest,
-    error: String,
-    png_bytes: u64,
-    timings: CaptureTimings,
-) -> EvidenceOutcome {
-    let CaptureTimings {
-        convert_ms,
-        encode_ms,
-        write_ms,
-        sync_ms,
-    } = timings;
-    let failed = !error.is_empty();
-    if let Some(sidecar) = request.sidecar.as_ref() {
-        // Sites whose historic receipts record the PNG error (bank core,
-        // mage teller) still land their sidecar on failure, patched. Sites
-        // that wrote nothing on an encode failure pass no patch and keep
-        // that shape: no sidecar, just the error.
-        if failed && sidecar.patch_error.is_none() {
-            return EvidenceOutcome {
-                width: request.width,
-                height: request.height,
-                png_bytes,
-                convert_ms,
-                encode_ms,
-                write_ms,
-                sync_ms,
-                error: Some(error),
-            };
-        }
-        let bytes = if let Some(patch) = sidecar.patch_error.as_ref().filter(|_| failed) {
-            let mut receipt = sidecar.receipt.clone();
-            patch(&mut receipt, &error);
-            serde_json::to_vec_pretty(&receipt)
-        } else {
-            serde_json::to_vec_pretty(&sidecar.receipt)
-        };
-        let sidecar_error = bytes
-            .map_err(std::io::Error::other)
-            .and_then(|bytes| {
-                std::fs::write(&sidecar.path, bytes).and_then(|()| sync_file(&sidecar.path))
-            })
-            .err();
-        if let Some(sidecar_error) = sidecar_error {
-            let detail = if failed {
-                format!(
-                    "{error} (sidecar {}: {sidecar_error})",
-                    sidecar.path.display()
-                )
-            } else {
-                format!("write {}: {sidecar_error}", sidecar.path.display())
-            };
-            return EvidenceOutcome {
-                width: request.width,
-                height: request.height,
-                png_bytes,
-                convert_ms,
-                encode_ms,
-                write_ms,
-                sync_ms,
-                error: Some(detail),
-            };
-        }
-    }
-    EvidenceOutcome {
-        width: request.width,
-        height: request.height,
-        png_bytes,
-        convert_ms,
-        encode_ms,
-        write_ms,
-        sync_ms,
-        error: if failed { Some(error) } else { None },
-    }
 }
 
 /// PNG-failure variant: patch the receipt's error key, then write the

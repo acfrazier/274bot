@@ -138,7 +138,35 @@ pub(crate) fn route(
         crate::RouteOutcome::IncompleteSearch { .. } | crate::RouteOutcome::NoPath => None,
     };
     let assessment = route.map(|route| assess(route, world, admission));
-    let refusal = match &outcome {
+    let refusal = search_refusal(&outcome, route, world, admission, &assessment, &blocked);
+    let blocked = if blocked.is_empty() && refusal.is_some() {
+        assessment
+            .as_ref()
+            .map(|assessment| assessment_keys(world, assessment))
+            .unwrap_or_default()
+    } else {
+        blocked
+    };
+    RouteAdmission {
+        outcome,
+        assessment,
+        refusal,
+        blocked: blocked.into_boxed_slice(),
+    }
+}
+
+/// The refusal for one search outcome: an incomplete search reports its
+/// settled budget; a routed search refuses when the assessment disallows the
+/// route or no route was found inside the blocked bounds.
+fn search_refusal(
+    outcome: &crate::RouteOutcome,
+    route: Option<&Route>,
+    world: &NavWorld,
+    admission: &Admission,
+    assessment: &Option<Arc<RouteAssessment>>,
+    blocked: &[ZoneKey],
+) -> Option<WalkRefusal> {
+    match outcome {
         crate::RouteOutcome::IncompleteSearch { search_result } => {
             let nodes_settled = match search_result {
                 crate::walk_plan::RouteSearchResultKind::BudgetExhausted { settled } => *settled,
@@ -156,20 +184,6 @@ pub(crate) fn route(
             }),
             _ => None,
         },
-    };
-    let blocked = if blocked.is_empty() && refusal.is_some() {
-        assessment
-            .as_ref()
-            .map(|assessment| assessment_keys(world, assessment))
-            .unwrap_or_default()
-    } else {
-        blocked
-    };
-    RouteAdmission {
-        outcome,
-        assessment,
-        refusal,
-        blocked: blocked.into_boxed_slice(),
     }
 }
 
@@ -209,9 +223,9 @@ pub(crate) fn bind_377_tables(
     world: &NavWorld,
     selected: Option<Arc<api::game_data::SelectedGameData>>,
 ) -> Result<(), script::combat::guard::GuardRefusal> {
-    let cached = tables_cell(world).get_or_init(|| {
-        let selected = selected.filter(|data| data.revision() == 377)?;
-        build_tables_for(selected)
+    let cached = tables_cell(world).get_or_init(|| match selected {
+        Some(data) if data.revision() == 377 => build_tables_for(data),
+        _ => None,
     });
     if cached
         .as_ref()
@@ -327,6 +341,12 @@ pub fn unavailable(map_members: bool) -> RiskInput {
     input
 }
 
+/// Age of a condition clock against the snapshot's own tick; `None` keeps
+/// the observer's "no event this session" reading.
+fn activity_since(snapshot: &GameSnapshot, tick: Option<u32>) -> Option<u32> {
+    tick.map(|since| snapshot.tick().saturating_sub(since))
+}
+
 /// Capture the current session's observed poison, never a retained estimate's
 /// poison. Damage from previous sessions is not inferred.
 /// Use the world's selected facts when present. An unavailable binding stays
@@ -350,9 +370,9 @@ pub fn capture_excluding(
     world: Option<&NavWorld>,
     protected_items: &[script::combat::FoodReserve],
 ) -> RiskInput {
-    let current = condition.filter(|fact| {
-        fact.tick == snapshot.tick() && fact.session == api::condition::SessionMark::Live
-    });
+    let current = condition
+        .filter(|fact| fact.tick == snapshot.tick())
+        .filter(|fact| fact.session == api::condition::SessionMark::Live);
     let poison = current.map_or(PoisonState::Clear, |fact| fact.poison);
     let mut input = unavailable(map_members);
     input.poison = poison;
@@ -378,12 +398,11 @@ pub fn capture_excluding(
             // started earlier is pending: a unique non-complete cannon quest
             // row and the condition observer's quiet and poison clocks.
             // Missing evidence proves nothing, so the all-summed bound applies.
-            let since = |tick: Option<u32>| tick.map(|since| snapshot.tick().saturating_sub(since));
             let own = script::combat::risk::OwnActivity::observe(
                 &tables,
                 snapshot.quest_statuses(),
-                since(current.and_then(|fact| fact.quiet_since)),
-                since(current.and_then(|fact| fact.poison_armed_at)),
+                activity_since(snapshot, current.and_then(|fact| fact.quiet_since)),
+                activity_since(snapshot, current.and_then(|fact| fact.poison_armed_at)),
             );
             input = RiskInput::capture_excluding_with_own(
                 &frame,
@@ -544,7 +563,15 @@ pub(crate) fn retained_bot_route_view<'a>(
 ) -> Option<nav_planner::contract::RouteView<'a>> {
     compact
         .and_then(|path| path.view_in(world))
-        .or_else(|| legacy.and_then(|route| producer::route_view(world, route).ok()))
+        .or_else(|| legacy_route_view(legacy, world))
+}
+
+/// The legacy route's view when it resolves; `None` keeps the compact probe.
+fn legacy_route_view<'a>(
+    legacy: Option<&'a Route>,
+    world: &NavWorld,
+) -> Option<nav_planner::contract::RouteView<'a>> {
+    legacy.and_then(|route| producer::route_view(world, route).ok())
 }
 
 /// Assess one borrowed compact route without synchronously initializing risk tables.
