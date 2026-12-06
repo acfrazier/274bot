@@ -18,5 +18,6 @@ mod settings;
 mod walk;
 
 pub(super) use fields::key_string;
+pub(crate) use keyframe::materialize_snapshot;
 pub(super) use native_events::dispatch_native_events;
 pub(super) use settings::materialize_settings_bag;
