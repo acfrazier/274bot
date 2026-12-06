@@ -84,9 +84,7 @@ impl Clock {
     pub(super) fn read(&self) -> Reading {
         match self {
             #[cfg(target_os = "linux")]
-            Self::RunQueue(stat) => stat
-                .waited()
-                .map_or(Reading::None, |total| Reading::Waited(total)),
+            Self::RunQueue(stat) => stat.waited().map_or(Reading::None, Reading::Waited),
             Self::ThreadCpu => thread_cpu_time().map_or(Reading::None, Reading::Cpu),
             Self::Overshoot => Reading::None,
         }
@@ -169,7 +167,7 @@ fn log_source_once(source: &str) {
 /// This thread's `/proc/thread-self/schedstat`, kept open: one `pread`
 /// per read, no allocation.
 #[cfg(target_os = "linux")]
-struct RunQueueStat(std::fs::File);
+pub(super) struct RunQueueStat(std::fs::File);
 
 #[cfg(target_os = "linux")]
 impl RunQueueStat {
