@@ -166,8 +166,7 @@ where
     window
 }
 
-/// Run the observe hook (with the opt-in cost probe) and return the busy flag
-/// and the wall time it took.
+/// Run the observe hook (with the opt-in cost probe) and return the busy flag.
 pub(crate) fn observe_frame<F>(
     client: &mut Client,
     slot: &mut SlotLoop,
@@ -175,11 +174,10 @@ pub(crate) fn observe_frame<F>(
     run_sends: &mut u32,
     observe: &mut F,
     status: &RandomStatus,
-) -> (bool, u64)
+) -> bool
 where
     F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
 {
-    let t_obs = Instant::now();
     #[cfg(feature = "render-test-hooks")]
     let _budget_scope = slot.head.as_ref().and_then(Head::budget_scope);
     #[cfg(feature = "observe-cost-profile")]
@@ -196,7 +194,7 @@ where
     };
     #[cfg(not(feature = "observe-cost-profile"))]
     let busy = observe(client, username, *run_sends, status, &mut slot.run_policy);
-    (busy, t_obs.elapsed().as_nanos() as u64)
+    busy
 }
 
 /// What the paint decision resolved to: the cadence gate and the scene grant.
@@ -478,12 +476,17 @@ pub(crate) fn cadence_paint(
         );
     }
     if flags.title_fast {
+        let edge = if flags.title_dirty {
+            slot_cadence::RasterEdge::Title
+        } else {
+            slot_cadence::RasterEdge::InGame
+        };
         return slot_cadence::title_raster_this_tick(
             client.draw,
             paced_at,
             &mut slot.raster_last,
             &mut slot.raster_was_on,
-            slot_cadence::RasterEdge::Title,
+            edge,
         );
     }
     // Passing dirtiness through the draw gate is essential: on a

@@ -83,7 +83,7 @@ impl TitleWait {
         }
         self.last_frame = Some(now);
         let mut run_sends = 0;
-        Host::client_tick(
+        Host::client_frame_observed(
             client,
             &mut self.slot,
             username,
@@ -590,11 +590,12 @@ fn observe_phase<F>(
 where
     F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
 {
+    let t_obs = Instant::now();
     let had_nav_debug_paint = client.nav_debug_paint().is_some();
-    let (busy, observe_ns) =
-        phases::observe_frame(client, slot, username, run_sends, observe, status);
+    let busy = phases::observe_frame(client, slot, username, run_sends, observe, status);
     let nav_paint_removed = had_nav_debug_paint && client.nav_debug_paint().is_none();
     phases::release_nav_overlay(slot, nav_paint_removed);
+    let observe_ns = t_obs.elapsed().as_nanos() as u64;
     slot.observe_ns = slot.observe_ns.wrapping_add(observe_ns);
     if observe_ns > slot.observe_max_ns {
         slot.observe_max_ns = observe_ns;

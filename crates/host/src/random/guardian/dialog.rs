@@ -102,6 +102,10 @@ impl Guardian {
             self.end_solver();
             return None;
         }
-        npc_by_index(snap.npcs(), index)
+        let Some(npc) = npc_by_index(snap.npcs(), index) else {
+            self.end_solver();
+            return None;
+        };
+        Some(npc)
     }
 }

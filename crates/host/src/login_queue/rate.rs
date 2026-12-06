@@ -11,8 +11,11 @@ use super::queue::{AdmitBlocker, Flight, LoginQueue, UidState, UID_COOLDOWN, UID
 /// can still take (its whole TTL after that return).
 pub(super) fn blocker(queue: &LoginQueue, uid: i32, now: Instant) -> Option<AdmitBlocker> {
     let mut worst: Option<(AdmitBlocker, Instant)> = None;
-    consider(&mut worst, flight_blocker(queue, now));
-    consider(&mut worst, spacing_blocker(queue, now));
+    if let Some(flight) = flight_blocker(queue, now) {
+        consider(&mut worst, Some(flight));
+    } else {
+        consider(&mut worst, spacing_blocker(queue, now));
+    }
     consider(&mut worst, server_hold_blocker(queue, now));
     consider(&mut worst, address_blocker(queue, now));
     consider(&mut worst, device_blocker(queue, uid, now));
