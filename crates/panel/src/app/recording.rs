@@ -14,61 +14,82 @@ fn arm_record_output(record: &mut HeadedRecord, directory: &std::path::Path, sce
 /// Headed recording (`HEADED_RECORD=1`): arm once the shot path resolves, stage a whole-window
 /// readback when the pacer fires, and hand completed frames to the background encoder.
 pub(super) fn pump_record(state: &mut PanelState) {
-    if state.record.needs_arm() {
-        let scenario = state.session.core.live_runner().scenario_name();
-        if state.live.is_none() || scenario.is_some() {
-            if state.shot_dir.is_none() {
-                let result = state
-                    .shot_state
-                    .lock()
-                    .expect("shot_state lock is never poisoned")
-                    .replace_output_directory(&mut state.shot_dir, |maximum| {
-                        frontend_core::live::shot_run_dir_path(maximum)
-                            .map_err(|_| crate::window::CaptureError::TooLarge)
-                    });
-                if let Err(error) = result {
-                    crate::headed_record::log_diagnostic(
-                        api::hostlog::Level::Warn,
-                        format_args!("headed record: directory refused: {error}"),
-                    );
-                    state.record.abandon();
-                }
-            }
-            if let Some(directory) = state.shot_dir.as_deref() {
-                arm_record_output(
-                    &mut state.record,
-                    directory,
-                    scenario.unwrap_or("interactive"),
-                );
-            }
-        }
-    }
+    arm_record_output_if_ready(state);
     if !state.record.is_active() {
         return;
     }
     pump_record_settings(state);
-    let now = Instant::now();
-    if state.record.is_due(now) {
-        let arm_result = match state.record.readback_deadline(now) {
-            Some(deadline) => state
+    stage_record_readback(state, Instant::now());
+    pump_record_frames(state);
+}
+
+/// The run directory for headed captures: refuse an oversized budget.
+fn shot_run_dir_for(maximum: usize) -> Result<std::path::PathBuf, crate::window::CaptureError> {
+    frontend_core::live::shot_run_dir_path(maximum)
+        .map_err(|_| crate::window::CaptureError::TooLarge)
+}
+
+/// Arm the headed recorder once the shot path resolves. A refused directory
+/// abandons the recording.
+fn arm_record_output_if_ready(state: &mut PanelState) {
+    if !state.record.needs_arm() {
+        return;
+    }
+    let scenario = state.session.core.live_runner().scenario_name();
+    if state.live.is_none() || scenario.is_some() {
+        if state.shot_dir.is_none() {
+            let result = state
                 .shot_state
                 .lock()
                 .expect("shot_state lock is never poisoned")
-                .arm_record_with_deadline(deadline),
-            None => state
-                .shot_state
-                .lock()
-                .expect("shot_state lock is never poisoned")
-                .arm_record(),
-        };
-        if let Err(error) = arm_result {
-            state.record.note_capture_drop();
-            crate::headed_record::log_diagnostic(
-                api::hostlog::Level::Warn,
-                format_args!("headed record capture refused: {error}"),
+                .replace_output_directory(&mut state.shot_dir, shot_run_dir_for);
+            if let Err(error) = result {
+                crate::headed_record::log_diagnostic(
+                    api::hostlog::Level::Warn,
+                    format_args!("headed record: directory refused: {error}"),
+                );
+                state.record.abandon();
+            }
+        }
+        if let Some(directory) = state.shot_dir.as_deref() {
+            arm_record_output(
+                &mut state.record,
+                directory,
+                scenario.unwrap_or("interactive"),
             );
         }
     }
+}
+
+/// Stage the pacer's whole-window readback. A refused arm counts as one
+/// capture drop.
+fn stage_record_readback(state: &mut PanelState, now: Instant) {
+    if !state.record.is_due(now) {
+        return;
+    }
+    let arm_result = match state.record.readback_deadline(now) {
+        Some(deadline) => state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned")
+            .arm_record_with_deadline(deadline),
+        None => state
+            .shot_state
+            .lock()
+            .expect("shot_state lock is never poisoned")
+            .arm_record(),
+    };
+    if let Err(error) = arm_result {
+        state.record.note_capture_drop();
+        crate::headed_record::log_diagnostic(
+            api::hostlog::Level::Warn,
+            format_args!("headed record capture refused: {error}"),
+        );
+    }
+}
+
+/// Hand completed frames to the background encoder; count refused drops.
+fn pump_record_frames(state: &mut PanelState) {
     let (captures, refused) = {
         let mut shots = state
             .shot_state

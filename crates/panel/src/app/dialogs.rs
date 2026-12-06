@@ -99,55 +99,7 @@ pub(super) fn render_all_warn_window(ui: &Ui, session: &mut Session) {
             scale_size(ui, [DIALOG_W, 80.0]),
             [scale_px(ui, DIALOG_W), scale_px(ui, 720.0)],
         )
-        .build(|| {
-            let _wrap = ui.push_text_wrap_pos(scale_px(ui, DIALOG_W - 16.0));
-            ui.text_wrapped(
-                "This runs a GPU renderer for every client. Much lighter than the old CPU path, \
-                 but a full wall still drives real GPU load on this machine.",
-            );
-            ui.spacing();
-            let mut understood = session.wall.render_all_understood;
-            if ui.checkbox("I understand", &mut understood) {
-                session.wall.render_all_understood = understood;
-            }
-            ui.spacing();
-            let avail = ui.content_region_avail()[0];
-            let gap = scale_px(ui, BUTTON_GAP);
-            let remember_w = ui.calc_text_size("Don't show again")[0]
-                + 2.0 * ui.clone_style().frame_padding()[0];
-            let side_w = ((avail - remember_w - 2.0 * gap) / 2.0).max(1.0);
-            let stack = side_w < scale_px(ui, MIN_BUTTON);
-            let (side_w, remember_w) = if stack {
-                (avail, avail)
-            } else {
-                (side_w, remember_w)
-            };
-            let ok_clicked = {
-                let _disabled = ui.begin_disabled_with_cond(!understood);
-                ui.button_with_size("OK", [side_w, 0.0])
-            };
-            if !stack {
-                gap_line(ui);
-            }
-            let cancelled = ui.button_with_size("Cancel", [side_w, 0.0]);
-            if !stack {
-                gap_line(ui);
-            }
-            let remember_clicked = {
-                let _disabled = ui.begin_disabled_with_cond(!understood);
-                ui.button_with_size("Don't show again", [remember_w, 0.0])
-            };
-            if (ok_clicked || remember_clicked) && understood {
-                session.confirm_render_all(remember_clicked);
-            }
-            if cancelled {
-                session.wall.render_all_warn_open = false;
-            }
-            // "Don't show again" is durable-only: while it is pending, and
-            // after it failed, this window stays open and says so here.
-            let notice = Setting::Notice(frontend_core::OperatorNotice::RenderAllWarning);
-            setting_feedback_line(ui, session, notice);
-        });
+        .build(|| render_all_warn_body(ui, session));
     if !open {
         session.wall.render_all_warn_open = false;
     }
@@ -155,6 +107,67 @@ pub(super) fn render_all_warn_window(ui: &Ui, session: &mut Session) {
         session.wall.render_all_understood = false;
         session.wall.render_all_confirming = false;
     }
+}
+
+/// The warning window's body: the GPU-load notice, the "I understand" tick,
+/// then OK / Cancel / Don't show again, and the durable-acknowledgement
+/// feedback line.
+fn render_all_warn_body(ui: &Ui, session: &mut Session) {
+    let _wrap = ui.push_text_wrap_pos(scale_px(ui, DIALOG_W - 16.0));
+    ui.text_wrapped(
+        "This runs a GPU renderer for every client. Much lighter than the old CPU path, \
+         but a full wall still drives real GPU load on this machine.",
+    );
+    ui.spacing();
+    let mut understood = session.wall.render_all_understood;
+    if ui.checkbox("I understand", &mut understood) {
+        session.wall.render_all_understood = understood;
+    }
+    ui.spacing();
+    let (ok_clicked, cancelled, remember_clicked) = render_all_warn_actions(ui, understood);
+    if (ok_clicked || remember_clicked) && understood {
+        session.confirm_render_all(remember_clicked);
+    }
+    if cancelled {
+        session.wall.render_all_warn_open = false;
+    }
+    // "Don't show again" is durable-only: while it is pending, and
+    // after it failed, this window stays open and says so here.
+    let notice = Setting::Notice(frontend_core::OperatorNotice::RenderAllWarning);
+    setting_feedback_line(ui, session, notice);
+}
+
+/// The OK / Cancel / Don't show again row: side-by-side while it fits,
+/// stacked otherwise. OK and "Don't show again" stay disabled until the
+/// operator ticked "I understand". Returns `(ok, cancelled, remember)`.
+fn render_all_warn_actions(ui: &Ui, understood: bool) -> (bool, bool, bool) {
+    let avail = ui.content_region_avail()[0];
+    let gap = scale_px(ui, BUTTON_GAP);
+    let remember_w =
+        ui.calc_text_size("Don't show again")[0] + 2.0 * ui.clone_style().frame_padding()[0];
+    let side_w = ((avail - remember_w - 2.0 * gap) / 2.0).max(1.0);
+    let stack = side_w < scale_px(ui, MIN_BUTTON);
+    let (side_w, remember_w) = if stack {
+        (avail, avail)
+    } else {
+        (side_w, remember_w)
+    };
+    let ok_clicked = {
+        let _disabled = ui.begin_disabled_with_cond(!understood);
+        ui.button_with_size("OK", [side_w, 0.0])
+    };
+    if !stack {
+        gap_line(ui);
+    }
+    let cancelled = ui.button_with_size("Cancel", [side_w, 0.0]);
+    if !stack {
+        gap_line(ui);
+    }
+    let remember_clicked = {
+        let _disabled = ui.begin_disabled_with_cond(!understood);
+        ui.button_with_size("Don't show again", [remember_w, 0.0])
+    };
+    (ok_clicked, cancelled, remember_clicked)
 }
 
 pub(super) fn background_ack_window(ui: &Ui, session: &mut Session) {

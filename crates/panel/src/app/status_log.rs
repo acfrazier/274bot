@@ -50,29 +50,8 @@ pub(super) fn full_reason(ui: &Ui, reason: frontend_core::ReasonLine<'_>, id: &s
 
 fn status_detail_rows(ui: &Ui, d: &frontend_core::SlotDetail, walk: &str, mem: &str) {
     kv_row(ui, "state", d.state());
-    if let Some(script) = d.script_phase() {
-        kv_row(ui, "script", script.label());
-        if let Some(phase) = script.phase() {
-            kv_row(ui, "phase", phase);
-        }
-        if let Some(reason) = script.reason() {
-            kv_row(ui, "reason", &reason.as_str());
-            full_reason(ui, reason, "status-reason");
-        }
-    }
-    kv_row(
-        ui,
-        "player",
-        if d.player().is_empty() {
-            "?"
-        } else {
-            d.player()
-        },
-    );
-    if let Some(world) = d.row().world() {
-        kv_row(ui, "world", &format!("w{world}"));
-    }
-    kv_row(ui, "tile", &format!("{} {}", d.tile().0, d.tile().1));
+    status_script_rows(ui, d);
+    status_identity_rows(ui, d);
     status_kv_row(ui, "walk", walk);
     if let Some(reason) = d.manual_walk_risk() {
         status_kv_row(ui, "Walk risk", reason);
@@ -94,8 +73,46 @@ fn status_detail_rows(ui: &Ui, d: &frontend_core::SlotDetail, walk: &str, mem: &
     if let Some(survival) = d.survival() {
         kv_row(ui, "survival", &survival.to_string());
     }
-    // The current login notice takes the history row's place while it
-    // stands (the terminal app's status pane does the same).
+    status_notice_rows(ui, d);
+    kv_row(ui, "mem", mem);
+}
+
+/// The script row group: the phase label, its phase line, and the reason
+/// with the full-reason disclosure.
+fn status_script_rows(ui: &Ui, d: &frontend_core::SlotDetail) {
+    if let Some(script) = d.script_phase() {
+        kv_row(ui, "script", script.label());
+        if let Some(phase) = script.phase() {
+            kv_row(ui, "phase", phase);
+        }
+        if let Some(reason) = script.reason() {
+            kv_row(ui, "reason", &reason.as_str());
+            full_reason(ui, reason, "status-reason");
+        }
+    }
+}
+
+/// The identity rows: player (with the empty placeholder), world and tile.
+fn status_identity_rows(ui: &Ui, d: &frontend_core::SlotDetail) {
+    kv_row(
+        ui,
+        "player",
+        if d.player().is_empty() {
+            "?"
+        } else {
+            d.player()
+        },
+    );
+    if let Some(world) = d.row().world() {
+        kv_row(ui, "world", &format!("w{world}"));
+    }
+    kv_row(ui, "tile", &format!("{} {}", d.tile().0, d.tile().1));
+}
+
+/// The current login notice takes the history row's place while it
+/// stands (the terminal app's status pane does the same); then the newest
+/// operation.
+fn status_notice_rows(ui: &Ui, d: &frontend_core::SlotDetail) {
     if let Some(notice) = d.login_notice_line() {
         ui.text_colored(ERROR, notice);
     } else if let Some(error) = d.row().last_error() {
@@ -104,7 +121,6 @@ fn status_detail_rows(ui: &Ui, d: &frontend_core::SlotDetail, walk: &str, mem: &
     if let Some(op) = d.row().last_op() {
         kv_row(ui, "operation", &op.to_string());
     }
-    kv_row(ui, "mem", mem);
 }
 
 fn status_kv_row(ui: &Ui, label: &str, value: &str) {

@@ -1,84 +1,85 @@
 //! Panel shell: docking enabled, multi-viewport disabled, amber chrome,
 //! running on the panel-owned window loop in `crate::window`.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant, SystemTime};
+pub use std::cell::RefCell;
+pub use std::collections::HashMap;
+pub use std::path::{Path, PathBuf};
+pub use std::rc::Rc;
+pub use std::sync::{Arc, LazyLock};
+pub use std::time::{Duration, Instant, SystemTime};
 
-use crate::chrome::{
+pub use crate::chrome::{
     button_cells, button_cells_min, button_row_layout, equal_button_width, move_heading,
     multibox_tooltip, resolve_heading_order, BUTTON_GAP, CONFIG_HOST_ROW, CONFIG_MIN,
     CONFIG_SCRIPT_ROW, MIN_BUTTON, SCRIPT_ROW,
 };
-use crate::focus::{draw_for_slot, should_capture, should_draw};
-use crate::game_view::GameView;
-use crate::grid::grid_cells;
-use crate::headed_record::{HeadedRecord, RecordFinish, RecordFrame, SettingState, StepInfo};
-use crate::overlay::{PathOverlay, QueueCards};
-use crate::paint::PaintOverlay;
-use crate::picker;
-use crate::rail::{
-    draw_status_dot, light_rgb, next_os_window_size, os_window_size, rail_preview_open,
-    rail_split_ratio, BASE_WINDOW_H, BASE_WINDOW_W, FOLD_GLYPH, RAIL_W, REMOVE_GLYPH, TILE_H,
-    TILE_W, UNFOLD_GLYPH,
+pub use crate::focus::{draw_for_slot, should_capture, should_draw};
+pub use crate::game_view::GameView;
+pub use crate::grid::grid_cells;
+pub use crate::headed_record::{HeadedRecord, RecordFinish, RecordFrame, SettingState, StepInfo};
+pub use crate::overlay::{PathOverlay, QueueCards};
+pub use crate::paint::PaintOverlay;
+pub use crate::picker;
+use crate::rail::draw_status_dot;
+pub use crate::rail::{
+    light_rgb, next_os_window_size, os_window_size, rail_preview_open, rail_split_ratio,
+    BASE_WINDOW_H, BASE_WINDOW_W, FOLD_GLYPH, RAIL_W, REMOVE_GLYPH, TILE_H, TILE_W, UNFOLD_GLYPH,
 };
 #[cfg(feature = "js")]
-use crate::script_picker::card_transpile_label;
-use crate::script_picker::{
+pub use crate::script_picker::card_transpile_label;
+pub use crate::script_picker::{
     self, card_columns, card_desc_height, card_kind_source, card_rect_activated, card_width,
     chip_frame_padding, chip_text_color, chip_wraps, display_category, move_category,
     overlay_first_pos, title_clip_width, CARD_GAP, CARD_MIN_W, SCRIPTS_FIRST_H, SCRIPTS_FIRST_W,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
-use crate::script_picker::{
+pub use crate::script_picker::{
     centered_row_x, dialog_date_color, format_mtime, DialogMode, FILE_DIALOG_FIRST_H,
     FILE_DIALOG_FIRST_W, GLYPH_CHEVRON, GLYPH_FILE, GLYPH_FOLDER,
 };
-use crate::walk_map::WalkMapRenderer;
-use crate::window::{self, Gpu, RedrawMode, ShotStatus, Theme};
-use dear_imgui_rs::internal::RawWrapper;
-use dear_imgui_rs::{
+pub use crate::walk_map::WalkMapRenderer;
+pub use crate::window::{self, Gpu, RedrawMode, ShotStatus, Theme};
+pub use dear_imgui_rs::internal::RawWrapper;
+pub use dear_imgui_rs::{
     ChildFlags, ColorDisplayMode, ComboBoxOptions, ComboBoxPreviewMode, Condition, ContextId,
     DockLayout as ImGuiDockLayout, DockLayoutApply, DockNodeFlags, DockSplit, DragDropTargetFlags,
     Id, Key, MouseButton, StyleColor, StyleVar, TreeNodeFlags, Ui, WindowClass,
     WindowClassDockNodeFlags, WindowFlags, WindowKey,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
-use dear_imgui_rs::{TableColumnFlags, TableFlags};
-use frontend_core::launch::{
+pub use dear_imgui_rs::{TableColumnFlags, TableFlags};
+pub use frontend_core::launch::{
     InstancePermit, Passphrase, PreparationCompletion, PreparationJob, ProfilePreparation,
     ProgressStage, ProgressUnit, ProgressView, ValidationJob, ValidationPending,
 };
-use frontend_core::lock_order::Mutex;
-use frontend_core::process::debug_enabled;
-use frontend_core::scripts::paths::resolve_category_order;
-use frontend_core::surface::map_image_to_applet;
+pub use frontend_core::lock_order::Mutex;
+pub use frontend_core::process::debug_enabled;
+pub use frontend_core::scripts::paths::resolve_category_order;
+pub use frontend_core::surface::map_image_to_applet;
 
 use crate::input_capture::{
-    discard_unconsumed_native_capture, stream_capture, CaptureButtons, ImageHover, KeyboardOwner,
-    MouseButtons, MouseFrame, MouseTarget, PaintMouseGate,
+    discard_unconsumed_native_capture, KeyboardOwner, MouseButtons, MouseFrame, MouseTarget,
+    PaintMouseGate,
 };
-use crate::session::{
+pub use crate::input_capture::{stream_capture, CaptureButtons, ImageHover};
+pub use crate::session::{
     debug_dest_cheats, debug_main_buttons_for, debug_maxme_cheats, script_active,
     script_pause_enabled, script_stop_enabled, PanelWindow, Session,
 };
-use crate::theme::{
+pub use crate::theme::{
     applet_offset, apply_amber, apply_amber_current, fit_applet, game_window_title, native_applet,
     panel_scale, panel_split_ratio, scale_px, scale_size, ui_scale, ACCENT, ACCENT_HOVER, BG,
     DOCKHOST_PADDING, ERROR, GREEN, PANEL_WIDTH, PANEL_WINDOW, RAIL_WINDOW, TEXT, TEXT_DIM, WARN,
 };
-use frontend_core::command::DrawSwitch;
-use frontend_core::resources::{background_ack_text, format_background, format_bots};
+pub use frontend_core::command::DrawSwitch;
+pub use frontend_core::resources::{background_ack_text, format_background, format_bots};
 #[cfg(feature = "js")]
-use frontend_core::scripts::CardSource;
-use frontend_core::scripts::{
+pub use frontend_core::scripts::CardSource;
+pub use frontend_core::scripts::{
     format_setting_value, BrowseCard, CompiledCardId, PaintFrame, SchemaRef, ScriptChoice,
     ScriptRunState, SettingView,
 };
-use frontend_core::{
+pub use frontend_core::{
     FleetOrder, FleetRow, LogoutEligibility, OperatorCommand, Phase, ProfileIdentity, ReorderOp,
     ResourceView, Setting, SettingStatus, Targets,
 };

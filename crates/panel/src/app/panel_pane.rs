@@ -11,57 +11,71 @@ pub(super) fn panel_window(
 ) -> Option<Id> {
     ui.window(dock_window_keys().panel.label(session.app_title()))
         .flags(WindowFlags::NO_RESIZE | WindowFlags::NO_COLLAPSE)
-        .build(|| {
-            let _width = ui.push_item_width(-1.0);
-            let _wrap = ui.push_text_wrap_pos(0.0);
-            title_row(ui, session);
-            ui.text_colored(TEXT_DIM, crate::build_info::build_line());
-            ui.set_item_tooltip(crate::build_info::build_tooltip());
-            banner(ui, session, progress);
-            capacity_banner(ui, session);
-            render_fault_banner(ui);
-            login_logout_row(ui, session);
-            walkto_button(ui, session);
-            slot_config_row(ui, session);
-            let order = resolve_heading_order(&session.ui.section_order);
-            panel_member_feedback_line(ui, session, &["section_order"]);
-            // The log fills the leftover height only when nothing follows it.
-            let log_last = !crate::ui_state::panel_section_visible(&session.ui, "parameters")
-                && order
-                    .iter()
-                    .rev()
-                    .find(|id| crate::ui_state::panel_section_visible(&session.ui, id))
-                    .is_some_and(|id| id == "log");
-            for id in order {
-                if !crate::ui_state::panel_section_visible(&session.ui, &id) {
-                    continue;
-                }
-                match id.as_str() {
-                    "status" => status_section(ui, session),
-                    "resource" => {
-                        // The rail's own resource card is the readout while the
-                        // rail is shown; with it hidden (single bot, Grid) the
-                        // strip carries the same sample.
-                        if !session.rail_shown() {
-                            resource_section(ui, session);
-                        }
-                    }
-                    "profile" => profile_section(ui, session),
-                    "script" => script_section(ui, session),
-                    "debug" => debug_section(ui, session),
-                    "log" => log_section(ui, session, log_last),
-                    // The rail carries the toolbar while it is shown.
-                    "fleet" if !session.rail_shown() => fleet_section(ui, session),
-                    _ => {}
-                }
-            }
-            if crate::ui_state::panel_section_visible(&session.ui, "parameters") {
-                parameters_section(ui, session);
-            }
-            let id = ui.get_window_dock_id();
-            (id.raw() != 0).then_some(id)
-        })
+        .build(|| panel_window_body(ui, session, progress))
         .flatten()
+}
+
+/// The panel window's content: chrome, banners, the ordered section strip,
+/// and the dock id the frame records for the opener's focus request.
+fn panel_window_body(
+    ui: &Ui,
+    session: &mut Session,
+    progress: Option<StartupProgressView>,
+) -> Option<Id> {
+    let _width = ui.push_item_width(-1.0);
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    title_row(ui, session);
+    ui.text_colored(TEXT_DIM, crate::build_info::build_line());
+    ui.set_item_tooltip(crate::build_info::build_tooltip());
+    banner(ui, session, progress);
+    capacity_banner(ui, session);
+    render_fault_banner(ui);
+    login_logout_row(ui, session);
+    walkto_button(ui, session);
+    slot_config_row(ui, session);
+    let order = resolve_heading_order(&session.ui.section_order);
+    panel_member_feedback_line(ui, session, &["section_order"]);
+    // The log fills the leftover height only when nothing follows it.
+    let log_last = !crate::ui_state::panel_section_visible(&session.ui, "parameters")
+        && order
+            .iter()
+            .rev()
+            .find(|id| crate::ui_state::panel_section_visible(&session.ui, id))
+            .is_some_and(|id| id == "log");
+    panel_sections(ui, session, &order, log_last);
+    if crate::ui_state::panel_section_visible(&session.ui, "parameters") {
+        parameters_section(ui, session);
+    }
+    let id = ui.get_window_dock_id();
+    (id.raw() != 0).then_some(id)
+}
+
+/// The ordered section strip: each visible section in heading order. The
+/// rail's own cards stand in for resource and fleet while the rail is shown.
+fn panel_sections(ui: &Ui, session: &mut Session, order: &[String], log_last: bool) {
+    for id in order {
+        if !crate::ui_state::panel_section_visible(&session.ui, id) {
+            continue;
+        }
+        match id.as_str() {
+            "status" => status_section(ui, session),
+            "resource" => {
+                // The rail's own resource card is the readout while the
+                // rail is shown; with it hidden (single bot, Grid) the
+                // strip carries the same sample.
+                if !session.rail_shown() {
+                    resource_section(ui, session);
+                }
+            }
+            "profile" => profile_section(ui, session),
+            "script" => script_section(ui, session),
+            "debug" => debug_section(ui, session),
+            "log" => log_section(ui, session, log_last),
+            // The rail carries the toolbar while it is shown.
+            "fleet" if !session.rail_shown() => fleet_section(ui, session),
+            _ => {}
+        }
+    }
 }
 
 fn title_row(ui: &Ui, session: &mut Session) {
@@ -192,11 +206,14 @@ fn render_fault_banner(ui: &Ui) {
         &kind,
         fault.active(),
         faults.acknowledged_sequence(),
-        |sequence| {
-            frontend_core::surface::acknowledge_render_fault(sequence)
-                .map_err(|error| error.to_string())
-        },
+        acknowledge_render_fault_result,
     );
+}
+
+/// The fault acknowledgement as the banner draws it: the service error
+/// becomes the inline refusal line's text.
+fn acknowledge_render_fault_result(sequence: u64) -> Result<(), String> {
+    frontend_core::surface::acknowledge_render_fault(sequence).map_err(|error| error.to_string())
 }
 
 fn render_fault_banner_with(

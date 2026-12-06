@@ -67,22 +67,27 @@ pub(super) struct DockWindowKeys {
     pub(super) debug: WindowKey,
 }
 
+/// Builds every dock window key once; the `key`/`tab` helpers stay at one
+/// nesting level inside this function (kiss: closures nested in the
+/// `LazyLock` closure would be depth 2).
+fn build_dock_window_keys() -> DockWindowKeys {
+    let key = |id, title| WindowKey::new(id, title).expect("valid panel window key");
+    let tab = |window: PanelWindow| key(window.title(), window.title());
+    DockWindowKeys {
+        game: key("Game", "Game"),
+        panel: key(PANEL_WINDOW, PANEL_WINDOW),
+        rail: key(RAIL_WINDOW, RAIL_WINDOW),
+        profiles: tab(PanelWindow::Profiles),
+        general: tab(PanelWindow::GeneralConfig),
+        nav: tab(PanelWindow::NavConfig),
+        script: tab(PanelWindow::ScriptPrefs),
+        log: tab(PanelWindow::Log),
+        debug: tab(PanelWindow::Debug),
+    }
+}
+
 pub(super) fn dock_window_keys() -> &'static DockWindowKeys {
-    static KEYS: LazyLock<DockWindowKeys> = LazyLock::new(|| {
-        let key = |id, title| WindowKey::new(id, title).expect("valid panel window key");
-        let tab = |window: PanelWindow| key(window.title(), window.title());
-        DockWindowKeys {
-            game: key("Game", "Game"),
-            panel: key(PANEL_WINDOW, PANEL_WINDOW),
-            rail: key(RAIL_WINDOW, RAIL_WINDOW),
-            profiles: tab(PanelWindow::Profiles),
-            general: tab(PanelWindow::GeneralConfig),
-            nav: tab(PanelWindow::NavConfig),
-            script: tab(PanelWindow::ScriptPrefs),
-            log: tab(PanelWindow::Log),
-            debug: tab(PanelWindow::Debug),
-        }
-    });
+    static KEYS: LazyLock<DockWindowKeys> = LazyLock::new(build_dock_window_keys);
     &KEYS
 }
 
@@ -211,41 +216,45 @@ pub(super) fn dock_host(ui: &Ui, state: &mut PanelState) {
         )
         .position([pos[0], pos[1]], Condition::Always)
         .size([size[0], size[1]], Condition::Always)
-        .build(|| {
-            let dock_id = ui.get_id("274bot-dockspace");
-            let want = if rail_open {
-                DockLayout::Rail
-            } else {
-                DockLayout::Single
-            };
-            let context = ui.context_id();
-            let rebuild = state.dock_layout.as_ref().is_none_or(|applied| {
-                applied.layout != want
-                    || applied.context != context
-                    || applied.scale != scale
-                    || (applied.size[0] - size[0]).abs() > 1.0
-                    || (applied.size[1] - size[1]).abs() > 1.0
-            });
-            let dockspace = ui
-                .dockspace()
-                .root_id(dock_id)
-                .current_window(size)
-                .flags(dock_flags());
-            if rebuild {
-                let layout = panel_dock_tree(want, size[0], scale);
-                dockspace
-                    .layout(&layout, DockLayoutApply::Replace)
-                    .build()
-                    .expect("apply the panel dock layout");
-                state.dock_layout = Some(AppliedDockLayout {
-                    layout: want,
-                    size,
-                    scale,
-                    context,
-                });
-                state.panel_dock_node = None;
-            } else {
-                dockspace.build().expect("submit the panel dockspace");
-            }
+        .build(|| dock_host_body(ui, state, rail_open, scale, size));
+}
+
+/// The dockspace itself: rebuild the layout only when the rail state, the
+/// dock context, the scale or the host size moved; otherwise just submit it.
+fn dock_host_body(ui: &Ui, state: &mut PanelState, rail_open: bool, scale: f32, size: [f32; 2]) {
+    let dock_id = ui.get_id("274bot-dockspace");
+    let want = if rail_open {
+        DockLayout::Rail
+    } else {
+        DockLayout::Single
+    };
+    let context = ui.context_id();
+    let rebuild = state.dock_layout.as_ref().is_none_or(|applied| {
+        applied.layout != want
+            || applied.context != context
+            || applied.scale != scale
+            || (applied.size[0] - size[0]).abs() > 1.0
+            || (applied.size[1] - size[1]).abs() > 1.0
+    });
+    let dockspace = ui
+        .dockspace()
+        .root_id(dock_id)
+        .current_window(size)
+        .flags(dock_flags());
+    if rebuild {
+        let layout = panel_dock_tree(want, size[0], scale);
+        dockspace
+            .layout(&layout, DockLayoutApply::Replace)
+            .build()
+            .expect("apply the panel dock layout");
+        state.dock_layout = Some(AppliedDockLayout {
+            layout: want,
+            size,
+            scale,
+            context,
         });
+        state.panel_dock_node = None;
+    } else {
+        dockspace.build().expect("submit the panel dockspace");
+    }
 }
