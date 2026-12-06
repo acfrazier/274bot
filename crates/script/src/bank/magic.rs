@@ -7,7 +7,7 @@
 
 use crate::bank::compat::truthy;
 use crate::task::{Host, Start, Tick, Ticked};
-use api::game_data::SelectedGameData;
+use api::game_data::{SelectedGameData, StaffFact};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -38,19 +38,22 @@ pub fn fire_staves(data: Option<&SelectedGameData>) -> Vec<String> {
         let mut others: Vec<&str> = data
             .staves()
             .iter()
-            .filter(|staff| {
-                staff.name.to_lowercase() != fire_staff
-                    && staff
-                        .runes
-                        .iter()
-                        .any(|rune| rune.name.to_lowercase() == "fire rune")
-            })
+            .filter(|staff| is_other_fire_staff(staff, &fire_staff))
             .map(|staff| staff.name.as_str())
             .collect();
         others.sort_unstable();
         staves.extend(others.into_iter().map(str::to_owned));
     }
     staves
+}
+
+/// Whether `staff` is another selected staff that supplies a fire rune.
+fn is_other_fire_staff(staff: &StaffFact, fire_staff: &str) -> bool {
+    staff.name.to_lowercase() != fire_staff
+        && staff
+            .runes
+            .iter()
+            .any(|rune| rune.name.to_lowercase() == "fire rune")
 }
 
 /// The callbacks. Reads and effects the frozen methods call synchronously
@@ -218,24 +221,49 @@ impl BankMagic {
     ) -> Ticked<Value, H> {
         let reply = host.reply();
         match std::mem::replace(&mut self.phase, Phase::Spent) {
-            Phase::Start(Args::ResolveBank) => self.resolve_start(host),
-            Phase::Start(Args::BankTrulyOutOf { names }) => {
-                self.phase = Phase::OutReady(names);
-                Ok(Tick::call(WAIT_READY, vec![json!(LIST_READY_MS)]))
-            }
-            Phase::Start(Args::CloseBankToEquip { item }) => {
-                self.phase = Phase::BankClosed(item);
-                Ok(Tick::call(CLOSE, Vec::new()))
-            }
-            Phase::Start(Args::EquipFireStaff) => {
-                self.staves = fire_staves(data().as_deref());
-                self.phase = Phase::Opened;
-                Ok(Tick::call(OPEN_BANK, Vec::new()))
-            }
+            Phase::Start(args) => self.step_start(args, data, host),
             Phase::Found(here) => self.resolve_found(here, reply, host),
             Phase::Walked => self.resolve_walked(reply, host),
             Phase::OutReady(names) => self.out_ready(&names, reply, host),
             Phase::BankClosed(item) => self.bank_closed(item, reply, host),
+            phase => self.step_equip(phase, reply, host),
+        }
+    }
+
+    /// The first step of each method, which starts from its own arguments.
+    fn step_start<H: Host>(
+        &mut self,
+        args: Args,
+        data: impl FnOnce() -> Option<std::sync::Arc<SelectedGameData>>,
+        host: &mut H,
+    ) -> Ticked<Value, H> {
+        match args {
+            Args::ResolveBank => self.resolve_start(host),
+            Args::BankTrulyOutOf { names } => {
+                self.phase = Phase::OutReady(names);
+                Ok(Tick::call(WAIT_READY, vec![json!(LIST_READY_MS)]))
+            }
+            Args::CloseBankToEquip { item } => {
+                self.phase = Phase::BankClosed(item);
+                Ok(Tick::call(CLOSE, Vec::new()))
+            }
+            Args::EquipFireStaff => {
+                self.staves = fire_staves(data().as_deref());
+                self.phase = Phase::Opened;
+                Ok(Tick::call(OPEN_BANK, Vec::new()))
+            }
+        }
+    }
+
+    /// The equip-stage phases. A phase that belongs to an earlier stage was
+    /// already consumed by [`Self::step`], so it ends the run like `Spent`.
+    fn step_equip<H: Host>(
+        &mut self,
+        phase: Phase,
+        reply: Option<Result<Value, H::Thrown>>,
+        host: &mut H,
+    ) -> Ticked<Value, H> {
+        match phase {
             Phase::Wieldable => {
                 settle!(settled(reply));
                 Ok(Tick::Done(json!(true)))
@@ -253,7 +281,12 @@ impl BankMagic {
                 settle!(settled(reply));
                 Ok(Tick::Done(Value::Null))
             }
-            Phase::Spent => Ok(Tick::error("bank_magic: stepped after it ended")),
+            Phase::Start(_)
+            | Phase::Found(_)
+            | Phase::Walked
+            | Phase::OutReady(_)
+            | Phase::BankClosed(_)
+            | Phase::Spent => Ok(Tick::error("bank_magic: stepped after it ended")),
         }
     }
 

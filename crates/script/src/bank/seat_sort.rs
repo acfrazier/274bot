@@ -14,7 +14,7 @@
 use crate::bank::ops::TRANSFER_OBSERVED_TICK_LIMIT;
 use crate::bank::request::BankCategoryOverride;
 use crate::bank::seat_transfer::{TransferAnswer, TransferCall, TransferHooks};
-use crate::bank::sort::{BankMove, BankSortMode, BankSortScratch, CATEGORY_ORDER};
+use crate::bank::sort::{BankCategory, BankMove, BankSortMode, BankSortScratch, CATEGORY_ORDER};
 use crate::interact::InteractReq;
 use crate::native::{defer_budget, ActionContext, ActionError, NativeMachine};
 use api::snapshot::{ItemView, SnapshotView};
@@ -65,28 +65,44 @@ pub struct Sort {
 enum Phase {
     Start,
     Plan,
-    Arrange {
-        want: i32,
-        restore: bool,
-    },
-    ArrangeAwait {
-        want: i32,
-        restore: bool,
-        request_id: u64,
-        started_tick: u64,
-    },
-    Drag {
-        mv: BankMove,
-        to_go: usize,
-    },
-    DragAwait {
-        request_id: u64,
-        before: u64,
-        sent_tick: u64,
-        to_go: usize,
-    },
+    Arrange(ArrangeMode),
+    ArrangeAwait(ArrangeWait),
+    Drag { mv: BankMove, to_go: usize },
+    DragAwait(DragWait),
     Restore,
     Done,
+}
+
+/// An arrange-mode request: the bank insert varp must reach `want`.
+#[derive(Clone, Copy)]
+struct ArrangeMode {
+    want: i32,
+    restore: bool,
+}
+
+/// An arrange-mode request awaiting its receipt and the varp it sets.
+#[derive(Clone, Copy)]
+struct ArrangeWait {
+    mode: ArrangeMode,
+    request_id: u64,
+    started_tick: u64,
+}
+
+/// A drag awaiting its receipt and the inventory change it causes.
+#[derive(Clone, Copy)]
+struct DragWait {
+    request_id: u64,
+    before: u64,
+    sent_tick: u64,
+    to_go: usize,
+}
+
+/// Category override lookup for one item id, as the planner reads it.
+fn category_for(overrides: &[BankCategoryOverride], id: i32) -> Option<BankCategory> {
+    overrides
+        .iter()
+        .find(|row| row.id == id)
+        .and_then(|row| CATEGORY_ORDER.get(usize::from(row.category)).copied())
 }
 
 impl Sort {
@@ -149,27 +165,11 @@ impl Sort {
             self.reason = "snapshot not ready";
             return Ok(None);
         };
-        // Scratch is sized by the posted bank and reused for every re-plan.
-        if self
-            .scratch
-            .as_ref()
-            .is_none_or(|scratch| scratch.capacity() < rows.len())
-        {
-            self.scratch = Some(
-                BankSortScratch::new(rows.len())
-                    .map_err(|error| unavailable_owned(error.to_string()))?,
-            );
-        }
+        self.ensure_scratch(rows.len())?;
         let Some(scratch) = self.scratch.as_mut() else {
             return Err(unavailable("bank sort scratch is unavailable"));
         };
-        let overrides = |id| {
-            self.args
-                .overrides
-                .iter()
-                .find(|row| row.id == id)
-                .and_then(|row| CATEGORY_ORDER.get(usize::from(row.category)).copied())
-        };
+        let overrides = |id| category_for(&self.args.overrides, id);
         let force = self.swap_only.then_some(BankSortMode::Swap);
         let summary = scratch
             .plan(rows, overrides, force)
@@ -189,6 +189,21 @@ impl Sort {
             return Ok(None);
         }
         Ok(Some((first[0], summary.move_count, summary.mode)))
+    }
+
+    /// Keep the scratch sized to the posted bank; it is reused for every re-plan.
+    fn ensure_scratch(&mut self, rows_len: usize) -> Result<(), ActionError> {
+        if self
+            .scratch
+            .as_ref()
+            .is_none_or(|scratch| scratch.capacity() < rows_len)
+        {
+            self.scratch = Some(
+                BankSortScratch::new(rows_len)
+                    .map_err(|error| unavailable_owned(error.to_string()))?,
+            );
+        }
+        Ok(())
     }
 }
 
@@ -236,216 +251,251 @@ impl NativeMachine for Sort {
             {
                 return Poll::Ready(Ok(self.closed_result()));
             }
-            match self.phase {
-                Phase::Start => {
-                    let snapshot = cx.snapshot();
-                    let Some(session) =
-                        snapshot.bank_session().filter(|session| session.value.open)
-                    else {
-                        return Poll::Ready(Ok(self.idle("bank not open")));
-                    };
-                    let Some(rows) = snapshot.bank().map(|observed| observed.value) else {
-                        return Poll::Ready(Ok(self.idle("snapshot not ready")));
-                    };
-                    self.generation = session.value.generation;
-                    self.restore_to = varp(snapshot, BANK_INSERT_VARP).unwrap_or(0);
-                    // Every accepted drag fixes at least one row of the plan,
-                    // and an arrange fallback costs one round: two rounds per
-                    // posted row bound the loop by the bank's own size.
-                    let rows = u32::try_from(rows.len()).unwrap_or(u32::MAX);
-                    self.max_rounds = rows.saturating_mul(2).saturating_add(2);
-                    self.phase = Phase::Plan;
-                }
-                Phase::Plan => {
-                    if self.round >= self.max_rounds {
-                        self.reason = "round limit";
-                        self.phase = Phase::Restore;
-                        continue;
-                    }
-                    let planned = match self.plan(cx) {
-                        Ok(planned) => planned,
-                        Err(error) => return Poll::Ready(Err(error)),
-                    };
-                    let Some((mv, to_go, mode)) = planned else {
-                        self.phase = Phase::Restore;
-                        continue;
-                    };
-                    let want = i32::from(mode == BankSortMode::Insert);
-                    if varp(cx.snapshot(), BANK_INSERT_VARP) == Some(want) {
-                        self.mode = Some(mode);
-                        self.phase = Phase::Drag { mv, to_go };
-                    } else {
-                        self.phase = Phase::Arrange {
-                            want,
-                            restore: false,
-                        };
-                    }
-                }
-                Phase::Arrange { want, restore } => {
-                    if cx.interaction_event_spent() {
-                        return Poll::Pending;
-                    }
-                    let component_id = if want == 1 {
-                        ARRANGE_INSERT_COM
-                    } else {
-                        ARRANGE_SWAP_COM
-                    };
-                    let request_id =
-                        match defer_budget(cx.emit(InteractReq::IfButton { component_id })) {
-                            Poll::Pending => return Poll::Pending,
-                            Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                            Poll::Ready(Ok(request_id)) => request_id,
-                        };
-                    self.phase = Phase::ArrangeAwait {
-                        want,
-                        restore,
-                        request_id,
-                        started_tick: cx.evidence().tick,
-                    };
-                    return Poll::Pending;
-                }
-                Phase::ArrangeAwait {
-                    want,
-                    restore,
-                    request_id,
-                    started_tick,
-                } => {
-                    let stuck = cx
-                        .interaction_receipt(request_id)
-                        .is_some_and(|receipt| !receipt.accepted)
-                        || cx.evidence().tick.saturating_sub(started_tick)
-                            >= TRANSFER_OBSERVED_TICK_LIMIT;
-                    if varp(cx.snapshot(), BANK_INSERT_VARP) == Some(want) {
-                        if restore {
-                            self.phase = Phase::Done;
-                            continue;
-                        }
-                        self.phase = Phase::Plan;
-                        // The varp is current; re-plan against the same rows.
-                        continue;
-                    }
-                    if !stuck {
-                        return Poll::Pending;
-                    }
-                    if restore {
-                        self.phase = Phase::Done;
-                        continue;
-                    }
-                    if self.swap_only {
-                        self.reason = "arrange mode stuck";
-                        self.phase = Phase::Restore;
-                        continue;
-                    }
-                    self.swap_only = true;
-                    self.round = self.round.saturating_add(1);
-                    self.phase = Phase::Plan;
-                    if let Err(error) = self.post_log(
-                        "bank sort: arrange mode did not stick, falling back to swaps".into(),
-                    ) {
-                        return Poll::Ready(Err(error));
-                    }
-                    if self.awaiting_log {
-                        return Poll::Pending;
-                    }
-                }
-                Phase::Drag { mv, to_go } => {
-                    if cx.interaction_event_spent() {
-                        return Poll::Pending;
-                    }
-                    let snapshot = cx.snapshot();
-                    let Some(rows) = snapshot.bank().map(|observed| observed.value) else {
-                        return Poll::Pending;
-                    };
-                    let Some(row) = row_at(rows, i32::from(mv.from)) else {
-                        self.phase = Phase::Plan;
-                        continue;
-                    };
-                    let before = signature(rows);
-                    let request = InteractReq::BankDrag {
-                        id: row.def.id,
-                        slot: row.slot,
-                        component: row.component_id,
-                        target_slot: i32::from(mv.to),
-                        insert: self.mode == Some(BankSortMode::Insert),
-                        bank_generation: self.generation,
-                    };
-                    let request_id = match defer_budget(cx.emit(request)) {
-                        Poll::Pending => return Poll::Pending,
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                        Poll::Ready(Ok(request_id)) => request_id,
-                    };
-                    self.sent = self.sent.saturating_add(1);
-                    self.phase = Phase::DragAwait {
-                        request_id,
-                        before,
-                        sent_tick: cx.evidence().tick,
-                        to_go,
-                    };
-                    return Poll::Pending;
-                }
-                Phase::DragAwait {
-                    request_id,
-                    before,
-                    sent_tick,
-                    to_go,
-                } => {
-                    let Some(receipt) = cx.interaction_receipt(request_id) else {
-                        return Poll::Pending;
-                    };
-                    let accepted = receipt.accepted;
-                    // The drag's inventory update arrives with the next
-                    // observed tick after the one that carried the packet.
-                    if accepted && cx.evidence().tick <= sent_tick {
-                        return Poll::Pending;
-                    }
-                    let changed = cx
-                        .snapshot()
-                        .bank()
-                        .is_some_and(|rows| signature(rows.value) != before);
-                    self.round = self.round.saturating_add(1);
-                    self.stalled = if changed {
-                        0
-                    } else {
-                        self.stalled.saturating_add(1)
-                    };
-                    let mode = self.mode.map_or("swap", mode_name);
-                    let message = format!(
-                        "bank sort: round {}, {mode}, {} sent, {to_go} to go",
-                        self.round,
-                        u8::from(accepted)
-                    );
-                    if self.stalled >= SORT_STALL_LIMIT {
-                        self.reason = "no progress";
-                        self.sorted = false;
-                        self.phase = Phase::Restore;
-                    } else {
-                        self.phase = Phase::Plan;
-                    }
-                    if let Err(error) = self.post_log(message) {
-                        return Poll::Ready(Err(error));
-                    }
-                    if self.awaiting_log {
-                        return Poll::Pending;
-                    }
-                }
-                Phase::Restore => {
-                    let want = i32::from(self.restore_to == 1);
-                    let open = cx
-                        .snapshot()
-                        .bank_session()
-                        .is_some_and(|session| session.value.open);
-                    if !open || varp(cx.snapshot(), BANK_INSERT_VARP) == Some(want) {
-                        self.phase = Phase::Done;
-                        continue;
-                    }
-                    self.phase = Phase::Arrange {
-                        want,
-                        restore: true,
-                    };
-                }
-                Phase::Done => return Poll::Ready(Ok(self.result())),
+            if let Some(outcome) = self.step(cx) {
+                return outcome;
             }
         }
+    }
+}
+
+impl Sort {
+    /// One pass of the phase machine. `None` runs the loop again with the
+    /// phase this pass left set; `Some` ends the poll with that outcome.
+    fn step(&mut self, cx: &mut ActionContext<'_>) -> Option<Poll<Result<Value, ActionError>>> {
+        match self.phase {
+            Phase::Start => self.on_start(cx),
+            Phase::Plan => self.on_plan(cx),
+            Phase::Arrange(mode) => self.on_arrange(mode, cx),
+            Phase::ArrangeAwait(wait) => self.on_arrange_await(wait, cx),
+            Phase::Drag { mv, to_go } => self.on_drag(mv, to_go, cx),
+            Phase::DragAwait(wait) => self.on_drag_await(wait, cx),
+            Phase::Restore => self.on_restore(cx),
+            Phase::Done => Some(Poll::Ready(Ok(self.result()))),
+        }
+    }
+
+    fn on_start(&mut self, cx: &mut ActionContext<'_>) -> Option<Poll<Result<Value, ActionError>>> {
+        let snapshot = cx.snapshot();
+        let Some(session) = snapshot.bank_session().filter(|session| session.value.open) else {
+            return Some(Poll::Ready(Ok(self.idle("bank not open"))));
+        };
+        let Some(rows) = snapshot.bank().map(|observed| observed.value) else {
+            return Some(Poll::Ready(Ok(self.idle("snapshot not ready"))));
+        };
+        self.generation = session.value.generation;
+        self.restore_to = varp(snapshot, BANK_INSERT_VARP).unwrap_or(0);
+        // Every accepted drag fixes at least one row of the plan,
+        // and an arrange fallback costs one round: two rounds per
+        // posted row bound the loop by the bank's own size.
+        let rows = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+        self.max_rounds = rows.saturating_mul(2).saturating_add(2);
+        self.phase = Phase::Plan;
+        None
+    }
+
+    fn on_plan(&mut self, cx: &mut ActionContext<'_>) -> Option<Poll<Result<Value, ActionError>>> {
+        if self.round >= self.max_rounds {
+            self.reason = "round limit";
+            self.phase = Phase::Restore;
+            return None;
+        }
+        let planned = match self.plan(cx) {
+            Ok(planned) => planned,
+            Err(error) => return Some(Poll::Ready(Err(error))),
+        };
+        let Some((mv, to_go, mode)) = planned else {
+            self.phase = Phase::Restore;
+            return None;
+        };
+        let want = i32::from(mode == BankSortMode::Insert);
+        if varp(cx.snapshot(), BANK_INSERT_VARP) == Some(want) {
+            self.mode = Some(mode);
+            self.phase = Phase::Drag { mv, to_go };
+        } else {
+            self.phase = Phase::Arrange(ArrangeMode {
+                want,
+                restore: false,
+            });
+        }
+        None
+    }
+
+    fn on_arrange(
+        &mut self,
+        mode: ArrangeMode,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<Value, ActionError>>> {
+        if cx.interaction_event_spent() {
+            return Some(Poll::Pending);
+        }
+        let component_id = if mode.want == 1 {
+            ARRANGE_INSERT_COM
+        } else {
+            ARRANGE_SWAP_COM
+        };
+        let request_id = match defer_budget(cx.emit(InteractReq::IfButton { component_id })) {
+            Poll::Pending => return Some(Poll::Pending),
+            Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
+            Poll::Ready(Ok(request_id)) => request_id,
+        };
+        self.phase = Phase::ArrangeAwait(ArrangeWait {
+            mode,
+            request_id,
+            started_tick: cx.evidence().tick,
+        });
+        Some(Poll::Pending)
+    }
+
+    fn on_arrange_await(
+        &mut self,
+        wait: ArrangeWait,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<Value, ActionError>>> {
+        let ArrangeMode { want, restore } = wait.mode;
+        let stuck = cx
+            .interaction_receipt(wait.request_id)
+            .is_some_and(|receipt| !receipt.accepted)
+            || cx.evidence().tick.saturating_sub(wait.started_tick) >= TRANSFER_OBSERVED_TICK_LIMIT;
+        let settled = varp(cx.snapshot(), BANK_INSERT_VARP) == Some(want);
+        if !settled && !stuck {
+            return Some(Poll::Pending);
+        }
+        if restore {
+            self.phase = Phase::Done;
+            return None;
+        }
+        if settled {
+            // The varp is current; re-plan against the same rows.
+            self.phase = Phase::Plan;
+            return None;
+        }
+        if self.swap_only {
+            self.reason = "arrange mode stuck";
+            self.phase = Phase::Restore;
+            return None;
+        }
+        self.fall_back_to_swaps()
+    }
+
+    /// The arrange mode did not stick: retry with swap drags and log the fallback.
+    fn fall_back_to_swaps(&mut self) -> Option<Poll<Result<Value, ActionError>>> {
+        self.swap_only = true;
+        self.round = self.round.saturating_add(1);
+        self.phase = Phase::Plan;
+        if let Err(error) =
+            self.post_log("bank sort: arrange mode did not stick, falling back to swaps".into())
+        {
+            return Some(Poll::Ready(Err(error)));
+        }
+        self.awaiting_log.then_some(Poll::Pending)
+    }
+
+    fn on_drag(
+        &mut self,
+        mv: BankMove,
+        to_go: usize,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<Value, ActionError>>> {
+        if cx.interaction_event_spent() {
+            return Some(Poll::Pending);
+        }
+        let snapshot = cx.snapshot();
+        let Some(rows) = snapshot.bank().map(|observed| observed.value) else {
+            return Some(Poll::Pending);
+        };
+        let Some(row) = row_at(rows, i32::from(mv.from)) else {
+            self.phase = Phase::Plan;
+            return None;
+        };
+        let before = signature(rows);
+        let request = InteractReq::BankDrag {
+            id: row.def.id,
+            slot: row.slot,
+            component: row.component_id,
+            target_slot: i32::from(mv.to),
+            insert: self.mode == Some(BankSortMode::Insert),
+            bank_generation: self.generation,
+        };
+        let request_id = match defer_budget(cx.emit(request)) {
+            Poll::Pending => return Some(Poll::Pending),
+            Poll::Ready(Err(error)) => return Some(Poll::Ready(Err(error))),
+            Poll::Ready(Ok(request_id)) => request_id,
+        };
+        self.sent = self.sent.saturating_add(1);
+        self.phase = Phase::DragAwait(DragWait {
+            request_id,
+            before,
+            sent_tick: cx.evidence().tick,
+            to_go,
+        });
+        Some(Poll::Pending)
+    }
+
+    fn on_drag_await(
+        &mut self,
+        wait: DragWait,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<Value, ActionError>>> {
+        let Some(receipt) = cx.interaction_receipt(wait.request_id) else {
+            return Some(Poll::Pending);
+        };
+        let accepted = receipt.accepted;
+        // The drag's inventory update arrives with the next
+        // observed tick after the one that carried the packet.
+        if accepted && cx.evidence().tick <= wait.sent_tick {
+            return Some(Poll::Pending);
+        }
+        let changed = cx
+            .snapshot()
+            .bank()
+            .is_some_and(|rows| signature(rows.value) != wait.before);
+        self.round = self.round.saturating_add(1);
+        self.stalled = if changed {
+            0
+        } else {
+            self.stalled.saturating_add(1)
+        };
+        let mode = self.mode.map_or("swap", mode_name);
+        let message = format!(
+            "bank sort: round {}, {mode}, {} sent, {} to go",
+            self.round,
+            u8::from(accepted),
+            wait.to_go
+        );
+        if self.stalled >= SORT_STALL_LIMIT {
+            self.reason = "no progress";
+            self.sorted = false;
+            self.phase = Phase::Restore;
+        } else {
+            self.phase = Phase::Plan;
+        }
+        if let Err(error) = self.post_log(message) {
+            return Some(Poll::Ready(Err(error)));
+        }
+        if self.awaiting_log {
+            return Some(Poll::Pending);
+        }
+        None
+    }
+
+    fn on_restore(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<Value, ActionError>>> {
+        let want = i32::from(self.restore_to == 1);
+        let open = cx
+            .snapshot()
+            .bank_session()
+            .is_some_and(|session| session.value.open);
+        if !open || varp(cx.snapshot(), BANK_INSERT_VARP) == Some(want) {
+            self.phase = Phase::Done;
+            return None;
+        }
+        self.phase = Phase::Arrange(ArrangeMode {
+            want,
+            restore: true,
+        });
+        None
     }
 }
 

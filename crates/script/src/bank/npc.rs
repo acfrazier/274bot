@@ -1,6 +1,7 @@
 //! M-279 NPC bank access policy, shared by the compat and native adapters.
 
 use crate::interact::InteractReq;
+use api::snapshot::ChatOptionView;
 
 pub(crate) const READY_MS: u64 = 4_000;
 pub(crate) const PAGE_ACK_MS: u64 = 3_000;
@@ -117,148 +118,193 @@ impl NpcAccess {
 
     pub fn step<C: Context>(&mut self, intent: Intent<'_>, cx: &mut C) -> Result<Step, C::Error> {
         loop {
-            match self.phase {
-                Phase::Attempt => {
-                    if self.attempt >= NPC_ATTEMPTS || cx.bank_open() {
-                        self.phase = Phase::Ready;
-                        if !cx.bank_open() {
-                            return Ok(Step::Note(Note::NotOpened));
-                        }
-                        continue;
-                    }
-                    let chat = cx.chat();
-                    if chat.open() || chat.can_continue {
-                        self.presses = 0;
-                        self.phase = Phase::Drive;
-                        continue;
-                    }
-                    let Some(banker) = cx.banker(intent.name, intent.op) else {
-                        self.due = Some(chat.tick.saturating_add(1));
-                        self.phase = Phase::Delay;
-                        return Ok(Step::Note(Note::NoBanker));
-                    };
-                    cx.arm(NPC_DIALOG_MS);
-                    cx.emit(InteractReq::Npc {
-                        name: banker.name,
-                        action: banker.action,
-                        index: Some(banker.index),
-                    })?;
-                    self.phase = Phase::WaitDialog;
-                    return Ok(Step::Wait);
-                }
-                Phase::WaitDialog => {
-                    let chat = cx.chat();
-                    if chat.open() || chat.can_continue || cx.bank_open() {
-                        self.presses = 0;
-                        self.phase = Phase::Drive;
-                    } else if cx.expired() {
-                        self.attempt += 1;
-                        self.phase = Phase::Attempt;
-                        return Ok(Step::Note(Note::NoDialogue));
-                    } else {
-                        return Ok(Step::Wait);
-                    }
-                }
-                Phase::Delay => {
-                    if self.due.is_some_and(|due| cx.chat().tick < due) {
-                        return Ok(Step::Wait);
-                    }
-                    self.phase = Phase::Attempt;
-                    self.attempt += 1;
-                    self.due = None;
-                }
-                Phase::Drive => {
-                    if self.presses >= NPC_PRESSES || cx.bank_open() {
-                        cx.arm(NPC_OPEN_MS);
-                        self.phase = Phase::Settle;
-                        continue;
-                    }
-                    let chat = cx.chat();
-                    let option = (!intent.choose.is_empty())
-                        .then(|| cx.choice(intent.choose))
-                        .flatten();
-                    let (request, choice) = match option {
-                        Some(option) => (InteractReq::Answer { option }, true),
-                        None if chat.can_continue => {
-                            (InteractReq::ContinueDialog { component_id: None }, false)
-                        }
-                        None => {
-                            cx.arm(NPC_OPEN_MS);
-                            self.phase = Phase::Settle;
-                            continue;
-                        }
-                    };
-                    cx.arm(PAGE_ACK_MS);
-                    cx.emit(request)?;
-                    self.choice = choice;
-                    self.ack_modal = chat.modal;
-                    self.due = None;
-                    self.phase = Phase::Press;
-                    return Ok(Step::Wait);
-                }
-                Phase::Press => {
-                    let chat = cx.chat();
-                    if let Some(due) = self.due {
-                        if chat.tick < due {
-                            return Ok(Step::Wait);
-                        }
-                    } else {
-                        let acked = chat.modal != self.ack_modal
-                            || if self.choice {
-                                chat.can_continue
-                            } else {
-                                !chat.can_continue
-                            };
-                        if acked {
-                            let ticks = if self.choice {
-                                CHOICE_TICKS
-                            } else {
-                                CONTINUE_TICKS
-                            };
-                            self.due = Some(chat.tick.saturating_add(ticks));
-                            return Ok(Step::Wait);
-                        }
-                        if !cx.expired() {
-                            return Ok(Step::Wait);
-                        }
-                    }
-                    self.presses += 1;
-                    self.phase = Phase::Drive;
-                }
-                Phase::Settle => {
-                    if !cx.bank_open() && !cx.expired() {
-                        return Ok(Step::Wait);
-                    }
-                    self.attempt += 1;
-                    self.phase = Phase::Attempt;
-                }
-                Phase::Ready => {
-                    if !cx.bank_open() {
-                        self.phase = Phase::Finish(false);
-                        continue;
-                    }
-                    if cx.bank_loaded() {
-                        self.phase = Phase::Finish(true);
-                        continue;
-                    }
-                    cx.arm(READY_MS);
-                    self.phase = Phase::ReadyWait;
-                    return Ok(Step::Wait);
-                }
-                Phase::ReadyWait => {
-                    if !cx.bank_open() {
-                        self.phase = Phase::Finish(false);
-                    } else if cx.bank_loaded() {
-                        self.phase = Phase::Finish(true);
-                    } else if cx.expired() {
-                        self.phase = Phase::Finish(true);
-                        return Ok(Step::Note(Note::Unloaded));
-                    } else {
-                        return Ok(Step::Wait);
-                    }
-                }
-                Phase::Finish(open) => return Ok(Step::Done(open)),
+            let outcome = match self.phase {
+                Phase::Attempt => self.on_attempt(&intent, cx)?,
+                Phase::WaitDialog => self.on_wait_dialog(cx),
+                Phase::Delay => self.on_delay(cx),
+                Phase::Drive => self.on_drive(&intent, cx)?,
+                Phase::Press => self.on_press(cx),
+                Phase::Settle => self.on_settle(cx),
+                Phase::Ready => self.on_ready(cx),
+                Phase::ReadyWait => self.on_ready_wait(cx),
+                Phase::Finish(open) => Some(Step::Done(open)),
+            };
+            if let Some(step) = outcome {
+                return Ok(step);
             }
+        }
+    }
+
+    /// `Attempt`: open the banker's dialogue, or give up on this attempt.
+    fn on_attempt<C: Context>(
+        &mut self,
+        intent: &Intent<'_>,
+        cx: &mut C,
+    ) -> Result<Option<Step>, C::Error> {
+        if self.attempt >= NPC_ATTEMPTS || cx.bank_open() {
+            self.phase = Phase::Ready;
+            if !cx.bank_open() {
+                return Ok(Some(Step::Note(Note::NotOpened)));
+            }
+            return Ok(None);
+        }
+        let chat = cx.chat();
+        if chat.open() || chat.can_continue {
+            self.presses = 0;
+            self.phase = Phase::Drive;
+            return Ok(None);
+        }
+        let Some(banker) = cx.banker(intent.name, intent.op) else {
+            self.due = Some(chat.tick.saturating_add(1));
+            self.phase = Phase::Delay;
+            return Ok(Some(Step::Note(Note::NoBanker)));
+        };
+        cx.arm(NPC_DIALOG_MS);
+        cx.emit(InteractReq::Npc {
+            name: banker.name,
+            action: banker.action,
+            index: Some(banker.index),
+        })?;
+        self.phase = Phase::WaitDialog;
+        Ok(Some(Step::Wait))
+    }
+
+    /// `WaitDialog`: the dialogue opened, or the wait for it expired.
+    fn on_wait_dialog<C: Context>(&mut self, cx: &mut C) -> Option<Step> {
+        let chat = cx.chat();
+        if chat.open() || chat.can_continue || cx.bank_open() {
+            self.presses = 0;
+            self.phase = Phase::Drive;
+            None
+        } else if cx.expired() {
+            self.attempt += 1;
+            self.phase = Phase::Attempt;
+            Some(Step::Note(Note::NoDialogue))
+        } else {
+            Some(Step::Wait)
+        }
+    }
+
+    /// `Delay`: wait out the tick the missing banker was last seen by.
+    fn on_delay<C: Context>(&mut self, cx: &mut C) -> Option<Step> {
+        if self.due.is_some_and(|due| cx.chat().tick < due) {
+            return Some(Step::Wait);
+        }
+        self.phase = Phase::Attempt;
+        self.attempt += 1;
+        self.due = None;
+        None
+    }
+
+    /// `Drive`: answer the open choice, continue the page, or settle.
+    fn on_drive<C: Context>(
+        &mut self,
+        intent: &Intent<'_>,
+        cx: &mut C,
+    ) -> Result<Option<Step>, C::Error> {
+        if self.presses >= NPC_PRESSES || cx.bank_open() {
+            self.arm_open_window(cx);
+            return Ok(None);
+        }
+        let chat = cx.chat();
+        let option = (!intent.choose.is_empty())
+            .then(|| cx.choice(intent.choose))
+            .flatten();
+        let (request, choice) = match option {
+            Some(option) => (InteractReq::Answer { option }, true),
+            None if chat.can_continue => {
+                (InteractReq::ContinueDialog { component_id: None }, false)
+            }
+            None => {
+                self.arm_open_window(cx);
+                return Ok(None);
+            }
+        };
+        cx.arm(PAGE_ACK_MS);
+        cx.emit(request)?;
+        self.choice = choice;
+        self.ack_modal = chat.modal;
+        self.due = None;
+        self.phase = Phase::Press;
+        Ok(Some(Step::Wait))
+    }
+
+    /// Arm the bank-open window and wait for the bank to settle.
+    fn arm_open_window<C: Context>(&mut self, cx: &mut C) {
+        cx.arm(NPC_OPEN_MS);
+        self.phase = Phase::Settle;
+    }
+
+    /// `Press`: wait for the page to acknowledge the last press, then press again.
+    fn on_press<C: Context>(&mut self, cx: &mut C) -> Option<Step> {
+        let chat = cx.chat();
+        if let Some(due) = self.due {
+            if chat.tick < due {
+                return Some(Step::Wait);
+            }
+        } else {
+            let acked = chat.modal != self.ack_modal
+                || if self.choice {
+                    chat.can_continue
+                } else {
+                    !chat.can_continue
+                };
+            if acked {
+                let ticks = if self.choice {
+                    CHOICE_TICKS
+                } else {
+                    CONTINUE_TICKS
+                };
+                self.due = Some(chat.tick.saturating_add(ticks));
+                return Some(Step::Wait);
+            }
+            if !cx.expired() {
+                return Some(Step::Wait);
+            }
+        }
+        self.presses += 1;
+        self.phase = Phase::Drive;
+        None
+    }
+
+    /// `Settle`: the bank opened, or the open window expired.
+    fn on_settle<C: Context>(&mut self, cx: &mut C) -> Option<Step> {
+        if !cx.bank_open() && !cx.expired() {
+            return Some(Step::Wait);
+        }
+        self.attempt += 1;
+        self.phase = Phase::Attempt;
+        None
+    }
+
+    /// `Ready`: the bank is open; wait for its item list unless it is loaded.
+    fn on_ready<C: Context>(&mut self, cx: &mut C) -> Option<Step> {
+        if !cx.bank_open() {
+            self.phase = Phase::Finish(false);
+            return None;
+        }
+        if cx.bank_loaded() {
+            self.phase = Phase::Finish(true);
+            return None;
+        }
+        cx.arm(READY_MS);
+        self.phase = Phase::ReadyWait;
+        Some(Step::Wait)
+    }
+
+    /// `ReadyWait`: the item list arrives, the bank closes, or the wait expires.
+    fn on_ready_wait<C: Context>(&mut self, cx: &mut C) -> Option<Step> {
+        if !cx.bank_open() {
+            self.phase = Phase::Finish(false);
+            None
+        } else if cx.bank_loaded() {
+            self.phase = Phase::Finish(true);
+            None
+        } else if cx.expired() {
+            self.phase = Phase::Finish(true);
+            Some(Step::Note(Note::Unloaded))
+        } else {
+            Some(Step::Wait)
         }
     }
 }
@@ -296,13 +342,18 @@ pub(crate) fn option_matches(actual: &str, wanted: &str) -> bool {
             .windows(wanted.len())
             .any(|window| window.eq_ignore_ascii_case(wanted.as_bytes()));
     }
-    actual.char_indices().any(|(at, _)| {
-        let mut actual = actual[at..].chars().flat_map(char::to_lowercase);
-        wanted
-            .chars()
-            .flat_map(char::to_lowercase)
-            .all(|wanted| actual.next() == Some(wanted))
-    })
+    actual
+        .char_indices()
+        .any(|(at, _)| starts_folded(&actual[at..], wanted))
+}
+
+/// Whether `actual` begins with `wanted`, compared after per-char lowercasing.
+fn starts_folded(actual: &str, wanted: &str) -> bool {
+    let mut actual = actual.chars().flat_map(char::to_lowercase);
+    wanted
+        .chars()
+        .flat_map(char::to_lowercase)
+        .all(|wanted| actual.next() == Some(wanted))
 }
 
 /// The banker both adapters pick from native scene rows: named `name`,
@@ -319,12 +370,22 @@ pub(crate) fn banker_scan<'a>(
 ) -> Option<(&'a api::snapshot::NpcView, &'a str)> {
     rows.iter()
         .filter(|row| name_matches(row.name.as_deref().unwrap_or_default(), name))
-        .filter_map(|row| {
-            let action = row.actions.iter().enumerate().find_map(|(index, label)| {
-                let label = label.as_deref()?;
-                action_matches(label, index, op).then_some(label)
-            })?;
-            Some((row, action))
-        })
+        .filter_map(|row| Some((row, offered_action(row, op)?)))
         .min_by_key(|(row, _)| api::query::chebyshev_to(here, row.network))
+}
+
+/// The first action label on `row` that `op` selects, with its index in `row`.
+fn offered_action<'a>(row: &'a api::snapshot::NpcView, op: NpcOp<'_>) -> Option<&'a str> {
+    row.actions.iter().enumerate().find_map(|(index, label)| {
+        let label = label.as_deref()?;
+        action_matches(label, index, op).then_some(label)
+    })
+}
+
+/// The 1-based dialogue index of the first chat option whose text matches `choose`.
+pub(crate) fn choice_index(options: Option<&[ChatOptionView]>, choose: &str) -> Option<i32> {
+    options?
+        .iter()
+        .position(|option| option_matches(&option.text, choose))
+        .and_then(|index| i32::try_from(index + 1).ok())
 }
