@@ -111,32 +111,39 @@ impl Session {
         match status.state() {
             WalkMapJobState::Ready => None,
             WalkMapJobState::Queued => Some(String::from("map queued")),
-            WalkMapJobState::Running => match status.progress() {
-                Some(progress) if !progress.message().is_empty() => {
-                    Some(progress.message().to_owned())
-                }
-                Some(progress) => {
-                    let stage = match progress.stage() {
-                        WalkMapStage::ReadingCache => "reading cache",
-                        WalkMapStage::DerivingPois => "deriving POIs",
-                        WalkMapStage::BakingPlane => "baking terrain",
-                        WalkMapStage::BuildingZoomLevels => "building zoom",
-                        WalkMapStage::Publishing => "publishing",
-                    };
-                    Some(format!(
-                        "{stage} · {}/{}",
-                        progress.completed(),
-                        progress.total()
-                    ))
-                }
-                None => Some(String::from("map running")),
-            },
+            WalkMapJobState::Running => self.map_running_line(&status),
             WalkMapJobState::Paused => Some(String::from("map bake paused")),
             WalkMapJobState::Cancelled => Some(String::from("map bake cancelled")),
             WalkMapJobState::Failed => Some(format!(
                 "map bake failed: {}",
                 status.failure().unwrap_or("unknown error")
             )),
+        }
+    }
+
+    /// The Running job's line: its message when one is set, else the
+    /// stage and the completed/total fraction.
+    fn map_running_line(
+        &self,
+        status: &frontend_core::walk_map::WalkMapJobStatus,
+    ) -> Option<String> {
+        match status.progress() {
+            Some(progress) if !progress.message().is_empty() => Some(progress.message().to_owned()),
+            Some(progress) => {
+                let stage = match progress.stage() {
+                    WalkMapStage::ReadingCache => "reading cache",
+                    WalkMapStage::DerivingPois => "deriving POIs",
+                    WalkMapStage::BakingPlane => "baking terrain",
+                    WalkMapStage::BuildingZoomLevels => "building zoom",
+                    WalkMapStage::Publishing => "publishing",
+                };
+                Some(format!(
+                    "{stage} · {}/{}",
+                    progress.completed(),
+                    progress.total()
+                ))
+            }
+            None => Some(String::from("map running")),
         }
     }
 
@@ -193,40 +200,69 @@ impl Session {
         if !self.map_catalogue_unavailable && same && (self.map_catalogue_named || data.is_none()) {
             return;
         }
-        let failed_inputs = if self.map_catalogue_unavailable {
-            if self
-                .map_catalogue_failed_inputs
-                .as_ref()
-                .is_some_and(|failed| failed.matches_binding(&profile, nav, &ready))
-            {
-                let now = Instant::now();
-                if self
-                    .map_catalogue_probe
-                    .is_some_and(|at| now.duration_since(at) < MAP_CATALOGUE_PROBE)
-                {
-                    return;
-                }
-                self.map_catalogue_probe = Some(now);
-                let inputs = frontend_core::walk_map::WalkCatalogueBuildInputs::new(
-                    &profile, &world, &ready,
-                );
-                if self.map_catalogue_failed_inputs.as_ref() == Some(&inputs) {
-                    return;
-                }
-                inputs
-            } else {
-                self.map_catalogue_probe = Some(Instant::now());
-                frontend_core::walk_map::WalkCatalogueBuildInputs::new(&profile, &world, &ready)
-            }
-        } else {
-            frontend_core::walk_map::WalkCatalogueBuildInputs::new(&profile, &world, &ready)
+        let Some(failed_inputs) = self.catalogue_build_inputs(&profile, &world, &ready, nav) else {
+            return;
         };
         if self.map_catalogue_unavailable {
             self.map_catalogue_unavailable = false;
             self.map_catalogue_failed_inputs = None;
         }
+        self.finish_catalogue_binding(&profile, world, ready, failed_inputs, data);
+    }
+
+    /// The build inputs of the next probe after a failed bind, or `None`
+    /// when the probe throttle says to wait for the failure to change.
+    fn catalogue_build_inputs(
+        &mut self,
+        profile: &BoundProfile,
+        world: &Arc<NavWorld>,
+        ready: &Arc<frontend_core::walk_map::WalkReadyCatalogue>,
+        nav: Option<nav_planner::contract::PackId>,
+    ) -> Option<frontend_core::walk_map::WalkCatalogueBuildInputs> {
+        if !self.map_catalogue_unavailable {
+            return Some(frontend_core::walk_map::WalkCatalogueBuildInputs::new(
+                profile, world, ready,
+            ));
+        }
+        if self
+            .map_catalogue_failed_inputs
+            .as_ref()
+            .is_some_and(|failed| failed.matches_binding(profile, nav, ready))
+        {
+            let now = Instant::now();
+            if self
+                .map_catalogue_probe
+                .is_some_and(|at| now.duration_since(at) < MAP_CATALOGUE_PROBE)
+            {
+                return None;
+            }
+            self.map_catalogue_probe = Some(now);
+            let inputs =
+                frontend_core::walk_map::WalkCatalogueBuildInputs::new(profile, world, ready);
+            if self.map_catalogue_failed_inputs.as_ref() == Some(&inputs) {
+                return None;
+            }
+            Some(inputs)
+        } else {
+            self.map_catalogue_probe = Some(Instant::now());
+            Some(frontend_core::walk_map::WalkCatalogueBuildInputs::new(
+                profile, world, ready,
+            ))
+        }
+    }
+
+    /// Build the catalogue from the ready inputs (with game data when the
+    /// profile is not named), store it, or mark the catalogue unavailable.
+    fn finish_catalogue_binding(
+        &mut self,
+        profile: &BoundProfile,
+        world: Arc<NavWorld>,
+        ready: Arc<frontend_core::walk_map::WalkReadyCatalogue>,
+        failed_inputs: frontend_core::walk_map::WalkCatalogueBuildInputs,
+        data: Option<Arc<api::game_data::SelectedGameData>>,
+    ) {
         let (catalogue, profile_named) =
-            match self.core.walk_catalogue_from_ready(&profile, world, ready) {
+            match self.core.walk_catalogue_from_ready(profile, world, ready) {
                 Ok(result) => result,
                 Err(error) => {
                     self.mark_map_catalogue_unavailable(error, failed_inputs);
@@ -270,11 +306,14 @@ impl Session {
             .and_then(|world| nav_planner::producer::identity(world).ok())
             .map(|identity| identity.pack())
             .or_else(|| self.server_profile().and_then(BoundProfile::nav_pack_id))
-            .or_else(|| {
-                self.map_catalogue
-                    .as_ref()
-                    .map(|catalogue| catalogue.nav_pack_id())
-            })
+            .or_else(|| self.catalogue_nav_pack())
+    }
+
+    /// The bound catalogue's pack, when a catalogue is bound.
+    fn catalogue_nav_pack(&self) -> Option<nav_planner::contract::PackId> {
+        self.map_catalogue
+            .as_ref()
+            .map(|catalogue| catalogue.nav_pack_id())
     }
 
     /// Bind commands to the supplied world and current profile generation.
@@ -369,16 +408,7 @@ impl Session {
             .core
             .commands()
             .report(submitted.request())
-            .is_some_and(|report| {
-                report.members().iter().any(|member| {
-                    matches!(
-                        member.terminal(),
-                        Some(api::identity::Settlement::Completed(
-                            frontend_core::command::Completion::Done
-                        ))
-                    )
-                })
-            });
+            .is_some_and(Self::report_applied);
         if applied {
             self.route_gen = self.route_gen.wrapping_add(1);
             self.clear_message();
@@ -391,6 +421,18 @@ impl Session {
             );
         }
         applied
+    }
+
+    /// Whether a command report carries a member that completed with Done.
+    fn report_applied(report: &frontend_core::command::CommandReport) -> bool {
+        report.members().iter().any(|member| {
+            matches!(
+                member.terminal(),
+                Some(api::identity::Settlement::Completed(
+                    frontend_core::command::Completion::Done
+                ))
+            )
+        })
     }
 
     /// Walk every marked bot to the confirmed destination (typed GroupWalk row); each routes
@@ -443,16 +485,7 @@ impl Session {
             .core
             .commands()
             .report(submitted.request())
-            .is_some_and(|report| {
-                report.members().iter().any(|member| {
-                    matches!(
-                        member.terminal(),
-                        Some(api::identity::Settlement::Completed(
-                            frontend_core::command::Completion::Done
-                        ))
-                    )
-                })
-            });
+            .is_some_and(Self::report_applied);
         if applied {
             self.clear_message();
         } else {

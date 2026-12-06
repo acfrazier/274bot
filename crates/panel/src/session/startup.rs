@@ -51,10 +51,22 @@ impl Session {
         let submitted = core
             .submit(row, Targets::Application, &mut surface)
             .map_err(|error| (UnlockStage::Vault, error.to_string()))?;
-        let failed = self
-            .core
+        if let Some(failed) = self.vault_row_failure(submitted.request()) {
+            return Err(failed);
+        }
+        crate::picker::set_pack(self.core.nav_world());
+        self.statuses.refresh(&self.core);
+        Ok(())
+    }
+
+    /// The vault row's terminal failure, if its report says one member failed.
+    fn vault_row_failure(
+        &self,
+        request: api::identity::RequestId,
+    ) -> Option<(UnlockStage, String)> {
+        self.core
             .commands()
-            .report(submitted.request())
+            .report(request)
             .and_then(|report| report.members().first())
             .and_then(|member| match member.terminal() {
                 Some(api::identity::Settlement::Failed(failure)) => Some((
@@ -68,13 +80,7 @@ impl Session {
                         .to_string(),
                 )),
                 _ => None,
-            });
-        if let Some(failed) = failed {
-            return Err(failed);
-        }
-        crate::picker::set_pack(self.core.nav_world());
-        self.statuses.refresh(&self.core);
-        Ok(())
+            })
     }
 
     /// A durable profile save can select immediately once shared startup is ready.

@@ -14,9 +14,14 @@ impl Session {
             }
         }
         self.expire_panel_write_errors(Instant::now());
-        // Completed writes end in request order (the order the writer made
-        // them durable), whatever order their results are read in. Only the
-        // newest durable choice of each launch setting takes effect.
+        self.settle_panel_writes();
+        self.adopt_document_preferences();
+    }
+
+    /// Completed writes end in request order (the order the writer made
+    /// them durable), whatever order their results are read in. Only the
+    /// newest durable choice of each launch setting takes effect.
+    fn settle_panel_writes(&mut self) {
         let mut durable_effects = Vec::new();
         let mut index = 0;
         while index < self.panel_preference_writes.len() {
@@ -50,7 +55,11 @@ impl Session {
         for effect in durable_effects {
             self.apply_launch_effect(effect);
         }
+    }
 
+    /// Adopt the cached document and rebase the panel-owned members over
+    /// it; startup selection is a between-command effect read lazily here.
+    fn adopt_document_preferences(&mut self) {
         if let Ok(document) = self.preferences.document() {
             self.clear_cached_nav_members(&document);
             self.adopt_panel_preferences(&document);
@@ -245,20 +254,9 @@ impl Session {
         value: Option<serde_json::Value>,
         effect: Option<LaunchEffect>,
     ) -> Result<PanelSubmit, String> {
-        self.panel_request_seq += 1;
-        let member = PanelPreferenceMember {
-            request: self.panel_request_seq,
-            path: path.iter().map(|part| (*part).to_owned()).collect(),
-            value: value.clone(),
-            owner: FeedbackOwner::of(effect.as_ref()),
-        };
+        let member = self.build_panel_member(path, value.clone(), effect.as_ref());
         // A new write of the member is the action that resolves its failure.
-        let failures_before = self.preference_write_errors.len();
-        self.preference_write_errors
-            .retain(|error| error.path != member.path || error.owner != member.owner);
-        if self.preference_write_errors.len() != failures_before {
-            self.note_panel_setting(&member, frontend_core::SettingEventState::Cleared, None);
-        }
+        self.clear_resolved_member_failures(&member);
         self.pending_panel_members.push(member.clone());
         let patch = match PreferencePatch::member(path, value) {
             Ok(patch) => patch,
@@ -299,6 +297,32 @@ impl Session {
                 self.fail_panel_members(std::slice::from_ref(&member), &error);
                 Err(error.to_string())
             }
+        }
+    }
+
+    /// The next panel write identity and the member it carries.
+    fn build_panel_member(
+        &mut self,
+        path: &[&str],
+        value: Option<serde_json::Value>,
+        effect: Option<&LaunchEffect>,
+    ) -> PanelPreferenceMember {
+        self.panel_request_seq += 1;
+        PanelPreferenceMember {
+            request: self.panel_request_seq,
+            path: path.iter().map(|part| (*part).to_owned()).collect(),
+            value,
+            owner: FeedbackOwner::of(effect),
+        }
+    }
+
+    /// A new write of the member is the action that resolves its failure.
+    fn clear_resolved_member_failures(&mut self, member: &PanelPreferenceMember) {
+        let failures_before = self.preference_write_errors.len();
+        self.preference_write_errors
+            .retain(|error| error.path != member.path || error.owner != member.owner);
+        if self.preference_write_errors.len() != failures_before {
+            self.note_panel_setting(member, frontend_core::SettingEventState::Cleared, None);
         }
     }
 

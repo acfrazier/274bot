@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Guardian settings written as one upsert: whether random events fire,
+/// the lamp skill and whether the lamp runs on auto.
+pub struct RandomGuardianSettings<'a> {
+    pub random_events: bool,
+    pub lamp_skill: &'a str,
+    pub lamp_auto: bool,
+}
+
 impl Session {
     /// A profile whose first save is still being written cannot be focused
     /// or started yet; say so instead of acting on staged credentials.
@@ -161,15 +169,12 @@ impl Session {
     /// Persist the focused profile's guardian settings (same upsert as auto-login) and mirror
     /// them onto a running slot's arm, so toggle-off never acts or holds without a respawn.
     /// Never spawns or stops a slot.
-    pub fn set_random_settings(
-        &mut self,
-        name: &str,
-        random_events: bool,
-        lamp_skill: &str,
-        lamp_auto: bool,
-    ) -> bool {
-        self.core
-            .stage_guardian(GuardianEdit::fields(random_events, lamp_skill, lamp_auto));
+    pub fn set_random_settings(&mut self, name: &str, random: RandomGuardianSettings<'_>) -> bool {
+        self.core.stage_guardian(GuardianEdit::fields(
+            random.random_events,
+            random.lamp_skill,
+            random.lamp_auto,
+        ));
         let result = self.submit_profile_write(OperatorCommand::SetGuardian, name);
         self.apply_result(result)
     }

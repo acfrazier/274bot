@@ -55,15 +55,19 @@ impl Session {
         self.map_desk.stage_debug_command(cmd, None);
         let submitted = self
             .submit(OperatorCommand::DebugCommand, Targets::Profile(&name))
-            .ok_or_else(|| {
-                self.error
-                    .clone()
-                    .unwrap_or_else(|| "Debug command submission was refused".into())
-            })?;
+            .ok_or_else(|| self.debug_send_refusal())?;
+
         if let Some(error) = self.core.command_failure(submitted.request()) {
             return Err(error.to_string());
         }
         Ok(())
+    }
+
+    /// The banner error for a refused Debug submission, or the generic refusal.
+    fn debug_send_refusal(&self) -> String {
+        self.error
+            .clone()
+            .unwrap_or_else(|| "Debug command submission was refused".into())
     }
 
     /// Snapshot every visible profile row by its stable marked-selection identity, so a bulk send

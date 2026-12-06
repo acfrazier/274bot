@@ -71,6 +71,16 @@ impl Session {
     /// or failed: the control then shows the saved value), and mirror the
     /// saved values the panel keeps in its own view model.
     pub(crate) fn settle_setting_drafts(&mut self) {
+        self.clear_settled_drafts();
+        self.settle_quester_folder();
+        self.mirror_saved_values();
+        self.adopt_preferences_document();
+        self.settle_notice_windows();
+    }
+
+    /// Drop each unsettled draft whose write is no longer pending (it landed
+    /// or failed: the control then shows the saved value).
+    fn clear_settled_drafts(&mut self) {
         use frontend_core::{Setting, SettingStatus};
         let pending = |core: &OperatorSession<SlotIo>, setting| {
             matches!(core.setting_status(setting), SettingStatus::Pending)
@@ -96,13 +106,18 @@ impl Session {
             drafts.session_log = None;
         }
         self.prune_pending_nav_members();
+    }
+
+    /// The Quest Paths folder write ended: the field shows the saved folder
+    /// (what landed, or the prior one when it failed) unless the operator
+    /// has typed something newer; a clean field also follows another
+    /// process's save.
+    fn settle_quester_folder(&mut self) {
+        use frontend_core::{Setting, SettingStatus};
         if !matches!(
             self.core.setting_status(Setting::QuesterPaths),
             SettingStatus::Pending
         ) {
-            // The folder write ended: the field shows the saved folder
-            // (what landed, or the prior one when it failed) unless the
-            // operator has typed something newer.
             if let Some(submitted) = self.quester_folder_submitted.take() {
                 if self.quester_paths_folder_edit == submitted {
                     self.quester_paths_folder_dirty = false;
@@ -123,10 +138,19 @@ impl Session {
                 self.quester_paths_folder_edit = folder.to_string_lossy().into_owned();
             }
         }
+    }
+
+    /// Mirror the saved values the panel keeps in its own view model.
+    fn mirror_saved_values(&mut self) {
         self.ui.capture = self.draw.capture();
         self.ui.sidecar_50 = self.draw.sidecar_50();
         self.ui.focused_50 = self.draw.focused_50();
         self.ui.map_bake = self.map_desk.bake_gate().choice();
+    }
+
+    /// Adopt the saved document's display flags, and rebase the shared Nav
+    /// members when a new version arrived.
+    fn adopt_preferences_document(&mut self) {
         if let Ok(document) = self.preferences.document() {
             self.ui.session_log_file = document
                 .get(frontend_core::log_file::SESSION_LOG_KEY)
@@ -153,7 +177,6 @@ impl Session {
                 self.rebase_shared_nav_members();
             }
         }
-        self.settle_notice_windows();
     }
 
     /// A notice window closes once its acknowledgement is durable; a failed write leaves it open
