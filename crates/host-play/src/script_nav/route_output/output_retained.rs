@@ -94,11 +94,12 @@ pub(super) fn route_ticket_is_current(
     revision: InputRevision,
 ) -> bool {
     let all = navs.lock().expect("navigation state mutex is not poisoned");
-    all.get(name).is_some_and(|bot| {
-        bot.route_ticket
-            .as_ref()
-            .is_some_and(|owner| owner.identity == identity && owner.revision == revision)
-    })
+    let Some(bot) = all.get(name) else {
+        return false;
+    };
+    bot.route_ticket
+        .as_ref()
+        .is_some_and(|owner| owner.identity == identity && owner.revision == revision)
 }
 
 pub(super) fn take_route_demand(
@@ -143,13 +144,14 @@ pub(super) fn route_demand_placeholder_is_current(
     request_id: u64,
 ) -> bool {
     let all = navs.lock().expect("navigation state mutex is not poisoned");
-    all.get(name).is_some_and(|bot| {
-        bot.route_ticket.is_none()
-            && bot
-                .pending_route
-                .as_ref()
-                .is_some_and(|demand| demand.matches(generation, request_id))
-    })
+    let Some(bot) = all.get(name) else {
+        return false;
+    };
+    bot.route_ticket.is_none()
+        && bot
+            .pending_route
+            .as_ref()
+            .is_some_and(|demand| demand.matches(generation, request_id))
 }
 
 pub(super) fn restore_prepared_route_demand(
