@@ -1,6 +1,10 @@
 //! The loc a wall opener leaves open and its leaf coordinate.
 
-use super::*;
+use crate::transport::{dir_delta, door_dir};
+use client::dash3d::LocShape;
+use rs2vm::machine::{Effect, LocKind};
+use rs2vm::world::LocObj;
+use rs2vm::Coord;
 
 /// The type a loc's effects leave open, or `None` when the open loc is not
 /// certified. The closing mutation names the wall, its leaf is read from the

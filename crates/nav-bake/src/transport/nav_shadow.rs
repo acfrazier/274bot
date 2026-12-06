@@ -1,25 +1,14 @@
-use std::{collections::HashMap, path::Path, time::Instant};
+use std::collections::HashMap;
 
 use api::snapshot::WorldTile;
-use client::dash3d::LocShape;
-use nav_planner::collision::WorldCollision;
-use nav_planner::transport::{DoorDir, TransportEdge, TransportKind};
-use rs2vm::machine::{
-    Cond, CondClass, DeferKind, Effect, End, Entry, Expr, LocKind, Machine, PathResult, PlayerPos,
-    Pred, Run, Value, View,
-};
+use nav_planner::transport::{DoorDir, TransportEdge};
 use rs2vm::profile::EngineProfile;
 use rs2vm::program::Program;
-use rs2vm::world::{LocObj, PlacedId};
-use rs2vm::{Coord, LocTypeId, Site};
 use serde::Serialize;
 
 use super::index::Placement;
 use super::nav_world::NavWorld;
-use super::stage_doors::{gated_edge, worn_slot_facts, Needs};
-use super::{
-    dir_delta, door_dir, edge_ticks, extra_ticks, in_world_box, opposite, straight_door_landing,
-};
+
 pub(super) const MACHINE_ONLY_SCRIPTED_DOOR_NAMES: [&str; 4] = [
     "chefdoor",
     "crafting_guild_door",

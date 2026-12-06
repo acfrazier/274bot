@@ -1,5 +1,11 @@
 //! Candidate landings and the state conditions a run needs.
 
+use crate::transport::stage_doors::Needs;
+use rs2vm::machine::{
+    Cond, CondClass, DeferKind, Effect, End, Expr, PathResult, PlayerPos, Pred, Run, Value,
+};
+use rs2vm::{Coord, Site};
+
 use super::*;
 
 pub(super) fn candidate_landing(

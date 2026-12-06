@@ -1,5 +1,8 @@
 //! Report summaries of machine runs, paths, sites and edges.
 
+use rs2vm::machine::{Cond, Effect, End, Expr, PathResult, PlayerPos, Pred, Run, Value};
+use rs2vm::{Coord, Site};
+
 use super::*;
 
 pub(super) fn empty_execution(status: &str) -> ExecutionReport {
