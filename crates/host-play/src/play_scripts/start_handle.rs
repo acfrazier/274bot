@@ -466,11 +466,13 @@ impl ScriptStartHandle {
         let start = script_runtime::js_surface_start_for_account(
             script_runtime::js_start_card(name, source, checked, siblings),
             name,
-            bag.map(Arc::new),
-            self.game_data.clone(),
-            Arc::clone(&self.named_banks),
-            posted.unwrap_or_else(|| Arc::from([])),
-            Arc::clone(&self.wilderness_rules),
+            script_runtime::JsSurfaceInputs {
+                settings_bag: bag.map(Arc::new),
+                game_data: self.game_data.clone(),
+                named_banks: Arc::clone(&self.named_banks),
+                loadouts: posted.unwrap_or_else(|| Arc::from([])),
+                wilderness_rules: Arc::clone(&self.wilderness_rules),
+            },
         );
         match readback {
             Some(readback) => slot.start_compat_surface_with_loadout_readback(start, readback),

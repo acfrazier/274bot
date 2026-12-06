@@ -11,7 +11,10 @@ impl SlotArm {
 
     /// The current session's scene is built, as the slot's frame reports.
     pub fn scene_ready_for_test(&self) {
-        self.update_session_readiness(true, false, false, false);
+        self.update_session_readiness(SessionObservation {
+            ready: true,
+            ..SessionObservation::default()
+        });
     }
 
     pub fn complete_login_for_test(&self) {

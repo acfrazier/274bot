@@ -119,7 +119,13 @@ pub(crate) fn queue_native_bank_pick_scoped(
             )
         });
     let mut allow = WalkAllow::default();
-    allow.food = crate::walk_permissions::walk_may_eat(decision, allow.food, compat_v1);
+    allow.food = crate::walk_permissions::walk_may_eat(
+        decision,
+        crate::walk_permissions::FoodGate {
+            allow_food: allow.food,
+            compat_v1,
+        },
+    );
     let admission = Admission::from_decision(
         decision,
         allow,

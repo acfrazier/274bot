@@ -27,6 +27,7 @@ mod slot_arm;
 mod testing;
 mod world;
 
+pub(crate) use grant::GrantedReservation;
 pub(crate) use login::{
     capture_login_authorization, granted_permit_world_is_current, observe_client_session_exit,
     should_handshake, sync_profile_arm, terminal_login_refusal, tick_flags, SlotLogin,
@@ -36,6 +37,7 @@ pub(crate) use queue::{
     QueuePlaceRetirement,
 };
 pub(crate) use retry::{plan_login_retry, publish_login_latched_from_arm};
+pub(crate) use session::SessionObservation;
 pub use slot_arm::SlotArm;
 pub(crate) use world::{
     configure_slot_world, refresh_slot_world_preference, transfer_countdown_message,

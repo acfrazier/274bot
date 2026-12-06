@@ -120,8 +120,10 @@ pub(super) fn observe_slot_walk_guard(
     }?;
     let may_eat = super::super::walk_permissions::walk_may_eat(
         admission.decision,
-        admission.allow.food,
-        admission.compat_v1,
+        super::super::walk_permissions::FoodGate {
+            allow_food: admission.allow.food,
+            compat_v1: admission.compat_v1,
+        },
     );
     Some(script::combat::WalkGuard::observer(
         tables,
@@ -131,17 +133,30 @@ pub(super) fn observe_slot_walk_guard(
     ))
 }
 
+/// The frame a manual walk guard observes: the snapshot, the arm and world it
+/// reads, the slot name, and whether it only observes.
+pub(crate) struct ManualGuardFrame<'a> {
+    pub(crate) snapshot: &'a GameSnapshot,
+    pub(crate) arm: &'a crate::WalkArm,
+    pub(crate) world: Option<&'a NavWorld>,
+    pub(crate) name: &'a str,
+    pub(crate) observe_only: bool,
+}
+
 /// WalkTo uses the slot's guard, never the temporary NavBot used to adapt
 /// manual bank/follow state. Its input decision precedes the frontend pump.
 pub(crate) fn step_manual_walk_guard(
     driver: &mut dyn Driver,
-    snapshot: &GameSnapshot,
     bot: &mut NavBot,
-    arm: &crate::WalkArm,
-    world: Option<&NavWorld>,
-    name: &str,
-    observe_only: bool,
+    frame: ManualGuardFrame<'_>,
 ) -> Option<WalkObservation> {
+    let ManualGuardFrame {
+        snapshot,
+        arm,
+        world,
+        name,
+        observe_only,
+    } = frame;
     if arm.route.is_none() && arm.bank_fetch.is_none() && !arm.admission_pending {
         if bot.manual_guard_generation.is_some() {
             owe_walk_guard_off(bot);

@@ -255,8 +255,13 @@ impl ScriptWalkArm {
         // A v1 card keeps frozen danger routing on the machine-owned
         // native walks too, as on its compiled walks (`compiled_options`).
         let compat_v1 = bot.is_some_and(|bot| bot.compat_v1);
-        let food_credit =
-            crate::script_runtime::walk_permissions::walk_may_eat(decision, allow.food, compat_v1);
+        let food_credit = crate::script_runtime::walk_permissions::walk_may_eat(
+            decision,
+            crate::script_runtime::walk_permissions::FoodGate {
+                allow_food: allow.food,
+                compat_v1,
+            },
+        );
         let mut allow = allow;
         allow.food = food_credit;
         crate::admission::Admission::from_decision(

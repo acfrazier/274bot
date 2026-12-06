@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use client::client::Client;
 
-use crate::play_status::{apply_startup_phase, copy_stream_bytes, lock_statuses};
+use crate::play_status::{apply_startup_phase, copy_stream_bytes, lock_statuses, StartupSample};
 use crate::script_runtime::{
     publish_script_paint, publish_script_survival, script_paint_of, script_slot, script_survival_of,
 };
@@ -143,7 +143,14 @@ impl<'a> SlotFrameRunner<'a> {
         s.scene_state = self.nav_snapshot.scene_state();
         s.login_latched = login_latch_reason.is_some();
         s.login_latch_reason = login_latch_reason;
-        apply_startup_phase(s, name, input.ready, c.ingame);
+        apply_startup_phase(
+            s,
+            name,
+            StartupSample {
+                ready: input.ready,
+                client_ingame: c.ingame,
+            },
+        );
         s.runenergy = if input.ready { c.runenergy } else { 0 };
         s.run_sends = input.run_sends;
         s.main_modal_id = self.nav_snapshot.modals().main;

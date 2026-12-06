@@ -7,13 +7,15 @@ use client::client::Client;
 use host::{Pump, ScriptRunPolicy};
 
 use crate::play_login::{should_handshake, RelogParkReason};
-use crate::play_status::publish_session_boundary_status;
+use crate::play_status::{publish_session_boundary_status, BoundarySample};
 #[cfg(all(
     feature = "scenario-luau",
     any(feature = "live-harness", feature = "test-support")
 ))]
 use crate::script_runtime::reset_script_nav;
-use crate::script_runtime::{nav_world_state_for_observe, observe_script_inv, script_slot};
+use crate::script_runtime::{
+    nav_world_state_for_observe, observe_script_inv, script_slot, ScriptInvGate, WorldStateNeeds,
+};
 #[cfg(feature = "js")]
 use crate::script_runtime::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
 #[cfg(feature = "test-support")]
@@ -258,14 +260,18 @@ impl<'a> SlotFrameRunner<'a> {
         );
         #[cfg(not(feature = "test-support"))]
         let inv = observe_script_inv(
-            gathered.facts.running,
-            gathered.facts.tick_edge,
+            ScriptInvGate {
+                running: gathered.facts.running,
+                tick_edge: gathered.facts.tick_edge,
+            },
             &self.nav_snapshot,
         );
         #[cfg(feature = "test-support")]
         let test_inv = observe_script_inv(
-            gathered.facts.running,
-            gathered.facts.tick_edge,
+            ScriptInvGate {
+                running: gathered.facts.running,
+                tick_edge: gathered.facts.tick_edge,
+            },
             &self.nav_snapshot,
         )
         .map(<[_]>::to_vec);
@@ -402,9 +408,11 @@ impl<'a> SlotFrameRunner<'a> {
         let session_boundary = publish_session_boundary_status(
             &self.ctx.args.slot_statuses,
             self.ctx.username,
-            drain.session_changed,
-            c.ingame,
-            self.nav_snapshot.ingame(),
+            BoundarySample {
+                session_changed: drain.session_changed,
+                client_ingame: c.ingame,
+                snapshot_ingame: self.nav_snapshot.ingame(),
+            },
         );
         if session_boundary {
             self.ctx.handle_session_boundary(c);
@@ -537,9 +545,11 @@ impl<'a> SlotFrameRunner<'a> {
             &mut self.ctx.nav_world_state_cache,
             published.here,
             &self.nav_snapshot,
-            facts.nav_facts,
-            facts.nav_armed,
-            self.ctx.map_members,
+            WorldStateNeeds {
+                script_running: facts.nav_facts,
+                nav_armed: facts.nav_armed,
+                map_members: self.ctx.map_members,
+            },
             self.ctx.session_epoch,
         )
     }

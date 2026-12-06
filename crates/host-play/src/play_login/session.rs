@@ -12,6 +12,15 @@ use api::lifecycle::{
 #[cfg(test)]
 use super::lifecycle::K4CancelGuard;
 use super::*;
+/// One scene observation and the holds that apply to the session.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SessionObservation {
+    pub(crate) ready: bool,
+    pub(crate) welcome_hold: bool,
+    pub(crate) guardian_hold: bool,
+    pub(crate) boundary_hold: bool,
+}
+
 impl SlotArm {
     /// The owner-authorized session; absent once it ends.
     pub fn session_key(&self) -> Option<SessionKey> {
@@ -88,13 +97,13 @@ impl SlotArm {
 
     /// Publish a scene observation and each hold as an independently
     /// stamped session event. A stale session can never authorize a tick.
-    pub(crate) fn update_session_readiness(
-        &self,
-        ready: bool,
-        welcome_hold: bool,
-        guardian_hold: bool,
-        boundary_hold: bool,
-    ) -> bool {
+    pub(crate) fn update_session_readiness(&self, observed: SessionObservation) -> bool {
+        let SessionObservation {
+            ready,
+            welcome_hold,
+            guardian_hold,
+            boundary_hold,
+        } = observed;
         let mut lifecycle = self.lifecycle.lock();
         if lifecycle.session.current().is_none() {
             return false;

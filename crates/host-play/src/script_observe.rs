@@ -34,6 +34,7 @@ pub(crate) use frame::{ObserveInputs, ScriptObservation};
 pub(crate) use observe::script_observe_cached_with_channels;
 pub(crate) use world_cache::{
     nav_world_state_for_observe, observe_script_inv, try_clone_world_state, NavWorldStateCache,
+    ScriptInvGate, WorldStateNeeds,
 };
 #[cfg(feature = "js")]
 pub(crate) use world_cache::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};

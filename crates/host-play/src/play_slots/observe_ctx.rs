@@ -10,6 +10,7 @@ use crate::play_wires::{dispatch_wires, WireCmd};
 use crate::script_runtime::{
     nav_world_state_for_observe, script_active, script_observe_cached_with_channels,
     slot_arrival_reach, step_nav_bot, step_script_walk_guard, NavBot, ObserveInputs,
+    WorldStateNeeds,
 };
 
 use super::frame::{nav_step_due, NavStepKey};
@@ -371,9 +372,11 @@ impl<'a> SlotObserveCtx<'a> {
                     &mut self.nav_world_state_cache,
                     pass.here,
                     nav_snapshot,
-                    gate.nav_facts,
-                    true,
-                    self.map_members,
+                    WorldStateNeeds {
+                        script_running: gate.nav_facts,
+                        nav_armed: true,
+                        map_members: self.map_members,
+                    },
                     self.session_epoch,
                 );
                 let completion = self.run_observe(

@@ -5,6 +5,13 @@ use nav_planner::router::FindOptions;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// The takeover facts the slot reports beside its frame.
+pub(crate) struct ManualTakeover {
+    pub(crate) client_active: bool,
+    pub(crate) tick: u64,
+    pub(crate) pause_owner: bool,
+}
+
 /// The single takeover seam, called before frontend and script consumers.
 /// `hold` freezes automatic follow but never suppresses human intent.
 pub(crate) fn take_manual_walk_ownership(
@@ -12,10 +19,13 @@ pub(crate) fn take_manual_walk_ownership(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
     frame: crate::SlotFrameInput,
-    client_active: bool,
-    tick: u64,
-    pause_owner: bool,
+    takeover: ManualTakeover,
 ) -> bool {
+    let ManualTakeover {
+        client_active,
+        tick,
+        pause_owner,
+    } = takeover;
     let count = frame.manual_move_count();
     if count == 0 {
         return false;

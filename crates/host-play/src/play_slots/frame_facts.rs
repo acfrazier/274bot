@@ -7,8 +7,10 @@ use api::hostlog::{Category, Level};
 use client::client::Client;
 use host::should_emit_tick;
 
+use crate::play_login::SessionObservation;
 use crate::script_runtime::{
     script_frame, script_slot, step_manual_walk_guard, take_manual_walk_ownership,
+    ManualGuardFrame, ManualTakeover,
 };
 use crate::{login_readiness, RandomStatus};
 
@@ -89,12 +91,16 @@ impl<'a> SlotFrameRunner<'a> {
         let guardian_hold = status.hold || injected_maze_hold;
         #[cfg(not(test))]
         let guardian_hold = status.hold;
-        let session_ready = self.ctx.args.arm.update_session_readiness(
-            flags.ready,
-            welcome_step.hold,
-            guardian_hold,
-            flags.session_boundary,
-        );
+        let session_ready = self
+            .ctx
+            .args
+            .arm
+            .update_session_readiness(SessionObservation {
+                ready: flags.ready,
+                welcome_hold: welcome_step.hold,
+                guardian_hold,
+                boundary_hold: flags.session_boundary,
+            });
         // This frame's random status is published before observe; its hold
         // freezes script tick and nav follow.
         flags.hold = !session_ready || !flags.ready || flags.session_boundary;
@@ -127,12 +133,15 @@ impl<'a> SlotFrameRunner<'a> {
             &self.ctx.args.slot_navs,
             name,
             frame_input,
-            flags.client_active,
-            *self.ctx.script_tick,
-            self.ctx
-                .args
-                .slot_manual_abort_pause
-                .load(std::sync::atomic::Ordering::Relaxed),
+            ManualTakeover {
+                client_active: flags.client_active,
+                tick: *self.ctx.script_tick,
+                pause_owner: self
+                    .ctx
+                    .args
+                    .slot_manual_abort_pause
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            },
         );
         (frame_input, wires)
     }
@@ -205,12 +214,14 @@ impl<'a> SlotFrameRunner<'a> {
                         bot.cure_poison = self.ctx.args.arm.cure_poison();
                         manual_guard_observed = step_manual_walk_guard(
                             c,
-                            &self.nav_snapshot,
                             bot,
-                            &arm,
-                            self.ctx.args.slot_world.as_deref(),
-                            name,
-                            flags.hold || flags.manual,
+                            ManualGuardFrame {
+                                snapshot: &self.nav_snapshot,
+                                arm: &arm,
+                                world: self.ctx.args.slot_world.as_deref(),
+                                name,
+                                observe_only: flags.hold || flags.manual,
+                            },
                         )
                         .is_some();
                     }

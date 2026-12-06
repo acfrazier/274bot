@@ -53,6 +53,7 @@ pub(crate) use queue::{
 pub(crate) use queue_request::make_bank_pick_request;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(crate) use request::BankPickRequest;
+pub(crate) use result::BankWalkGrant;
 pub(crate) use result::PickKind;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(crate) use result::PickResult;

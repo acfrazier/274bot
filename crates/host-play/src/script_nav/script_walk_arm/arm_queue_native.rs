@@ -299,8 +299,10 @@ fn native_food_credit(
 ) -> script::native::WalkAllow {
     let route_food = crate::script_runtime::walk_permissions::walk_may_eat(
         decision,
-        request.allow.food,
-        compat_v1,
+        crate::script_runtime::walk_permissions::FoodGate {
+            allow_food: request.allow.food,
+            compat_v1,
+        },
     );
     let mut allow = request.allow;
     allow.food = route_food;

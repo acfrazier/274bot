@@ -134,6 +134,13 @@ fn read_world_state_cache_bypass() -> bool {
     std::env::var("BOT_WORLD_STATE_CACHE_BYPASS").is_ok_and(|value| value == "1")
 }
 
+/// What one observe pass needs from the world state beyond its position.
+pub(crate) struct WorldStateNeeds {
+    pub(crate) script_running: bool,
+    pub(crate) nav_armed: bool,
+    pub(crate) map_members: bool,
+}
+
 /// Whether this observe pass needs a [`WorldState`] from the slot snapshot.
 /// The cache belongs to one slot and only retains facts while navigation is
 /// active. Family generations catch changes within a game tick.
@@ -141,11 +148,14 @@ pub(crate) fn nav_world_state_for_observe(
     cache: &mut NavWorldStateCache,
     here: Option<(i32, i32, i32)>,
     snapshot: &GameSnapshot,
-    script_running: bool,
-    nav_armed: bool,
-    map_members: bool,
+    needs: WorldStateNeeds,
     session_epoch: u64,
 ) -> Option<Arc<WorldState>> {
+    let WorldStateNeeds {
+        script_running,
+        nav_armed,
+        map_members,
+    } = needs;
     #[cfg(feature = "observe-cost-profile")]
     if world_state_cache_bypassed() {
         cache.clear();
@@ -159,13 +169,18 @@ pub(crate) fn nav_world_state_for_observe(
     Some(cache.get_or_build(key, snapshot, map_members))
 }
 
+/// The script run state an inventory observe is gated on.
+pub(crate) struct ScriptInvGate {
+    pub(crate) running: bool,
+    pub(crate) tick_edge: bool,
+}
+
 /// Borrow the current session's inventory only on running tick edges.
 pub(crate) fn observe_script_inv(
-    running: bool,
-    tick_edge: bool,
+    gate: ScriptInvGate,
     snapshot: &GameSnapshot,
 ) -> Option<&[(i32, i32)]> {
-    (running && tick_edge).then(|| snapshot.inv())
+    (gate.running && gate.tick_edge).then(|| snapshot.inv())
 }
 
 #[cfg(feature = "js")]

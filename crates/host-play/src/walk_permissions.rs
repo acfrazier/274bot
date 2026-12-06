@@ -263,10 +263,17 @@ impl WalkGlobals {
     }
 }
 
+/// The food a walk may spend: its food grant, and whether its slot runs compat v1.
+#[derive(Clone, Copy)]
+pub(crate) struct FoodGate {
+    pub(crate) allow_food: bool,
+    pub(crate) compat_v1: bool,
+}
+
 /// Whether danger upkeep may spend food. Observing does not depend on this
 /// permission and never broadens it.
-pub(crate) fn walk_may_eat(decision: DangerDecision, allow_food: bool, compat_v1: bool) -> bool {
-    allow_food && !compat_v1 && (decision.permitted || decision.enforce)
+pub(crate) fn walk_may_eat(decision: DangerDecision, gate: FoodGate) -> bool {
+    gate.allow_food && !gate.compat_v1 && (decision.permitted || decision.enforce)
 }
 
 /// The globals one slot's walks see. A compat v1 slot counts as the global

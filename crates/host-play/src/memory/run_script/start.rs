@@ -71,11 +71,13 @@ impl Run {
         let start = crate::script_runtime::js_surface_start_for_account(
             Arc::clone(card),
             name,
-            Some(Arc::clone(card_bag)),
-            play.game_data(),
-            play.named_banks(),
-            Arc::clone(loadouts),
-            Arc::clone(&play.nav.wilderness_rules),
+            crate::script_runtime::JsSurfaceInputs {
+                settings_bag: Some(Arc::clone(card_bag)),
+                game_data: play.game_data(),
+                named_banks: play.named_banks(),
+                loadouts: Arc::clone(loadouts),
+                wilderness_rules: Arc::clone(&play.nav.wilderness_rules),
+            },
         );
         slot.start_surface(start)
             .map_err(|error| error.to_string())?;
@@ -105,11 +107,13 @@ impl Run {
         let start = crate::script_runtime::js_surface_start_for_account(
             Arc::clone(card),
             name,
-            Some(Arc::new(bag)),
-            play.game_data(),
-            play.named_banks(),
-            loadouts,
-            Arc::clone(&play.nav.wilderness_rules),
+            crate::script_runtime::JsSurfaceInputs {
+                settings_bag: Some(Arc::new(bag)),
+                game_data: play.game_data(),
+                named_banks: play.named_banks(),
+                loadouts,
+                wilderness_rules: Arc::clone(&play.nav.wilderness_rules),
+            },
         );
         slot.start_surface(start)
             .map_err(|error| error.to_string())?;

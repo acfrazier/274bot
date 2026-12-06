@@ -486,12 +486,17 @@ fn startup_phase_after_observation(
     })
 }
 
-pub(super) fn apply_startup_phase(
-    s: &mut SlotStatus,
-    name: &str,
-    ready: bool,
-    client_ingame: bool,
-) {
+/// One startup observation of a slot's client.
+pub(super) struct StartupSample {
+    pub(super) ready: bool,
+    pub(super) client_ingame: bool,
+}
+
+pub(super) fn apply_startup_phase(s: &mut SlotStatus, name: &str, sample: StartupSample) {
+    let StartupSample {
+        ready,
+        client_ingame,
+    } = sample;
     s.connected = client_ingame;
     let observed = match (client_ingame, ready) {
         (false, _) => ClientObservation::Outside,
@@ -662,16 +667,27 @@ pub(super) fn publish_worker_terminal(
     }
 }
 
+/// One session-boundary observation: the login result and the client and
+/// snapshot ingame flags it compares.
+pub(super) struct BoundarySample {
+    pub(super) session_changed: bool,
+    pub(super) client_ingame: bool,
+    pub(super) snapshot_ingame: bool,
+}
+
 /// `session_changed` is a successful login/reconnect, not a drop. Close the
 /// producer gate in both cases; only a native logout returns the banner to
 /// queue/connect wait.
 pub(super) fn publish_session_boundary_status(
     statuses: &Arc<Mutex<Vec<SlotStatus>>>,
     name: &str,
-    session_changed: bool,
-    client_ingame: bool,
-    snapshot_ingame: bool,
+    sample: BoundarySample,
 ) -> bool {
+    let BoundarySample {
+        session_changed,
+        client_ingame,
+        snapshot_ingame,
+    } = sample;
     let session_boundary = session_changed || (!client_ingame && snapshot_ingame);
     if session_boundary {
         if client_ingame {
