@@ -1,7 +1,8 @@
+//! Bootstrap a Play: the launch options, the connection each slot uses, the
+//! assembled Play, and the run entry points. The name minting, host checks
+//! and shared client template live in `names`, `network` and `template`.
+
 use std::collections::{HashMap, HashSet};
-use std::panic::AssertUnwindSafe;
-use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use api::host_log;
@@ -9,17 +10,30 @@ use api::hostlog::{Category, Level};
 use api::snapshot::WorldTile;
 use client::client::{Client, ClientConfig};
 use client::config::{Cache, IfType, IfTypeMut};
-use client::io::{ClientRevision, JagFile};
 use host::login_queue::LoginQueue;
 use nav_planner::world::NavWorld;
 use parking_lot::Mutex as QueueMutex;
-use rand_core::{OsRng, RngCore};
+
 use vault::Profile;
 
 use super::{
-    catalog_core, paired_core, progress, quest_pair, scatter, FrameBuf, Play, PlayHarnesses,
-    PlayNav, PlayScripting, PlaySlots, PlayWorldAssets, ServerProfile, SlotInput,
+    catalog_core, paired_core, quest_pair, FrameBuf, Play, PlayHarnesses, PlayNav, PlayScripting,
+    PlaySlots, PlayWorldAssets, ServerProfile, SlotInput,
 };
+
+mod names;
+mod network;
+mod template;
+
+#[cfg(feature = "scenario-luau")]
+pub(crate) use names::mint_live_names_with;
+pub use names::{
+    live_vault_passphrase, mint_game_password, mint_live_entries, mint_live_names,
+    mint_vault_passphrase, profile_password,
+};
+pub use network::{is_loopback_host, validate_play_host};
+use template::load_template;
+pub use template::{SharedClientTemplate, ValidatedTemplate};
 
 /// The loaded pack's wilderness zones, read through the seam a script surface queries. Built once
 /// per Play; a start and a query only clone or borrow its `Arc`.
@@ -36,140 +50,6 @@ fn wilderness_levels_of(world: Option<&NavWorld>) -> Arc<dyn script::surface::Wi
     world.map_or_else(script::surface::no_wilderness, |world| {
         Arc::new(PackWilderness(world.wilderness_rules()))
     })
-}
-
-/// Mint a login password accepted by the game protocol.
-pub fn mint_game_password() -> String {
-    const ALPHABET: &[u8; 36] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut password = String::with_capacity(20);
-    let mut random = [0u8; 32];
-    while password.len() < 20 {
-        OsRng.fill_bytes(&mut random);
-        for byte in random {
-            if byte >= 252 {
-                continue;
-            }
-            password.push(ALPHABET[(byte % 36) as usize] as char);
-            if password.len() == 20 {
-                break;
-            }
-        }
-    }
-    password
-}
-
-/// Mint a high-entropy passphrase for an ephemeral vault.
-pub fn mint_vault_passphrase() -> String {
-    let mut bytes = [0u8; 24];
-    OsRng.fill_bytes(&mut bytes);
-    let mut passphrase = String::with_capacity(48);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        write!(passphrase, "{byte:02x}").expect("writing to String");
-    }
-    passphrase
-}
-
-/// Environment override for the minted-name prefix (default `live`), so
-/// concurrent harness owners can tell their accounts apart in engine logs.
-pub(crate) const LIVE_NAME_PREFIX_ENV: &str = "BOT_LIVE_NAME_PREFIX";
-
-const DEFAULT_LIVE_NAME_PREFIX: &str = "live";
-
-/// Check a minted-name prefix's length: 1–4 bytes. Capping it at the
-/// default's length keeps the random token at least as long as the
-/// default's, so a long prefix can't shrink the token until runs collide
-/// and silently reuse an old save. Characters aren't checked here: the
-/// engine rejects a name it can't use at login, which fails the run loudly.
-pub(crate) fn parse_live_name_prefix(raw: Option<&str>) -> Result<&str, String> {
-    let Some(prefix) = raw else {
-        return Ok(DEFAULT_LIVE_NAME_PREFIX);
-    };
-    if (1..=DEFAULT_LIVE_NAME_PREFIX.len()).contains(&prefix.len()) {
-        Ok(prefix)
-    } else {
-        Err(format!(
-            "{LIVE_NAME_PREFIX_ENV} must be 1-4 characters, got {prefix:?}"
-        ))
-    }
-}
-
-/// Mint `n` per-run usernames for a live boot (`<prefix><token>_<i>`, prefix
-/// `live` unless `BOT_LIVE_NAME_PREFIX` is set). The engine auto-registers
-/// unknown names, so a minted name logs into a fresh save instead of the
-/// shared `test` account. The engine enforces the classic 12-character
-/// username limit. A randomly seeded counter keeps consecutive runs
-/// distinct; its low base-36 digits fill the remaining budget without
-/// truncating away the changing part of the counter. Player saves
-/// accumulate under the engine's `player/` dir — wipe it to reset.
-///
-/// Panics if the override is set but invalid: it's a harness setting, and
-/// silently minting `live` names would defeat it.
-pub fn mint_live_names(n: usize) -> Vec<String> {
-    static PREFIX: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let raw = std::env::var(LIVE_NAME_PREFIX_ENV).ok();
-        parse_live_name_prefix(raw.as_deref())
-            .unwrap_or_else(|e| panic!("{e}"))
-            .to_owned()
-    });
-    mint_live_names_with(&PREFIX, n)
-}
-
-pub(crate) fn mint_live_names_with(prefix: &str, n: usize) -> Vec<String> {
-    static NEXT: std::sync::OnceLock<std::sync::atomic::AtomicU64> = std::sync::OnceLock::new();
-    let mut nonce = NEXT
-        .get_or_init(|| std::sync::atomic::AtomicU64::new(OsRng.next_u64()))
-        .fetch_add(1, Ordering::Relaxed);
-    let slot_digits = n.saturating_sub(1).max(1).to_string().len();
-    let max_token = 12usize
-        .saturating_sub(prefix.len() + 1 + slot_digits)
-        .max(1);
-    let mut token = vec![b'0'; max_token];
-    for digit in token.iter_mut().rev() {
-        *digit = b"0123456789abcdefghijklmnopqrstuvwxyz"[(nonce % 36) as usize];
-        nonce /= 36;
-    }
-    let token = String::from_utf8(token).expect("base-36 token is ASCII");
-    (0..n).map(|i| format!("{prefix}{token}_{i}")).collect()
-}
-
-/// Profile login password for a freshly minted account.
-pub fn profile_password(_username: &str) -> String {
-    mint_game_password()
-}
-
-/// Ephemeral live-vault passphrase, fresh for every run.
-pub fn live_vault_passphrase() -> String {
-    mint_vault_passphrase()
-}
-
-/// `(username, password)` pairs for a live boot from minted names.
-pub fn mint_live_entries(names: &[String]) -> Vec<(String, String)> {
-    names
-        .iter()
-        .map(|username| (username.clone(), mint_game_password()))
-        .collect()
-}
-
-/// Whether `host` is loopback (local engine RSA is safe).
-pub fn is_loopback_host(host: &str) -> bool {
-    matches!(
-        host.trim()
-            .trim_end_matches('.')
-            .to_ascii_lowercase()
-            .as_str(),
-        "127.0.0.1" | "localhost" | "::1"
-    )
-}
-
-/// Refuse a non-loopback play host while local (well-known Java) RSA is active.
-/// Refuse plaintext off-loopback unless the selected profile opted in.
-pub fn validate_play_host(host: &str, allow_plaintext_offhost: bool) -> Result<(), &'static str> {
-    if !allow_plaintext_offhost && !is_loopback_host(host) {
-        Err("host-play: non-loopback tcp requires allow_plaintext_offhost")
-    } else {
-        Ok(())
-    }
 }
 
 /// Connection settings shared by every spawned slot.
@@ -190,227 +70,6 @@ pub struct PlayOptions {
 pub struct ProfilePlayOptions {
     pub profile: Arc<ServerProfile>,
     pub mainland: bool,
-}
-
-struct SharedClientTables {
-    cache: Arc<Cache>,
-    ifaces: Arc<Vec<Option<Box<IfType>>>>,
-    ifaces_mut: Arc<Vec<Option<Arc<IfTypeMut>>>>,
-}
-
-impl From<IfaceTables> for SharedClientTables {
-    fn from((cache, ifaces, ifaces_mut): IfaceTables) -> Self {
-        Self {
-            cache: Arc::new(cache),
-            ifaces: Arc::new(ifaces),
-            ifaces_mut: Arc::new(ifaces_mut),
-        }
-    }
-}
-
-/// Validated assets shared by one process profile. Revision 377's location
-/// decode depends on memory mode, so each requested mode has its own tables.
-/// Mutable interface overlays remain per client.
-pub struct SharedClientTemplate {
-    profile: Arc<ServerProfile>,
-    game_data: Option<Arc<api::game_data::SelectedGameData>>,
-    tables: SharedClientTables,
-    highmem_377: std::sync::OnceLock<Result<SharedClientTables, String>>,
-    world: Option<Arc<NavWorld>>,
-    scatter: std::sync::OnceLock<Vec<WorldTile>>,
-}
-
-/// One-use ordering ticket for Play construction. Resource identities are
-/// checked when the template is loaded; this type only proves handoff order.
-/// Private fields prevent callers from constructing Play without the ticket.
-pub struct ValidatedTemplate {
-    template: Arc<SharedClientTemplate>,
-}
-
-impl ValidatedTemplate {
-    /// The exact template whose profile produced this validation proof.
-    pub fn template(&self) -> &Arc<SharedClientTemplate> {
-        &self.template
-    }
-}
-
-fn prepare_navigation_families(
-    data: &api::game_data::SelectedGameData,
-    worker: &mut api::selected::FamilyPreparation,
-) -> Result<(), api::selected::FactError> {
-    data.prepare_quests(worker)?;
-    if data.revision() == client::io::ClientRevision::R289.as_i32() {
-        data.prepare_prereq_steps(worker)?;
-    }
-    Ok(())
-}
-
-impl SharedClientTemplate {
-    pub fn load(profile: Arc<ServerProfile>) -> Result<Arc<Self>, String> {
-        Self::load_with_progress(profile, &progress::ProfileProgressObserver::default())
-    }
-
-    /// Blocking convenience for callers outside the preparation worker.
-    /// Worker callers must pass their capability to `load_on_worker`.
-    pub fn load_with_progress(
-        profile: Arc<ServerProfile>,
-        observer: &progress::ProfileProgressObserver,
-    ) -> Result<Arc<Self>, String> {
-        Self::load_inner(profile, observer, None)
-    }
-
-    pub(crate) fn load_on_worker(
-        profile: Arc<ServerProfile>,
-        observer: &progress::ProfileProgressObserver,
-        worker: &mut api::selected::FamilyPreparation,
-    ) -> Result<Arc<Self>, String> {
-        Self::load_inner(profile, observer, Some(worker))
-    }
-
-    fn load_inner(
-        profile: Arc<ServerProfile>,
-        observer: &progress::ProfileProgressObserver,
-        worker: Option<&mut api::selected::FamilyPreparation>,
-    ) -> Result<Arc<Self>, String> {
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::LoadingGameData,
-            0,
-            4,
-        ));
-        let tables = load_template_checked(
-            profile.client().cache_dir(),
-            profile.revision(),
-            true,
-            observer,
-        )?;
-        let game_data = profile.game_data();
-        if let Some(data) = game_data.as_ref() {
-            if let Some(worker) = worker {
-                // The enclosing profile job already owns the preparation
-                // worker and its scratch/result reservation.
-                prepare_navigation_families(data, worker)
-                    .map_err(|error| format!("navigation family preparation: {error:?}"))?;
-            } else {
-                let data = Arc::clone(data);
-                let input = script::preparation::PreparationInput::new(
-                    1,
-                    0,
-                    8 * 1024 * 1024,
-                    2 * 1024 * 1024,
-                )
-                .map_err(|error| format!("navigation family charge: {error}"))?;
-                script::preparation::submit(
-                    script::preparation::PreparationKind::Profile,
-                    api::identity::Scope::Process,
-                    input,
-                    move |worker| prepare_navigation_families(&data, worker),
-                )
-                .map_err(|error| format!("navigation family preparation: {error}"))?
-                .join()
-                .map_err(|error| format!("navigation family preparation: {error}"))?
-                .map_err(|error| format!("navigation family preparation: {error:?}"))?;
-            }
-        }
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::LoadingGameData,
-            4,
-            4,
-        ));
-        let world = profile.world();
-        if profile.revision().is_377() {
-            if let Some(world) = world.as_deref() {
-                crate::admission::bind_377_tables(world, game_data.clone())
-                    .map_err(|reason| format!("revision 377 combat tables: {reason:?}"))?;
-            }
-        }
-        Ok(Arc::new(Self {
-            profile,
-            game_data,
-            tables: tables.into(),
-            highmem_377: std::sync::OnceLock::new(),
-            world,
-            scatter: std::sync::OnceLock::new(),
-        }))
-    }
-
-    pub fn profile(&self) -> &Arc<ServerProfile> {
-        &self.profile
-    }
-    pub fn game_data(&self) -> Option<Arc<api::game_data::SelectedGameData>> {
-        self.game_data.clone()
-    }
-    pub fn world(&self) -> Option<Arc<NavWorld>> {
-        self.world.clone()
-    }
-    pub fn wilderness_rules(&self) -> Arc<dyn script::surface::WildernessLevels> {
-        wilderness_levels_of(self.world.as_deref())
-    }
-
-    /// Return the consuming handoff required by [`run_prepared_template`].
-    /// Navigation is the already-loaded world; a post-load disk edit does not
-    /// replace it.
-    pub fn validate_for_play(self: &Arc<Self>) -> Result<ValidatedTemplate, String> {
-        self.validate_for_play_with_progress(&progress::ProfileProgressObserver::default())
-    }
-
-    pub fn validate_for_play_with_progress(
-        self: &Arc<Self>,
-        observer: &progress::ProfileProgressObserver,
-    ) -> Result<ValidatedTemplate, String> {
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::FinalChecks,
-            1,
-            1,
-        ));
-        Ok(ValidatedTemplate {
-            template: Arc::clone(self),
-        })
-    }
-
-    /// Stable account scatter over this template's selected navigation world.
-    /// The seed vector is shared once per template, as are the world tables.
-    pub fn scatter_tile_for(&self, uid: i32) -> WorldTile {
-        let tiles = self
-            .scatter
-            .get_or_init(|| scatter::shuffled_for_world(self.world.as_deref()));
-        tiles[(uid.unsigned_abs() as usize) % tiles.len()]
-    }
-
-    /// This constructor is usable for protocol qualification before bot action
-    /// support is released. It does not start a host loop or any bot policy.
-    pub fn prepare_client(&self, uid: i32, lowmem: bool) -> Result<Client, String> {
-        let tables = if self.profile.revision().is_377() && !lowmem {
-            self.highmem_377
-                .get_or_init(|| {
-                    let observer = progress::ProfileProgressObserver::default();
-                    load_template_checked(
-                        self.profile.client().cache_dir(),
-                        self.profile.revision(),
-                        false,
-                        &observer,
-                    )
-                    .map(SharedClientTables::from)
-                })
-                .as_ref()
-                .map_err(Clone::clone)?
-        } else {
-            &self.tables
-        };
-        let mut client = host::prepare_client_with_profile(
-            Arc::clone(self.profile.client()),
-            uid,
-            self.profile.map_members(),
-            lowmem,
-            Arc::clone(&tables.cache),
-            Arc::clone(&tables.ifaces),
-            Arc::clone(&tables.ifaces_mut),
-        )?;
-        client.set_cheat_admission(match self.profile.profile_class() {
-            crate::ProfileClass::Local => client::CheatAdmission::Granted,
-            crate::ProfileClass::Remote => client::CheatAdmission::Remote(self.profile.transport()),
-        });
-        Ok(client)
-    }
 }
 
 #[derive(Clone)]
@@ -536,48 +195,9 @@ impl Play {
         wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
         state: Option<Arc<super::local_state::LocalStateService>>,
     ) -> Play {
-        // Only the js Start path reads the rules.
-        #[cfg(not(feature = "js"))]
-        let _ = wilderness_rules;
         let obj_names = Arc::new(api::obj_names::ObjNames::from_objs(&cache.objs));
-        let named_banks = world
-            .as_deref()
-            .map(|world| {
-                if let Some(data) = game_data.as_deref() {
-                    // A profile world may already be shared by another Play.
-                    let _ = world.bind_named_bank_facts(data);
-                    let _ = world.bind_shop_keeper_facts(data);
-                }
-                world.named_bank_facts().cloned().unwrap_or_default()
-            })
-            .unwrap_or_default();
-        // The local state of the bound profile's explicit state root: over
-        // the process service the caller injected (one writer and one
-        // connection for the process), or over a provisional service of this
-        // Play's own when there is none. The legacy direct connection has no
-        // launch profile and opens none.
-        let local_state = connection.profile().and_then(|profile| {
-            let scope = match api::local_state::ContentScope::try_new(
-                profile.revision(),
-                profile.cache_id(),
-            ) {
-                Ok(scope) => scope,
-                Err(error) => {
-                    host_log!(
-                        Category::Lifecycle,
-                        Level::Warn,
-                        "local state: content scope {error}; no state service for this Play"
-                    );
-                    return None;
-                }
-            };
-            Some(super::local_state::StateComposition::for_play(
-                profile.state_root(),
-                profile.name(),
-                scope,
-                state,
-            ))
-        });
+        let named_banks = named_banks_of(world.as_deref(), game_data.as_deref());
+        let local_state = local_state_of(&connection, state);
         Play {
             statuses: Arc::new(Mutex::new(Vec::new())),
             assets: PlayWorldAssets {
@@ -588,47 +208,10 @@ impl Play {
                 ifaces,
                 ifaces_mut_template,
             },
-            slots: PlaySlots {
-                handles: HashMap::new(),
-                retiring: HashMap::new(),
-                spawned: HashSet::new(),
-                arms: HashMap::new(),
-                profiles: HashMap::new(),
-                focused: None,
-                wakes: HashMap::new(),
-            },
-            nav: PlayNav {
-                navs: Arc::new(crate::SharedMutex::new(HashMap::new())),
-                walk_globals: Arc::new(Mutex::new(super::WalkGlobals::default())),
-                walk_globals_store: None,
-                world,
-                #[cfg(feature = "js")]
-                wilderness_rules,
-                pause_script_on_manual_walk_abort: Arc::new(std::sync::atomic::AtomicBool::new(
-                    true,
-                )),
-            },
-            scripting: PlayScripting {
-                scripts: Arc::new(Mutex::new(HashMap::new())),
-                script_start_hold: Arc::new(Mutex::new(std::sync::Weak::new())),
-                #[cfg(feature = "js")]
-                channels: super::script_channels::ChannelBroker::default(),
-                cheats: Arc::new(Mutex::new(HashMap::new())),
-                wires: Arc::new(Mutex::new(HashMap::new())),
-                bank_memories: HashMap::new(),
-            },
-            harness: PlayHarnesses {
-                catalog_core: catalog_core::CoreWatch::default(),
-                paired_core: paired_core::PairWatch::default(),
-                quest_pairs: Arc::new(quest_pair::QuestPairCoordinator::default()),
-                #[cfg(all(
-                    feature = "scenario-luau",
-                    any(feature = "live-harness", feature = "test-support")
-                ))]
-                file_scenario: Arc::new(std::sync::OnceLock::new()),
-                #[cfg(feature = "render-test-hooks")]
-                render_test_controls: HashMap::new(),
-            },
+            slots: slots_state(),
+            nav: nav_state(world, wilderness_rules),
+            scripting: scripting_state(),
+            harness: harness_state(),
             auto_world: None,
             connection,
             queue: Arc::new(QueueMutex::new(LoginQueue::default())),
@@ -815,117 +398,106 @@ type SharedTableHandles = (
     Arc<Vec<Option<Arc<IfTypeMut>>>>,
 );
 
-/// Decode config/interfaces with the selected revision's decoder and retain
-/// every revision-specific sidecar. No 377 input reaches a legacy unpacker.
-type IfaceTables = (Cache, Vec<Option<Box<IfType>>>, Vec<Option<Arc<IfTypeMut>>>);
-fn load_template_checked(
-    cache_dir: &Path,
-    revision: ClientRevision,
-    lowmem: bool,
-    observer: &progress::ProfileProgressObserver,
-) -> Result<IfaceTables, String> {
-    if revision.is_377() {
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::LoadingGameData,
-            1,
-            4,
-        ));
-        let cache_path = cache_dir
-            .to_str()
-            .ok_or("revision 377 cache directory is not valid UTF-8")?;
-        let mut loaded = client::config::runtime_377::load_cache_377(cache_path, lowmem)
-            .map_err(|error| format!("revision 377 config/interface archives: {error}"))?;
-        require_template_tables(&loaded.cache, &loaded.ifaces, cache_dir)?;
-        loaded.cache.revision_377 = Some(Box::new(client::config::CacheRevision377 {
-            config: loaded.cache_fields_377,
-            interfaces: loaded.interface_fields_377,
-        }));
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::LoadingGameData,
-            3,
-            4,
-        ));
-        return Ok((loaded.cache, loaded.ifaces, loaded.ifaces_mut));
-    }
-    let config =
-        std::fs::read(cache_dir.join("config")).map_err(|e| format!("config archive: {e}"))?;
-    let interface = std::fs::read(cache_dir.join("interface"))
-        .map_err(|e| format!("interface archive: {e}"))?;
-    observer.report(progress::ProfileProgress::steps(
-        progress::ProfileProgressStage::LoadingGameData,
-        1,
-        4,
-    ));
-    std::panic::catch_unwind(AssertUnwindSafe(|| {
-        let cache = Cache::unpack(&JagFile::new(config));
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::LoadingGameData,
-            2,
-            4,
-        ));
-        let (ifaces, mutable) = IfType::unpack(&JagFile::new(interface));
-        observer.report(progress::ProfileProgress::steps(
-            progress::ProfileProgressStage::LoadingGameData,
-            3,
-            4,
-        ));
-        require_template_tables(&cache, &ifaces, cache_dir)?;
-        Ok((
-            cache,
-            ifaces,
-            mutable
-                .into_iter()
-                .map(|v| v.map(|b| Arc::new(*b)))
-                .collect(),
+/// The named-bank facts of the bound world, bound to the game data when there is one.
+fn named_banks_of(
+    world: Option<&NavWorld>,
+    game_data: Option<&api::game_data::SelectedGameData>,
+) -> Arc<api::named_banks::NamedBankFacts> {
+    world
+        .map(|world| {
+            if let Some(data) = game_data {
+                // A profile world may already be shared by another Play.
+                let _ = world.bind_named_bank_facts(data);
+                let _ = world.bind_shop_keeper_facts(data);
+            }
+            world.named_bank_facts().cloned().unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
+/// The local state of the bound profile's explicit state root: over the
+/// process service the caller injected (one writer and one connection for the
+/// process), or over a provisional service of this Play's own when there is
+/// none. The legacy direct connection has no launch profile and opens none.
+fn local_state_of(
+    connection: &PlayConnection,
+    state: Option<Arc<super::local_state::LocalStateService>>,
+) -> Option<Arc<super::local_state::StateComposition>> {
+    connection.profile().and_then(|profile| {
+        let scope =
+            match api::local_state::ContentScope::try_new(profile.revision(), profile.cache_id()) {
+                Ok(scope) => scope,
+                Err(error) => {
+                    host_log!(
+                        Category::Lifecycle,
+                        Level::Warn,
+                        "local state: content scope {error}; no state service for this Play"
+                    );
+                    return None;
+                }
+            };
+        Some(super::local_state::StateComposition::for_play(
+            profile.state_root(),
+            profile.name(),
+            scope,
+            state,
         ))
-    }))
-    .map_err(|_| {
-        format!(
-            "invalid config/interface archives at {}",
-            cache_dir.display()
-        )
-    })?
+    })
 }
 
-fn require_template_tables(
-    cache: &Cache,
-    ifaces: &[Option<Box<IfType>>],
-    cache_dir: &Path,
-) -> Result<(), String> {
-    if cache.objs.is_empty()
-        || cache.npcs.is_empty()
-        || cache.locs.is_empty()
-        || !ifaces.iter().any(Option::is_some)
-    {
-        return Err(format!(
-            "missing required config/interface tables at {}",
-            cache_dir.display()
-        ));
+fn slots_state() -> PlaySlots {
+    PlaySlots {
+        handles: HashMap::new(),
+        retiring: HashMap::new(),
+        spawned: HashSet::new(),
+        arms: HashMap::new(),
+        profiles: HashMap::new(),
+        focused: None,
+        wakes: HashMap::new(),
     }
-    Ok(())
 }
 
-fn load_template(cache_dir: &str) -> IfaceTables {
-    let cache = match std::fs::read(format!("{cache_dir}/config")) {
-        Ok(bytes) => {
-            std::panic::catch_unwind(AssertUnwindSafe(|| Cache::unpack(&JagFile::new(bytes))))
-                .unwrap_or_default()
-        }
-        Err(_) => Cache::default(),
-    };
-    let (ifaces, ifaces_mut) = match std::fs::read(format!("{cache_dir}/interface")) {
-        Ok(bytes) => std::panic::catch_unwind(AssertUnwindSafe(|| {
-            let (ifaces, ifaces_mut) = IfType::unpack(&JagFile::new(bytes));
-            (
-                ifaces,
-                ifaces_mut
-                    .into_iter()
-                    .map(|o| o.map(|b| Arc::new(*b)))
-                    .collect(),
-            )
-        }))
-        .unwrap_or_default(),
-        Err(_) => (Vec::new(), Vec::new()),
-    };
-    (cache, ifaces, ifaces_mut)
+fn nav_state(
+    world: Option<Arc<NavWorld>>,
+    wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
+) -> PlayNav {
+    // Only the js Start path reads the rules.
+    #[cfg(not(feature = "js"))]
+    let _ = wilderness_rules;
+    PlayNav {
+        navs: Arc::new(crate::SharedMutex::new(HashMap::new())),
+        walk_globals: Arc::new(Mutex::new(super::WalkGlobals::default())),
+        walk_globals_store: None,
+        world,
+        #[cfg(feature = "js")]
+        wilderness_rules,
+        pause_script_on_manual_walk_abort: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+    }
+}
+
+fn scripting_state() -> PlayScripting {
+    PlayScripting {
+        scripts: Arc::new(Mutex::new(HashMap::new())),
+        script_start_hold: Arc::new(Mutex::new(std::sync::Weak::new())),
+        #[cfg(feature = "js")]
+        channels: super::script_channels::ChannelBroker::default(),
+        cheats: Arc::new(Mutex::new(HashMap::new())),
+        wires: Arc::new(Mutex::new(HashMap::new())),
+        bank_memories: HashMap::new(),
+    }
+}
+
+fn harness_state() -> PlayHarnesses {
+    PlayHarnesses {
+        catalog_core: catalog_core::CoreWatch::default(),
+        paired_core: paired_core::PairWatch::default(),
+        quest_pairs: Arc::new(quest_pair::QuestPairCoordinator::default()),
+        #[cfg(all(
+            feature = "scenario-luau",
+            any(feature = "live-harness", feature = "test-support")
+        ))]
+        file_scenario: Arc::new(std::sync::OnceLock::new()),
+        #[cfg(feature = "render-test-hooks")]
+        render_test_controls: HashMap::new(),
+    }
 }
