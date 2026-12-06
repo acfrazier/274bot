@@ -539,25 +539,11 @@ fn cart_completion_gate(content_root: &Path, npc: i32) -> Option<bool> {
     let statements = top_level_statements(&body);
     let mut path = statements.iter();
     let first = path.next()?;
-    let compact_eq = |text: &str, expected: &str| {
-        text.chars()
-            .filter(|c| !c.is_whitespace())
-            .eq(expected.chars())
-    };
     let gated = if let Some((head, arm)) = if_head_and_arm(first) {
         if !compact_eq(&head, "%zombiequeen<^zombiequeen_complete") {
             return None;
         }
-        let inner = arm.trim().strip_prefix('{')?.strip_suffix('}')?;
-        let mut refusal = top_level_statements(inner);
-        if !compact_eq(&refusal.pop()?, "return;")
-            || refusal.is_empty()
-            || refusal.iter().any(|statement| {
-                !statement.starts_with("~chatnpc(\"") || !statement.ends_with("\");")
-            })
-        {
-            return None;
-        }
+        cart_refusal_arm_is_chat_only(&arm)?;
         true
     } else {
         false
@@ -569,6 +555,29 @@ fn cart_completion_gate(content_root: &Path, npc: i32) -> Option<bool> {
         return None;
     }
     Some(gated)
+}
+
+/// Whether `text`, with all whitespace removed, equals `expected`.
+fn compact_eq(text: &str, expected: &str) -> bool {
+    text.chars()
+        .filter(|c| !c.is_whitespace())
+        .eq(expected.chars())
+}
+
+/// The gated refusal arm `{ ~chatnpc("…"); …; return; }`, which may hold chat
+/// lines only before its `return;`.
+fn cart_refusal_arm_is_chat_only(arm: &str) -> Option<()> {
+    let inner = arm.trim().strip_prefix('{')?.strip_suffix('}')?;
+    let mut refusal = top_level_statements(inner);
+    if !compact_eq(&refusal.pop()?, "return;")
+        || refusal.is_empty()
+        || refusal
+            .iter()
+            .any(|statement| !statement.starts_with("~chatnpc(\"") || !statement.ends_with("\");"))
+    {
+        return None;
+    }
+    Some(())
 }
 
 /// Keep each cart's content gate and resolve its completed journal name.

@@ -1,5 +1,13 @@
 use super::*;
 
+/// Inherited closed-gate defs, the ids declared with conflicting data, and the
+/// names each loc id is declared under.
+type InheritedGateDefs = (
+    HashMap<i32, InheritedGate>,
+    HashSet<i32>,
+    HashMap<i32, HashSet<String>>,
+);
+
 // ---------------------------------------------------------------------------
 // Inherited closed fence gates (quest/area configs).
 // ---------------------------------------------------------------------------
@@ -38,20 +46,7 @@ pub(super) const GATE_MEMBERS_CHECK: &str =
 pub(super) fn members_gate_handlers(content_root: &Path) -> HashMap<String, bool> {
     let mut bodies: HashMap<String, Vec<Option<bool>>> = HashMap::new();
     visit_rs2(&content_root.join("scripts"), &mut |text| {
-        for (op, name, body) in script_blocks(text) {
-            if op != "oploc1" {
-                continue;
-            }
-            let flat = normalized_body(&body);
-            let outer = flat
-                .strip_prefix(GATE_MEMBERS_CHECK)
-                .and_then(|call| match call {
-                    GATE_MAIN_HANDLER => Some(false),
-                    GATE_OUTER_HANDLER => Some(true),
-                    _ => None,
-                });
-            bodies.entry(name).or_default().push(outer);
-        }
+        record_members_gate_bodies(text, &mut bodies);
     });
     bodies
         .into_iter()
@@ -60,6 +55,31 @@ pub(super) fn members_gate_handlers(content_root: &Path) -> HashMap<String, bool
             _ => None,
         })
         .collect()
+}
+
+/// Record each `[oploc1,<name>]` block's members-gate outer flavor, or `None`
+/// when its body is not the canonical members check plus one generic call.
+fn record_members_gate_bodies(text: &str, bodies: &mut HashMap<String, Vec<Option<bool>>>) {
+    for (op, name, body) in script_blocks(text) {
+        if op != "oploc1" {
+            continue;
+        }
+        let flat = normalized_body(&body);
+        let outer = flat
+            .strip_prefix(GATE_MEMBERS_CHECK)
+            .and_then(members_gate_outer);
+        bodies.entry(name).or_default().push(outer);
+    }
+}
+
+/// The flavor a generic gate call after the members check opens: `Some(false)`
+/// for the main handler, `Some(true)` for the outer one.
+fn members_gate_outer(call: &str) -> Option<bool> {
+    match call {
+        GATE_MAIN_HANDLER => Some(false),
+        GATE_OUTER_HANDLER => Some(true),
+        _ => None,
+    }
 }
 
 /// A closed-gate `category=` value → the flavor (`false` main, `true`
@@ -207,24 +227,35 @@ pub(super) fn closed_gate_blocks(
         let Some((_, gate)) = cur.as_mut() else {
             continue;
         };
-        if line == "op1=Open" {
-            gate.op_open = true;
-        } else if let Some(value) = line.strip_prefix("category=") {
-            if let Some(outer) = closed_gate_category(value) {
-                gate.category = Some(outer);
-            }
-        } else if let Some(rest) = line.strip_prefix("param=") {
-            if let Some((key, value)) = rest.split_once(',') {
-                if key.trim() == "next_loc_stage" {
-                    gate.open = stage_open_loc_id(value.trim(), ids);
-                }
-            }
-        }
+        apply_gate_line(gate, line, ids);
     }
     if let Some(done) = cur {
         out.push(done);
     }
     out
+}
+
+/// Apply one trimmed `.loc` line to its block's closed-gate facts.
+fn apply_gate_line(gate: &mut InheritedGate, line: &str, ids: &HashMap<String, i32>) {
+    if line == "op1=Open" {
+        gate.op_open = true;
+        return;
+    }
+    if let Some(value) = line.strip_prefix("category=") {
+        if let Some(outer) = closed_gate_category(value) {
+            gate.category = Some(outer);
+        }
+        return;
+    }
+    let Some(rest) = line.strip_prefix("param=") else {
+        return;
+    };
+    let Some((key, value)) = rest.split_once(',') else {
+        return;
+    };
+    if key.trim() == "next_loc_stage" {
+        gate.open = stage_open_loc_id(value.trim(), ids);
+    }
 }
 
 /// The tile of a closed gate's paired counterpart, from the
@@ -292,6 +323,104 @@ pub(super) fn inherited_closed_gates(
     members: &HashMap<String, bool>,
     skipped: &mut HashMap<&'static str, usize>,
 ) -> HashMap<i32, i32> {
+    let (defs, conflicted, names) = collect_inherited_gate_defs(content_root, ids);
+    let scripts = content_root.join("scripts");
+    let (categories, category_conflicted) = loc_categories(&scripts, ids);
+    // Loc-specific `[oploc1,<name>]` blocks, the resolver's first priority.
+    // Same-line bodies (`[oploc1,foo] ~open_gate;`) are included:
+    // [`script_blocks`] cannot see a header that is not alone on the line.
+    let mut overridden: HashSet<String> = HashSet::new();
+    visit_rs2(&scripts, &mut |text| {
+        oploc1_names(text, &mut overridden);
+    });
+    let placed = placed_by_tile(positions);
+    let facts = GateFacts {
+        conflicted: &conflicted,
+        names: &names,
+        overridden: &overridden,
+        members,
+        supported,
+        categories: &categories,
+        category_conflicted: &category_conflicted,
+        positions,
+        placed: &placed,
+    };
+    let mut out = HashMap::new();
+    for (id, gate) in defs {
+        match admitted_inherited_gate(id, &gate, &facts) {
+            Ok(open) => {
+                out.insert(id, open);
+            }
+            Err(Some(reason)) => bump(skipped, reason, 1),
+            Err(None) => {}
+        }
+    }
+    out
+}
+
+/// The facts every inherited closed-gate member is checked against.
+struct GateFacts<'a> {
+    conflicted: &'a HashSet<i32>,
+    names: &'a HashMap<i32, HashSet<String>>,
+    overridden: &'a HashSet<String>,
+    members: &'a HashMap<String, bool>,
+    supported: &'a HashSet<bool>,
+    categories: &'a HashMap<i32, String>,
+    category_conflicted: &'a HashSet<i32>,
+    positions: &'a HashMap<i32, Vec<Placement>>,
+    placed: &'a HashMap<(i32, i32, i32), Vec<i32>>,
+}
+
+/// The open leaf of one inherited closed-gate member once every check passes, or
+/// the skip reason (`None` for a member with no closed category at all).
+fn admitted_inherited_gate(
+    id: i32,
+    gate: &InheritedGate,
+    facts: &GateFacts<'_>,
+) -> Result<i32, Option<&'static str>> {
+    let outer = gate.category.ok_or(None)?;
+    ensure(!facts.conflicted.contains(&id), SKIP_GATE_MEMBER_CONFLICT)?;
+    ensure(gate.op_open, SKIP_GATE_MEMBER_SHAPE)?;
+    let open = gate.open.ok_or(Some(SKIP_GATE_MEMBER_STAGE))?;
+    ensure(facts.supported.contains(&outer), SKIP_GATE_MEMBER_HANDLER)?;
+    let overridden_mismatch = facts
+        .names
+        .get(&id)
+        .is_some_and(|ns| override_mismatch(ns, facts.overridden, facts.members, outer));
+    ensure(!overridden_mismatch, SKIP_GATE_MEMBER_OVERRIDE)?;
+    ensure(
+        category_fits(open, outer, facts.categories, facts.category_conflicted),
+        SKIP_GATE_MEMBER_STAGE,
+    )?;
+    let paired = facts.positions.get(&id).is_none_or(|ps| {
+        gate_pairs_present(
+            ps,
+            outer,
+            facts.placed,
+            facts.categories,
+            facts.category_conflicted,
+        )
+    });
+    ensure(paired, SKIP_GATE_MEMBER_PAIR)?;
+    Ok(open)
+}
+
+/// `Ok` when `ok` holds, otherwise the skip reason.
+fn ensure(ok: bool, reason: &'static str) -> Result<(), Option<&'static str>> {
+    if ok {
+        Ok(())
+    } else {
+        Err(Some(reason))
+    }
+}
+
+/// Every closed-gate block under `quests` and `areas`: the defs admitted once,
+/// the loc ids declared twice with disagreeing data, and the names each loc id
+/// is declared under.
+fn collect_inherited_gate_defs(
+    content_root: &Path,
+    ids: &HashMap<String, i32>,
+) -> InheritedGateDefs {
     let mut defs: HashMap<i32, InheritedGate> = HashMap::new();
     let mut conflicted: HashSet<i32> = HashSet::new();
     let mut names: HashMap<i32, HashSet<String>> = HashMap::new();
@@ -313,136 +442,178 @@ pub(super) fn inherited_closed_gates(
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            for raw in text.lines() {
-                let line = raw.trim();
-                if let Some(name) = config_header(line) {
-                    if let Some(id) = loc_pack_id(name, ids) {
-                        names.entry(id).or_default().insert(name.to_string());
-                    }
-                }
+            collect_gate_text(&text, ids, &mut defs, &mut conflicted, &mut names);
+        }
+    }
+    (defs, conflicted, names)
+}
+
+/// Record one `.loc` text's loc names and its closed-gate blocks.
+fn collect_gate_text(
+    text: &str,
+    ids: &HashMap<String, i32>,
+    defs: &mut HashMap<i32, InheritedGate>,
+    conflicted: &mut HashSet<i32>,
+    names: &mut HashMap<i32, HashSet<String>>,
+) {
+    for raw in text.lines() {
+        let line = raw.trim();
+        if let Some(name) = config_header(line) {
+            if let Some(id) = loc_pack_id(name, ids) {
+                names.entry(id).or_default().insert(name.to_string());
             }
-            for (id, gate) in closed_gate_blocks(&text, ids) {
-                match defs.get(&id) {
-                    Some(prev) if *prev != gate => {
-                        defs.remove(&id);
-                        conflicted.insert(id);
-                    }
-                    Some(_) => {}
-                    None if conflicted.contains(&id) => {}
-                    None => {
-                        defs.insert(id, gate);
-                    }
+        }
+    }
+    for (id, gate) in closed_gate_blocks(text, ids) {
+        match defs.get(&id) {
+            Some(prev) if *prev != gate => {
+                defs.remove(&id);
+                conflicted.insert(id);
+            }
+            Some(_) => {}
+            None if conflicted.contains(&id) => {}
+            None => {
+                defs.insert(id, gate);
+            }
+        }
+    }
+}
+
+/// Every loc id's `category=` value across the `.loc` configs under `scripts`,
+/// and the ids declared with disagreeing categories.
+fn loc_categories(
+    scripts: &Path,
+    ids: &HashMap<String, i32>,
+) -> (HashMap<i32, String>, HashSet<i32>) {
+    let mut categories: HashMap<i32, String> = HashMap::new();
+    let mut conflicted: HashSet<i32> = HashSet::new();
+    visit_loc_configs(scripts, &mut |text| {
+        collect_loc_categories(text, ids, &mut categories, &mut conflicted);
+    });
+    (categories, conflicted)
+}
+
+/// Record one `.loc` text's `category=` values per loc id.
+fn collect_loc_categories(
+    text: &str,
+    ids: &HashMap<String, i32>,
+    categories: &mut HashMap<i32, String>,
+    conflicted: &mut HashSet<i32>,
+) {
+    let mut cur: Option<i32> = None;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if let Some(name) = config_header(line) {
+            cur = loc_pack_id(name, ids);
+            continue;
+        }
+        let Some(id) = cur else {
+            continue;
+        };
+        if let Some(value) = line.strip_prefix("category=") {
+            let value = value.trim();
+            match categories.get(&id) {
+                Some(previous) if previous != value => {
+                    categories.remove(&id);
+                    conflicted.insert(id);
+                }
+                Some(_) => {}
+                None if conflicted.contains(&id) => {}
+                None => {
+                    categories.insert(id, value.to_string());
                 }
             }
         }
     }
-    // Every loc id any `.loc` under `scripts` names → its category, for the
-    // open-leaf and pair checks (the leaf of a `gates.loc` member is
-    // defined there, not in the member's own config).
-    let mut categories: HashMap<i32, String> = HashMap::new();
-    let mut category_conflicted: HashSet<i32> = HashSet::new();
-    visit_loc_configs(&scripts, &mut |text| {
-        let mut cur: Option<i32> = None;
-        for raw in text.lines() {
-            let line = raw.trim();
-            if let Some(name) = config_header(line) {
-                cur = loc_pack_id(name, ids);
-                continue;
-            }
-            let Some(id) = cur else {
-                continue;
-            };
-            if let Some(value) = line.strip_prefix("category=") {
-                let value = value.trim();
-                match categories.get(&id) {
-                    Some(previous) if previous != value => {
-                        categories.remove(&id);
-                        category_conflicted.insert(id);
-                    }
-                    Some(_) => {}
-                    None if category_conflicted.contains(&id) => {}
-                    None => {
-                        categories.insert(id, value.to_string());
-                    }
-                }
-            }
-        }
-    });
-    // Loc-specific `[oploc1,<name>]` blocks, the resolver's first priority.
-    // Same-line bodies (`[oploc1,foo] ~open_gate;`) are included:
-    // [`script_blocks`] cannot see a header that is not alone on the line.
-    let mut overridden: HashSet<String> = HashSet::new();
-    visit_rs2(&scripts, &mut |text| {
-        oploc1_names(text, &mut overridden);
-    });
-    // Every placed loc id per tile, for the pair check.
+}
+
+/// Every placed loc id per tile, for the pair check.
+fn placed_by_tile(positions: &HashMap<i32, Vec<Placement>>) -> HashMap<(i32, i32, i32), Vec<i32>> {
     let mut placed: HashMap<(i32, i32, i32), Vec<i32>> = HashMap::new();
     for (&id, ps) in positions {
         for p in ps {
             placed.entry((p.x, p.z, p.level)).or_default().push(id);
         }
     }
-    let mut out = HashMap::new();
-    for (id, gate) in defs {
-        let Some(outer) = gate.category else {
-            continue;
-        };
-        if conflicted.contains(&id) {
-            bump(skipped, SKIP_GATE_MEMBER_CONFLICT, 1);
-            continue;
-        }
-        if !gate.op_open {
-            bump(skipped, SKIP_GATE_MEMBER_SHAPE, 1);
-            continue;
-        }
-        let Some(open) = gate.open else {
-            bump(skipped, SKIP_GATE_MEMBER_STAGE, 1);
-            continue;
-        };
-        if !supported.contains(&outer) {
-            bump(skipped, SKIP_GATE_MEMBER_HANDLER, 1);
-            continue;
-        }
-        if names.get(&id).is_some_and(|ns| {
-            ns.iter()
-                .any(|n| overridden.contains(n) && members.get(n) != Some(&outer))
-        }) {
-            bump(skipped, SKIP_GATE_MEMBER_OVERRIDE, 1);
-            continue;
-        }
-        if category_conflicted.contains(&open)
-            || categories.get(&open).map(String::as_str) != Some(open_gate_category(outer))
-        {
-            bump(skipped, SKIP_GATE_MEMBER_STAGE, 1);
-            continue;
-        }
-        let paired = positions.get(&id).is_none_or(|ps| {
-            ps.iter().filter(|p| p.level == 0).all(|p| {
-                let Some(angle_dir) = door_dir(p.angle) else {
-                    return false;
-                };
-                let at = WorldTile {
-                    x: p.x,
-                    z: p.z,
-                    level: p.level,
-                };
-                let pair = gate_pair_tile(at, angle_dir, outer);
-                placed
-                    .get(&(pair.x, pair.z, pair.level))
-                    .is_some_and(|ids| {
-                        ids.iter().any(|lid| {
-                            !category_conflicted.contains(lid)
-                                && categories.get(lid).and_then(|c| closed_gate_category(c))
-                                    == Some(!outer)
-                        })
-                    })
-            })
-        });
-        if !paired {
-            bump(skipped, SKIP_GATE_MEMBER_PAIR, 1);
-            continue;
-        }
-        out.insert(id, open);
-    }
-    out
+    placed
+}
+
+/// Whether one of a loc's declared names is a loc-specific override that is not
+/// the canonical members check in front of this flavor's generic call.
+fn override_mismatch(
+    names: &HashSet<String>,
+    overridden: &HashSet<String>,
+    members: &HashMap<String, bool>,
+    outer: bool,
+) -> bool {
+    names
+        .iter()
+        .any(|n| overridden.contains(n) && members.get(n) != Some(&outer))
+}
+
+/// Whether an open leaf carries the category this flavor's open leaf must have.
+fn category_fits(
+    open: i32,
+    outer: bool,
+    categories: &HashMap<i32, String>,
+    category_conflicted: &HashSet<i32>,
+) -> bool {
+    !category_conflicted.contains(&open)
+        && categories.get(&open).map(String::as_str) == Some(open_gate_category(outer))
+}
+
+/// Whether every level-0 placement's paired counterpart stands on a
+/// complementary closed gate.
+fn gate_pairs_present(
+    placements: &[Placement],
+    outer: bool,
+    placed: &HashMap<(i32, i32, i32), Vec<i32>>,
+    categories: &HashMap<i32, String>,
+    category_conflicted: &HashSet<i32>,
+) -> bool {
+    placements
+        .iter()
+        .filter(|p| p.level == 0)
+        .all(|p| pair_is_placed(p, outer, placed, categories, category_conflicted))
+}
+
+/// Whether the paired counterpart of one level-0 placement stands on a
+/// complementary closed gate.
+fn pair_is_placed(
+    p: &Placement,
+    outer: bool,
+    placed: &HashMap<(i32, i32, i32), Vec<i32>>,
+    categories: &HashMap<i32, String>,
+    category_conflicted: &HashSet<i32>,
+) -> bool {
+    let Some(angle_dir) = door_dir(p.angle) else {
+        return false;
+    };
+    let at = WorldTile {
+        x: p.x,
+        z: p.z,
+        level: p.level,
+    };
+    let pair = gate_pair_tile(at, angle_dir, outer);
+    placed
+        .get(&(pair.x, pair.z, pair.level))
+        .is_some_and(|ids| complementary_gate_at(ids, outer, categories, category_conflicted))
+}
+
+/// Whether a loc id on the pair tile is a readable closed gate of the
+/// complementary category.
+fn complementary_gate_at(
+    ids: &[i32],
+    outer: bool,
+    categories: &HashMap<i32, String>,
+    category_conflicted: &HashSet<i32>,
+) -> bool {
+    ids.iter().any(|lid| {
+        !category_conflicted.contains(lid) && category_outer(categories, *lid) == Some(!outer)
+    })
+}
+
+/// The closed-gate category of a loc id, when it has one.
+fn category_outer(categories: &HashMap<i32, String>, lid: i32) -> Option<bool> {
+    categories.get(&lid).and_then(|c| closed_gate_category(c))
 }

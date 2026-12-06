@@ -37,6 +37,39 @@ pub(super) fn lever_edges(
         bump(skipped, SKIP_LEVER_SOURCE, applicable);
         return;
     };
+    let lever_dests = lever_destinations(&constants);
+
+    let mut visited_oploc1 = HashSet::new();
+    for (op, name, body) in script_blocks(&script) {
+        if op != "oploc1" {
+            continue;
+        }
+        visited_oploc1.insert(name.clone());
+        let edge_start = graph.edges.len();
+        let Some(&loc_id) = ids.get(&name) else {
+            continue;
+        };
+        let Some(placements) = positions.get(&loc_id) else {
+            bump(skipped, SKIP_LEVER_ROUTE, 1);
+            continue;
+        };
+        let tos = lever_teleport_targets(&body, &lever_dests);
+        push_lever_loc_edges(graph, placements, loc_id, &tos);
+        if graph.edges.len() == edge_start {
+            bump(skipped, SKIP_LEVER_ROUTE, 1);
+        }
+    }
+    // Packed declared names whose `[oploc1,name]` block never appeared.
+    // Visited names already used SKIP_LEVER_ROUTE on zero-emission.
+    for name in WILDERNESS_LEVER_LOC_NAMES {
+        if ids.contains_key(*name) && !visited_oploc1.contains(*name) {
+            bump(skipped, SKIP_LEVER_ROUTE, 1);
+        }
+    }
+}
+
+/// Teleport tile of every `^name = coord` line in `wilderness_lever.constant`.
+fn lever_destinations(constants: &str) -> HashMap<String, WorldTile> {
     // `^name` → the teleport tile (`0_mx_mz_lx_lz`, decoded like every
     // other coord literal).
     let mut lever_dests: HashMap<String, WorldTile> = HashMap::new();
@@ -55,74 +88,63 @@ pub(super) fn lever_edges(
             }
         }
     }
+    lever_dests
+}
 
-    let mut visited_oploc1 = HashSet::new();
-    for (op, name, body) in script_blocks(&script) {
-        if op != "oploc1" {
-            continue;
-        }
-        visited_oploc1.insert(name.clone());
-        let edge_start = graph.edges.len();
-        let Some(&loc_id) = ids.get(&name) else {
+/// Teleport tiles of every `~player_teleport_normal(^name)` call in one lever block.
+fn lever_teleport_targets(body: &str, lever_dests: &HashMap<String, WorldTile>) -> Vec<WorldTile> {
+    let mut tos = Vec::new();
+    for args in call_args_all(body, "~player_teleport_normal") {
+        let Some(dest) = args.first().and_then(|a| a.trim().strip_prefix('^')) else {
             continue;
         };
-        let Some(placements) = positions.get(&loc_id) else {
-            bump(skipped, SKIP_LEVER_ROUTE, 1);
-            continue;
-        };
-        let mut tos = Vec::new();
-        for args in call_args_all(&body, "~player_teleport_normal") {
-            let Some(dest) = args.first().and_then(|a| a.trim().strip_prefix('^')) else {
-                continue;
-            };
-            if let Some(to) = lever_dests.get(dest) {
-                tos.push(*to);
-            }
-        }
-        for loc in placements {
-            let at = WorldTile {
-                x: loc.x,
-                z: loc.z,
-                level: loc.level,
-            };
-            for to in &tos {
-                graph.edges.push(TransportEdge {
-                    extra: None,
-                    takeoff: None,
-                    worn_all_req: Vec::new(),
-                    forbidden_held: Vec::new(),
-                    forbidden_worn: Vec::new(),
-                    kind: TransportKind::Door,
-                    player_delta: None,
-                    at,
-                    to: *to,
-                    loc_id,
-                    option: 1, // Pull (oploc1)
-                    ticks: LEVER_TICKS,
-                    dir: None,
-                    open_loc_id: None,
-                    skill_req: vec![],
-                    item_req: vec![],
-                    consumed_req: vec![],
-                    item_returns: vec![],
-                    quest_req: vec![],
-                    varp_req: vec![],
-                    worn_req: vec![],
-                    members_req: false,
-                    wildy_cap: None,
-                    quest_gates: None,
-                });
-            }
-        }
-        if graph.edges.len() == edge_start {
-            bump(skipped, SKIP_LEVER_ROUTE, 1);
+        if let Some(to) = lever_dests.get(dest) {
+            tos.push(*to);
         }
     }
-    // Packed declared names whose `[oploc1,name]` block never appeared.
-    // Visited names already used SKIP_LEVER_ROUTE on zero-emission.
-    for name in WILDERNESS_LEVER_LOC_NAMES {
-        if ids.contains_key(*name) && !visited_oploc1.contains(*name) {
-            bump(skipped, SKIP_LEVER_ROUTE, 1);
+    tos
+}
+
+/// One directed lever edge per lever placement and destination.
+fn push_lever_loc_edges(
+    graph: &mut TransportGraph,
+    placements: &[Placement],
+    loc_id: i32,
+    tos: &[WorldTile],
+) {
+    for loc in placements {
+        let at = WorldTile {
+            x: loc.x,
+            z: loc.z,
+            level: loc.level,
+        };
+        for to in tos {
+            graph.edges.push(TransportEdge {
+                extra: None,
+                takeoff: None,
+                worn_all_req: Vec::new(),
+                forbidden_held: Vec::new(),
+                forbidden_worn: Vec::new(),
+                kind: TransportKind::Door,
+                player_delta: None,
+                at,
+                to: *to,
+                loc_id,
+                option: 1, // Pull (oploc1)
+                ticks: LEVER_TICKS,
+                dir: None,
+                open_loc_id: None,
+                skill_req: vec![],
+                item_req: vec![],
+                consumed_req: vec![],
+                item_returns: vec![],
+                quest_req: vec![],
+                varp_req: vec![],
+                worn_req: vec![],
+                members_req: false,
+                wildy_cap: None,
+                quest_gates: None,
+            });
         }
     }
 }

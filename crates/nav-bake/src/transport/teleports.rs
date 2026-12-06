@@ -62,18 +62,26 @@ pub(super) fn spell_teleports(
         let Some(block) = &mut cur else {
             continue;
         };
-        if let Some(rest) = line.strip_prefix("data=levelrequired,") {
-            block.level = rest.trim().parse().ok();
-        } else if let Some(rest) = line.strip_prefix("data=runesrequired,") {
-            block.runes = rune_pairs(rest);
-        } else if let Some(rest) = line.strip_prefix("data=members,") {
-            block.members = rest.trim() == "true";
-        } else if let Some(rest) = line.strip_prefix("data=tele_coord,") {
-            block.coord = Some(rest.trim().to_string());
-        }
+        apply_spell_line(block, line);
     }
     if let Some(block) = cur.take() {
         push_spell_teleport(objs, graph, skipped, block, wildy_cap);
+    }
+}
+
+/// Apply one trimmed `dbrow` line to its spell teleport block.
+fn apply_spell_line(block: &mut SpellTeleportBlock, line: &str) {
+    if let Some(rest) = line.strip_prefix("data=levelrequired,") {
+        block.level = rest.trim().parse().ok();
+    }
+    if let Some(rest) = line.strip_prefix("data=runesrequired,") {
+        block.runes = rune_pairs(rest);
+    }
+    if let Some(rest) = line.strip_prefix("data=members,") {
+        block.members = rest.trim() == "true";
+    }
+    if let Some(rest) = line.strip_prefix("data=tele_coord,") {
+        block.coord = Some(rest.trim().to_string());
     }
 }
 
@@ -205,59 +213,85 @@ pub(super) fn jewellery_teleports(
             continue;
         };
         let wildy_cap = wilderness_level_cap(&text);
+        let scope = JewelleryScope {
+            cats: &cats,
+            next_stages: next_stages.as_ref(),
+            objs,
+            text: &text,
+        };
         for (op, name, body) in jewellery_blocks(&text) {
             if op != "opheld4" {
                 continue;
             }
-            let dests = block_teleport_dests(&body, &text);
-            if dests.is_empty() {
-                continue;
-            }
-            let items: Vec<String> = match name.strip_prefix('_') {
-                Some(cat) => cats.get(cat).cloned().unwrap_or_default(),
-                None => vec![name.clone()],
-            };
-            for item in items {
-                let Some(&obj_id) = objs.get(&item) else {
-                    bump(skipped, SKIP_TELEPORT_UNRESOLVED_ITEM, 1);
-                    continue;
-                };
-                let Some(return_id) = next_stages
-                    .as_ref()
-                    .and_then(|stages| jewellery_item_return_id(&body, &text, &item, stages, objs))
-                else {
-                    bump(skipped, SKIP_TELEPORT_UNPROVEN_CONSUMPTION, 1);
-                    continue;
-                };
-                for dest in &dests {
-                    graph.teleports.push(TransportEdge {
-                        extra: None,
-                        takeoff: None,
-                        worn_all_req: Vec::new(),
-                        forbidden_held: Vec::new(),
-                        forbidden_worn: Vec::new(),
-                        kind: TransportKind::Teleport,
-                        player_delta: None,
-                        at: TELEPORT_PLACEHOLDER_AT,
-                        to: *dest,
-                        loc_id: obj_id,
-                        option: 4, // Rub (opheld4)
-                        ticks: JEWELLERY_TELEPORT_TICKS,
-                        dir: None,
-                        open_loc_id: None,
-                        skill_req: vec![],
-                        item_req: vec![],
-                        consumed_req: vec![(obj_id, 1)],
-                        item_returns: return_id.map(|id| vec![(id, 1)]).unwrap_or_default(),
-                        quest_req: vec![],
-                        varp_req: vec![],
-                        worn_req: vec![],
-                        members_req: false,
-                        wildy_cap,
-                        quest_gates: None,
-                    });
-                }
-            }
+            push_jewellery_block(graph, skipped, &scope, &name, &body, wildy_cap);
+        }
+    }
+}
+
+/// What every jewellery block of one script source resolves against.
+struct JewelleryScope<'a> {
+    cats: &'a HashMap<String, Vec<String>>,
+    next_stages: Option<&'a HashMap<String, Option<String>>>,
+    objs: &'a HashMap<String, i32>,
+    text: &'a str,
+}
+
+/// The teleport edges of one `opheld4` jewellery block, one per item it names
+/// and destination it reaches.
+fn push_jewellery_block(
+    graph: &mut TransportGraph,
+    skipped: &mut HashMap<&'static str, usize>,
+    scope: &JewelleryScope<'_>,
+    name: &str,
+    body: &str,
+    wildy_cap: Option<i32>,
+) {
+    let dests = block_teleport_dests(body, scope.text);
+    if dests.is_empty() {
+        return;
+    }
+    let items: Vec<String> = match name.strip_prefix('_') {
+        Some(cat) => scope.cats.get(cat).cloned().unwrap_or_default(),
+        None => vec![name.to_string()],
+    };
+    for item in items {
+        let Some(&obj_id) = scope.objs.get(&item) else {
+            bump(skipped, SKIP_TELEPORT_UNRESOLVED_ITEM, 1);
+            continue;
+        };
+        let Some(return_id) = scope.next_stages.and_then(|stages| {
+            jewellery_item_return_id(body, scope.text, &item, stages, scope.objs)
+        }) else {
+            bump(skipped, SKIP_TELEPORT_UNPROVEN_CONSUMPTION, 1);
+            continue;
+        };
+        for dest in &dests {
+            graph.teleports.push(TransportEdge {
+                extra: None,
+                takeoff: None,
+                worn_all_req: Vec::new(),
+                forbidden_held: Vec::new(),
+                forbidden_worn: Vec::new(),
+                kind: TransportKind::Teleport,
+                player_delta: None,
+                at: TELEPORT_PLACEHOLDER_AT,
+                to: *dest,
+                loc_id: obj_id,
+                option: 4, // Rub (opheld4)
+                ticks: JEWELLERY_TELEPORT_TICKS,
+                dir: None,
+                open_loc_id: None,
+                skill_req: vec![],
+                item_req: vec![],
+                consumed_req: vec![(obj_id, 1)],
+                item_returns: return_id.map(|id| vec![(id, 1)]).unwrap_or_default(),
+                quest_req: vec![],
+                varp_req: vec![],
+                worn_req: vec![],
+                members_req: false,
+                wildy_cap,
+                quest_gates: None,
+            });
         }
     }
 }
@@ -316,6 +350,14 @@ fn jewellery_next_stages(content_root: &Path) -> Option<HashMap<String, Option<S
             .join("consume.param"),
     )
     .ok()?;
+    if !next_obj_stage_default_null(&params) {
+        return None;
+    }
+    parse_next_obj_stages(&config)
+}
+
+/// Whether `consume.param`'s `[next_obj_stage]` block declares `default=null`.
+fn next_obj_stage_default_null(params: &str) -> bool {
     let mut in_next_stage = false;
     let mut default_null = false;
     for raw in params.lines() {
@@ -326,10 +368,13 @@ fn jewellery_next_stages(content_root: &Path) -> Option<HashMap<String, Option<S
             default_null = true;
         }
     }
-    if !default_null {
-        return None;
-    }
+    default_null
+}
 
+/// Item-name to next-charge-stage map from the `[item]` and
+/// `param=next_obj_stage,` lines of `enchanted_jewelry.obj`; `None` when the
+/// file is ambiguous.
+fn parse_next_obj_stages(config: &str) -> Option<HashMap<String, Option<String>>> {
     let mut stages = HashMap::new();
     let mut explicit = HashSet::new();
     let mut current: Option<String> = None;
@@ -438,49 +483,18 @@ fn jewellery_item_return_id(
     let effects = &source[teleport_at..];
     let item_vars = jewellery_aliases(&source, "last_item");
     let slot_vars = jewellery_aliases(&source, "last_slot");
-    let mut stage_vars = HashSet::new();
-    for statement in source.split([';', '\n', '{', '}']) {
-        let Some((lhs, rhs)) = statement.split_once('=') else {
-            continue;
-        };
-        if jewellery_is_next_stage(rhs, &item_vars) {
-            if let Some(var) = jewellery_declared_var(lhs) {
-                stage_vars.insert(var);
-            }
-        }
-    }
-    let setslot = call_args_all(effects, "inv_setslot").iter().any(|args| {
-        args.len() == 4
-            && args[0] == "inv"
-            && jewellery_is_slot_ref(&args[1], &slot_vars)
-            && (jewellery_is_next_stage(&args[2], &item_vars)
-                || stage_vars.contains(&compact_rs2(&args[2])))
-            && compact_rs2(&args[3]) == "1"
-    });
-    let add_stage = call_args_all(effects, "inv_add").iter().any(|args| {
-        args.len() == 3
-            && args[0] == "inv"
-            && (jewellery_is_next_stage(&args[1], &item_vars)
-                || stage_vars.contains(&compact_rs2(&args[1])))
-            && compact_rs2(&args[2]) == "1"
-    });
-    let delete_item = call_args_all(effects, "inv_del").iter().any(|args| {
-        args.len() == 3
-            && args[0] == "inv"
-            && jewellery_is_item_ref(&args[1], &item_vars)
-            && compact_rs2(&args[2]) == "1"
-    });
-    let delete_slot = call_args_all(effects, "inv_delslot").iter().any(|args| {
-        args.len() == 2 && args[0] == "inv" && jewellery_is_slot_ref(&args[1], &slot_vars)
-    });
-    let compact_effects = compact_rs2(effects);
-    let null_guard = stage_vars.iter().any(|var| {
-        compact_effects.contains(&format!("if({var}=null)"))
-            || compact_effects.contains(&format!("if(null={var})"))
-    });
+    let stage_vars = jewellery_stage_vars(&source, &item_vars);
     let proven = match next {
-        Some(_) => setslot || (add_stage && delete_item),
-        None => delete_item || (delete_slot && null_guard),
+        Some(_) => {
+            setslot_effect(effects, &item_vars, &slot_vars, &stage_vars)
+                || (add_stage_effect(effects, &item_vars, &stage_vars)
+                    && delete_item_effect(effects, &item_vars))
+        }
+        None => {
+            delete_item_effect(effects, &item_vars)
+                || (delete_slot_effect(effects, &slot_vars)
+                    && null_guard_effect(effects, &stage_vars))
+        }
     };
     if !proven {
         return None;
@@ -491,14 +505,89 @@ fn jewellery_item_return_id(
     }
 }
 
+/// The variables a block assigns the next charge stage of its item to.
+fn jewellery_stage_vars(source: &str, item_vars: &HashSet<String>) -> HashSet<String> {
+    let mut stage_vars = HashSet::new();
+    for statement in source.split([';', '\n', '{', '}']) {
+        let Some((lhs, rhs)) = statement.split_once('=') else {
+            continue;
+        };
+        if jewellery_is_next_stage(rhs, item_vars) {
+            if let Some(var) = jewellery_declared_var(lhs) {
+                stage_vars.insert(var);
+            }
+        }
+    }
+    stage_vars
+}
+
+/// `inv_setslot` writes the next charge stage into the slot the rub consumed.
+fn setslot_effect(
+    effects: &str,
+    item_vars: &HashSet<String>,
+    slot_vars: &HashSet<String>,
+    stage_vars: &HashSet<String>,
+) -> bool {
+    call_args_all(effects, "inv_setslot").iter().any(|args| {
+        args.len() == 4
+            && args[0] == "inv"
+            && jewellery_is_slot_ref(&args[1], slot_vars)
+            && (jewellery_is_next_stage(&args[2], item_vars)
+                || stage_vars.contains(&compact_rs2(&args[2])))
+            && compact_rs2(&args[3]) == "1"
+    })
+}
+
+/// `inv_add` adds the next charge stage to the inventory.
+fn add_stage_effect(
+    effects: &str,
+    item_vars: &HashSet<String>,
+    stage_vars: &HashSet<String>,
+) -> bool {
+    call_args_all(effects, "inv_add").iter().any(|args| {
+        args.len() == 3
+            && args[0] == "inv"
+            && (jewellery_is_next_stage(&args[1], item_vars)
+                || stage_vars.contains(&compact_rs2(&args[1])))
+            && compact_rs2(&args[2]) == "1"
+    })
+}
+
+/// `inv_del` removes the consumed item.
+fn delete_item_effect(effects: &str, item_vars: &HashSet<String>) -> bool {
+    call_args_all(effects, "inv_del").iter().any(|args| {
+        args.len() == 3
+            && args[0] == "inv"
+            && jewellery_is_item_ref(&args[1], item_vars)
+            && compact_rs2(&args[2]) == "1"
+    })
+}
+
+/// `inv_delslot` removes the consumed slot.
+fn delete_slot_effect(effects: &str, slot_vars: &HashSet<String>) -> bool {
+    call_args_all(effects, "inv_delslot").iter().any(|args| {
+        args.len() == 2 && args[0] == "inv" && jewellery_is_slot_ref(&args[1], slot_vars)
+    })
+}
+
+/// The rub's stage variable is tested against `null` before the slot is cleared.
+fn null_guard_effect(effects: &str, stage_vars: &HashSet<String>) -> bool {
+    let compact_effects = compact_rs2(effects);
+    stage_vars.iter().any(|var| {
+        compact_effects.contains(&format!("if({var}=null)"))
+            || compact_effects.contains(&format!("if(null={var})"))
+    })
+}
+
 /// `(op, name, body)` blocks in an enchanted_jewellry file. The shared
 /// header grammar admits same-line bodies and parameter lists here.
 pub(super) fn jewellery_blocks(text: &str) -> Vec<(String, String, String)> {
     super::script_text::collect_script_blocks(text, |raw| {
-        let line = raw
-            .split_once("//")
-            .map_or(raw, |(before, _)| before)
-            .trim();
+        let before_comment = match raw.split_once("//") {
+            Some((before, _)) => before,
+            None => raw,
+        };
+        let line = before_comment.trim();
         if line.is_empty() {
             return super::script_text::ScriptBlockLine::Ignore;
         }

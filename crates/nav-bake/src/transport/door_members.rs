@@ -49,22 +49,7 @@ pub(super) fn generic_door_handlers(content_root: &Path) -> HashSet<&'static str
     let mut handlers: HashMap<&'static str, usize> = HashMap::new();
     let mut procs: HashMap<&'static str, usize> = HashMap::new();
     visit_rs2(&content_root.join("scripts"), &mut |text| {
-        for (category, _) in oploc1_category_bodies(text) {
-            if let Some(&(name, _)) = DOOR_CATEGORY_HANDLERS
-                .iter()
-                .find(|(name, _)| *name == category)
-            {
-                *handlers.entry(name).or_default() += 1;
-            }
-        }
-        // Two categories can forward to one proc: count each proc once.
-        let distinct: HashSet<&'static str> = DOOR_CATEGORY_HANDLERS
-            .iter()
-            .map(|&(_, proc)| proc)
-            .collect();
-        for proc in distinct {
-            *procs.entry(proc).or_default() += proc_bodies(text, proc).len();
-        }
+        count_door_category_declarations(text, &mut handlers, &mut procs);
     });
     DOOR_CATEGORY_HANDLERS
         .iter()
@@ -81,6 +66,31 @@ pub(super) fn generic_door_handlers(content_root: &Path) -> HashSet<&'static str
         })
         .map(|(name, _)| *name)
         .collect()
+}
+
+/// Count one script source's generic category handler blocks and the procs
+/// each category forwards to. Two categories can forward to one proc, so each
+/// proc is counted once per source.
+fn count_door_category_declarations(
+    text: &str,
+    handlers: &mut HashMap<&'static str, usize>,
+    procs: &mut HashMap<&'static str, usize>,
+) {
+    for (category, _) in oploc1_category_bodies(text) {
+        if let Some(&(name, _)) = DOOR_CATEGORY_HANDLERS
+            .iter()
+            .find(|(name, _)| *name == category)
+        {
+            *handlers.entry(name).or_default() += 1;
+        }
+    }
+    let distinct: HashSet<&'static str> = DOOR_CATEGORY_HANDLERS
+        .iter()
+        .map(|&(_, proc)| proc)
+        .collect();
+    for proc in distinct {
+        *procs.entry(proc).or_default() += proc_bodies(text, proc).len();
+    }
 }
 
 /// One `.loc` block's door facts: its generic closed-door category (if it
@@ -119,25 +129,36 @@ pub(super) fn door_blocks(text: &str, ids: &HashMap<String, i32>) -> Vec<(i32, D
         let Some((_, block)) = cur.as_mut() else {
             continue;
         };
-        if line == "op1=Open" {
-            block.op_open = true;
-        } else if let Some(value) = line.strip_prefix("category=") {
-            block.category = DOOR_CATEGORY_HANDLERS
-                .iter()
-                .find(|(name, _)| *name == value.trim())
-                .map(|(name, _)| *name);
-        } else if let Some(rest) = line.strip_prefix("param=") {
-            if let Some((key, value)) = rest.split_once(',') {
-                if key.trim() == "next_loc_stage" {
-                    block.open = stage_open_loc_id(value.trim(), ids);
-                }
-            }
-        }
+        apply_door_block_line(block, line, ids);
     }
     if let Some(done) = cur {
         out.push(done);
     }
     out
+}
+
+/// Apply one trimmed `.loc` line to its block's [`DoorBlock`] facts.
+fn apply_door_block_line(block: &mut DoorBlock, line: &str, ids: &HashMap<String, i32>) {
+    if line == "op1=Open" {
+        block.op_open = true;
+        return;
+    }
+    if let Some(value) = line.strip_prefix("category=") {
+        block.category = DOOR_CATEGORY_HANDLERS
+            .iter()
+            .find(|(name, _)| *name == value.trim())
+            .map(|(name, _)| *name);
+        return;
+    }
+    let Some(rest) = line.strip_prefix("param=") else {
+        return;
+    };
+    let Some((key, value)) = rest.split_once(',') else {
+        return;
+    };
+    if key.trim() == "next_loc_stage" {
+        block.open = stage_open_loc_id(value.trim(), ids);
+    }
 }
 
 /// A generic closed door admitted from the content: its category and the
@@ -172,29 +193,7 @@ pub(super) fn generic_closed_doors(
     let mut conflicted: HashSet<i32> = HashSet::new();
     let mut names: HashMap<i32, HashSet<String>> = HashMap::new();
     visit_loc_configs(&content_root.join("scripts"), &mut |text| {
-        for raw in text.lines() {
-            if let Some(name) = config_header(raw.trim()) {
-                if let Some(id) = loc_pack_id(name, ids) {
-                    names.entry(id).or_default().insert(name.to_string());
-                }
-            }
-        }
-        for (id, block) in door_blocks(text, ids) {
-            if block.category.is_none() {
-                continue;
-            }
-            match defs.get(&id) {
-                Some(prev) if *prev != block => {
-                    defs.remove(&id);
-                    conflicted.insert(id);
-                }
-                Some(_) => {}
-                None if conflicted.contains(&id) => {}
-                None => {
-                    defs.insert(id, block);
-                }
-            }
-        }
+        collect_generic_member_facts(text, ids, &mut names, &mut defs, &mut conflicted);
     });
     bump(skipped, SKIP_DOOR_MEMBER_CONFLICT, conflicted.len());
     let mut out = HashMap::new();
@@ -212,7 +211,7 @@ pub(super) fn generic_closed_doors(
         }
         if names
             .get(&id)
-            .is_some_and(|ns| ns.iter().any(|n| overridden.contains(n)))
+            .is_some_and(|ns| has_overridden_name(ns, overridden))
         {
             bump(skipped, SKIP_DOOR_MEMBER_OVERRIDE, 1);
             continue;
@@ -224,6 +223,46 @@ pub(super) fn generic_closed_doors(
         out.insert(id, GenericDoor { category, open });
     }
     out
+}
+
+/// Whether any of a loc's declared names is a loc-specific override.
+fn has_overridden_name(names: &HashSet<String>, overridden: &HashSet<String>) -> bool {
+    names.iter().any(|n| overridden.contains(n))
+}
+
+/// Collect one loc-config source's generic member facts: the names each loc id
+/// is declared under, and its generic door block unless it is declared twice
+/// with disagreeing data (then the loc is conflicted and dropped).
+fn collect_generic_member_facts(
+    text: &str,
+    ids: &HashMap<String, i32>,
+    names: &mut HashMap<i32, HashSet<String>>,
+    defs: &mut HashMap<i32, DoorBlock>,
+    conflicted: &mut HashSet<i32>,
+) {
+    for raw in text.lines() {
+        if let Some(name) = config_header(raw.trim()) {
+            if let Some(id) = loc_pack_id(name, ids) {
+                names.entry(id).or_default().insert(name.to_string());
+            }
+        }
+    }
+    for (id, block) in door_blocks(text, ids) {
+        if block.category.is_none() {
+            continue;
+        }
+        match defs.get(&id) {
+            Some(prev) if *prev != block => {
+                defs.remove(&id);
+                conflicted.insert(id);
+            }
+            Some(_) => {}
+            None if conflicted.contains(&id) => {}
+            None => {
+                defs.insert(id, block);
+            }
+        }
+    }
 }
 
 /// Every loc name with a loc-specific `[oploc1,<name>]` block anywhere under

@@ -125,24 +125,15 @@ pub(super) struct IslandRopeLeaf {
 pub(super) fn island_rope_leaves(text: &str) -> Vec<IslandRopeLeaf> {
     let mut out = Vec::new();
     let mut cur_name: Option<String> = None;
-    let mut category: Option<String> = None;
-    let mut start = None;
-    let mut end = None;
-    let mut width = 1;
-    let mut length = 1;
-    let mut flush = |name: &str,
-                     category: &Option<String>,
-                     start: Option<WorldTile>,
-                     end: Option<WorldTile>,
-                     width: i32,
-                     length: i32| {
-        if category.as_deref() == Some(ISLAND_ROPE_CATEGORY) {
+    let mut block = RopeBlock::new();
+    let mut flush = |name: &str, block: &RopeBlock| {
+        if block.category.as_deref() == Some(ISLAND_ROPE_CATEGORY) {
             out.push(IslandRopeLeaf {
                 name: name.to_string(),
-                start,
-                end,
-                width,
-                length,
+                start: block.start,
+                end: block.end,
+                width: block.width,
+                length: block.length,
             });
         }
     };
@@ -150,45 +141,74 @@ pub(super) fn island_rope_leaves(text: &str) -> Vec<IslandRopeLeaf> {
         let line = raw.trim();
         if let Some(name) = config_header(line) {
             if let Some(prev) = cur_name.take() {
-                flush(&prev, &category, start, end, width, length);
+                flush(&prev, &block);
             }
             cur_name = Some(name.to_string());
-            category = None;
-            start = None;
-            end = None;
-            width = 1;
-            length = 1;
+            block = RopeBlock::new();
             continue;
         }
         if cur_name.is_none() {
             continue;
         }
-        if let Some(value) = line.strip_prefix("category=") {
-            category = Some(value.trim().to_string());
-        } else if let Some(value) = line.strip_prefix("width=") {
-            if let Ok(n) = value.trim().parse::<i32>() {
-                width = n;
-            }
-        } else if let Some(value) = line.strip_prefix("length=") {
-            if let Ok(n) = value.trim().parse::<i32>() {
-                length = n;
-            }
-        } else if let Some(rest) = line.strip_prefix("param=") {
-            if let Some((key, value)) = rest.split_once(',') {
-                let tile =
-                    coord_literal(value.trim()).map(|(level, x, z)| WorldTile { level, x, z });
-                match key.trim() {
-                    "start_coord" => start = tile,
-                    "end_coord" => end = tile,
-                    _ => {}
-                }
-            }
-        }
+        block.apply_line(line);
     }
     if let Some(prev) = cur_name {
-        flush(&prev, &category, start, end, width, length);
+        flush(&prev, &block);
     }
     out
+}
+
+/// The fields one `[<name>]` island rope block accumulates, starting from the
+/// defaults a block without those lines keeps.
+struct RopeBlock {
+    category: Option<String>,
+    start: Option<WorldTile>,
+    end: Option<WorldTile>,
+    width: i32,
+    length: i32,
+}
+
+impl RopeBlock {
+    fn new() -> Self {
+        Self {
+            category: None,
+            start: None,
+            end: None,
+            width: 1,
+            length: 1,
+        }
+    }
+
+    fn apply_line(&mut self, line: &str) {
+        if let Some(value) = line.strip_prefix("category=") {
+            self.category = Some(value.trim().to_string());
+            return;
+        }
+        if let Some(value) = line.strip_prefix("width=") {
+            if let Ok(n) = value.trim().parse::<i32>() {
+                self.width = n;
+            }
+            return;
+        }
+        if let Some(value) = line.strip_prefix("length=") {
+            if let Ok(n) = value.trim().parse::<i32>() {
+                self.length = n;
+            }
+            return;
+        }
+        let Some(rest) = line.strip_prefix("param=") else {
+            return;
+        };
+        let Some((key, value)) = rest.split_once(',') else {
+            return;
+        };
+        let tile = coord_literal(value.trim()).map(|(level, x, z)| WorldTile { level, x, z });
+        match key.trim() {
+            "start_coord" => self.start = tile,
+            "end_coord" => self.end = tile,
+            _ => {}
+        }
+    }
 }
 
 pub(super) fn placement_joins(loc: &Placement, start: WorldTile, width: i32, length: i32) -> bool {
@@ -215,10 +235,10 @@ pub(super) fn emit_island_rope_leaf(
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
-    let Some(&id) = ids.get(&leaf.name) else {
-        return;
-    };
-    let Some(_def) = loc_defs.loc(id) else {
+    let Some(&id) = ids
+        .get(&leaf.name)
+        .filter(|&&id| loc_defs.loc(id).is_some())
+    else {
         return;
     };
     let Some(extra) = extra_ticks(&leaf.name) else {
@@ -241,6 +261,19 @@ pub(super) fn emit_island_rope_leaf(
         bump(skipped, SKIP_ISLAND_ROPE_JOIN, 1);
         return;
     };
+    if island_rope_joins(placements, start, leaf, skipped) {
+        push_island_rope_edge(graph, leaf, id, start, end, extra);
+    }
+}
+
+/// Whether any placement of the rope's loc joins its start tile. Each placement
+/// that does not join is counted as a skip.
+fn island_rope_joins(
+    placements: &[Placement],
+    start: WorldTile,
+    leaf: &IslandRopeLeaf,
+    skipped: &mut HashMap<&'static str, usize>,
+) -> bool {
     let mut joined = false;
     for loc in placements {
         if placement_joins(loc, start, leaf.width, leaf.length) {
@@ -249,9 +282,18 @@ pub(super) fn emit_island_rope_leaf(
             bump(skipped, SKIP_ISLAND_ROPE_JOIN, 1);
         }
     }
-    if !joined {
-        return;
-    }
+    joined
+}
+
+/// The agility shortcut edge of one joined island rope leaf.
+fn push_island_rope_edge(
+    graph: &mut TransportGraph,
+    leaf: &IslandRopeLeaf,
+    id: i32,
+    start: WorldTile,
+    end: WorldTile,
+    extra: i32,
+) {
     let skill_req = if leaf.name == ISLAND_ROPE_RETURN {
         vec![]
     } else {
@@ -372,28 +414,35 @@ pub(super) fn shortcut_agility_reqs(content_root: &Path) -> HashMap<String, i32>
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            let mut current: Option<String> = None;
-            for raw in text.lines() {
-                let line = raw.trim();
-                if line.starts_with('[') {
-                    current = None;
-                    if let Some((a, b)) = script_header(line) {
-                        if oploc_option(a).is_some() {
-                            current = Some(b.to_string());
-                        }
-                    }
-                    continue;
-                }
-                let Some(name) = &current else {
-                    continue;
-                };
-                if let Some(level) = agility_level_req(line) {
-                    out.entry(name.clone()).or_insert(level);
-                }
-            }
+            collect_agility_reqs(&text, &mut out);
         }
     }
     out
+}
+
+/// Add each oploc block's `stat(agility) < N` level in one script source. The
+/// first level a loc declares wins.
+fn collect_agility_reqs(text: &str, out: &mut HashMap<String, i32>) {
+    let mut current: Option<String> = None;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            current = oploc_header_name(line);
+            continue;
+        }
+        let Some(name) = &current else {
+            continue;
+        };
+        if let Some(level) = agility_level_req(line) {
+            out.entry(name.clone()).or_insert(level);
+        }
+    }
+}
+
+/// The loc name of an `[oploc…,<name>]` header line.
+fn oploc_header_name(line: &str) -> Option<String> {
+    let (a, b) = script_header(line)?;
+    oploc_option(a).is_some().then(|| b.to_string())
 }
 
 /// `stat(agility) < N` in one line → `N`.
