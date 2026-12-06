@@ -247,6 +247,9 @@ fn copy_properties<'s>(
     Ok(true)
 }
 
+/// One own data property: its name, its value, and its enumerability.
+type OwnDataProperty<'s> = (v8::Local<'s, v8::Name>, v8::Local<'s, v8::Value>, bool);
+
 /// The name, data value and enumerability of the property at `index`, or None
 /// when its descriptor is not an own data descriptor.
 fn read_own_data<'s>(
@@ -254,7 +257,7 @@ fn read_own_data<'s>(
     job: &CopyJob<'s>,
     index: u32,
     keys: SnapshotKeys<'s>,
-) -> Result<Option<(v8::Local<'s, v8::Name>, v8::Local<'s, v8::Value>, bool)>, Throw<'s>> {
+) -> Result<Option<OwnDataProperty<'s>>, Throw<'s>> {
     let descriptor = callback_v8::catching(scope, |scope| {
         let name = job.names.get_index(scope, index)?;
         let name = v8::Local::<v8::Name>::try_from(name).ok()?;

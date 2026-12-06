@@ -8,8 +8,12 @@ use serde::de::DeserializeOwned;
 use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+mod interact;
 mod snapshot;
-use snapshot::{array_data_index, interaction_data_field, snapshot_interact_row};
+pub(crate) use interact::{
+    clear_interact_lineages, install_interact_capture, take_interact_lineages,
+    take_interact_overflow,
+};
 const MAX_CAPTURED_INTERACT_ROWS: usize =
     api::script_contract::MAX_INTERACT_REQS + api::script_contract::MAX_RELEASES;
 
@@ -33,12 +37,7 @@ struct CarrierState {
     interact_walk_release_ids: RefCell<Vec<v8::Global<v8::Value>>>,
     interact_push_active: Cell<bool>,
     interact_overflow_dropped: Cell<usize>,
-    interact_op_key: v8::Global<v8::String>,
-    interact_request_id_key: v8::Global<v8::String>,
-    interact_descriptor_value_key: v8::Global<v8::String>,
-    interact_descriptor_enumerable_key: v8::Global<v8::String>,
-    interact_abort_walk: v8::Global<v8::String>,
-    interact_length_key: v8::Global<v8::String>,
+    interact_keys: InteractKeys,
     active_entries: Cell<usize>,
     foreign_reported: Cell<bool>,
     foreign_pending: Cell<bool>,
@@ -78,29 +77,58 @@ impl Drop for HookGuard<'_> {
     }
 }
 
-/// Install the fresh symbol and carrier state on this isolate.
-pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Result<(), String> {
-    let capacity = if interact_gate_enabled {
+/// Interned property names the interact queue reads and writes by.
+struct InteractKeys {
+    op: v8::Global<v8::String>,
+    request_id: v8::Global<v8::String>,
+    descriptor_value: v8::Global<v8::String>,
+    descriptor_enumerable: v8::Global<v8::String>,
+    abort_walk: v8::Global<v8::String>,
+    length: v8::Global<v8::String>,
+}
+
+impl InteractKeys {
+    fn new(scope: &mut v8::PinScope) -> Result<Self, String> {
+        Ok(Self {
+            op: interned(scope, "op", "lineage interact op key")?,
+            request_id: interned(scope, "request_id", "lineage interact request id key")?,
+            descriptor_value: interned(scope, "value", "lineage interact descriptor key")?,
+            descriptor_enumerable: interned(
+                scope,
+                "enumerable",
+                "lineage interact descriptor enumerable key",
+            )?,
+            abort_walk: interned(scope, "abort-walk", "lineage interact abort-walk op")?,
+            length: interned(scope, "length", "lineage interact length key")?,
+        })
+    }
+}
+
+fn interned(
+    scope: &mut v8::PinScope,
+    text: &str,
+    error: &str,
+) -> Result<v8::Global<v8::String>, String> {
+    let key = v8::String::new(scope, text).ok_or_else(|| error.to_string())?;
+    Ok(v8::Global::new(scope, key))
+}
+
+fn interact_capacity(interact_gate_enabled: bool) -> usize {
+    if interact_gate_enabled {
         MAX_CAPTURED_INTERACT_ROWS
     } else {
         api::script_contract::MAX_INTERACT_REQS
-    };
+    }
+}
+
+/// Install the fresh symbol and carrier state on this isolate.
+pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Result<(), String> {
+    let capacity = interact_capacity(interact_gate_enabled);
     let state = {
         crate::runtime::v8_runtime::scope!(scope, runtime);
         let key = v8::Symbol::new(scope, None);
         let activity_key = v8::Symbol::new(scope, None);
-        let op_key =
-            v8::String::new(scope, "op").ok_or_else(|| "lineage interact op key".to_string())?;
-        let request_id_key = v8::String::new(scope, "request_id")
-            .ok_or_else(|| "lineage interact request id key".to_string())?;
-        let descriptor_value_key = v8::String::new(scope, "value")
-            .ok_or_else(|| "lineage interact descriptor key".to_string())?;
-        let descriptor_enumerable_key = v8::String::new(scope, "enumerable")
-            .ok_or_else(|| "lineage interact descriptor enumerable key".to_string())?;
-        let abort_walk = v8::String::new(scope, "abort-walk")
-            .ok_or_else(|| "lineage interact abort-walk op".to_string())?;
-        let length_key = v8::String::new(scope, "length")
-            .ok_or_else(|| "lineage interact length key".to_string())?;
+        let interact_keys = InteractKeys::new(scope)?;
         Rc::new(CarrierState {
             key: v8::Global::new(scope, key),
             activity_key: v8::Global::new(scope, activity_key),
@@ -115,13 +143,8 @@ pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Res
             })),
             interact_push_active: Cell::new(false),
             interact_overflow_dropped: Cell::new(0),
-            interact_op_key: v8::Global::new(scope, op_key),
-            interact_request_id_key: v8::Global::new(scope, request_id_key),
-            interact_descriptor_value_key: v8::Global::new(scope, descriptor_value_key),
-            interact_descriptor_enumerable_key: v8::Global::new(scope, descriptor_enumerable_key),
-            interact_abort_walk: v8::Global::new(scope, abort_walk),
+            interact_keys,
             active_entries: Cell::new(0),
-            interact_length_key: v8::Global::new(scope, length_key),
             foreign_reported: Cell::new(false),
             foreign_pending: Cell::new(false),
         })
@@ -217,348 +240,6 @@ pub(crate) fn take_foreign_diagnostic(runtime: &mut Runtime) -> bool {
 /// Assert that a native callback runs inside a root or hook guard.
 pub(crate) fn assert_guarded(scope: &v8::PinScope) {
     debug_assert!(state_for_scope(scope).is_some_and(|state| state.active_entries.get() != 0));
-}
-
-fn capture_interact_lineage<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    count: usize,
-    dropped: usize,
-) -> Result<(), Throw<'s>> {
-    let Some(state) = state_for_scope(scope) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "lineage carrier is not installed",
-        ));
-    };
-    if state.active_entries.get() == 0 {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact push outside guarded JS entry",
-        ));
-    }
-    let capacity = if state.interact_gate_enabled {
-        MAX_CAPTURED_INTERACT_ROWS
-    } else {
-        api::script_contract::MAX_INTERACT_REQS
-    };
-    let mut captured = state.captured_lineages.borrow_mut();
-    let Some(new_len) = captured.len().checked_add(count) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact lineage capacity exceeded",
-        ));
-    };
-    if new_len > capacity {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact lineage capacity exceeded",
-        ));
-    }
-    if count != 0 {
-        let lineage = match resolve_lineage(scope) {
-            Lineage::Root => CapturedLineage::default(),
-            Lineage::Token(handle) => crate::machine::capture_push(Some(handle)),
-            Lineage::Foreign => {
-                return Err(callback_v8::type_error(
-                    scope,
-                    "unresolved foreign interact lineage",
-                ));
-            }
-        };
-        if lineage.lineage.is_some() && lineage.lineage == lineage.mirror_owner {
-            return Err(callback_v8::type_error(
-                scope,
-                "interact lineage collides with mirror owner",
-            ));
-        }
-        captured.extend(std::iter::repeat_n(lineage, count));
-    }
-    drop(captured);
-    state.interact_overflow_dropped.set(
-        state
-            .interact_overflow_dropped
-            .get()
-            .saturating_add(dropped),
-    );
-    Ok(())
-}
-
-struct InteractPushGuard<'a>(&'a Cell<bool>);
-
-impl<'a> InteractPushGuard<'a> {
-    fn enter(active: &'a Cell<bool>) -> Option<Self> {
-        if active.replace(true) {
-            None
-        } else {
-            Some(Self(active))
-        }
-    }
-}
-
-impl Drop for InteractPushGuard<'_> {
-    fn drop(&mut self) {
-        self.0.set(false);
-    }
-}
-
-fn rollback_interact_capture(state: &CarrierState, captured: usize, dropped: usize) {
-    state.captured_lineages.borrow_mut().truncate(captured);
-    state.interact_overflow_dropped.set(dropped);
-}
-
-fn rollback_interact_rows<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    rows: v8::Local<'s, v8::Array>,
-    original_len: u32,
-) {
-    let length_key = v8::Local::new(scope, &state.interact_length_key);
-    let length = v8::Number::new(scope, f64::from(original_len));
-    let _ = rows.set(scope, length_key.into(), length.into());
-}
-
-fn push_interact_rows<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, Throw<'s>> {
-    let Some(state) = state_for_scope(scope) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "lineage carrier is not installed",
-        ));
-    };
-    if state.active_entries.get() == 0 {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact push outside guarded JS entry",
-        ));
-    }
-    let Some(_guard) = InteractPushGuard::enter(&state.interact_push_active) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact queue append is not reentrant",
-        ));
-    };
-    let Ok(rows) = v8::Local::<v8::Array>::try_from(args.get(0)) else {
-        return Err(callback_v8::type_error(scope, "invalid interact queue"));
-    };
-    if rows.is_proxy() {
-        return Err(callback_v8::type_error(scope, "invalid interact queue"));
-    }
-    let Ok(items) = v8::Local::<v8::Array>::try_from(args.get(1)) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "invalid interact append items",
-        ));
-    };
-    if items.is_proxy() {
-        return Err(callback_v8::type_error(
-            scope,
-            "invalid interact append items",
-        ));
-    }
-    let item_count = items.length();
-    let captured_count = state.captured_lineages.borrow().len();
-    if !state.interact_gate_enabled
-        && captured_count
-            .checked_add(item_count as usize)
-            .is_none_or(|count| count > api::script_contract::MAX_INTERACT_REQS)
-    {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact lineage capacity exceeded",
-        ));
-    }
-
-    let mut accepted_rows: [Option<v8::Global<v8::Object>>; MAX_CAPTURED_INTERACT_ROWS] =
-        std::array::from_fn(|_| None);
-    let mut accepted_count = 0;
-    let mut dropped = 0;
-    let mut gameplay_after = state.interact_gameplay_count.get();
-    let existing_release_ids = state.interact_walk_release_ids.borrow();
-    let mut new_release_ids: [Option<v8::Global<v8::Value>>;
-        api::script_contract::MAX_WALK_RELEASES] = std::array::from_fn(|_| None);
-    let mut new_release_count = 0;
-    let descriptor_value_key = &state.interact_descriptor_value_key;
-    let descriptor_enumerable_key = &state.interact_descriptor_enumerable_key;
-    let op_abort_walk = v8::Local::new(scope, &state.interact_abort_walk);
-
-    for index in 0..item_count {
-        let Some(item) = array_data_index(scope, items, index, descriptor_value_key)? else {
-            dropped += 1;
-            continue;
-        };
-        let Some(item) =
-            snapshot_interact_row(scope, item, descriptor_value_key, descriptor_enumerable_key)?
-        else {
-            dropped += 1;
-            continue;
-        };
-        let is_release = if state.interact_gate_enabled {
-            let op = interaction_data_field(
-                scope,
-                item.into(),
-                &state.interact_op_key,
-                descriptor_value_key,
-            )?;
-            op.strict_equals(op_abort_walk.into())
-        } else {
-            false
-        };
-        let keep = if is_release {
-            let id = interaction_data_field(
-                scope,
-                item.into(),
-                &state.interact_request_id_key,
-                descriptor_value_key,
-            )?;
-            let duplicate = existing_release_ids
-                .iter()
-                .any(|existing| v8::Local::new(scope, existing).strict_equals(id))
-                || new_release_ids[..new_release_count]
-                    .iter()
-                    .flatten()
-                    .any(|existing| v8::Local::new(scope, existing).strict_equals(id));
-            if duplicate {
-                continue;
-            }
-            if existing_release_ids.len() + new_release_count
-                < api::script_contract::MAX_WALK_RELEASES
-            {
-                new_release_ids[new_release_count] = Some(v8::Global::new(scope, id));
-                new_release_count += 1;
-                true
-            } else {
-                false
-            }
-        } else if !state.interact_gate_enabled
-            || gameplay_after < api::script_contract::MAX_INTERACT_REQS
-        {
-            if state.interact_gate_enabled {
-                gameplay_after += 1;
-            }
-            true
-        } else {
-            false
-        };
-        if keep && accepted_count < accepted_rows.len() {
-            accepted_rows[accepted_count] = Some(v8::Global::new(scope, item));
-            accepted_count += 1;
-        } else {
-            dropped += 1;
-        }
-    }
-    drop(existing_release_ids);
-
-    let original_len = rows.length();
-    let Ok(accepted_count_u32) = u32::try_from(accepted_count) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact queue capacity exceeded",
-        ));
-    };
-    let Some(new_len) = original_len.checked_add(accepted_count_u32) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact queue capacity exceeded",
-        ));
-    };
-    let overflow_before = state.interact_overflow_dropped.get();
-    capture_interact_lineage(scope, accepted_count, dropped)?;
-
-    let append_result = callback_v8::catching(scope, |scope| {
-        for (offset, row) in accepted_rows[..accepted_count].iter().enumerate() {
-            let index = original_len + offset as u32;
-            // Define an own array index to bypass inherited numeric setters.
-            let key = v8::Integer::new_from_unsigned(scope, index).to_string(scope)?;
-            let row = v8::Local::new(scope, row.as_ref()?);
-            if !rows.create_data_property(scope, key.into(), row.into())? {
-                return Some(false);
-            }
-        }
-        Some(true)
-    });
-    match append_result {
-        Ok(true) => {}
-        Ok(false) => {
-            rollback_interact_rows(scope, &state, rows, original_len);
-            rollback_interact_capture(&state, captured_count, overflow_before);
-            return Err(callback_v8::type_error(
-                scope,
-                "interact queue append failed",
-            ));
-        }
-        Err(error) => {
-            rollback_interact_rows(scope, &state, rows, original_len);
-            rollback_interact_capture(&state, captured_count, overflow_before);
-            return Err(error);
-        }
-    }
-
-    state.interact_gameplay_count.set(gameplay_after);
-    let mut release_ids = state.interact_walk_release_ids.borrow_mut();
-    for id in new_release_ids[..new_release_count].iter_mut() {
-        release_ids.push(id.take().expect("staged walk release id"));
-    }
-    Ok(v8::Number::new(scope, f64::from(new_len)).into())
-}
-
-fn push_interact_rows_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = push_interact_rows(scope, args);
-    callback_v8::finish(scope, rv, result);
-}
-
-/// Install the private native append used by the host's bounded interact queue.
-pub(crate) fn install_interact_capture(runtime: &mut Runtime) -> Result<(), String> {
-    callback_v8::install(
-        runtime,
-        "__rs2b0t_push_interact_rows",
-        push_interact_rows_callback,
-    )
-}
-
-fn reset_interact_admission(state: &CarrierState) {
-    state.interact_gameplay_count.set(0);
-    state.interact_walk_release_ids.borrow_mut().clear();
-}
-
-/// Move the bounded push-time metadata out with the corresponding batch bytes.
-pub(crate) fn take_interact_lineages(
-    runtime: &mut Runtime,
-) -> Result<Vec<CapturedLineage>, String> {
-    let state =
-        state_for_runtime(runtime).ok_or_else(|| "lineage carrier is not installed".to_string())?;
-    let capacity = if state.interact_gate_enabled {
-        MAX_CAPTURED_INTERACT_ROWS
-    } else {
-        api::script_contract::MAX_INTERACT_REQS
-    };
-    let captured = std::mem::replace(
-        &mut *state.captured_lineages.borrow_mut(),
-        Vec::with_capacity(capacity),
-    );
-    reset_interact_admission(&state);
-    Ok(captured)
-}
-
-/// Take the number of rows the bounded owner producer dropped before capture.
-pub(crate) fn take_interact_overflow(runtime: &mut Runtime) -> Result<usize, String> {
-    let state =
-        state_for_runtime(runtime).ok_or_else(|| "lineage carrier is not installed".to_string())?;
-    Ok(state.interact_overflow_dropped.replace(0))
-}
-
-/// Discard metadata when its JS interact batch is intentionally discarded.
-pub(crate) fn clear_interact_lineages(runtime: &mut Runtime) {
-    if let Some(state) = state_for_runtime(runtime) {
-        state.captured_lineages.borrow_mut().clear();
-        state.interact_overflow_dropped.set(0);
-        reset_interact_admission(&state);
-    }
 }
 
 fn copy_context<'s>(
