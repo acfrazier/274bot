@@ -72,7 +72,7 @@ fn card_title_badge(
             let _clip = ui.push_clip_rect(
                 badge_origin,
                 [
-                    badge_origin[0] + layout.inner,
+                    layout.origin[0] + layout.inner,
                     layout.origin[1] + layout.row_h,
                 ],
                 true,
@@ -191,6 +191,8 @@ fn card_body(ui: &Ui, session: &Session, card: BrowseCard<'_>, flags: CardFlags)
     card_title_badge(ui, card, title_color, &badge, &layout);
     #[cfg(feature = "js")]
     card_status_lines(ui, session, card, &status);
+    #[cfg(not(feature = "js"))]
+    let _ = session;
     card_description(ui, card, flags.selected, layout.inner);
     card_footer(ui, card, flags);
 }

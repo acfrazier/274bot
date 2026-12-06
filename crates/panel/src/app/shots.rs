@@ -360,11 +360,12 @@ fn file_run_path(
 #[cfg(feature = "render-diagnostics")]
 /// Clones the pending diagnostic label for the shot; refusal fails it.
 fn pending_diagnostic_label(state: &mut PanelState, label: &str) -> Option<String> {
-    let mut shots = state
+    let result = state
         .shot_state
         .lock()
-        .expect("shot_state lock is never poisoned");
-    match shots.try_clone_pending_diagnostic_label(label) {
+        .expect("shot_state lock is never poisoned")
+        .try_clone_pending_diagnostic_label(label);
+    match result {
         Ok(label) => Some(label),
         Err(error) => {
             fail_shot_output(state, label, error);

@@ -166,12 +166,13 @@ pub(super) fn try_build_nav_debug_paint(
     let colors = nav_debug_colors(settings);
     let (sidecar, reach_bits) = flags_sidecar_data(world, settings);
     let side = sidecar.as_deref().map(Vec::as_slice);
-    let (label_count, label_bytes) = count_label_cells(route, first_leg, base_x, base_z);
+    let hop_route = route.filter(|_| settings.show_nav_path && settings.hop_labels);
+    let (label_count, label_bytes) = count_label_cells(hop_route, first_leg, base_x, base_z);
     let mut builder = NavDebugPaintBuilder::with_capacity(
         count_collision_cells(world, base_x, base_z, settings, side, reach_bits.as_deref()),
         count_path_cells(route, facts.here, first_leg, path_len, base_x, base_z),
         count_trail_cells(facts.trail, trail_start, trail_end, base_x, base_z),
-        count_hull_cells(route, facts.here, first_leg, base_x, base_z),
+        count_hull_cells(hop_route, facts.here, first_leg, base_x, base_z),
         label_count,
         label_bytes,
     )?;
@@ -207,8 +208,15 @@ pub(super) fn try_build_nav_debug_paint(
         facts.run_on,
         &mut builder,
     )?;
-    push_hull_cells(route, facts.here, first_leg, base_x, base_z, &mut builder)?;
-    push_label_cells(route, first_leg, base_x, base_z, &mut builder)?;
+    push_hull_cells(
+        hop_route,
+        facts.here,
+        first_leg,
+        base_x,
+        base_z,
+        &mut builder,
+    )?;
+    push_label_cells(hop_route, first_leg, base_x, base_z, &mut builder)?;
     builder.finish()
 }
 

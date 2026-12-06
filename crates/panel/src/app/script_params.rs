@@ -140,6 +140,7 @@ fn stage_profile_setting(
     );
 }
 
+#[cfg(any(feature = "js", feature = "luau"))]
 fn stage_operator_setting(
     session: &mut Session,
     selection: &ScriptChoice,

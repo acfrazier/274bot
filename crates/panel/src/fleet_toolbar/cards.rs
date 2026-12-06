@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use dear_imgui_rs::{ImString, Ui};
 use frontend_core::scripts::paths::resolve_category_order;
-use frontend_core::scripts::{BrowseCard, CardSource, ScriptChoice};
+#[cfg(feature = "js")]
+use frontend_core::scripts::CardSource;
+use frontend_core::scripts::{BrowseCard, ScriptChoice};
 use frontend_core::{
     contains_ci, FleetCard, OperatorCommand, Targets, FOCUSED_CARD_LABEL, OWN_CARD_LABEL,
 };

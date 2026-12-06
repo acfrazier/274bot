@@ -93,6 +93,8 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         // the shared sidecar out from under the drawer.
         let (layers, settings_generation) = self.nav_publish_config();
         let walk = frame.walk_route();
+        #[cfg(feature = "scenario-luau")]
+        let frame_generation = self.credit_script_frames(frame, name);
         match crate::picker::pack() {
             Some(world) => {
                 let mut paint = SlotNavPaintFrame {
@@ -106,7 +108,7 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                     settings_generation,
                     world: &world,
                     #[cfg(feature = "scenario-luau")]
-                    frame_generation: self.credit_script_frames(frame, name),
+                    frame_generation,
                 };
                 self.paint_slot_nav_debug(&mut paint);
             }

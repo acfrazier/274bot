@@ -131,11 +131,8 @@ impl ShotState {
             }
             None => (None, remaining),
         };
-        let maximum = remaining
-            .checked_sub(actor.as_ref().map_or(0, String::capacity))
-            .ok_or(CaptureError::TooLarge)?;
-        let snapshot_json = build(maximum)?;
-        if snapshot_json.capacity() > maximum {
+        let snapshot_json = build(remaining)?;
+        if snapshot_json.capacity() > remaining {
             return Err(CaptureError::TooLarge);
         }
         self.enqueue_request(ShotRequest {

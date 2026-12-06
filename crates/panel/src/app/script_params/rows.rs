@@ -133,7 +133,12 @@ fn script_param_options_error(
     label: &str,
     error: api::selected::FactError,
 ) {
-    let text = match ctx.bag.get(def.id()).map(format_setting_value) {
+    let text = match ctx
+        .bag
+        .get(def.id())
+        .map(format_setting_value)
+        .or_else(|| def.default().map(str::to_owned))
+    {
         Some(saved) if !saved.is_empty() => {
             format!("{label}: {saved} · options unavailable: {error:?}")
         }

@@ -160,7 +160,6 @@ impl Session {
             .map_err(|error| error.to_string())
     }
 
-    #[cfg(feature = "js")]
     fn stage_live_starts(&mut self, plan: frontend_core::live::StartPlan) {
         self.core.live_runner().stage(plan);
     }
@@ -250,18 +249,31 @@ impl Session {
         #[cfg(feature = "js")]
         self.configure_external_loader(names)?;
         self.apply_scenario_view(&view, profile_count, names);
+        self.install_and_stage_live_runner(scenario, names)?;
+        self.login_all();
+        Ok(())
+    }
+
+    /// Install the scenario runner and stage its requested script start.
+    fn install_and_stage_live_runner(
+        &mut self,
+        scenario: frontend_core::live::Scenario,
+        names: &[String],
+    ) -> Result<(), String> {
+        let view = scenario.view();
         #[cfg(feature = "js")]
         let fixture_loadouts = scenario.fixture_loadouts();
         #[cfg(feature = "js")]
         let fleet_cards = scenario.fleet_cards(names)?;
         #[cfg(feature = "js")]
         let start_request = self.live_start_request(&view);
+        #[cfg(not(feature = "js"))]
+        let start_script = view.start_script().map(str::to_owned);
         self.install_live_runner(scenario, names);
         #[cfg(feature = "js")]
         self.stage_live_start(start_request, names, fixture_loadouts, fleet_cards)?;
         #[cfg(not(feature = "js"))]
-        self.stage_live_start()?;
-        self.login_all();
+        self.stage_live_start(start_script.as_deref(), names)?;
         Ok(())
     }
 
@@ -366,7 +378,6 @@ impl Session {
             || view.start_file().is_some()
             || view
                 .start_script()
-                .as_deref()
                 .is_some_and(|name| frontend_core::scripts::CompiledCardId::lookup(name).is_none())
         {
             return Err(JS_SURFACE_REFUSAL.into());
@@ -560,10 +571,21 @@ impl Session {
         Ok(())
     }
 
-    /// Without the JS surface every start request was refused before the
-    /// boot began; there is nothing to stage.
+    /// Without the JS surface, only compiled script cards may be staged.
     #[cfg(not(feature = "js"))]
-    fn stage_live_start(&mut self) -> Result<(), String> {
+    fn stage_live_start(
+        &mut self,
+        start_script: Option<&str>,
+        names: &[String],
+    ) -> Result<(), String> {
+        if let Some(card_name) = start_script {
+            let card = frontend_core::scripts::CompiledCardId::lookup(card_name)
+                .ok_or_else(|| JS_SURFACE_REFUSAL.to_string())?;
+            self.script_sel = Some(ScriptChoice::compiled(card));
+            let bag = self.scripts.compiled_bag(&self.core, &names[0], card)?;
+            let plan = frontend_core::live::StartPlan::compiled(names[0].clone(), card, bag);
+            self.stage_live_starts(plan);
+        }
         Ok(())
     }
 
