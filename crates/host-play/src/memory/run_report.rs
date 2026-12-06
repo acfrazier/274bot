@@ -34,7 +34,7 @@ impl Run {
         let seed = seeds
             .and_then(|map| map.get(name))
             .map(|seed| seed.lock().expect("seed mutex poisoned"));
-        let status = statuses.iter().find(|s| &s.username == name);
+        let status = statuses.iter().find(|s| s.username == name);
         let script_state = play.script_state(name);
         let qualified_now = self.slot_qualified_now(status, seed.as_ref(), script_state);
         slot_outcome(SlotOutcomeInput {
