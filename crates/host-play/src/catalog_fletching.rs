@@ -114,6 +114,11 @@ impl BankFletcherOptionCycle {
         {
             self.deposited = Some(now.clone());
         }
+        self.observe_restock_and_further(now, spec);
+    }
+
+    /// The restock from the deposit, then the further fletching after it.
+    fn observe_restock_and_further(&mut self, now: &Observation, spec: BankFletcherOptionSpec) {
         if let Some(deposited) = &self.deposited {
             if self.restocked.is_none()
                 && now.bank_open

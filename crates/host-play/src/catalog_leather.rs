@@ -14,6 +14,7 @@ pub struct LeatherCrafterCycle {
     pub wrong_product: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct LeatherCrafterSpec {
     pub product: i32,
     pub input: i32,
@@ -41,27 +42,45 @@ pub fn leather_crafter_spec(case: CoreCase) -> Option<LeatherCrafterSpec> {
 
 impl LeatherCrafterCycle {
     pub fn observe(&mut self, spec: LeatherCrafterSpec, baseline: &Observation, now: &Observation) {
-        let LeatherCrafterSpec {
-            product,
-            input,
-            wrong,
-            require_interface,
-        } = spec;
-        self.wrong_product |= now.item_id(wrong) > 0 || now.bank_item_id(wrong) > 0;
+        self.wrong_product |= now.item_id(spec.wrong) > 0 || now.bank_item_id(spec.wrong) > 0;
+        self.observe_interface(now, spec);
+        self.observe_withdrawal(baseline, now, spec);
+        self.observe_bank(baseline, now, spec);
+    }
+
+    /// The crafting interface and its input before any withdrawal.
+    fn observe_interface(&mut self, now: &Observation, spec: LeatherCrafterSpec) {
+        let LeatherCrafterSpec { product, input, .. } = spec;
         if now.main_modal == LEATHER_IF && now.has_widget(LEATHER_GLOVES_MAKE10) {
             self.used_interface = true;
             if self.interface.is_none()
                 && now.item_id(input) >= 1
                 && now.item_id(product) == 0
-                && now.item_id(catalog_item_id("needle")) >= 1
+                && now.inventory_count("needle") >= 1
             {
                 self.interface = Some(now.clone());
             }
         }
+    }
+
+    /// The withdrawal of the input, then the product made from it.
+    fn observe_withdrawal(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: LeatherCrafterSpec,
+    ) {
+        let LeatherCrafterSpec {
+            product,
+            input,
+            wrong,
+            require_interface,
+            ..
+        } = spec;
         if self.withdrawn.is_none()
             && now.item_id(input) >= 1
             && now.item_id(product) == 0
-            && now.item_id(catalog_item_id("needle")) >= 1
+            && now.inventory_count("needle") >= 1
             && baseline.item_id(input) == 0
         {
             self.withdrawn = Some(now.clone());
@@ -81,6 +100,21 @@ impl LeatherCrafterCycle {
                 self.produced = Some(now.clone());
             }
         }
+    }
+
+    /// The deposit, the restock, and the further work after the return.
+    fn observe_bank(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: LeatherCrafterSpec,
+    ) {
+        let LeatherCrafterSpec {
+            product,
+            input,
+            wrong,
+            ..
+        } = spec;
         if self.produced.is_some()
             && self.deposited.is_none()
             && now.bank_open
@@ -88,7 +122,7 @@ impl LeatherCrafterCycle {
             && now.bank_generation > baseline.bank_generation
             && now.item_id(product) == 0
             && now.bank_item_id(product) >= 1
-            && now.item_id(catalog_item_id("needle")) >= 1
+            && now.inventory_count("needle") >= 1
         {
             self.deposited = Some(now.clone());
         }

@@ -63,16 +63,27 @@ pub(super) struct PhaseObservation {
     pub(super) missed: Option<(&'static str, u64)>,
 }
 
+/// The frame facts one phase observation reads.
+#[derive(Clone, Copy)]
+pub(super) struct PhaseFrame {
+    pub(super) ready: bool,
+    pub(super) running: bool,
+    pub(super) bank_open: bool,
+}
+
 impl PhaseObservation {
     pub(super) fn observe(
         &mut self,
         rule: PhaseRule,
         tick: u64,
-        ready: bool,
-        running: bool,
+        frame: PhaseFrame,
         food: Option<i32>,
-        bank_open: bool,
     ) {
+        let PhaseFrame {
+            ready,
+            running,
+            bank_open,
+        } = frame;
         self.tick = Some(tick);
         self.ready = ready;
         self.script_started |= running;
@@ -198,27 +209,7 @@ pub(super) fn observe_gameplay_phase(c: &client::client::Client, name: &str, run
     };
     let ready = c.ingame && c.scene_state == 2;
     let food = if ready {
-        food_item_id.and_then(|food_item_id| {
-            // Resolve once, then borrow the posted inventory. Do not allocate a
-            // second GameSnapshot (or materialize script JSON) on each frame.
-            let component = slot.inventory_component.or_else(|| {
-                let id = api::snapshot::tab_inv_component(c, 3)?;
-                slot.inventory_component = Some(id);
-                Some(id)
-            });
-            component.and_then(|id| {
-                let inv = c.if_(id as usize)?;
-                let ids = inv.link_obj_type.as_ref()?;
-                let counts = inv.link_obj_number.as_ref()?;
-                (ids.len() == counts.len()).then(|| {
-                    ids.iter()
-                        .zip(counts)
-                        .filter(|(id, _)| **id == food_item_id + 1)
-                        .map(|(_, count)| *count)
-                        .sum()
-                })
-            })
-        })
+        food_item_id.and_then(|food_item_id| inventory_food_count(c, slot, food_item_id))
     } else {
         None
     };
@@ -228,9 +219,45 @@ pub(super) fn observe_gameplay_phase(c: &client::client::Client, name: &str, run
     slot.observe(
         rule,
         c.gens.player_info,
-        ready,
-        running,
+        PhaseFrame {
+            ready,
+            running,
+            bank_open: c.main_modal_id == 5292,
+        },
         food,
-        c.main_modal_id == 5292,
     );
+}
+
+/// The food count in the slot's posted inventory. Resolves the inventory
+/// component once, then borrows the posted inventory.
+fn inventory_food_count(
+    c: &client::client::Client,
+    slot: &mut PhaseObservation,
+    food_item_id: i32,
+) -> Option<i32> {
+    // Resolve once, then borrow the posted inventory. Do not allocate a
+    // second GameSnapshot (or materialize script JSON) on each frame.
+    let component = slot.inventory_component.or_else(|| {
+        let id = api::snapshot::tab_inv_component(c, 3)?;
+        slot.inventory_component = Some(id);
+        Some(id)
+    });
+    posted_food_count(c, component?, food_item_id)
+}
+
+/// Sum the posted counts of `food_item_id + 1` (stored ids are offset by one).
+fn posted_food_count(c: &client::client::Client, component: i32, food_item_id: i32) -> Option<i32> {
+    let inv = c.if_(component as usize)?;
+    let ids = inv.link_obj_type.as_ref()?;
+    let counts = inv.link_obj_number.as_ref()?;
+    if ids.len() != counts.len() {
+        return None;
+    }
+    Some(
+        ids.iter()
+            .zip(counts)
+            .filter(|(id, _)| **id == food_item_id + 1)
+            .map(|(_, count)| *count)
+            .sum(),
+    )
 }

@@ -330,68 +330,21 @@ pub(super) fn select(
             "no source-backed action contract for the selected engine/content heads".into(),
         );
     }
+    select_r377(action, snapshot, sc01)
+}
+
+/// Revision-377 contracts. The canon and SC-01 head pairs are distinct
+/// constants, so once `select` admitted the heads, `canon` is `!sc01`.
+fn select_r377(
+    action: FileAction,
+    snapshot: &GameSnapshot,
+    sc01: bool,
+) -> Result<Contract, String> {
+    let canon = !sc01;
     let ids = &CANON_IDS;
-    let unlit = [ids.oil_lamp_unlit, ids.oil_lantern_unlit, ids.helmet_unlit];
     match action {
         FileAction::UseOnHeld { source, target } => {
-            let other = if source == ids.tinderbox {
-                target
-            } else if target == ids.tinderbox {
-                source
-            } else {
-                return Err("use-on contract covers only the tinderbox on a light source".into());
-            };
-            if !unlit.contains(&other) {
-                return Err("use-on contract covers only the pinned unlit light sources".into());
-            }
-            // Canon light_source.rs2:4-16 and the SC-01 line both refuse below
-            // the object's firemaking level with no message.
-            let level = match other {
-                id if id == ids.oil_lamp_unlit => 12,
-                id if id == ids.oil_lantern_unlit => 26,
-                _ => 65,
-            };
-            let stat = snapshot
-                .stats()
-                .iter()
-                .find(|stat| stat.index == FIREMAKING)
-                .ok_or("firemaking level is unavailable for the guard contract")?;
-            if stat.effective < level {
-                return Ok(Contract {
-                    id: if sc01 {
-                        "r377-sc01-light-source-below-level"
-                    } else {
-                        "r377-canon-light-source-below-level"
-                    },
-                    closure: Closure::SilentGuard {
-                        skill: FIREMAKING,
-                        level,
-                        item: other,
-                    },
-                    citations: if sc01 {
-                        SILENT_GUARD_CITATIONS
-                    } else {
-                        CANON_GUARD_CITATIONS
-                    },
-                });
-            }
-            let product = match other {
-                id if id == ids.oil_lamp_unlit => ids.oil_lamp_lit,
-                id if id == ids.oil_lantern_unlit => ids.oil_lantern_lit,
-                _ => ids.helmet_lit,
-            };
-            Ok(Contract {
-                id: "r377-light-source",
-                closure: Closure::Terminal(Terminal {
-                    inventories: &[Domain::Carried],
-                    items: vec![other, product],
-                    message: None,
-                    bank: None,
-                    settle: false,
-                    descendants: &[],
-                }),
-                citations: LIGHT_CITATIONS,
-            })
+            light_source_contract(source, target, sc01, snapshot)
         }
         FileAction::HeldOp { item, op: 2 }
             if canon && [ids.oil_lamp_lit, ids.oil_lantern_lit].contains(&item) =>
@@ -450,6 +403,88 @@ pub(super) fn select(
             citations: DARK_HOLE_CITATIONS,
         }),
         _ => Err("no source-backed terminal contract for this action family or target".into()),
+    }
+}
+
+/// The use-on contract for the tinderbox and one pinned unlit light source:
+/// a silent guard below the firemaking level, else the lit product.
+fn light_source_contract(
+    source: i32,
+    target: i32,
+    sc01: bool,
+    snapshot: &GameSnapshot,
+) -> Result<Contract, String> {
+    let ids = &CANON_IDS;
+    let unlit = [ids.oil_lamp_unlit, ids.oil_lantern_unlit, ids.helmet_unlit];
+    let other = if source == ids.tinderbox {
+        target
+    } else if target == ids.tinderbox {
+        source
+    } else {
+        return Err("use-on contract covers only the tinderbox on a light source".into());
+    };
+    if !unlit.contains(&other) {
+        return Err("use-on contract covers only the pinned unlit light sources".into());
+    }
+    // Canon light_source.rs2:4-16 and the SC-01 line both refuse below
+    // the object's firemaking level with no message.
+    let level = guard_level(other);
+    let stat = snapshot
+        .stats()
+        .iter()
+        .find(|stat| stat.index == FIREMAKING)
+        .ok_or("firemaking level is unavailable for the guard contract")?;
+    if stat.effective < level {
+        return Ok(Contract {
+            id: if sc01 {
+                "r377-sc01-light-source-below-level"
+            } else {
+                "r377-canon-light-source-below-level"
+            },
+            closure: Closure::SilentGuard {
+                skill: FIREMAKING,
+                level,
+                item: other,
+            },
+            citations: if sc01 {
+                SILENT_GUARD_CITATIONS
+            } else {
+                CANON_GUARD_CITATIONS
+            },
+        });
+    }
+    let product = lit_product(other);
+    Ok(Contract {
+        id: "r377-light-source",
+        closure: Closure::Terminal(Terminal {
+            inventories: &[Domain::Carried],
+            items: vec![other, product],
+            message: None,
+            bank: None,
+            settle: false,
+            descendants: &[],
+        }),
+        citations: LIGHT_CITATIONS,
+    })
+}
+
+/// The firemaking level below which a pinned unlit light source refuses silently.
+fn guard_level(item: i32) -> i32 {
+    let ids = &CANON_IDS;
+    match item {
+        id if id == ids.oil_lamp_unlit => 12,
+        id if id == ids.oil_lantern_unlit => 26,
+        _ => 65,
+    }
+}
+
+/// The lit product of a pinned unlit light source.
+fn lit_product(item: i32) -> i32 {
+    let ids = &CANON_IDS;
+    match item {
+        id if id == ids.oil_lamp_unlit => ids.oil_lamp_lit,
+        id if id == ids.oil_lantern_unlit => ids.oil_lantern_lit,
+        _ => ids.helmet_lit,
     }
 }
 

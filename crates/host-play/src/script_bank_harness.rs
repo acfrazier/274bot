@@ -143,15 +143,25 @@ pub(super) fn native_pick_action_with_selected_data(
     (slot, action)
 }
 #[cfg(all(target_os = "linux", feature = "test-support"))]
-pub(super) fn request(
-    world: &Arc<NavWorld>,
+/// The identity of one replayed bank-pick job.
+pub(super) struct ReplayJob {
     request_id: u64,
     generation: u64,
+    walking: bool,
+}
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+pub(super) fn request(
+    world: &Arc<NavWorld>,
+    job: ReplayJob,
     from: WorldTile,
     state: WorldState,
-    walking: bool,
     native: Option<NativeBankPickInput>,
 ) -> Arc<BankPickRequest> {
+    let ReplayJob {
+        request_id,
+        generation,
+        walking,
+    } = job;
     let facts = native
         .as_ref()
         .map(|native| Arc::clone(&native.request.facts))
@@ -223,61 +233,84 @@ pub(super) fn request(
         },
     )
 }
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::identity::Deadline;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::work::{MonotonicClock, SharedCancellation, SliceBudget, SystemClock};
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use std::num::NonZeroU32;
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn thread_runtime_ns() -> u64 {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .expect("Linux exports this thread's accumulated CPU runtime")
+        .split_whitespace()
+        .next()
+        .expect("schedstat contains the CPU runtime")
+        .parse()
+        .expect("the CPU runtime is an unsigned nanosecond count")
+}
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+struct FixedReplayClock(Instant);
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+impl MonotonicClock for FixedReplayClock {
+    fn now(&self) -> Instant {
+        self.0
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+struct MeasuredReplayClock {
+    previous: std::cell::Cell<Option<Instant>>,
+    largest_gap: std::cell::Cell<Duration>,
+    reads: std::cell::Cell<u64>,
+}
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+impl MonotonicClock for MeasuredReplayClock {
+    fn now(&self) -> Instant {
+        let now = Instant::now();
+        if let Some(previous) = self.previous.replace(Some(now)) {
+            self.largest_gap
+                .set(self.largest_gap.get().max(now.duration_since(previous)));
+        }
+        self.reads.set(self.reads.get() + 1);
+        now
+    }
+}
+
 /// Replay the captured live Select input and write its per-job CPU evidence.
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub fn measures_captured_native_bank_pick_cpu() {
-    use api::identity::Deadline;
-    use api::work::{MonotonicClock, SharedCancellation, SliceBudget, SystemClock};
-    use std::num::NonZeroU32;
-
-    fn thread_runtime_ns() -> u64 {
-        std::fs::read_to_string("/proc/thread-self/schedstat")
-            .expect("Linux exports this thread's accumulated CPU runtime")
-            .split_whitespace()
-            .next()
-            .expect("schedstat contains the CPU runtime")
-            .parse()
-            .expect("the CPU runtime is an unsigned nanosecond count")
+    let capture = read_bank_pick_capture();
+    let state = decode_world_state(&capture["world_state"]);
+    let [x, z, level]: [i32; 3] =
+        serde_json::from_value(capture["from"].clone()).expect("decode from tile");
+    let from = WorldTile { x, z, level };
+    let explicit = capture["explicit_bank"]
+        .as_str()
+        .expect("explicit_bank string");
+    let world = load_replay_world();
+    let (slot, request) = captured_request(&world, from, explicit, state);
+    let mode = std::env::var("BOT_BANK_PICK_CPU_MODE").unwrap_or_else(|_| "system".to_owned());
+    assert!(matches!(
+        mode.as_str(),
+        "system" | "fixed" | "facade" | "checkpoint-gaps"
+    ));
+    if mode == "facade" {
+        replay_facade(&request, &world, slot, &mode, [x, z, level], explicit);
+    } else {
+        replay_timed(&request, slot, &mode, [x, z, level], explicit);
     }
+}
 
-    struct FixedReplayClock(Instant);
-
-    impl MonotonicClock for FixedReplayClock {
-        fn now(&self) -> Instant {
-            self.0
-        }
-    }
-
-    struct MeasuredReplayClock {
-        previous: std::cell::Cell<Option<Instant>>,
-        largest_gap: std::cell::Cell<Duration>,
-        reads: std::cell::Cell<u64>,
-    }
-
-    impl MonotonicClock for MeasuredReplayClock {
-        fn now(&self) -> Instant {
-            let now = Instant::now();
-            if let Some(previous) = self.previous.replace(Some(now)) {
-                self.largest_gap
-                    .set(self.largest_gap.get().max(now.duration_since(previous)));
-            }
-            self.reads.set(self.reads.get() + 1);
-            now
-        }
-    }
-
-    let input_path = std::env::var_os("BOT_BANK_PICK_CPU_INPUT")
-        .expect("set BOT_BANK_PICK_CPU_INPUT to the captured live selection input");
-    let capture: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(input_path).expect("read BOT_BANK_PICK_CPU_INPUT capture"),
-    )
-    .expect("parse BOT_BANK_PICK_CPU_INPUT JSON");
-    assert_eq!(capture["schema"], 1);
-    assert_eq!(capture["preferences"], "default");
-    assert_eq!(capture["walk_options"], "default");
-    let captured = &capture["world_state"];
+/// Decodes the captured live world state, which must carry no quest evidence.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn decode_world_state(captured: &serde_json::Value) -> WorldState {
     assert!(captured["quest_evidence"].is_null());
-    let state = WorldState {
+    WorldState {
         inv: serde_json::from_value(captured["inv"].clone()).expect("decode inv"),
         worn: serde_json::from_value(captured["worn"].clone()).expect("decode worn"),
         inventory_ready: captured["inventory_ready"]
@@ -298,13 +331,27 @@ pub fn measures_captured_native_bank_pick_cpu() {
         establishable: None,
         quest_evidence: None,
         loc_state: None,
-    };
-    let [x, z, level]: [i32; 3] =
-        serde_json::from_value(capture["from"].clone()).expect("decode from tile");
-    let from = WorldTile { x, z, level };
-    let explicit = capture["explicit_bank"]
-        .as_str()
-        .expect("explicit_bank string");
+    }
+}
+
+/// Reads the captured bank-pick input named by `BOT_BANK_PICK_CPU_INPUT`.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn read_bank_pick_capture() -> serde_json::Value {
+    let input_path = std::env::var_os("BOT_BANK_PICK_CPU_INPUT")
+        .expect("set BOT_BANK_PICK_CPU_INPUT to the captured live selection input");
+    let capture: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(input_path).expect("read BOT_BANK_PICK_CPU_INPUT capture"),
+    )
+    .expect("parse BOT_BANK_PICK_CPU_INPUT JSON");
+    assert_eq!(capture["schema"], 1);
+    assert_eq!(capture["preferences"], "default");
+    assert_eq!(capture["walk_options"], "default");
+    capture
+}
+
+/// Loads the immutable navpack named by `BOT_BANK_PICK_CPU_NAVPACK`, bound to R289 game data.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn load_replay_world() -> Arc<NavWorld> {
     let pack = std::env::var_os("BOT_BANK_PICK_CPU_NAVPACK")
         .expect("set BOT_BANK_PICK_CPU_NAVPACK to the same immutable live navpack");
     let loaded = NavWorld::load_pack(std::path::Path::new(&pack)).expect("load navpack");
@@ -314,7 +361,17 @@ pub fn measures_captured_native_bank_pick_cpu() {
                 .expect("R289 game data"),
         )
         .expect("bind named bank facts");
-    let world = Arc::new(loaded);
+    Arc::new(loaded)
+}
+
+/// The captured Select as one production bank-pick request with its native input.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn captured_request(
+    world: &Arc<NavWorld>,
+    from: WorldTile,
+    explicit: &str,
+    state: WorldState,
+) -> (script::SlotScript, Arc<BankPickRequest>) {
     let (slot, action) = native_pick_action(
         world
             .named_bank_facts()
@@ -335,12 +392,14 @@ pub fn measures_captured_native_bank_pick_cpu() {
         sequence: 1,
     };
     let request = request(
-        &world,
-        authority.request_id().get(),
-        1,
+        world,
+        ReplayJob {
+            request_id: authority.request_id().get(),
+            generation: 1,
+            walking: false,
+        },
         from,
         state,
-        false,
         Some(NativeBankPickInput {
             request: native_request,
             authority,
@@ -349,69 +408,93 @@ pub fn measures_captured_native_bank_pick_cpu() {
     );
     assert!(request.native.is_some());
     assert!(request.walk_generation.is_none());
-    let mode = std::env::var("BOT_BANK_PICK_CPU_MODE").unwrap_or_else(|_| "system".to_owned());
-    assert!(matches!(
-        mode.as_str(),
-        "system" | "fixed" | "facade" | "checkpoint-gaps"
-    ));
-    if mode == "facade" {
-        let wall_started = Instant::now();
-        let cpu_started = thread_runtime_ns();
-        let result = request.legacy_calculate(&world, false);
-        let output = serde_json::json!({
-            "schema": 1,
-            "mode": mode,
-            "capture": "current synchronous facade from the captured live native Select input",
-            "cpu_source": "/proc/thread-self/schedstat runtime_ns",
-            "cpu_scope": "current-thread synchronous facade calculation",
-            "excludes": "pack loading, game-data binding, input decoding and native action construction",
-            "from": [x, z, level],
-            "explicit_bank": explicit,
-            "cpu_ns": thread_runtime_ns()
-                .checked_sub(cpu_started)
-                .expect("thread CPU runtime monotonic"),
-            "wall_ns": wall_started.elapsed().as_nanos(),
-            "result_kind": format!("{:?}", result.kind),
-            "has_route": result.route.is_some(),
-            "selected": format!(
-                "{:?}",
-                request.selected(&PickResult::plain(
-                    result.index,
-                    result.access_tile,
-                    result.kind,
-                ))
-            ),
-        });
-        let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
-            .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
-        std::fs::write(
-            out,
-            serde_json::to_vec_pretty(&output).expect("serialize CPU output JSON"),
-        )
-        .expect("write BOT_BANK_PICK_CPU_OUT");
-        eprintln!("bank_pick_captured_cpu {output}");
-        assert_eq!(result.kind, PickKind::Reachable);
-        assert_eq!(
-            request.facts.as_ref().expect("request bank facts").banks()
-                [result.index.expect("reachable bank index")]
-            .name,
-            explicit
-        );
-        drop(slot);
-        return;
-    }
+    (slot, request)
+}
+
+/// Writes the CPU evidence to `BOT_BANK_PICK_CPU_OUT` and echoes it to stderr.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn write_evidence(output: &serde_json::Value) {
+    let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
+        .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
+    std::fs::write(
+        out,
+        serde_json::to_vec_pretty(output).expect("serialize CPU output JSON"),
+    )
+    .expect("write BOT_BANK_PICK_CPU_OUT");
+    eprintln!("bank_pick_captured_cpu {output}");
+}
+
+/// The synchronous facade replay: one `legacy_calculate` on the current thread.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn replay_facade(
+    request: &BankPickRequest,
+    world: &NavWorld,
+    slot: script::SlotScript,
+    mode: &str,
+    from: [i32; 3],
+    explicit: &str,
+) {
+    let [x, z, level] = from;
+    let wall_started = Instant::now();
+    let cpu_started = thread_runtime_ns();
+    let result = request.legacy_calculate(world, false);
+    let output = serde_json::json!({
+        "schema": 1,
+        "mode": mode,
+        "capture": "current synchronous facade from the captured live native Select input",
+        "cpu_source": "/proc/thread-self/schedstat runtime_ns",
+        "cpu_scope": "current-thread synchronous facade calculation",
+        "excludes": "pack loading, game-data binding, input decoding and native action construction",
+        "from": [x, z, level],
+        "explicit_bank": explicit,
+        "cpu_ns": thread_runtime_ns()
+            .checked_sub(cpu_started)
+            .expect("thread CPU runtime monotonic"),
+        "wall_ns": wall_started.elapsed().as_nanos(),
+        "result_kind": format!("{:?}", result.kind),
+        "has_route": result.route.is_some(),
+        "selected": format!(
+            "{:?}",
+            request.selected(&PickResult::plain(
+                result.index,
+                result.access_tile,
+                result.kind,
+            ))
+        ),
+    });
+    write_evidence(&output);
+    assert_eq!(result.kind, PickKind::Reachable);
+    assert_eq!(
+        request.facts.as_ref().expect("request bank facts").banks()
+            [result.index.expect("reachable bank index")]
+        .name,
+        explicit
+    );
+    drop(slot);
+}
+
+/// The product worker replay under the clock named by `mode`, with its slice
+/// timings and CPU evidence.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn replay_timed(
+    request: &Arc<BankPickRequest>,
+    slot: script::SlotScript,
+    mode: &str,
+    from: [i32; 3],
+    explicit: &str,
+) {
+    let [x, z, level] = from;
     let fixed_clock = FixedReplayClock(Instant::now());
     let measured_clock = MeasuredReplayClock {
         previous: std::cell::Cell::new(None),
         largest_gap: std::cell::Cell::new(Duration::ZERO),
         reads: std::cell::Cell::new(0),
     };
-    let clock: &dyn MonotonicClock = match mode.as_str() {
+    let clock: &dyn MonotonicClock = match mode {
         "fixed" => &fixed_clock,
         "checkpoint-gaps" => &measured_clock,
         _ => &SystemClock,
     };
-    let cancellation = SharedCancellation::new();
     let wall_started = Instant::now();
     let cpu_started = thread_runtime_ns();
     let (input, preflights) = request
@@ -422,12 +505,65 @@ pub fn measures_captured_native_bank_pick_cpu() {
         "test",
         BankPickJob {
             generation: 1,
-            request: Arc::clone(&request),
+            request: Arc::clone(request),
             deadline: None,
         },
         input,
         preflights,
     );
+    let run = run_slices(&mut worker, clock);
+    let cpu_ns = thread_runtime_ns()
+        .checked_sub(cpu_started)
+        .expect("thread CPU runtime monotonic");
+    let wall_ns = wall_started.elapsed().as_nanos();
+    let selected = request.selected(&run.result);
+    let output = serde_json::json!({
+        "schema": 1,
+        "mode": mode,
+        "clock_reads": measured_clock.reads.get(),
+        "largest_checkpoint_gap_ns": measured_clock.largest_gap.get().as_nanos(),
+        "capture": "one production BankPickWorkerJob from the captured live native Select input",
+        "cpu_source": "/proc/thread-self/schedstat runtime_ns",
+        "cpu_scope": "current-thread preflight, worker construction and cooperative steps",
+        "excludes": "pack loading, game-data binding, input decoding and native action construction",
+        "deadline": "isolated CPU replay has no live deadline; the product live window remains 5000 ms",
+        "from": [x, z, level],
+        "explicit_bank": explicit,
+        "cpu_ns": cpu_ns,
+        "wall_ns": wall_ns,
+        "charge_bytes": charge_bytes,
+        "slices": run.slices,
+        "largest_slice_ns": run.largest_slice.as_nanos(),
+        "selected": format!("{selected:?}"),
+        "result_kind": format!("{:?}", run.result.kind),
+        "result_bytes": run
+            .result
+            .owner_result_bytes()
+            .expect("owner_result_bytes"),
+    });
+    write_evidence(&output);
+    assert_eq!(run.result.kind, PickKind::Reachable);
+    let index = run.result.index.expect("the actual search returns a bank");
+    assert_eq!(
+        request.facts.as_ref().expect("request bank facts").banks()[index].name,
+        explicit
+    );
+    assert!(charge_bytes <= BANK_PICK_JOB_BYTES);
+    drop(slot);
+}
+
+/// The product worker's result and its slice bookkeeping.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+struct SliceRun {
+    result: PickResult,
+    slices: u64,
+    largest_slice: Duration,
+}
+
+/// Steps `worker` to completion in bounded slices, timing each one.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+fn run_slices(worker: &mut BankPickWorkerJob, clock: &dyn MonotonicClock) -> SliceRun {
+    let cancellation = SharedCancellation::new();
     let mut slices = 0;
     let mut largest_slice = Duration::ZERO;
     let result = loop {
@@ -450,48 +586,9 @@ pub fn measures_captured_native_bank_pick_cpu() {
             StepOutcome::Failed(never) => match never {},
         }
     };
-    let cpu_ns = thread_runtime_ns()
-        .checked_sub(cpu_started)
-        .expect("thread CPU runtime monotonic");
-    let wall_ns = wall_started.elapsed().as_nanos();
-    let selected = request.selected(&result);
-    let output = serde_json::json!({
-        "schema": 1,
-        "mode": mode,
-        "clock_reads": measured_clock.reads.get(),
-        "largest_checkpoint_gap_ns": measured_clock.largest_gap.get().as_nanos(),
-        "capture": "one production BankPickWorkerJob from the captured live native Select input",
-        "cpu_source": "/proc/thread-self/schedstat runtime_ns",
-        "cpu_scope": "current-thread preflight, worker construction and cooperative steps",
-        "excludes": "pack loading, game-data binding, input decoding and native action construction",
-        "deadline": "isolated CPU replay has no live deadline; the product live window remains 5000 ms",
-        "from": [x, z, level],
-        "explicit_bank": explicit,
-        "cpu_ns": cpu_ns,
-        "wall_ns": wall_ns,
-        "charge_bytes": charge_bytes,
-        "slices": slices,
-        "largest_slice_ns": largest_slice.as_nanos(),
-        "selected": format!("{selected:?}"),
-        "result_kind": format!("{:?}", result.kind),
-        "result_bytes": result
-            .owner_result_bytes()
-            .expect("owner_result_bytes"),
-    });
-    let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
-        .expect("set BOT_BANK_PICK_CPU_OUT to the CPU evidence path");
-    std::fs::write(
-        out,
-        serde_json::to_vec_pretty(&output).expect("serialize CPU output JSON"),
-    )
-    .expect("write BOT_BANK_PICK_CPU_OUT");
-    eprintln!("bank_pick_captured_cpu {output}");
-    assert_eq!(result.kind, PickKind::Reachable);
-    let index = result.index.expect("the actual search returns a bank");
-    assert_eq!(
-        request.facts.as_ref().expect("request bank facts").banks()[index].name,
-        explicit
-    );
-    assert!(charge_bytes <= BANK_PICK_JOB_BYTES);
-    drop(slot);
+    SliceRun {
+        result,
+        slices,
+        largest_slice,
+    }
 }

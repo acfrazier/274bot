@@ -79,11 +79,7 @@ impl FileRun {
         if accounts.len() != plan.role_count() {
             return Err("scenario account roster does not match the role roster".into());
         }
-        let mut unique = std::collections::BTreeSet::new();
-        if accounts
-            .iter()
-            .any(|account| account.is_empty() || !unique.insert(account.to_ascii_lowercase()))
-        {
+        if !distinct_accounts(accounts) {
             return Err("scenario requires a distinct account for each role".into());
         }
         let id = NEXT_PLAN
@@ -93,16 +89,7 @@ impl FileRun {
             .checked_add(plan.deadline())
             .ok_or("scenario deadline overflow")?;
         let plan = plan.0;
-        let roles = plan
-            .scenario
-            .roles
-            .iter()
-            .zip(accounts)
-            .enumerate()
-            .map(|(index, ((name, options), account))| {
-                Role::new(index as u64 + 1, name, account, options.clone())
-            })
-            .collect();
+        let roles = build_roles(&plan, accounts);
         Ok(Self(Arc::new(Run {
             id,
             plan,
@@ -235,11 +222,7 @@ impl Play {
         profiles: Vec<Profile>,
     ) -> Result<(), String> {
         if profiles.len() != run.0.roles.len()
-            || run
-                .0
-                .roles
-                .iter()
-                .any(|role| !profiles.iter().any(|p| p.username == role.account()))
+            || run.0.roles.iter().any(|role| !has_profile(role, &profiles))
         {
             return Err("File link profiles do not match the role accounts".into());
         }
@@ -360,43 +343,7 @@ impl Run {
             && self.roles.iter().all(Role::ready)
             && self.retirement_started.get().is_none()
         {
-            self.fence_attempt.get_or_init(Instant::now);
-            // Try-only; no slot work, source drain, output, or Stop in this hold.
-            // The 1 ms own-work target is diagnostic (LD2 §2.5): an overrun
-            // before the first publication defers, never fixes F.
-            let started = Instant::now();
-            self.fence.attempts.fetch_add(1, Ordering::Relaxed);
-            let outcome = with_boundaries(&self.roles, || {
-                if started.elapsed() > FENCE_OWN_WORK_TARGET {
-                    return FenceOutcome::Overrun;
-                }
-                if !(self.check_deadline() && self.roles.iter().all(Role::ready)) {
-                    return FenceOutcome::NotReady;
-                }
-                if !self.roles.iter().any(Role::gameplay_matched) {
-                    self.fail("the sealed fleet admitted no gameplay check");
-                    return FenceOutcome::NotReady;
-                }
-                for role in &self.roles {
-                    role.publish_fence();
-                }
-                let _ = self.retirement_started.set(Instant::now());
-                FenceOutcome::Published
-            });
-            let held = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-            match outcome {
-                None => {
-                    self.fence.busy.fetch_add(1, Ordering::Relaxed);
-                }
-                Some(FenceOutcome::Overrun) => {
-                    self.fence.overrun.fetch_add(1, Ordering::Relaxed);
-                }
-                Some(FenceOutcome::Published) => {
-                    let _ = self.fence.published_hold_ns.set(held);
-                }
-                Some(FenceOutcome::NotReady) => {}
-            }
-            self.fence.max_hold_ns.fetch_max(held, Ordering::Relaxed);
+            self.attempt_fence();
         }
         let timeout = self
             .retirement_started
@@ -410,63 +357,143 @@ impl Run {
         if !self.roles.iter().all(Role::done) && !timeout && !tail_expired {
             return;
         }
-        self.receipt.get_or_init(|| {
-            if !self.roles.iter().all(Role::resolved) { self.fail("one or more role retirements remain unresolved"); }
-            self.check_deadline();
-            let failure = self.failure.get().map(String::as_str);
-            let mut receipt = json!({
-                "format": "luau-file-scenario/v1",
-                "plan_id": self.id,
-                "scenario": self.plan.scenario.name,
-                "case": self.plan.scenario.case,
-                "profile_provenance": self.plan.provenance,
-                "fixture_definition_sha256": self.fixtures.get().map(fixtures::FixtureDefinitions::artifact_sha256),
-                "quiesce_policy": self.plan.scenario.quiesce,
-                "subject": self.plan.scenario.subject,
-                "visual": {
-                    "profile": self.plan.scenario.visual,
-                    "images_written": self.plan.scenario.write_images,
-                },
-                "fence_attempted": self.fence_attempt.get().is_some(),
-                "fence": {
-                    "attempts": self.fence.attempts.load(Ordering::Relaxed),
-                    "deferred_busy": self.fence.busy.load(Ordering::Relaxed),
-                    "deferred_overrun": self.fence.overrun.load(Ordering::Relaxed),
-                    "published_hold_ns": self.fence.published_hold_ns.get(),
-                    "max_attempt_ns": self.fence.max_hold_ns.load(Ordering::Relaxed),
-                    "own_work_target_ns": FENCE_OWN_WORK_TARGET.as_nanos() as u64,
-                    "policy": "diagnostic; latency alone never fails the run",
-                },
-                "author_limits": self.plan.scenario.limits,
-                "retirement_observation_expired": timeout,
-                "roles": self.roles.iter().map(Role::receipt).collect::<Vec<_>>(),
-                "outcome": if failure.is_none() { "PASS" } else { "FAIL" },
-                "failure": failure,
-            });
-            if let Some(dir) = &self.plan.evidence {
-                let write = || -> Result<(), String> {
-                    fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-                    let staging = dir.join("scenario-file-receipt.tmp");
-                    let target = dir.join(FILE_RECEIPT_NAME);
-                    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&staging).map_err(|err| err.to_string())?;
-                    serde_json::to_writer_pretty(&mut file, &receipt).map_err(|err| err.to_string())?;
-                    file.write_all(b"\n").and_then(|()| file.sync_all()).map_err(|err| err.to_string())?;
-                    if self.failure.get().is_none() && Instant::now() >= self.deadline {
-                        fs::remove_file(&staging).map_err(|err| err.to_string())?;
-                        return Err("whole-run deadline expired during receipt write".into());
-                    }
-                    fs::rename(staging, target).map_err(|err| err.to_string())
-                };
-                if let Err(error) = write() {
-                    self.fail(format!("scenario receipt write: {error}"));
-                    receipt["outcome"] = json!("FAIL");
-                    receipt["failure"] = json!(self.failure.get());
-                    receipt["receipt_write_error"] = json!(error);
-                }
-            }
-            receipt
-        });
+        self.receipt.get_or_init(|| self.finish_receipt(timeout));
     }
+
+    /// One try-only fleet fence attempt; its outcome lands in the diagnostic counters.
+    fn attempt_fence(&self) {
+        self.fence_attempt.get_or_init(Instant::now);
+        // Try-only; no slot work, source drain, output, or Stop in this hold.
+        // The 1 ms own-work target is diagnostic (LD2 §2.5): an overrun
+        // before the first publication defers, never fixes F.
+        let started = Instant::now();
+        self.fence.attempts.fetch_add(1, Ordering::Relaxed);
+        let outcome = with_boundaries(&self.roles, || {
+            if started.elapsed() > FENCE_OWN_WORK_TARGET {
+                return FenceOutcome::Overrun;
+            }
+            if !(self.check_deadline() && self.roles.iter().all(Role::ready)) {
+                return FenceOutcome::NotReady;
+            }
+            if !self.roles.iter().any(Role::gameplay_matched) {
+                self.fail("the sealed fleet admitted no gameplay check");
+                return FenceOutcome::NotReady;
+            }
+            for role in &self.roles {
+                role.publish_fence();
+            }
+            let _ = self.retirement_started.set(Instant::now());
+            FenceOutcome::Published
+        });
+        let held = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        match outcome {
+            None => {
+                self.fence.busy.fetch_add(1, Ordering::Relaxed);
+            }
+            Some(FenceOutcome::Overrun) => {
+                self.fence.overrun.fetch_add(1, Ordering::Relaxed);
+            }
+            Some(FenceOutcome::Published) => {
+                let _ = self.fence.published_hold_ns.set(held);
+            }
+            Some(FenceOutcome::NotReady) => {}
+        }
+        self.fence.max_hold_ns.fetch_max(held, Ordering::Relaxed);
+    }
+
+    /// The verdict receipt; it is also written to the evidence directory when one is set.
+    fn finish_receipt(&self, timeout: bool) -> Value {
+        if !self.roles.iter().all(Role::resolved) {
+            self.fail("one or more role retirements remain unresolved");
+        }
+        self.check_deadline();
+        let failure = self.failure.get().map(String::as_str);
+        let mut receipt = json!({
+            "format": "luau-file-scenario/v1",
+            "plan_id": self.id,
+            "scenario": self.plan.scenario.name,
+            "case": self.plan.scenario.case,
+            "profile_provenance": self.plan.provenance,
+            "fixture_definition_sha256": self.fixtures.get().map(fixtures::FixtureDefinitions::artifact_sha256),
+            "quiesce_policy": self.plan.scenario.quiesce,
+            "subject": self.plan.scenario.subject,
+            "visual": {
+                "profile": self.plan.scenario.visual,
+                "images_written": self.plan.scenario.write_images,
+            },
+            "fence_attempted": self.fence_attempt.get().is_some(),
+            "fence": {
+                "attempts": self.fence.attempts.load(Ordering::Relaxed),
+                "deferred_busy": self.fence.busy.load(Ordering::Relaxed),
+                "deferred_overrun": self.fence.overrun.load(Ordering::Relaxed),
+                "published_hold_ns": self.fence.published_hold_ns.get(),
+                "max_attempt_ns": self.fence.max_hold_ns.load(Ordering::Relaxed),
+                "own_work_target_ns": FENCE_OWN_WORK_TARGET.as_nanos() as u64,
+                "policy": "diagnostic; latency alone never fails the run",
+            },
+            "author_limits": self.plan.scenario.limits,
+            "retirement_observation_expired": timeout,
+            "roles": self.roles.iter().map(Role::receipt).collect::<Vec<_>>(),
+            "outcome": if failure.is_none() { "PASS" } else { "FAIL" },
+            "failure": failure,
+        });
+        if let Some(dir) = &self.plan.evidence {
+            if let Err(error) = self.write_receipt(dir, &receipt) {
+                self.fail(format!("scenario receipt write: {error}"));
+                receipt["outcome"] = json!("FAIL");
+                receipt["failure"] = json!(self.failure.get());
+                receipt["receipt_write_error"] = json!(error);
+            }
+        }
+        receipt
+    }
+
+    /// Stage the receipt and rename it into place; the staged file never survives a refused write.
+    fn write_receipt(&self, dir: &std::path::Path, receipt: &Value) -> Result<(), String> {
+        fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+        let staging = dir.join("scenario-file-receipt.tmp");
+        let target = dir.join(FILE_RECEIPT_NAME);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staging)
+            .map_err(|err| err.to_string())?;
+        serde_json::to_writer_pretty(&mut file, receipt).map_err(|err| err.to_string())?;
+        file.write_all(b"\n")
+            .and_then(|()| file.sync_all())
+            .map_err(|err| err.to_string())?;
+        if self.failure.get().is_none() && Instant::now() >= self.deadline {
+            fs::remove_file(&staging).map_err(|err| err.to_string())?;
+            return Err("whole-run deadline expired during receipt write".into());
+        }
+        fs::rename(staging, target).map_err(|err| err.to_string())
+    }
+}
+
+/// Whether every account is non-empty and distinct, ignoring ASCII case.
+fn distinct_accounts(accounts: &[String]) -> bool {
+    let mut unique = std::collections::BTreeSet::new();
+    accounts
+        .iter()
+        .all(|account| !account.is_empty() && unique.insert(account.to_ascii_lowercase()))
+}
+
+/// One role per plan role, paired with its account.
+fn build_roles(plan: &plan::Plan, accounts: &[String]) -> Vec<Role> {
+    plan.scenario
+        .roles
+        .iter()
+        .zip(accounts)
+        .enumerate()
+        .map(|(index, ((name, options), account))| {
+            Role::new(index as u64 + 1, name, account, options.clone())
+        })
+        .collect()
+}
+
+/// Whether the plan's profiles include the role's account.
+fn has_profile(role: &Role, profiles: &[Profile]) -> bool {
+    profiles.iter().any(|p| p.username == role.account())
 }
 
 enum FenceOutcome {

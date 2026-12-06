@@ -193,27 +193,35 @@ impl LoginReadiness {
             return self.emit(false, WelcomeAction::None, None);
         }
 
-        let open = obs.welcome_open();
-        if !open {
-            if matches!(
-                self.phase,
-                Phase::Open | Phase::Dismissing | Phase::Failed | Phase::Settled
-            ) {
-                self.phase = Phase::Settled;
-                self.close_attempts = 0;
-                self.last_close_tick = None;
-                self.close_epoch = None;
-                self.episode_started = None;
-                self.failure = None;
-                return self.emit(
-                    false,
-                    WelcomeAction::None,
-                    Some("welcome: settled".to_string()),
-                );
-            }
-            return self.emit(false, WelcomeAction::None, None);
+        if !obs.welcome_open() {
+            return self.settle();
         }
+        self.observe_open(obs, &mut attempt)
+    }
 
+    /// The welcome is closed: a live episode reports settled once, then rests.
+    fn settle(&mut self) -> WelcomeStep {
+        if matches!(
+            self.phase,
+            Phase::Open | Phase::Dismissing | Phase::Failed | Phase::Settled
+        ) {
+            self.phase = Phase::Settled;
+            self.reset_episode();
+            return self.emit(
+                false,
+                WelcomeAction::None,
+                Some("welcome: settled".to_string()),
+            );
+        }
+        self.emit(false, WelcomeAction::None, None)
+    }
+
+    /// The welcome is open: start an episode if none is live, then try to dismiss it.
+    fn observe_open(
+        &mut self,
+        obs: &WelcomeObservation,
+        attempt: &mut impl FnMut() -> CloseAttempt,
+    ) -> WelcomeStep {
         // Welcome is the live main modal. Hold script work; never close an
         // unrelated dialog that happens to share a numeric layer.
         if self.phase == Phase::Failed {
@@ -221,11 +229,7 @@ impl LoginReadiness {
         }
         if self.phase == Phase::Idle || self.phase == Phase::Settled {
             self.phase = Phase::Open;
-            self.close_attempts = 0;
-            self.last_close_tick = None;
-            self.close_epoch = None;
-            self.episode_started = None;
-            self.failure = None;
+            self.reset_episode();
         }
 
         if !obs.allow_close {
@@ -264,7 +268,13 @@ impl LoginReadiness {
             return self.fail(obs.welcome_interface_id);
         }
 
-        // A close queued on a prior epoch is invalid.
+        self.forget_stale_close(obs);
+        let result = attempt();
+        self.record_close(obs, result)
+    }
+
+    /// A close queued on a prior epoch is invalid.
+    fn forget_stale_close(&mut self, obs: &WelcomeObservation) {
         if self
             .close_epoch
             .is_some_and(|epoch| epoch != obs.session_epoch)
@@ -273,8 +283,11 @@ impl LoginReadiness {
             self.last_close_tick = None;
             self.close_epoch = None;
         }
+    }
 
-        match attempt() {
+    /// Records the result of one close send and returns the step it earns.
+    fn record_close(&mut self, obs: &WelcomeObservation, result: CloseAttempt) -> WelcomeStep {
+        match result {
             CloseAttempt::Sent => {
                 self.close_attempts = self.close_attempts.saturating_add(1);
                 self.last_close_tick = Some(obs.tick);
@@ -321,6 +334,15 @@ impl LoginReadiness {
                 }
             }
         }
+    }
+
+    /// Clears the close bookkeeping of the current welcome episode.
+    fn reset_episode(&mut self) {
+        self.close_attempts = 0;
+        self.last_close_tick = None;
+        self.close_epoch = None;
+        self.episode_started = None;
+        self.failure = None;
     }
 
     fn fail(&mut self, interface_id: i32) -> WelcomeStep {

@@ -78,6 +78,14 @@ pub struct Inputs {
     byte_limits: ByteLimits,
 }
 
+/// A positive millisecond value: the operator's text for `key`, parsed and checked.
+fn positive_ms(key: &'static str, text: String) -> Result<u64, CalibrationError> {
+    text.parse::<u64>()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or(CalibrationError::InvalidPositive(key))
+}
+
 impl Inputs {
     fn parse(
         mut value: impl FnMut(&'static str) -> Result<Option<String>, CalibrationError>,
@@ -88,12 +96,6 @@ impl Inputs {
             Some(_) => return Err(CalibrationError::InvalidFlag),
         }
         let mut required = |key| value(key)?.ok_or(CalibrationError::Missing(key));
-        let positive_ms = |key, text: String| {
-            text.parse::<u64>()
-                .ok()
-                .filter(|value| *value > 0)
-                .ok_or(CalibrationError::InvalidPositive(key))
-        };
         let grant_ttl_ms = positive_ms("M3_GRANT_TTL_MS", required("M3_GRANT_TTL_MS")?)?;
         let scene_quantum_ms =
             positive_ms("M3_SCENE_QUANTUM_MS", required("M3_SCENE_QUANTUM_MS")?)?;

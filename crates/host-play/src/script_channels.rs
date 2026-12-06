@@ -256,29 +256,8 @@ impl Broker {
                 return vec![status(slot, generation, channel_id, message)];
             }
         };
-        if !roster.iter().any(|member| member == account) {
-            return vec![status(
-                slot,
-                generation,
-                channel_id,
-                "account is not in the JiveKQ roster",
-            )];
-        }
-        if lifetime.world == BrokerWorld::Unavailable {
-            return vec![status(
-                slot,
-                generation,
-                channel_id,
-                "account has no active world",
-            )];
-        }
-        if !self.groups.contains_key(name) && self.groups.len() >= MAX_GROUPS {
-            return vec![status(
-                slot,
-                generation,
-                channel_id,
-                "BroadcastChannel group limit reached",
-            )];
+        if let Some(message) = self.open_refusal(account, lifetime.world, &roster, name) {
+            return vec![status(slot, generation, channel_id, message)];
         }
         let group = self
             .groups
@@ -312,6 +291,26 @@ impl Broker {
         group.diagnostics()
     }
 
+    /// The reason `account` may not open channel `name` now; `None` when it may.
+    fn open_refusal(
+        &self,
+        account: &str,
+        world: BrokerWorld,
+        roster: &[String; 4],
+        name: &str,
+    ) -> Option<&'static str> {
+        if !roster.iter().any(|member| member == account) {
+            return Some("account is not in the JiveKQ roster");
+        }
+        if world == BrokerWorld::Unavailable {
+            return Some("account has no active world");
+        }
+        if !self.groups.contains_key(name) && self.groups.len() >= MAX_GROUPS {
+            return Some("BroadcastChannel group limit reached");
+        }
+        None
+    }
+
     fn post(
         &mut self,
         account: &str,
@@ -321,24 +320,7 @@ impl Broker {
         name: &str,
         data: Vec<u8>,
     ) -> Vec<Delivery> {
-        let refused = if script::channel::decode(&data).is_err() {
-            Some("BroadcastChannel message failed validation")
-        } else {
-            match self.groups.get(name) {
-                None => Some("BroadcastChannel was not opened"),
-                Some(group)
-                    if !group.members.get(account).is_some_and(|member| {
-                        member.generation == lifetime.generation
-                            && member.world == lifetime.world
-                            && member.channel_id == channel_id
-                    }) =>
-                {
-                    Some("BroadcastChannel sender lifetime is stale")
-                }
-                Some(_) => None,
-            }
-        };
-        if let Some(message) = refused {
+        if let Some(message) = self.post_refusal(account, &lifetime, channel_id, name, &data) {
             let first = self
                 .accounts
                 .get_mut(account)
@@ -361,22 +343,35 @@ impl Broker {
         let seq = group.seq.entry(account.to_string()).or_default();
         *seq = seq.wrapping_add(1).max(1);
         let seq = *seq;
-        group
-            .roster
-            .iter()
-            .filter(|target| target.as_str() != account)
-            .filter_map(|target| group.members.get(target))
-            .map(|target| Delivery {
-                account: target.slot.clone(),
-                generation: target.generation,
-                event: InteractReq::ChannelMessage {
-                    channel_id: target.channel_id,
-                    sender: account.to_string(),
-                    seq,
-                    data: data.clone(),
-                },
-            })
-            .collect()
+        deliveries_for(group, account, seq, &data)
+    }
+
+    /// The reason a message from `account` on channel `name` is refused; `None`
+    /// when it may be sent.
+    fn post_refusal(
+        &self,
+        account: &str,
+        lifetime: &Lifetime,
+        channel_id: u64,
+        name: &str,
+        data: &[u8],
+    ) -> Option<&'static str> {
+        if script::channel::decode(data).is_err() {
+            return Some("BroadcastChannel message failed validation");
+        }
+        match self.groups.get(name) {
+            None => Some("BroadcastChannel was not opened"),
+            Some(group)
+                if !group.members.get(account).is_some_and(|member| {
+                    member.generation == lifetime.generation
+                        && member.world == lifetime.world
+                        && member.channel_id == channel_id
+                }) =>
+            {
+                Some("BroadcastChannel sender lifetime is stale")
+            }
+            Some(_) => None,
+        }
     }
 
     fn close(
@@ -524,6 +519,26 @@ fn status(account: &str, generation: u64, channel_id: u64, message: impl Into<St
             message: message.into(),
         },
     }
+}
+
+/// One `ChannelMessage` for each other roster member that is in the group now.
+fn deliveries_for(group: &Group, account: &str, seq: u64, data: &[u8]) -> Vec<Delivery> {
+    group
+        .roster
+        .iter()
+        .filter(|target| target.as_str() != account)
+        .filter_map(|target| group.members.get(target))
+        .map(|target| Delivery {
+            account: target.slot.clone(),
+            generation: target.generation,
+            event: InteractReq::ChannelMessage {
+                channel_id: target.channel_id,
+                sender: account.to_string(),
+                seq,
+                data: data.to_vec(),
+            },
+        })
+        .collect()
 }
 
 fn normalize(name: &str) -> String {

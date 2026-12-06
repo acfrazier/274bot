@@ -105,21 +105,17 @@ impl Play {
     /// host-owned ones without their marker (tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn queued_cheats_for_test(&self, user: &str) -> Vec<String> {
-        self.scripting
-            .cheats
-            .lock()
-            .expect("cheats mutex poisoned")
-            .get(user)
-            .map(|queue| {
-                queue
-                    .iter()
-                    .map(|cmd| {
-                        cmd.trim_start_matches(Self::INTERNAL_CHEAT_PREFIX)
-                            .to_owned()
-                    })
-                    .collect()
+        let cheats = self.scripting.cheats.lock().expect("cheats mutex poisoned");
+        let Some(queue) = cheats.get(user) else {
+            return Vec::new();
+        };
+        queue
+            .iter()
+            .map(|cmd| {
+                cmd.trim_start_matches(Self::INTERNAL_CHEAT_PREFIX)
+                    .to_owned()
             })
-            .unwrap_or_default()
+            .collect()
     }
 
     fn queue_cheat(
@@ -131,11 +127,7 @@ impl Play {
         if self.connection.require_bot_operation().is_err() || !self.map_teleport_authorized() {
             return Err(CheatRefusal::Unauthorized);
         }
-        if cmd.is_empty()
-            || cmd.len() > 80
-            || !cmd.is_ascii()
-            || cmd.bytes().any(|byte| byte.is_ascii_control())
-        {
+        if !is_valid_cheat_body(cmd) {
             return Err(CheatRefusal::InvalidBody);
         }
         let statuses = lock_statuses(&self.statuses);
@@ -149,15 +141,7 @@ impl Play {
         {
             return Err(CheatRefusal::NotInGame);
         }
-        let queued = if observe_replies {
-            cmd.to_string()
-        } else {
-            let mut queued =
-                String::with_capacity(cmd.len() + Self::INTERNAL_CHEAT_PREFIX.len_utf8());
-            queued.push(Self::INTERNAL_CHEAT_PREFIX);
-            queued.push_str(cmd);
-            queued
-        };
+        let queued = queued_cheat_text(cmd, observe_replies);
         if let Some(q) = self
             .scripting
             .cheats
@@ -200,4 +184,25 @@ impl Play {
         drop(statuses);
         self.wake(user);
     }
+}
+
+/// Whether `cmd` may be queued as a cheat: non-empty, at most 80 bytes, ASCII,
+/// and free of control characters.
+fn is_valid_cheat_body(cmd: &str) -> bool {
+    !cmd.is_empty()
+        && cmd.len() <= 80
+        && cmd.is_ascii()
+        && !cmd.bytes().any(|byte| byte.is_ascii_control())
+}
+
+/// The text queued for a cheat. Host-owned cheats carry the internal marker
+/// unless their replies are observed.
+fn queued_cheat_text(cmd: &str, observe_replies: bool) -> String {
+    if observe_replies {
+        return cmd.to_string();
+    }
+    let mut queued = String::with_capacity(cmd.len() + Play::INTERNAL_CHEAT_PREFIX.len_utf8());
+    queued.push(Play::INTERNAL_CHEAT_PREFIX);
+    queued.push_str(cmd);
+    queued
 }

@@ -154,7 +154,7 @@ pub fn read_line_from(reader: impl BufRead) -> Result<Secret, String> {
 /// Backspace edits, Ctrl-U clears, Ctrl-C, Ctrl-D and Esc cancel. The terminal
 /// is restored on every path.
 fn read_hidden(prompt: &str) -> Result<Secret, String> {
-    use crossterm::event::{poll, read, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use crossterm::event::{poll, read};
     use std::time::Duration;
 
     struct RawGuard;
@@ -171,54 +171,77 @@ fn read_hidden(prompt: &str) -> Result<Secret, String> {
     let _ = write!(err, "{prompt}");
     let _ = err.flush();
 
-    // Reserved at the limit and never grown past it (see `push` below).
+    // Reserved at the limit and never grown past it (see `apply_key`).
     let mut typed = Secret::with_capacity(MAX_PASSPHRASE_BYTES);
     let outcome = loop {
-        let event = match read() {
-            Ok(event) => event,
-            Err(e) => break Err(format!("cannot read from the terminal: {e}")),
+        let (code, modifiers) = match next_key_press() {
+            Ok(Some(key)) => key,
+            Ok(None) => continue,
+            Err(e) => break Err(e),
         };
-        let Event::Key(KeyEvent {
-            code,
-            modifiers,
-            kind: KeyEventKind::Press | KeyEventKind::Repeat,
-            ..
-        }) = event
-        else {
-            continue;
-        };
-        // AltGr arrives as Ctrl+Alt on Windows and types a character.
-        let ctrl =
-            modifiers.contains(KeyModifiers::CONTROL) && !modifiers.contains(KeyModifiers::ALT);
-        match code {
-            KeyCode::Enter => break Ok(true),
-            KeyCode::Char('j' | 'm') if ctrl => break Ok(false),
-            KeyCode::Esc => break Err("cancelled".to_string()),
-            KeyCode::Char('c' | 'd') if ctrl => break Err("cancelled".to_string()),
-            KeyCode::Char('u') if ctrl => typed.clear(),
-            KeyCode::Backspace => {
-                typed.pop();
-            }
-            // Input past the limit is ignored: growing the buffer would leave
-            // an unwiped copy of the text in freed memory.
-            KeyCode::Char(c) if !ctrl && typed.len() + c.len_utf8() <= MAX_PASSPHRASE_BYTES => {
-                typed.push(c);
-            }
-            _ => {}
+        if let Some(end) = apply_key(&mut typed, code, modifiers) {
+            break end;
         }
     };
     let _ = write!(err, "\r\n");
     let _ = err.flush();
-    match outcome {
-        Ok(carriage_return) => {
-            // A CRLF pair arrives as two events; swallow the second so it is
-            // not left to whatever reads the terminal next.
-            if carriage_return && poll(Duration::from_millis(10)).unwrap_or(false) {
-                let _ = read();
-            }
-            Ok(typed)
+    let carriage_return = outcome?;
+    // A CRLF pair arrives as two events; swallow the second so it is
+    // not left to whatever reads the terminal next.
+    if carriage_return && poll(Duration::from_millis(10)).unwrap_or(false) {
+        let _ = read();
+    }
+    Ok(typed)
+}
+
+/// The next key press from the terminal, `None` for any other event.
+fn next_key_press(
+) -> Result<Option<(crossterm::event::KeyCode, crossterm::event::KeyModifiers)>, String> {
+    use crossterm::event::{read, Event, KeyEvent, KeyEventKind};
+
+    let event = read().map_err(|e| format!("cannot read from the terminal: {e}"))?;
+    Ok(match event {
+        Event::Key(KeyEvent {
+            code,
+            modifiers,
+            kind: KeyEventKind::Press | KeyEventKind::Repeat,
+            ..
+        }) => Some((code, modifiers)),
+        _ => None,
+    })
+}
+
+/// Applies one key press to the line being typed. `Some` ends the read:
+/// `Ok(true)` on Enter, `Ok(false)` on Ctrl-J or Ctrl-M, and `Err` on cancel.
+fn apply_key(
+    typed: &mut Secret,
+    code: crossterm::event::KeyCode,
+    modifiers: crossterm::event::KeyModifiers,
+) -> Option<Result<bool, String>> {
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    // AltGr arrives as Ctrl+Alt on Windows and types a character.
+    let ctrl = modifiers.contains(KeyModifiers::CONTROL) && !modifiers.contains(KeyModifiers::ALT);
+    match code {
+        KeyCode::Enter => Some(Ok(true)),
+        KeyCode::Char('j' | 'm') if ctrl => Some(Ok(false)),
+        KeyCode::Esc => Some(Err("cancelled".to_string())),
+        KeyCode::Char('c' | 'd') if ctrl => Some(Err("cancelled".to_string())),
+        KeyCode::Char('u') if ctrl => {
+            typed.clear();
+            None
         }
-        Err(e) => Err(e),
+        KeyCode::Backspace => {
+            typed.pop();
+            None
+        }
+        // Input past the limit is ignored: growing the buffer would leave
+        // an unwiped copy of the text in freed memory.
+        KeyCode::Char(c) if !ctrl && typed.len() + c.len_utf8() <= MAX_PASSPHRASE_BYTES => {
+            typed.push(c);
+            None
+        }
+        _ => None,
     }
 }
 

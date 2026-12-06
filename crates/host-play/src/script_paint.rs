@@ -12,7 +12,9 @@ pub(crate) fn script_paint_of(
     scripts: &ScriptWall,
     name: &str,
 ) -> Option<std::sync::Arc<script::paint::ScriptPaint>> {
-    script_slot(scripts, name).and_then(|slot| slot.lock().ok().and_then(|slot| slot.paint()))
+    let cell = script_slot(scripts, name)?;
+    let slot = cell.lock().ok()?;
+    slot.paint()
 }
 
 /// The active native script's typed survival report, overlaid with a current
@@ -22,17 +24,27 @@ pub(crate) fn script_survival_of(
     navs: &crate::SharedMutex<HashMap<String, NavBot>>,
     name: &str,
 ) -> script::survival::SurvivalReport {
-    let current = script_slot(scripts, name)
-        .and_then(|slot| slot.lock().ok().and_then(|slot| slot.native_status()))
-        .map_or_else(script::survival::SurvivalReport::default, |status| {
-            status.survival
-        });
-    let action = navs.lock().ok().and_then(|navs| {
-        navs.get(name)
-            .and_then(|bot| bot.walk_guard.as_ref())
-            .and_then(|guard| guard.survival_report())
-    });
+    let current = native_survival(scripts, name).unwrap_or_default();
+    let action = walk_guard_survival(navs, name);
     merge_survival_action(current, action)
+}
+
+/// The native script's survival report; `None` for a slot with no script or no
+/// native status.
+fn native_survival(scripts: &ScriptWall, name: &str) -> Option<script::survival::SurvivalReport> {
+    let cell = script_slot(scripts, name)?;
+    let slot = cell.lock().ok()?;
+    slot.native_status().map(|status| status.survival)
+}
+
+/// The walk guard's survival action for `name`; `None` when no guard is armed.
+fn walk_guard_survival(
+    navs: &crate::SharedMutex<HashMap<String, NavBot>>,
+    name: &str,
+) -> Option<script::survival::SurvivalReport> {
+    let navs = navs.lock().ok()?;
+    let guard = navs.get(name)?.walk_guard.as_ref()?;
+    guard.survival_report()
 }
 
 fn merge_survival_action(
@@ -83,19 +95,24 @@ pub(crate) fn script_paint_select_advertised(
         return paint
             .strip
             .as_ref()
-            .is_some_and(|band| band.id == id && band.names.iter().any(|n| n == select_name));
+            .is_some_and(|band| band_advertises(band, id, select_name));
     }
     if let Some(id) = key.strip_prefix("rail:") {
         return paint
             .rail
             .as_ref()
-            .is_some_and(|band| band.id == id && band.names.iter().any(|n| n == select_name));
+            .is_some_and(|band| band_advertises(band, id, select_name));
     }
     if let Some(id) = key.strip_prefix("tabs:") {
         return paint
             .tabs
             .iter()
-            .any(|band| band.id == id && band.names.iter().any(|n| n == select_name));
+            .any(|band| band_advertises(band, id, select_name));
     }
     false
+}
+
+/// Whether `band` is the chrome band `id` and advertises `select_name`.
+fn band_advertises(band: &script::paint::PaintChromeBand, id: &str, select_name: &str) -> bool {
+    band.id == id && band.names.iter().any(|n| n == select_name)
 }
