@@ -369,50 +369,16 @@ impl NativeActions {
         handle: &ActionHandle<M>,
         cx: &mut ActionContext<'_>,
     ) -> Poll<Result<M::Output, ActionError>> {
-        if handle.owner.run != cx.run() {
-            return Poll::Ready(Err(ActionError::Stale));
-        }
-        if !handle.owner.live() {
-            return Poll::Ready(Err(ActionError::Cancelled));
-        }
-        cx.action_id = handle.owner.id.get();
-        if !cx.eligible {
-            return Poll::Pending;
-        }
-        if let Err(error) = cx.owner() {
-            return Poll::Ready(Err(error));
-        }
-        if !cx.budget.transition() {
-            return Poll::Pending;
+        if let Some(done) = poll_admission(handle, cx) {
+            return done;
         }
         let mut machine = handle.machine.borrow_mut();
         let Some(active) = machine.as_mut() else {
             return Poll::Ready(Err(ActionError::Cancelled));
         };
         if M::RESUMES_AFTER_HOLD {
-            match cx.after_hold() {
-                // The guardian's last request can still be taking effect.
-                AfterHold::Settling => return Poll::Pending,
-                AfterHold::Resume => {
-                    let resumed = catch_unwind(AssertUnwindSafe(|| active.after_hold(cx)));
-                    match resumed {
-                        Ok(Ok(resume)) => {
-                            cx.take_hold_resume();
-                            log_hold_resume(&handle.owner.id.to_string(), resume);
-                        }
-                        // The tick's event allowance is spent: try next tick.
-                        Ok(Err(ActionError::BudgetExhausted)) => return Poll::Pending,
-                        Ok(Err(error)) => {
-                            cx.take_hold_resume();
-                            return Poll::Ready(Err(error));
-                        }
-                        Err(panic) => {
-                            handle.owner.revoke();
-                            resume_unwind(panic)
-                        }
-                    }
-                }
-                AfterHold::None => {}
+            if let Some(done) = resume_after_hold(handle, cx, active) {
+                return done;
             }
         }
         let result = catch_unwind(AssertUnwindSafe(|| active.poll(cx)));
@@ -497,5 +463,75 @@ impl NativeActions {
 
     pub fn cancel<M: NativeMachine>(&mut self, handle: ActionHandle<M>) {
         drop(handle);
+    }
+}
+
+/// Admission for one poll: the handle must still be live, the tick eligible and the budget spent.
+fn poll_admission<M: NativeMachine>(
+    handle: &ActionHandle<M>,
+    cx: &mut ActionContext<'_>,
+) -> Option<Poll<Result<M::Output, ActionError>>> {
+    poll_live(handle, cx).or_else(|| poll_budget::<M>(cx))
+}
+
+fn poll_live<M: NativeMachine>(
+    handle: &ActionHandle<M>,
+    cx: &mut ActionContext<'_>,
+) -> Option<Poll<Result<M::Output, ActionError>>> {
+    if handle.owner.run != cx.run() {
+        return Some(Poll::Ready(Err(ActionError::Stale)));
+    }
+    if !handle.owner.live() {
+        return Some(Poll::Ready(Err(ActionError::Cancelled)));
+    }
+    cx.action_id = handle.owner.id.get();
+    None
+}
+
+fn poll_budget<M: NativeMachine>(
+    cx: &mut ActionContext<'_>,
+) -> Option<Poll<Result<M::Output, ActionError>>> {
+    if !cx.eligible {
+        return Some(Poll::Pending);
+    }
+    if let Err(error) = cx.owner() {
+        return Some(Poll::Ready(Err(error)));
+    }
+    if !cx.budget.transition() {
+        return Some(Poll::Pending);
+    }
+    None
+}
+
+/// The after-hold resume of a machine that resumes; `None` means the poll goes on to the machine.
+fn resume_after_hold<M: NativeMachine>(
+    handle: &ActionHandle<M>,
+    cx: &mut ActionContext<'_>,
+    active: &mut M,
+) -> Option<Poll<Result<M::Output, ActionError>>> {
+    match cx.after_hold() {
+        // The guardian's last request can still be taking effect.
+        AfterHold::Settling => Some(Poll::Pending),
+        AfterHold::Resume => {
+            let resumed = catch_unwind(AssertUnwindSafe(|| active.after_hold(cx)));
+            match resumed {
+                Ok(Ok(resume)) => {
+                    cx.take_hold_resume();
+                    log_hold_resume(&handle.owner.id.to_string(), resume);
+                    None
+                }
+                // The tick's event allowance is spent: try next tick.
+                Ok(Err(ActionError::BudgetExhausted)) => Some(Poll::Pending),
+                Ok(Err(error)) => {
+                    cx.take_hold_resume();
+                    Some(Poll::Ready(Err(error)))
+                }
+                Err(panic) => {
+                    handle.owner.revoke();
+                    resume_unwind(panic)
+                }
+            }
+        }
+        AfterHold::None => None,
     }
 }
