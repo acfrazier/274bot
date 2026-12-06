@@ -245,11 +245,13 @@ impl Gatherer {
         data.bank_seen = crate::acquire::plan::Counts::bank_seen(&tick.cx.snapshot().stock());
         status::publish(
             tick.output,
-            self.run,
-            self.config.revision(),
-            self.pending.as_ref().map(|config| config.revision()),
-            native_phase,
-            self.failure.clone(),
+            status::StatusFrame {
+                run: self.run,
+                revision: self.config.revision(),
+                pending_revision: self.pending.as_ref().map(|config| config.revision()),
+                phase: native_phase,
+                failure: self.failure.clone(),
+            },
             &data,
         );
         if self.last_paint_tick == 0

@@ -66,71 +66,23 @@ impl WidenCursor {
             self.reset();
         }
         let (region, last) = ring_slice(start, self.ring, self.square);
-        let inner = i32::from(self.ring.saturating_sub(1)) * 32;
-        for &index in methods {
-            let method = &catalog.methods()[index];
-            let Ok(spots) = catalog.spots(method, &region) else {
-                continue;
-            };
-            for spot in spots {
-                let d = distance(start, spot.origin);
-                if (self.ring > 1 && d <= inner)
-                    || !usable_candidate(catalog, method, spot, avoided, now)
-                    || tried.iter().any(|entry| {
-                        u64::from(entry.until) > now
-                            && distance(entry.tile, spot.origin) <= i32::from(radius)
-                    })
-                {
-                    continue;
-                }
-                if self.best.is_none_or(|best| {
-                    (d, spot.origin.x, spot.origin.z) < (distance(start, best), best.x, best.z)
-                }) {
-                    self.best = Some(spot.origin);
-                }
-            }
-        }
+        let sweep = Sweep {
+            catalog,
+            methods,
+            start,
+            radius,
+            avoided,
+            tried,
+            now,
+        };
+        self.scan_square(&sweep, &region);
         self.square += 1;
         if !last {
             return SearchResult::Pending;
         }
         self.searched = self.ring * 32;
         if let Some(best) = self.best.take() {
-            let region = SceneRegionInput {
-                min_x: best.x.saturating_sub(i32::from(radius)),
-                min_z: best.z.saturating_sub(i32::from(radius)),
-                max_x: best.x.saturating_add(i32::from(radius)),
-                max_z: best.z.saturating_add(i32::from(radius)),
-                level: best.level,
-            };
-            let (mut x, mut z, mut n) = (0i64, 0i64, 0i64);
-            for &index in methods {
-                let method = &catalog.methods()[index];
-                let Ok(spots) = catalog.spots(method, &region) else {
-                    continue;
-                };
-                for spot in spots {
-                    if usable_candidate(catalog, method, spot, avoided, now)
-                        && !tried.iter().any(|entry| {
-                            u64::from(entry.until) > now
-                                && distance(entry.tile, spot.origin) <= i32::from(radius)
-                        })
-                    {
-                        x += i64::from(spot.origin.x);
-                        z += i64::from(spot.origin.z);
-                        n += 1;
-                    }
-                }
-            }
-            return SearchResult::Found(if n == 0 {
-                best
-            } else {
-                WorldTile {
-                    x: (x / n) as i32,
-                    z: (z / n) as i32,
-                    level: best.level,
-                }
-            });
+            return SearchResult::Found(centroid_or(best, &sweep));
         }
         if self.ring == 4 {
             return SearchResult::Exhausted;
@@ -138,6 +90,91 @@ impl WidenCursor {
         self.ring += 1;
         self.square = 0;
         SearchResult::Pending
+    }
+
+    /// Keep the nearest usable, untried placement of the square, outside the inner ring.
+    fn scan_square(&mut self, sweep: &Sweep<'_>, region: &SceneRegionInput) {
+        let inner = i32::from(self.ring.saturating_sub(1)) * 32;
+        for &index in sweep.methods {
+            let method = &sweep.catalog.methods()[index];
+            let Ok(spots) = sweep.catalog.spots(method, region) else {
+                continue;
+            };
+            for spot in spots {
+                let d = distance(sweep.start, spot.origin);
+                if (self.ring > 1 && d <= inner)
+                    || !usable_candidate(sweep.catalog, method, spot, sweep.avoided, sweep.now)
+                    || sweep.tried_within(spot.origin)
+                {
+                    continue;
+                }
+                if self.best.is_none_or(|best| {
+                    (d, spot.origin.x, spot.origin.z)
+                        < (distance(sweep.start, best), best.x, best.z)
+                }) {
+                    self.best = Some(spot.origin);
+                }
+            }
+        }
+    }
+}
+
+/// One search's fixed inputs, shared by the square scan and the centroid.
+struct Sweep<'a> {
+    catalog: &'a GatherCatalog,
+    methods: &'a [usize],
+    start: WorldTile,
+    radius: u16,
+    avoided: &'a [AvoidedTile],
+    tried: &'a [TriedGroup; 4],
+    now: u64,
+}
+
+impl Sweep<'_> {
+    /// Whether an unexpired tried group lies within the search radius of `tile`.
+    fn tried_within(&self, tile: WorldTile) -> bool {
+        self.tried.iter().any(|entry| {
+            u64::from(entry.until) > self.now
+                && distance(entry.tile, tile) <= i32::from(self.radius)
+        })
+    }
+}
+
+/// The centroid of the usable, untried placements around `best` within the
+/// search radius, or `best` itself when none remains.
+fn centroid_or(best: WorldTile, sweep: &Sweep<'_>) -> WorldTile {
+    let radius = i32::from(sweep.radius);
+    let region = SceneRegionInput {
+        min_x: best.x.saturating_sub(radius),
+        min_z: best.z.saturating_sub(radius),
+        max_x: best.x.saturating_add(radius),
+        max_z: best.z.saturating_add(radius),
+        level: best.level,
+    };
+    let (mut x, mut z, mut n) = (0i64, 0i64, 0i64);
+    for &index in sweep.methods {
+        let method = &sweep.catalog.methods()[index];
+        let Ok(spots) = sweep.catalog.spots(method, &region) else {
+            continue;
+        };
+        for spot in spots {
+            if usable_candidate(sweep.catalog, method, spot, sweep.avoided, sweep.now)
+                && !sweep.tried_within(spot.origin)
+            {
+                x += i64::from(spot.origin.x);
+                z += i64::from(spot.origin.z);
+                n += 1;
+            }
+        }
+    }
+    if n == 0 {
+        best
+    } else {
+        WorldTile {
+            x: (x / n) as i32,
+            z: (z / n) as i32,
+            level: best.level,
+        }
     }
 }
 
@@ -170,21 +207,11 @@ pub(super) fn site_anchor(
     avoided: &[AvoidedTile],
     now: u64,
 ) -> Option<WorldTile> {
-    let candidates = || {
-        methods.iter().flat_map(|&index| {
-            let method = &catalog.methods()[index];
-            catalog
-                .spots(method, region)
-                .into_iter()
-                .flatten()
-                .filter(move |spot| usable_candidate(catalog, method, spot, avoided, now))
-                .map(|spot| spot.origin)
-        })
-    };
-    let (x, z, n) = candidates().fold((0i64, 0i64, 0i64), |(x, z, n), tile| {
-        (x + i64::from(tile.x), z + i64::from(tile.z), n + 1)
-    });
-    candidates().min_by_key(|tile| {
+    let (x, z, n) = origins(catalog, methods, *region, avoided, now)
+        .fold((0i64, 0i64, 0i64), |(x, z, n), tile| {
+            (x + i64::from(tile.x), z + i64::from(tile.z), n + 1)
+        });
+    origins(catalog, methods, *region, avoided, now).min_by_key(|tile| {
         (
             (i64::from(tile.x) * n - x)
                 .abs()
@@ -193,6 +220,35 @@ pub(super) fn site_anchor(
             tile.z,
         )
     })
+}
+
+/// The origins of every usable placement of `methods` inside `region`.
+fn origins<'a>(
+    catalog: &'a GatherCatalog,
+    methods: &'a [usize],
+    region: SceneRegionInput,
+    avoided: &'a [AvoidedTile],
+    now: u64,
+) -> impl Iterator<Item = WorldTile> + 'a {
+    methods.iter().flat_map(move |&index| {
+        method_origins(catalog, &catalog.methods()[index], region, avoided, now)
+    })
+}
+
+/// The origins of the usable placements of one method inside `region`.
+fn method_origins<'a>(
+    catalog: &'a GatherCatalog,
+    method: &'a GatherMethod,
+    region: SceneRegionInput,
+    avoided: &'a [AvoidedTile],
+    now: u64,
+) -> impl Iterator<Item = WorldTile> + 'a {
+    catalog
+        .spots(method, &region)
+        .into_iter()
+        .flatten()
+        .filter(move |spot| usable_candidate(catalog, method, spot, avoided, now))
+        .map(|spot| spot.origin)
 }
 
 pub fn remember_group(tried: &mut [TriedGroup; 4], tile: WorldTile, now: u64, until: u64) -> bool {

@@ -1,12 +1,12 @@
 use super::runner::Gatherer;
-use super::settings::{resolve_methods_for_prepare, schema, GathererSettings};
+use super::settings::{resolve_methods_for_prepare, schema, GathererSettings, Skill};
 use super::supply::PreparedSupply;
 use crate::native::{
     CompiledCard, ConfigError, PrepareContext, PreparedConfig, RetainedMemory, SettingsBag,
     StartError,
 };
 use crate::CompiledId;
-use api::game_data::{GatherSiteOption, SelectedGameData};
+use api::game_data::{GatherResourceOption, GatherSiteOption, SelectedGameData};
 use api::selected::RunKey;
 use std::sync::Arc;
 
@@ -64,24 +64,8 @@ pub fn prepare(
     let (site_index, site_error) = resolve_site(&settings, &cx.selected, &catalog, &methods);
     let supply = PreparedSupply::prepare(&mut settings, &cx.selected, &catalog, &methods)
         .map_err(StartError::Config)?;
-    let excluded_targets: Arc<str> = methods
-        .iter()
-        .flat_map(|&index| api::gather_methods::known_rows(&catalog.methods()[index].targets))
-        .filter(|target| !matches!(target.respawn, api::selected::Knowledge::Known(_)))
-        .map(|target| format!("{:?}", target.entity))
-        .collect::<Vec<_>>()
-        .join(", ")
-        .into();
-    let mut products: Vec<i32> = methods
-        .iter()
-        .flat_map(|&index| api::gather_methods::known_rows(&catalog.methods()[index].products))
-        .map(|product| product.item)
-        .collect();
-    if settings.skill_kind() == super::settings::Skill::Mining {
-        products.extend_from_slice(catalog.incidental_gem_ids());
-    }
-    products.sort_unstable();
-    products.dedup();
+    let excluded_targets = excluded_target_list(&catalog, &methods);
+    let products = product_ids(&catalog, &methods, settings.skill_kind() == Skill::Mining);
     Ok(PreparedConfig::new(
         CARD.id,
         CARD.schema_version,
@@ -149,44 +133,113 @@ fn resolve_site(
     }
     let skill = settings.skill_kind();
     let skill_stat = skill.stat_name();
-    let error = |message| {
-        (
-            None,
-            Some(ConfigError::new("site", "invalid-site", message)),
-        )
-    };
     let Some((index, site)) = selected.gather_sites().iter().enumerate().find(|(_, row)| {
         row.skill.eq_ignore_ascii_case(skill_stat) && row.id.eq_ignore_ascii_case(id)
     }) else {
-        return error(
-            if selected
-                .gather_sites()
-                .iter()
-                .any(|row| row.id.eq_ignore_ascii_case(id))
-            {
-                format!("{id} is not a {} site", skill.name())
-            } else {
-                format!("unknown {id}")
-            },
-        );
+        return invalid_site(unknown_site_message(selected, skill, id));
     };
-    if !site.keys.iter().any(|key| {
-        selected
-            .gather_option(skill_stat, &key.key)
-            .is_some_and(|row| {
-                methods.iter().any(|&index| {
-                    row.methods
-                        .iter()
-                        .any(|id| id == catalog.methods()[index].id.0.as_ref())
-                })
-            })
-    }) {
-        return error(format!("{id} is not for the selected resources"));
+    if !site_uses_selected_method(selected, catalog, methods, skill_stat, site) {
+        return invalid_site(format!("{id} is not for the selected resources"));
     }
     if settings.disposition.eq_ignore_ascii_case("Bank") {
         if let Some(reason) = &site.banking_unavailable {
-            return error(format!("{}: {reason}", site.label));
+            return invalid_site(format!("{}: {reason}", site.label));
         }
     }
     (Some(index), None)
+}
+
+fn invalid_site(message: String) -> (Option<usize>, Option<ConfigError>) {
+    (
+        None,
+        Some(ConfigError::new("site", "invalid-site", message)),
+    )
+}
+
+fn unknown_site_message(selected: &SelectedGameData, skill: Skill, id: &str) -> String {
+    if selected
+        .gather_sites()
+        .iter()
+        .any(|row| row.id.eq_ignore_ascii_case(id))
+    {
+        format!("{id} is not a {} site", skill.name())
+    } else {
+        format!("unknown {id}")
+    }
+}
+
+/// Whether one of the site's keys names a gathering option whose methods the
+/// prepared resources selected.
+fn site_uses_selected_method(
+    selected: &SelectedGameData,
+    catalog: &api::gather_methods::GatherCatalog,
+    methods: &[usize],
+    skill_stat: &str,
+    site: &GatherSiteOption,
+) -> bool {
+    site.keys
+        .iter()
+        .any(|key| key_selects_method(selected, catalog, methods, skill_stat, &key.key))
+}
+
+/// Whether the gathering option `key` names one of the prepared methods.
+fn key_selects_method(
+    selected: &SelectedGameData,
+    catalog: &api::gather_methods::GatherCatalog,
+    methods: &[usize],
+    skill_stat: &str,
+    key: &str,
+) -> bool {
+    selected
+        .gather_option(skill_stat, key)
+        .is_some_and(|row| option_selects_method(row, catalog, methods))
+}
+
+fn option_selects_method(
+    row: &GatherResourceOption,
+    catalog: &api::gather_methods::GatherCatalog,
+    methods: &[usize],
+) -> bool {
+    methods
+        .iter()
+        .any(|&index| option_names_method(row, catalog.methods()[index].id.0.as_ref()))
+}
+
+fn option_names_method(row: &GatherResourceOption, method_id: &str) -> bool {
+    row.methods.iter().any(|id| id == method_id)
+}
+
+/// The targets without a known respawn, listed for the status surface.
+fn excluded_target_list(
+    catalog: &api::gather_methods::GatherCatalog,
+    methods: &[usize],
+) -> Arc<str> {
+    methods
+        .iter()
+        .flat_map(|&index| api::gather_methods::known_rows(&catalog.methods()[index].targets))
+        .filter(|target| !matches!(target.respawn, api::selected::Knowledge::Known(_)))
+        .map(|target| format!("{:?}", target.entity))
+        .collect::<Vec<_>>()
+        .join(", ")
+        .into()
+}
+
+/// The sorted, de-duplicated product ids of the prepared methods; Mining adds
+/// the incidental gems.
+fn product_ids(
+    catalog: &api::gather_methods::GatherCatalog,
+    methods: &[usize],
+    mining: bool,
+) -> Vec<i32> {
+    let mut products: Vec<i32> = methods
+        .iter()
+        .flat_map(|&index| api::gather_methods::known_rows(&catalog.methods()[index].products))
+        .map(|product| product.item)
+        .collect();
+    if mining {
+        products.extend_from_slice(catalog.incidental_gem_ids());
+    }
+    products.sort_unstable();
+    products.dedup();
+    products
 }

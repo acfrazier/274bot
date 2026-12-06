@@ -223,15 +223,23 @@ macro_rules! status_field {
 /// The host JS `GatherStatus` declaration is rendered from this table.
 pub const KEYS: &[(&str, FieldKind)] = &status_rows!(status_key, data);
 
-pub fn publish(
-    output: &mut dyn NativeOutput,
-    run: RunKey,
-    revision: u64,
-    pending_revision: Option<u64>,
-    phase: NativePhase,
-    failure: Option<ScriptFailure>,
-    data: &StatusData,
-) {
+/// The run identity and lifecycle a status publication carries.
+pub struct StatusFrame {
+    pub run: RunKey,
+    pub revision: u64,
+    pub pending_revision: Option<u64>,
+    pub phase: NativePhase,
+    pub failure: Option<ScriptFailure>,
+}
+
+pub fn publish(output: &mut dyn NativeOutput, frame: StatusFrame, data: &StatusData) {
+    let StatusFrame {
+        run,
+        revision,
+        pending_revision,
+        phase,
+        failure,
+    } = frame;
     let fields: Arc<[StatusField]> = Arc::from(status_rows!(status_field, data));
     output.status(ScriptStatus {
         run,
@@ -269,13 +277,14 @@ pub(super) fn empty_block_reason() -> Arc<str> {
 }
 
 fn bank_seen_text(seen: Option<BankSeen>) -> Arc<str> {
-    seen.map_or_else(
-        || {
-            static UNKNOWN: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("unknown"));
-            Arc::clone(&UNKNOWN)
-        },
-        |seen| bank_seen_text_at(seen, std::time::SystemTime::now()),
-    )
+    seen.map_or_else(unknown_bank_text, |seen| {
+        bank_seen_text_at(seen, std::time::SystemTime::now())
+    })
+}
+
+fn unknown_bank_text() -> Arc<str> {
+    static UNKNOWN: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("unknown"));
+    Arc::clone(&UNKNOWN)
 }
 
 fn bank_seen_text_at(seen: BankSeen, now: std::time::SystemTime) -> Arc<str> {
