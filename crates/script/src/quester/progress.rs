@@ -10,6 +10,9 @@ use api::selected::{FactKey, Gap, Knowledge, Truth};
 use api::snapshot::{QuestListStatus, SnapshotView};
 use std::sync::Arc;
 
+mod flag_count;
+use flag_count::capture_number;
+
 const MAX_NORMALIZED_JOURNAL_BYTES: usize = 64 * 1024;
 const DEFAULT_COUNT_DIGITS: usize = 9;
 const MAX_COUNT_DIGITS: usize = 9;
@@ -142,6 +145,41 @@ pub(crate) fn compile_progress(
     progress: &ProgressDocument,
     quests: &QuestCatalog,
 ) -> Result<CompiledProgress, super::compile::CompileError> {
+    check_progress_binding(document, role, quests)?;
+
+    let stage_keys: Arc<[FactKey]> = Arc::from(
+        role.sequences
+            .iter()
+            .map(|sequence| sequence.stage.clone())
+            .collect::<Vec<_>>(),
+    );
+    let stage_names: std::collections::HashSet<&str> = role
+        .sequences
+        .iter()
+        .map(|sequence| sequence.stage.0.as_ref())
+        .collect();
+    check_colour_stages(progress, &stage_names)?;
+    let rules = compile_progress_rules(progress, &stage_names)?;
+    let flags = compile_progress_flags(progress)?;
+
+    Ok(CompiledProgress {
+        binding: role.progress_binding.clone(),
+        role: role.role.clone(),
+        colour_not_started: progress.colour.not_started.clone(),
+        colour_in_progress: progress.colour.in_progress.clone(),
+        colour_complete: progress.colour.complete.clone(),
+        stage_keys,
+        rules: Arc::from(rules),
+        flags: Arc::from(flags),
+        monotonic: progress.monotonic,
+    })
+}
+
+fn check_progress_binding(
+    document: &PathDocument,
+    role: &PathRoleDocument,
+    quests: &QuestCatalog,
+) -> Result<(), super::compile::CompileError> {
     if role.progress_binding.0.is_empty() {
         return Err(super::compile::CompileError::code(
             "invalid-progress-binding",
@@ -166,18 +204,13 @@ pub(crate) fn compile_progress(
             }
         }
     }
+    Ok(())
+}
 
-    let stage_keys: Arc<[FactKey]> = Arc::from(
-        role.sequences
-            .iter()
-            .map(|sequence| sequence.stage.clone())
-            .collect::<Vec<_>>(),
-    );
-    let stage_names: std::collections::HashSet<&str> = role
-        .sequences
-        .iter()
-        .map(|sequence| sequence.stage.0.as_ref())
-        .collect();
+fn check_colour_stages(
+    progress: &ProgressDocument,
+    stage_names: &std::collections::HashSet<&str>,
+) -> Result<(), super::compile::CompileError> {
     for stage in [
         &progress.colour.not_started,
         &progress.colour.in_progress,
@@ -187,7 +220,13 @@ pub(crate) fn compile_progress(
             return Err(super::compile::CompileError::code("unbound-progress-stage"));
         }
     }
+    Ok(())
+}
 
+fn compile_progress_rules(
+    progress: &ProgressDocument,
+    stage_names: &std::collections::HashSet<&str>,
+) -> Result<Vec<CompiledProgressRule>, super::compile::CompileError> {
     let mut rules = Vec::with_capacity(progress.rules.len());
     for rule in &progress.rules {
         if rule.stage.0.is_empty() || !stage_names.contains(rule.stage.0.as_ref()) {
@@ -206,7 +245,12 @@ pub(crate) fn compile_progress(
             varp: rule.varp,
         });
     }
+    Ok(rules)
+}
 
+fn compile_progress_flags(
+    progress: &ProgressDocument,
+) -> Result<Vec<CompiledProgressFlagRule>, super::compile::CompileError> {
     let mut flags = Vec::with_capacity(progress.flags.len());
     for flag in &progress.flags {
         if flag.flag.0.is_empty() {
@@ -224,18 +268,7 @@ pub(crate) fn compile_progress(
             count: flag.count.as_deref().map(compile_count).transpose()?,
         });
     }
-
-    Ok(CompiledProgress {
-        binding: role.progress_binding.clone(),
-        role: role.role.clone(),
-        colour_not_started: progress.colour.not_started.clone(),
-        colour_in_progress: progress.colour.in_progress.clone(),
-        colour_complete: progress.colour.complete.clone(),
-        stage_keys,
-        rules: Arc::from(rules),
-        flags: Arc::from(flags),
-        monotonic: progress.monotonic,
-    })
+    Ok(flags)
 }
 
 fn compile_needles(needles: &[String]) -> Result<Arc<[Arc<str>]>, super::compile::CompileError> {
@@ -446,9 +479,33 @@ pub(super) fn record_stage_bound(
     quests: &QuestCatalog,
     progress: &mut QuestProgress,
 ) {
+    let Some(bound) = stage_bound(path, quests, progress) else {
+        return;
+    };
+    progress.signals = if progress.signals.is_empty() {
+        Arc::from([bound])
+    } else {
+        Arc::from(
+            progress
+                .signals
+                .iter()
+                .cloned()
+                .chain(std::iter::once(bound))
+                .collect::<Vec<_>>(),
+        )
+    };
+}
+
+/// The inclusive lower bound a numeric journal stage proves, when the stage's
+/// single matching rule and the selected stage-domain facts all agree.
+fn stage_bound(
+    path: &CompiledPath,
+    quests: &QuestCatalog,
+    progress: &QuestProgress,
+) -> Option<api::selected::SignalRange> {
     let (Knowledge::Known(stage), Knowledge::Known(rule)) = (&progress.stage, &progress.rule)
     else {
-        return;
+        return None;
     };
     if progress.quest != path.id
         || progress.binding != path.progress.binding
@@ -456,39 +513,17 @@ pub(super) fn record_stage_bound(
         || stage != rule
         || path.kind != super::path::PathKind::Quest
     {
-        return;
+        return None;
     }
-    let mut stage_rules = path
-        .progress
-        .rules
-        .iter()
-        .filter(|candidate| &candidate.stage == stage);
-    let Some(matched_rule) = stage_rules.next() else {
-        return;
-    };
-    if stage_rules.any(|candidate| {
-        !same_compiled_needles(&candidate.all, &matched_rule.all)
-            || !same_compiled_needles(&candidate.any, &matched_rule.any)
-    }) {
-        return;
-    }
-    let Ok(facts) = quests.quest(path.id.0.as_ref()) else {
-        return;
-    };
+    let matched_rule = matched_stage_rule(path, stage)?;
+    let facts = quests.quest(path.id.0.as_ref()).ok()?;
     if !matches!(&facts.progress_binding, Knowledge::Known(binding) if binding == &progress.binding)
     {
-        return;
+        return None;
     }
-    let Some((quest, value)) = stage.0.rsplit_once(':') else {
-        return;
-    };
-    let Some(domain) = facts.stage_domain else {
-        return;
-    };
-    let (Some(minimum), Some(maximum), Ok(value)) = (domain.min, domain.max, value.parse::<i32>())
-    else {
-        return;
-    };
+    let (quest, value) = stage.0.rsplit_once(':')?;
+    let domain = facts.stage_domain?;
+    let (minimum, maximum, value) = (domain.min?, domain.max?, value.parse::<i32>().ok()?);
     if quest != path.id.0.as_ref()
         || value < minimum
         || value > maximum
@@ -504,27 +539,34 @@ pub(super) fn record_stage_bound(
                 && same_needles(&proof.any, &matched_rule.any)
         })
     {
-        return;
+        return None;
     }
-    let bound = api::selected::SignalRange {
+    Some(api::selected::SignalRange {
         signal: facts.varp.clone(),
         values: api::selected::InclusiveRange {
             min: Some(value),
             max: Some(maximum),
         },
-    };
-    progress.signals = if progress.signals.is_empty() {
-        Arc::from([bound])
-    } else {
-        Arc::from(
-            progress
-                .signals
-                .iter()
-                .cloned()
-                .chain(std::iter::once(bound))
-                .collect::<Vec<_>>(),
-        )
-    };
+    })
+}
+
+/// The one rule that proves `stage`: the stage's first rule, provided every
+/// other rule for that stage carries the same needles.
+fn matched_stage_rule<'a>(
+    path: &'a CompiledPath,
+    stage: &FactKey,
+) -> Option<&'a CompiledProgressRule> {
+    let mut stage_rules = path
+        .progress
+        .rules
+        .iter()
+        .filter(|candidate| &candidate.stage == stage);
+    let matched_rule = stage_rules.next()?;
+    let ambiguous = stage_rules.any(|candidate| {
+        !same_compiled_needles(&candidate.all, &matched_rule.all)
+            || !same_compiled_needles(&candidate.any, &matched_rule.any)
+    });
+    (!ambiguous).then_some(matched_rule)
 }
 
 fn same_compiled_needles(left: &[Arc<str>], right: &[Arc<str>]) -> bool {
@@ -558,45 +600,16 @@ pub fn resolve_journal(
         )
     });
 
-    let mut stage = hit
-        .map(|(_, rule)| Knowledge::Known(rule.stage.clone()))
-        .unwrap_or_else(|| unknown("journal-no-match"));
-    let mut complete = hit
-        .map(|(_, rule)| {
-            if rule.stage == path.progress.colour_complete {
-                Truth::True
-            } else {
-                Truth::False
-            }
-        })
-        .unwrap_or(Truth::Unknown);
-    let rule = hit
-        .map(|(_, matched)| Knowledge::Known(matched.stage.clone()))
-        .unwrap_or_else(|| unknown("journal-no-match"));
+    let mut stage = journal_hit_stage(hit);
+    let mut complete = journal_hit_complete(path, hit);
+    let rule = journal_hit_stage(hit);
 
     if path.progress.monotonic {
-        if let (Some((current_index, _)), Some(previous)) = (hit, previous) {
-            if previous.quest == path.id
-                && previous.evidence.run == evidence.run
-                && matches!(&previous.stage, Knowledge::Known(_))
-            {
-                if let Some(previous_index) =
-                    path.progress
-                        .rules
-                        .iter()
-                        .position(|candidate| match &previous.stage {
-                            Knowledge::Known(stage) => &candidate.stage == stage,
-                            _ => false,
-                        })
-                {
-                    if current_index > previous_index {
-                        stage = previous.stage.clone();
-                        complete = previous.complete;
-                        // `rule` remains the rule matched by this journal read.
-                        // A carried stage must not receive a new numeric bound.
-                    }
-                }
-            }
+        if let Some(previous) = carried_progress(path, hit, previous, read) {
+            stage = previous.stage.clone();
+            complete = previous.complete;
+            // `rule` remains the rule matched by this journal read.
+            // A carried stage must not receive a new numeric bound.
         }
     }
 
@@ -617,6 +630,50 @@ pub fn resolve_journal(
         role: path.progress.role.clone(),
         rule,
     }
+}
+
+fn journal_hit_stage(hit: Option<(usize, &CompiledProgressRule)>) -> Knowledge<FactKey> {
+    hit.map(|(_, rule)| Knowledge::Known(rule.stage.clone()))
+        .unwrap_or_else(|| unknown("journal-no-match"))
+}
+
+fn journal_hit_complete(path: &CompiledPath, hit: Option<(usize, &CompiledProgressRule)>) -> Truth {
+    hit.map(|(_, rule)| {
+        if rule.stage == path.progress.colour_complete {
+            Truth::True
+        } else {
+            Truth::False
+        }
+    })
+    .unwrap_or(Truth::Unknown)
+}
+
+/// The earlier progress a monotonic journal read may carry forward: it must
+/// belong to this Path and run, and this read's matched rule must come after
+/// the rule that proved the earlier stage.
+fn carried_progress<'a>(
+    path: &CompiledPath,
+    hit: Option<(usize, &CompiledProgressRule)>,
+    previous: Option<&'a QuestProgress>,
+    read: &JournalRead,
+) -> Option<&'a QuestProgress> {
+    let (current_index, _) = hit?;
+    let previous = previous?;
+    if previous.quest != path.id
+        || previous.evidence.run != read.closed.run
+        || !matches!(&previous.stage, Knowledge::Known(_))
+    {
+        return None;
+    }
+    let previous_index =
+        path.progress
+            .rules
+            .iter()
+            .position(|candidate| match &previous.stage {
+                Knowledge::Known(stage) => &candidate.stage == stage,
+                _ => false,
+            })?;
+    (current_index > previous_index).then_some(previous)
 }
 
 fn unknown_journal_progress(path: &CompiledPath, read: &JournalRead) -> QuestProgress {
@@ -671,69 +728,6 @@ fn resolve_flags(
         });
     }
     Arc::from(flags)
-}
-
-fn capture_number(
-    rule: &CompiledProgressFlagRule,
-    journal: &NormalizedJournal,
-    capture: CountCapture,
-) -> Option<u32> {
-    let mut best_width = None;
-    for start in 0..journal.lines.len() {
-        for end in start..journal.lines.len() {
-            let window = &journal.text[journal.lines[start].start..journal.lines[end].end];
-            if !rule_matches(&rule.all, &rule.any, &[], window) {
-                continue;
-            }
-            let width = end - start;
-            if best_width.is_none_or(|best| width < best) {
-                best_width = Some(width);
-            }
-        }
-    }
-    let width = best_width?;
-    let mut seen_lines = vec![false; journal.lines.len()];
-    let mut count = None;
-    // A flag's capture belongs to the smallest matching span of journal
-    // lines, so a number on another line cannot become its count. If more
-    // than one matching span contributes a number, ambiguity stays unknown.
-    for start in 0..journal.lines.len() {
-        for end in start..journal.lines.len() {
-            if end - start != width {
-                continue;
-            }
-            let window = &journal.text[journal.lines[start].start..journal.lines[end].end];
-            if !rule_matches(&rule.all, &rule.any, &[], window) {
-                continue;
-            }
-            for (line_index, range) in journal.lines[start..=end].iter().enumerate() {
-                let line_index = start + line_index;
-                if seen_lines[line_index] {
-                    continue;
-                }
-                seen_lines[line_index] = true;
-                let line = &journal.text[range.clone()];
-                let bytes = line.as_bytes();
-                let mut index = 0;
-                while index < bytes.len() {
-                    if !bytes[index].is_ascii_digit() {
-                        index += 1;
-                        continue;
-                    }
-                    let begin = index;
-                    while index < bytes.len() && bytes[index].is_ascii_digit() {
-                        index += 1;
-                    }
-                    let digits = &line[begin..index];
-                    if digits.len() > capture.max_digits as usize || count.is_some() {
-                        return None;
-                    }
-                    count = Some(digits.parse::<u32>().ok()?);
-                }
-            }
-        }
-    }
-    count
 }
 
 fn rule_matches(all: &[Arc<str>], any: &[Arc<str>], not: &[Arc<str>], text: &str) -> bool {
