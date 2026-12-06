@@ -71,47 +71,53 @@ pub struct BudgetObservation {
     pub maximum: usize,
 }
 
-pub(crate) fn record_render_path(cpu_host_overlay: bool, retained_3d_bytes: usize) {
-    ACTIVE.with_borrow(|active| {
-        let Some(control) = active else { return };
-        let budget = RenderBudget::current().expect("production paint owns a render budget");
-        let budgets = [
-            RenderResource::Capture,
-            RenderResource::NavVertices,
-            RenderResource::NavQuads,
-            RenderResource::NavEdges,
-            RenderResource::NavInput,
-            RenderResource::HeadModels,
-            RenderResource::HeadMisc,
-            RenderResource::TempModels,
-            RenderResource::SharedModels,
-            RenderResource::SharedSprites,
-            RenderResource::Vertex,
-            RenderResource::ContextCpu,
-            RenderResource::ContextGpu,
-        ]
-        .map(|resource| {
-            let owner = budget
-                .for_resource(resource)
-                .expect("byte resource has an owner");
-            BudgetObservation {
-                resource,
-                live: owner.live(),
-                peak: owner.peak(),
-                maximum: owner.maximum(),
-            }
-        });
-        control
-            .state
-            .lock()
-            .expect("draw memory case state lock poisoned")
-            .path = Some(RenderPath {
-            cpu_host_overlay,
-            budget_scope: RenderBudget::is_scoped(),
-            retained_3d_bytes,
-            budgets,
-        });
+fn observe_budget(budget: &RenderBudget, resource: RenderResource) -> BudgetObservation {
+    let owner = budget
+        .for_resource(resource)
+        .expect("byte resource has an owner");
+    BudgetObservation {
+        resource,
+        live: owner.live(),
+        peak: owner.peak(),
+        maximum: owner.maximum(),
+    }
+}
+
+/// The production byte resources, in census order.
+const BUDGET_RESOURCES: [RenderResource; 13] = [
+    RenderResource::Capture,
+    RenderResource::NavVertices,
+    RenderResource::NavQuads,
+    RenderResource::NavEdges,
+    RenderResource::NavInput,
+    RenderResource::HeadModels,
+    RenderResource::HeadMisc,
+    RenderResource::TempModels,
+    RenderResource::SharedModels,
+    RenderResource::SharedSprites,
+    RenderResource::Vertex,
+    RenderResource::ContextCpu,
+    RenderResource::ContextGpu,
+];
+
+fn record_path(active: &Option<Arc<Control>>, cpu_host_overlay: bool, retained_3d_bytes: usize) {
+    let Some(control) = active else { return };
+    let budget = RenderBudget::current().expect("production paint owns a render budget");
+    let budgets = BUDGET_RESOURCES.map(|resource| observe_budget(&budget, resource));
+    control
+        .state
+        .lock()
+        .expect("draw memory case state lock poisoned")
+        .path = Some(RenderPath {
+        cpu_host_overlay,
+        budget_scope: RenderBudget::is_scoped(),
+        retained_3d_bytes,
+        budgets,
     });
+}
+
+pub(crate) fn record_render_path(cpu_host_overlay: bool, retained_3d_bytes: usize) {
+    ACTIVE.with_borrow(|active| record_path(active, cpu_host_overlay, retained_3d_bytes));
 }
 
 impl Control {
@@ -180,13 +186,14 @@ impl Control {
 
 /// Bind the diagnostic to the current slot thread. Repeated frame hooks do
 /// no allocation or Arc reference-count update once the same binding exists.
+fn needs_rebind(previous: Option<&Arc<Control>>, control: &Arc<Control>) -> bool {
+    previous.is_none_or(|previous| !Arc::ptr_eq(previous, control))
+}
+
 pub fn install(control: &Arc<Control>) {
     ACTIVE.with(|active| {
         let mut active = active.borrow_mut();
-        if active
-            .as_ref()
-            .is_none_or(|previous| !Arc::ptr_eq(previous, control))
-        {
+        if needs_rebind(active.as_ref(), control) {
             *active = Some(Arc::clone(control));
         }
     });

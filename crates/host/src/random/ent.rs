@@ -34,6 +34,34 @@ struct EntSight {
     tile: (i32, i32),
 }
 
+/// What a held Ent pass decided: drop the latch and detect afresh, stop
+/// for this pass with the expired slot retired, or keep / release the
+/// latch with the updated hold.
+enum HeldOutcome {
+    Drop,
+    Expired,
+    Keep(EntLatch),
+    Release(EntLatch),
+}
+
+#[derive(Clone, Copy)]
+/// The two pass flags the Ent hold reads: whether random events are
+/// enabled this tick, and whether the snapshot is a fresh observation.
+struct HoldPhase {
+    enabled: bool,
+    fresh: bool,
+}
+
+/// The bundled inputs of one Ent guard pass: the latch to advance, the
+/// snapshot and content data to read, and the two pass flags.
+pub(super) struct EntPass<'a> {
+    pub(super) latch: &'a mut Option<EntLatch>,
+    pub(super) snap: &'a GameSnapshot,
+    pub(super) game_data: Option<&'a SelectedGameData>,
+    pub(super) enabled: bool,
+    pub(super) fresh: bool,
+}
+
 /// The live Ent guard: the latched slot, the fresh ticks it has held and
 /// whether its stop step went out. It is host work, so it lives in the
 /// Guardian's active event; only the expired-slot exclusion ([`EntGuard`])
@@ -61,70 +89,114 @@ impl EntGuard {
     /// Retain the exact slot of `latch` until reversion or the 60-tick
     /// content bound; only fresh ticks send or retry. Returns whether the
     /// guard holds the slot this pass.
-    pub(super) fn tick<D: Driver>(
+    pub(super) fn tick<D: Driver>(&mut self, pass: EntPass<'_>, driver: &mut D) -> bool {
+        let EntPass {
+            latch,
+            snap,
+            game_data,
+            enabled,
+            fresh,
+        } = pass;
+        if self.expired_visible(snap, game_data) {
+            *latch = None;
+            return false;
+        }
+        let phase = HoldPhase { enabled, fresh };
+        if let Some(held) = latch.take() {
+            match self.advance_held(held, driver, snap, game_data, phase) {
+                HeldOutcome::Keep(held) => {
+                    *latch = Some(held);
+                    return true;
+                }
+                HeldOutcome::Release(held) => {
+                    *latch = Some(held);
+                    return false;
+                }
+                HeldOutcome::Expired => return false,
+                HeldOutcome::Drop => {}
+            }
+        }
+        self.acquire(latch, driver, snap, game_data, phase)
+    }
+
+    /// Retire the expired slot once the client shows its reversion or
+    /// removal; returns whether the slot is still visibly an Ent (the
+    /// latch must then drop).
+    fn expired_visible(
+        &mut self,
+        snap: &GameSnapshot,
+        game_data: Option<&SelectedGameData>,
+    ) -> bool {
+        let Some((index, npc_type)) = self.expired else {
+            return false;
+        };
+        let still_visible = npc_by_index(snap.npcs(), index)
+            .is_some_and(|npc| npc.r#type == Some(npc_type) && is_ent_slot(npc.r#type, game_data));
+        if !still_visible {
+            self.expired = None;
+        }
+        still_visible
+    }
+
+    /// Continue holding a latched Ent that is still the same visible
+    /// slot: `Keep` retains the hold, `Release` drops it after the
+    /// disabled pass, `Expired` retires the slot for the 60-tick bound,
+    /// and `Drop` hands the pass to fresh detection.
+    fn advance_held<D: Driver>(
+        &mut self,
+        mut held: EntLatch,
+        driver: &mut D,
+        snap: &GameSnapshot,
+        game_data: Option<&SelectedGameData>,
+        phase: HoldPhase,
+    ) -> HeldOutcome {
+        let Some(npc) = npc_by_index(snap.npcs(), held.sight.index) else {
+            return HeldOutcome::Drop;
+        };
+        if npc.r#type != Some(held.sight.npc_type)
+            || !is_ent_slot(npc.r#type, game_data)
+            || target_conflict(snap, held.sight.index)
+        {
+            return HeldOutcome::Drop;
+        }
+        if phase.fresh && held.ticks >= MAX_ENT_HOLD_TICKS {
+            self.expired = Some((held.sight.index, held.sight.npc_type));
+            return HeldOutcome::Expired;
+        }
+        if phase.fresh {
+            held.ticks = held.ticks.saturating_add(1);
+        }
+        held.sight.tile = (npc.network.x, npc.network.z);
+        if !phase.enabled {
+            held.stop_sent = false;
+            return HeldOutcome::Release(held);
+        }
+        if !held.stop_sent && phase.fresh && stop_step(driver, snap, held.sight.tile) {
+            held.stop_sent = true;
+        }
+        HeldOutcome::Keep(held)
+    }
+
+    /// Latch a freshly detected Ent, or return false when the pass may
+    /// not send anything.
+    fn acquire<D: Driver>(
         &mut self,
         latch: &mut Option<EntLatch>,
         driver: &mut D,
         snap: &GameSnapshot,
         game_data: Option<&SelectedGameData>,
-        enabled: bool,
-        fresh: bool,
+        phase: HoldPhase,
     ) -> bool {
-        if let Some((index, npc_type)) = self.expired {
-            let still_visible = npc_by_index(snap.npcs(), index).is_some_and(|npc| {
-                npc.r#type == Some(npc_type) && is_ent_slot(npc.r#type, game_data)
-            });
-            if still_visible {
-                *latch = None;
-                return false;
-            }
-            self.expired = None;
-        }
-
-        if let Some(mut held) = latch.take() {
-            if let Some(npc) = npc_by_index(snap.npcs(), held.sight.index) {
-                if npc.r#type == Some(held.sight.npc_type) && is_ent_slot(npc.r#type, game_data) {
-                    let player_target = snap.local_player().and_then(|lp| lp.player.actor.target);
-                    let target_conflict = match player_target {
-                        Some(target) => {
-                            target.kind != ActorKind::Npc || target.index != held.sight.index
-                        }
-                        None => another_player_targets_ent(snap, held.sight.index),
-                    };
-                    if !target_conflict {
-                        if fresh && held.ticks >= MAX_ENT_HOLD_TICKS {
-                            self.expired = Some((held.sight.index, held.sight.npc_type));
-                            return false;
-                        }
-                        if fresh {
-                            held.ticks = held.ticks.saturating_add(1);
-                        }
-                        held.sight.tile = (npc.network.x, npc.network.z);
-                        if !enabled {
-                            held.stop_sent = false;
-                            *latch = Some(held);
-                            return false;
-                        }
-                        if !held.stop_sent && fresh && stop_step(driver, snap, held.sight.tile) {
-                            held.stop_sent = true;
-                        }
-                        *latch = Some(held);
-                        return true;
-                    }
-                }
-            }
-        }
-
-        if !enabled {
+        if !phase.enabled {
             return false;
         }
         let Some(seen) = detect_ent(snap, game_data) else {
             return false;
         };
-        let stop_sent = fresh && stop_step(driver, snap, seen.tile);
+        let stop_sent = phase.fresh && stop_step(driver, snap, seen.tile);
         *latch = Some(EntLatch {
             sight: seen,
-            ticks: u8::from(fresh),
+            ticks: u8::from(phase.fresh),
             stop_sent,
         });
         true
@@ -135,24 +207,27 @@ impl EntGuard {
 /// `macro_ent_*` config when game data is available (fail closed on an
 /// unbound id). Name never consulted.
 fn is_ent_slot(type_id: Option<usize>, game_data: Option<&SelectedGameData>) -> bool {
-    let Some(type_id) = type_id else {
-        return false;
-    };
-    let Ok(id_i32) = i32::try_from(type_id) else {
+    let Some(id_i32) = type_id.and_then(|id| i32::try_from(id).ok()) else {
         return false;
     };
     if !is_ent_npc_id(id_i32) {
         return false;
     }
-    if let Some(data) = game_data {
-        let Some(row) = data.npc_name(id_i32) else {
-            return false;
-        };
-        if !row.config.starts_with("macro_ent_") {
-            return false;
-        }
+    match game_data {
+        Some(data) => data
+            .npc_name(id_i32)
+            .is_some_and(|row| row.config.starts_with("macro_ent_")),
+        None => true,
     }
-    true
+}
+
+/// Whether the local player's target (or, when it is unknown, another
+/// player's visible target) means this Ent is not ours to hold.
+fn target_conflict(snap: &GameSnapshot, ent_index: usize) -> bool {
+    match snap.local_player().and_then(|lp| lp.player.actor.target) {
+        Some(target) => target.kind != ActorKind::Npc || target.index != ent_index,
+        None => another_player_targets_ent(snap, ent_index),
+    }
 }
 
 /// Prefer the content's observable `p_opnpc` target. Proximity only applies
@@ -210,10 +285,10 @@ fn detect_ent(snap: &GameSnapshot, game_data: Option<&SelectedGameData>) -> Opti
 /// targets this Ent, a proximity-only local sighting is not our ownership.
 fn another_player_targets_ent(snap: &GameSnapshot, ent_index: usize) -> bool {
     snap.players().iter().any(|player| {
-        player
-            .actor
-            .target
-            .is_some_and(|target| target.kind == ActorKind::Npc && target.index == ent_index)
+        matches!(
+            player.actor.target,
+            Some(target) if target.kind == ActorKind::Npc && target.index == ent_index
+        )
     })
 }
 

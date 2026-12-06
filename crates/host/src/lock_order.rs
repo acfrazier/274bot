@@ -77,10 +77,14 @@ thread_local! {
     static HELD: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
+fn held_position(held: &[usize], id: usize) -> Option<usize> {
+    held.iter().rposition(|item| *item == id)
+}
+
 fn unhold(id: usize) {
     HELD.with(|held| {
         let mut held = held.borrow_mut();
-        if let Some(at) = held.iter().rposition(|item| *item == id) {
+        if let Some(at) = held_position(&held, id) {
             held.remove(at);
         }
     });
@@ -96,39 +100,53 @@ fn forget(id: usize) {
     });
 }
 
+fn already_ordered(graph: &Graph, previous: usize, id: usize) -> bool {
+    graph
+        .edges
+        .get(&previous)
+        .is_some_and(|next| next.contains(&id))
+}
+
+/// Record `id`'s order edges against every lock held so far, or the cycle
+/// message when one of those edges closes a cycle.
+fn record_order(
+    graph: &mut Graph,
+    id: usize,
+    name: &'static str,
+    held: &[usize],
+) -> Option<String> {
+    graph.names.insert(id, name);
+    for &previous in held {
+        if previous == id || already_ordered(graph, previous, id) {
+            continue;
+        }
+        if graph.reaches(id, previous) {
+            return Some(format!(
+                "lock order inversion: {} then {} closes a cycle ({} was already ordered before {})",
+                graph.label(previous),
+                graph.label(id),
+                graph.label(id),
+                graph.label(previous),
+            ));
+        }
+    }
+    for &previous in held {
+        if previous != id {
+            graph.edges.entry(previous).or_default().insert(id);
+        }
+    }
+    None
+}
+
 /// Record `id` as acquired while the locks on this thread's held stack are
 /// still held. Panics, after releasing the graph lock, when that edge
 /// closes a cycle.
 fn track(id: usize, name: &'static str) {
     let inversion = HELD.with(|held| {
         let mut held = held.borrow_mut();
-        let inversion = with_graph(|graph| {
-            graph.names.insert(id, name);
-            for &previous in held.iter() {
-                // An edge already in the acyclic graph needs no second search.
-                if previous == id
-                    || graph
-                        .edges
-                        .get(&previous)
-                        .is_some_and(|next| next.contains(&id))
-                {
-                    continue;
-                }
-                if graph.reaches(id, previous) {
-                    return Some(format!(
-                        "lock order inversion: {} then {} closes a cycle ({} was already ordered before {})",
-                        graph.label(previous),
-                        graph.label(id),
-                        graph.label(id),
-                        graph.label(previous),
-                    ));
-                }
-            }
-            for &previous in held.iter().filter(|&&previous| previous != id) {
-                graph.edges.entry(previous).or_default().insert(id);
-            }
-            None
-        });
+        let mut graph = graph().lock().unwrap_or_else(PoisonError::into_inner);
+        let inversion = record_order(&mut graph, id, name, &held);
+        drop(graph);
         if inversion.is_none() {
             held.push(id);
         }
@@ -156,7 +174,6 @@ impl<T> TrackingMutex<T> {
     }
 
     pub fn lock(&self) -> Result<TrackingGuard<'_, T>, PoisonError<TrackingGuard<'_, T>>> {
-        // Record before waiting so an inverted order panics instead of hanging.
         track(self.id, self.name);
         match self.inner.lock() {
             Ok(inner) => Ok(TrackingGuard { inner, id: self.id }),
