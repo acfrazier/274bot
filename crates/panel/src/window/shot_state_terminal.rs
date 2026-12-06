@@ -247,7 +247,7 @@ impl ShotState {
                     && label.len() <= CAPTURE_NAME_BYTES
             })
             .ok_or(CaptureError::TooLarge)?;
-        let diagnostic_label = diagnostic_label_clone(label)?;
+        let mut diagnostic_label = diagnostic_label_clone(label)?;
         self.metadata_bytes()
             .checked_add(diagnostic_label.capacity())
             .filter(|total| *total <= self.capture_policy.metadata_limit.get())
