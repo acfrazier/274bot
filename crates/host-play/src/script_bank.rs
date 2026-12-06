@@ -41,6 +41,12 @@ mod work_charge;
 mod worker;
 
 #[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::interact::Driver;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::snapshot::GameSnapshot;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::work::CooperativeJob;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(crate) use candidates::bank_candidates;
 pub(crate) use observed::{dispatch_observed_bank_op, dispatch_observed_withdraw_x};
 pub(crate) use open::open_bank_at_here;
@@ -52,29 +58,24 @@ pub(crate) use queue::{
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(crate) use queue_request::make_bank_pick_request;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
-pub(crate) use request::BankPickRequest;
+pub(crate) use request::{BankCandidates, BankPickOrigin, BankPickRequest, PickFrame};
 pub(crate) use result::BankWalkGrant;
 pub(crate) use result::PickKind;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(crate) use result::PickResult;
-#[cfg(all(target_os = "linux", feature = "test-support"))]
-pub(crate) use state::BankPickJob;
 #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
 pub(crate) use state::BankPickWorkObservation;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+pub(crate) use state::{BankPickJob, NativePickContext};
 pub(crate) use state::{BankPickState, NativeBankPickInput, NativeServicePickInput};
-#[cfg(all(target_os = "linux", feature = "test-support"))]
-pub(crate) use worker::BankPickWorkerJob;
-
-#[cfg(all(target_os = "linux", feature = "test-support"))]
-use api::interact::Driver;
-#[cfg(all(target_os = "linux", feature = "test-support"))]
-use api::snapshot::GameSnapshot;
-#[cfg(all(target_os = "linux", feature = "test-support"))]
-use api::work::CooperativeJob;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use std::sync::Arc;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use std::time::Instant;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+pub(crate) use work_charge::BANK_PICK_JOB_BYTES;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+pub(crate) use worker::AdmittedBankPickJob;
 
 // Host-worker ranking has a wall-time bound, not an observed-tick budget.
 // Per-frame polls signal admitted work's fallback without PLAYER_INFO.

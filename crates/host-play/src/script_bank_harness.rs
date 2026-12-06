@@ -4,8 +4,21 @@
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use super::*;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
-use api::named_banks::NamedBank;
-
+use crate::admission::{self, Admission};
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::named_banks::{BankPreferences, NamedBank, NamedBankFacts};
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::snapshot::WorldTile;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use api::work::{StepContext, StepOutcome};
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use nav_planner::router::FindOptions;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use nav_planner::world::NavWorld;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use nav_planner::WorldState;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+use script::native::{EvidenceStamp, WalkAllow};
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(super) struct HeldDriver;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
@@ -501,7 +514,7 @@ fn replay_timed(
         .work_input(1, false, "test")
         .expect("build bank pick work_input");
     let charge_bytes = input.charge.total_bytes().expect("charge total_bytes");
-    let mut worker = BankPickWorkerJob::for_job(
+    let mut worker = AdmittedBankPickJob::for_job(
         "test",
         BankPickJob {
             generation: 1,
@@ -562,7 +575,7 @@ struct SliceRun {
 
 /// Steps `worker` to completion in bounded slices, timing each one.
 #[cfg(all(target_os = "linux", feature = "test-support"))]
-fn run_slices(worker: &mut BankPickWorkerJob, clock: &dyn MonotonicClock) -> SliceRun {
+fn run_slices(worker: &mut AdmittedBankPickJob, clock: &dyn MonotonicClock) -> SliceRun {
     let cancellation = SharedCancellation::new();
     let mut slices = 0;
     let mut largest_slice = Duration::ZERO;

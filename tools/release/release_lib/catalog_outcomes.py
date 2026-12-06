@@ -188,6 +188,48 @@ def _upstream_family_passes(catalog_root, adopted_by_family, passed, failed):
     return passes, failed
 
 
+def _parse_case_table(source):
+    """Parse `const CASE_ROWS: &[(CoreCase, &str, &str)] = &[ ... ];` rows."""
+    block = re.search(
+        r"(?ms)^const CASE_ROWS:\s*&\[\(\w+,\s*&str,\s*&str\)\]\s*=\s*&\[(.*?)^\];",
+        source,
+    )
+    if block is None:
+        return None
+    constants = dict(re.findall(r'(?m)^pub const (\w+): &str = ("[^"\n]+");', source))
+    scenarios = {}
+    cards = {}
+    for variant, scenario, card in re.findall(
+        r'\(\s*\w+::(\w+)\s*,\s*"([a-z0-9_]+)"\s*,\s*("[^"\n]+"|\w+)\s*,?\s*\)',
+        block.group(1),
+    ):
+        literal = constants.get(card, card)
+        if not literal.startswith('"'):
+            return None
+        scenarios[variant] = scenario
+        cards[variant] = literal[1:-1]
+    return (scenarios, cards) if scenarios else None
+
+
+def _parse_case_file(source):
+    """Return `(scenarios, cards)` from either a `CASE_ROWS` table or match methods."""
+    table = _parse_case_table(source)
+    if table is not None:
+        return table
+    matches = dict(re.findall(
+        r"(?ms)^    pub fn (scenario_name|card_name)\(self\) -> &'static str \{\n"
+        r"        match self \{\n(.*?)^        \}\n    \}", source,
+    ))
+    if len(matches) != 2:
+        return None
+    scenarios = dict(re.findall(r'Self::(\w+)\s*=>\s*"([a-z0-9_]+)"',
+                                matches["scenario_name"]))
+    cards = _scenario_cards(source, matches["card_name"])
+    if cards is None or not scenarios or cards.keys() != scenarios.keys():
+        return None
+    return scenarios, cards
+
+
 def catalog_scenario_names(repo, candidate_commit):
     """Read the same canonical scenario and card names as the live core watches."""
     names = {}
@@ -196,22 +238,14 @@ def catalog_scenario_names(repo, candidate_commit):
             source = run_git(repo, "show", f"{candidate_commit}:crates/host-play/src/{file}")
         except (OSError, ReleaseError):
             return None
-        matches = dict(re.findall(
-            r"(?ms)^    pub fn (scenario_name|card_name)\(self\) -> &'static str \{\n"
-            r"        match self \{\n(.*?)^        \}\n    \}", source,
-        ))
-        if len(matches) != 2:
+        parsed = _parse_case_file(source)
+        if parsed is None:
             return None
-        scenarios = dict(re.findall(r'Self::(\w+)\s*=>\s*"([a-z0-9_]+)"',
-                                    matches["scenario_name"]))
-        cards = _scenario_cards(source, matches["card_name"])
-        if cards is None or not scenarios or cards.keys() != scenarios.keys():
-            return None
+        scenarios, cards = parsed
         for variant, scenario in scenarios.items():
             if names.setdefault(scenario, cards[variant]) != cards[variant]:
                 return None
     return names
-
 
 def _scenario_cards(source, card_match):
     """`{variant: card name}` from one case file's card_name match, or None

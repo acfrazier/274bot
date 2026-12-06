@@ -18,7 +18,7 @@ use super::spec::{BankPickInput, BankPickPreflights, BankPickSearchKind, BankPic
 use super::state::{ActivePick, NativePickContext};
 use super::worker::AdmittedBankPickJob;
 
-const BANK_PICK_JOB_BYTES: usize = 192 * 1024 * 1024;
+pub(super) const BANK_PICK_JOB_BYTES: usize = 192 * 1024 * 1024;
 const BANK_PICK_FAILURE_BYTES: usize =
     2 * std::mem::size_of::<usize>() + "bank selection failed: BudgetExhausted".len();
 
