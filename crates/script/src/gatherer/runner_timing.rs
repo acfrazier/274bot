@@ -1,7 +1,11 @@
 use super::super::gather::GatherTiming;
 use super::*;
-use crate::native::tickcycle::{OffReason, TickCycle, Verdict as CycleVerdict};
+use crate::gatherer::select::TargetPlan;
+use crate::gatherer::supply::SupplyPlan;
+use crate::native::tickcycle::{CycleSpec, OffReason, TickCycle, Verdict as CycleVerdict};
+use api::gather_methods::known_rows;
 use api::selected::EntityId;
+use std::sync::Arc;
 
 impl Gatherer {
     /// Copy the policy before dropping a live machine. Cancellation never resets its ring.
@@ -23,24 +27,12 @@ impl Gatherer {
             self.tick_applicability = None;
             return None;
         }
-        let method = self
-            .prepared
+        let prepared = Arc::clone(&self.prepared);
+        let method = prepared
             .catalog
             .methods()
             .get(usize::from(target.method_index))?;
-        let arm = &method.tick_arm;
-        let tool = arm.for_tool(self.tool.id);
-        let stock = cx.snapshot().stock();
-        let kit_missing =
-            stock.bank.is_some() && SupplyPlan::tick_kit_missing(&self.prepared, stock);
-        let off = super::super::technique::method_off(method, self.tool.id).or_else(|| {
-            let kit = self.prepared.supply.tick_kit.as_ref()?;
-            let held = cx.snapshot().inventory()?.value;
-            (kit_missing
-                || super::super::gather::timing_item_count(held, kit.knife.id) < 1
-                || super::super::gather::timing_item_count(held, kit.logs.id) < 1)
-                .then_some(OffReason::NoArmSupply)
-        });
+        let off = self.timing_off(method, cx);
         self.tick_applicability = off;
         if off.is_some() {
             self.parked_cycle = None;
@@ -62,29 +54,11 @@ impl Gatherer {
             EntityId::Loc(_) => None,
             EntityId::Obj(_) => return None,
         };
-        let snapshot = cx.snapshot();
         let spec = GatherTiming::spec(method, self.tool.id)?;
-        let kit = self.prepared.supply.tick_kit.as_ref()?;
-        // A parked cycle carries the facts of the method it served; one resource can span methods with
-        // different tick behaviour (delayed against immediate yield), so only an identical spec may continue.
-        let parked = self
-            .parked_cycle
-            .take()
-            .filter(|cycle| cycle.spec() == spec);
-        let cycle = parked.unwrap_or_else(|| {
-            TickCycle::new(
-                spec,
-                cx.evidence().tick,
-                snapshot
-                    .local_player()
-                    .and_then(|player| player.value.animation_update)
-                    .map_or(0, |anim| anim.serial),
-                snapshot
-                    .chat_lines(0)
-                    .and_then(|lines| lines.value.iter().map(|line| line.sequence).max())
-                    .unwrap_or(0),
-            )
-        });
+        let kit = prepared.supply.tick_kit.as_ref()?;
+        let cycle = self.timing_cycle(spec, cx);
+        let arm = &method.tick_arm;
+        let tool = arm.for_tool(self.tool.id);
         Some(GatherTiming {
             cycle,
             policy: self.tick_policy,
@@ -94,6 +68,58 @@ impl Gatherer {
                 .or(arm.skill_anim)
                 .unwrap_or(-2),
             ordinary_npc,
+        })
+    }
+
+    /// The parked cycle when it serves the same spec, otherwise a new cycle
+    /// anchored on this frame's animation and chat clocks.
+    fn timing_cycle(
+        &mut self,
+        spec: CycleSpec,
+        cx: &crate::native::ActionContext<'_>,
+    ) -> TickCycle {
+        // A parked cycle carries the facts of the method it served; one resource can span methods with
+        // different tick behaviour (delayed against immediate yield), so only an identical spec may continue.
+        let parked = self
+            .parked_cycle
+            .take()
+            .filter(|cycle| cycle.spec() == spec);
+        if let Some(cycle) = parked {
+            return cycle;
+        }
+        let snapshot = cx.snapshot();
+        let animation_serial = snapshot
+            .local_player()
+            .and_then(|player| player.value.animation_update)
+            .map_or(0, |anim| anim.serial);
+        let last_sequence = match snapshot.chat_lines(0) {
+            Some(lines) => lines.value.iter().map(|line| line.sequence).max(),
+            None => None,
+        };
+        TickCycle::new(
+            spec,
+            cx.evidence().tick,
+            animation_serial,
+            last_sequence.unwrap_or(0),
+        )
+    }
+
+    /// Why the knife tick cannot arm for this method and tool, if it cannot.
+    fn timing_off(
+        &self,
+        method: &api::gather_methods::GatherMethod,
+        cx: &crate::native::ActionContext<'_>,
+    ) -> Option<OffReason> {
+        let stock = cx.snapshot().stock();
+        let kit_missing =
+            stock.bank.is_some() && SupplyPlan::tick_kit_missing(&self.prepared, stock);
+        super::super::technique::method_off(method, self.tool.id).or_else(|| {
+            let kit = self.prepared.supply.tick_kit.as_ref()?;
+            let held = cx.snapshot().inventory()?.value;
+            (kit_missing
+                || super::super::gather::timing_item_count(held, kit.knife.id) < 1
+                || super::super::gather::timing_item_count(held, kit.logs.id) < 1)
+                .then_some(OffReason::NoArmSupply)
         })
     }
 
