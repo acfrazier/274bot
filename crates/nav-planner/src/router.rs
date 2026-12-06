@@ -25,34 +25,34 @@
 //! is such a requirement; [`find_unresolved_quest_gates`] names the gates
 //! fresh evidence would have to decide, it never crosses them for a route.
 
-use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
-use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
-use std::time::Instant;
+pub(crate) use std::cmp::Ordering;
+pub(crate) use std::collections::{HashMap, HashSet, VecDeque};
+pub(crate) use std::future::Future;
+pub(crate) use std::pin::Pin;
+pub(crate) use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+pub(crate) use std::sync::Arc;
+pub(crate) use std::task::{Context, Poll, Waker};
+pub(crate) use std::time::Instant;
 
-use api::identity::Cancellation;
-use api::prereq_steps::{ActionableGate, CrossingId};
-use api::selected::{QuestGate, Truth};
-use api::snapshot::WorldTile;
-use api::work::{Checkpoint, StepContext, WorkPhase};
+pub(crate) use api::identity::Cancellation;
+pub(crate) use api::prereq_steps::{ActionableGate, CrossingId};
+pub(crate) use api::selected::{QuestGate, Truth};
+pub(crate) use api::snapshot::WorldTile;
+pub(crate) use api::work::{Checkpoint, StepContext, WorkPhase};
 
-use crate::collision::WorldCollision;
-use crate::contract::{ContractError, NavLease, PackId, RouteView};
-use crate::essence::{EssenceSession, ESSENCE_MINE_EXIT_TICKS, ESSENCE_MINE_PORTALS};
-use crate::movement::step_ok;
-use crate::transport::{
+pub(crate) use crate::collision::WorldCollision;
+pub(crate) use crate::contract::{ContractError, NavLease, PackId, RouteView};
+pub(crate) use crate::essence::{EssenceSession, ESSENCE_MINE_EXIT_TICKS, ESSENCE_MINE_PORTALS};
+pub(crate) use crate::movement::step_ok;
+pub(crate) use crate::transport::{
     select_web_action, Condition, EdgeFacts, EdgeFactsRef, EdgeRef, OperateAction, TransportEdge,
     TransportGraph,
 };
-use crate::world_state::WorldState;
-use crate::zones::{ZoneExempt, ZoneFilter, ZoneFilterOwned, ZoneKey, ZoneTable};
+pub(crate) use crate::world_state::WorldState;
+pub(crate) use crate::zones::{ZoneExempt, ZoneFilter, ZoneFilterOwned, ZoneKey, ZoneTable};
 
 mod compact_result;
-use compact_result::{transport_row, EncodingSize, RouteEncoding};
+pub(in crate::router) use compact_result::{transport_row, EncodingSize, RouteEncoding};
 mod blocking;
 mod compact;
 mod edge_relax;
@@ -134,9 +134,9 @@ pub use outcome::SearchOutcome;
 pub use outcome::ZoneCause;
 pub use reconstruct::local_step_component;
 pub(crate) use reconstruct::reconstruct_packed;
-use resources::{
+pub(in crate::router) use resources::{
     BacktraceStep, Budget, PackedLookup, PackedMinMaxHeap, PackedSearchSlotExt, PackedSearchTable,
-    Predecessors, ResourceBudget, SearchKey, Unmetered, PACKED_ROOT_ID,
+    Predecessors, ResourceBudget, SearchKey, Unmetered,
 };
 pub use route_errors::RouteError;
 pub use route_errors::TargetError;
