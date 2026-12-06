@@ -7,7 +7,8 @@
 # L8a adds the gated extension-only registry wrapper without changing ordinary Luau source.
 # L8a adds typed conversions and bounded validation for the approved new Luau action calls.
 # Native wear forwards the selected item's ID and inventory slot.
+# The convert.rs split into convert/ modules adds a per-file header and imports.
 mean_binding_lines = 4
-convert_lines = 1713
+convert_lines = 1873
 prelude_lines = 791
 scenario_prelude_extra_lines = 57
