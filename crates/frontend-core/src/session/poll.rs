@@ -201,45 +201,10 @@ impl<Io> OperatorSession<Io> {
         for change in &self.transitions {
             // Region rebuilds drop `ingame` and the scene state. On a stream already in
             // game those flips are rebuilds (Debug); a stream's first sight stays Info.
-            let routine = self
-                .statuses
-                .iter()
-                .find(|status| status.username == change.slot)
-                .is_some_and(|status| {
-                    self.ingame_streams.get(&change.slot) == Some(&status.stream_epoch)
-                });
+            let routine = self.slot_stream_routine(&change.slot);
             let scene_level = if routine { Level::Debug } else { Level::Info };
-            let (source, level, text): (Source, Level, std::borrow::Cow<'_, str>) =
-                match change.transition.kind() {
-                    TransitionKind::SlotUp => {
-                        self.ingame_streams.remove(&change.slot);
-                        (Source::Host, Level::Info, "slot up".into())
-                    }
-                    TransitionKind::LoginError => {
-                        let e = change.transition.error().unwrap_or_default();
-                        let line = if e.starts_with("Login stopped") {
-                            std::borrow::Cow::Borrowed(e)
-                        } else {
-                            format!("login {e}").into()
-                        };
-                        (Source::Login, Level::Error, line)
-                    }
-                    // Info by default on a new stream, so a stuck bot's story reads at a
-                    // glance; the host's LoadingScene/Ready phase lines repeat it at Debug.
-                    TransitionKind::Ingame => (Source::Login, scene_level, "ingame".into()),
-                    TransitionKind::Scene => {
-                        let scene = change.transition.state().unwrap_or_default();
-                        (Source::Host, scene_level, format!("scene {scene}").into())
-                    }
-                    TransitionKind::Welcome => {
-                        let line = change.transition.text().unwrap_or_default();
-                        (Source::Login, Level::Info, line.into())
-                    }
-                    TransitionKind::WelcomeFailure => {
-                        let line = change.transition.error().unwrap_or_default();
-                        (Source::Login, Level::Warn, line.into())
-                    }
-                };
+            let (source, level, text) =
+                Self::transition_log_line(change, scene_level, &mut self.ingame_streams);
             log.slot_line(&change.slot, source, level, &text);
         }
         for status in &self.statuses {
@@ -263,6 +228,54 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
+    /// Whether `slot`'s stream is already in game, so an `ingame`/scene flip
+    /// is a routine region rebuild rather than a first sight.
+    fn slot_stream_routine(&self, slot: &str) -> bool {
+        self.statuses
+            .iter()
+            .find(|status| status.username == slot)
+            .is_some_and(|status| self.ingame_streams.get(slot) == Some(&status.stream_epoch))
+    }
+
+    /// The log source, level and text a transition writes, consuming a
+    /// SlotUp's in-game stream bookkeeping.
+    fn transition_log_line<'a>(
+        change: &'a SlotTransition,
+        scene_level: Level,
+        ingame_streams: &mut HashMap<String, u32>,
+    ) -> (Source, Level, std::borrow::Cow<'a, str>) {
+        match change.transition.kind() {
+            TransitionKind::SlotUp => {
+                ingame_streams.remove(&change.slot);
+                (Source::Host, Level::Info, "slot up".into())
+            }
+            TransitionKind::LoginError => {
+                let e = change.transition.error().unwrap_or_default();
+                let line = if e.starts_with("Login stopped") {
+                    std::borrow::Cow::Borrowed(e)
+                } else {
+                    format!("login {e}").into()
+                };
+                (Source::Login, Level::Error, line)
+            }
+            // Info by default on a new stream, so a stuck bot's story reads at a
+            // glance; the host's LoadingScene/Ready phase lines repeat it at Debug.
+            TransitionKind::Ingame => (Source::Login, scene_level, "ingame".into()),
+            TransitionKind::Scene => {
+                let scene = change.transition.state().unwrap_or_default();
+                (Source::Host, scene_level, format!("scene {scene}").into())
+            }
+            TransitionKind::Welcome => {
+                let line = change.transition.text().unwrap_or_default();
+                (Source::Login, Level::Info, line.into())
+            }
+            TransitionKind::WelcomeFailure => {
+                let line = change.transition.error().unwrap_or_default();
+                (Source::Login, Level::Warn, line.into())
+            }
+        }
+    }
+
     /// Script lines taken by the last poll, `(slot, line)` in order.
     pub fn script_lines(&self) -> &[(String, String)] {
         &self.script_lines
@@ -279,28 +292,11 @@ impl<Io> OperatorSession<Io> {
         if self.removals.is_empty() {
             return;
         }
+        let play = self.play.as_ref();
         let ready: Vec<(String, bool)> = self
             .removals
             .iter()
-            .map(|(name, pending)| {
-                let current_arm = self.play.as_ref().and_then(|play| play.arm(name));
-                let owns_current_lifetime = current_arm
-                    .as_ref()
-                    .is_some_and(|arm| Arc::ptr_eq(arm, &pending.arm));
-                let disconnected = !self
-                    .play
-                    .as_ref()
-                    .is_some_and(|play| play.slot_connected(name));
-                let timed_out =
-                    now.saturating_duration_since(pending.started) >= SLOT_REMOVE_TIMEOUT;
-                // A missing arm means the pending lifetime ended by itself: retire its
-                // terminal row. A different arm is a replacement: drop the stale entry and
-                // never stop the replacement.
-                (
-                    name.clone(),
-                    current_arm.is_none() || (owns_current_lifetime && (disconnected || timed_out)),
-                )
-            })
+            .map(|(name, pending)| Self::removal_ready(name, pending, play, now))
             .collect();
         for (name, stop) in ready {
             if stop {
@@ -308,19 +304,53 @@ impl<Io> OperatorSession<Io> {
                     play.begin_stop_slot(&name);
                 }
             }
-            let still_owner = self
-                .play
-                .as_ref()
-                .and_then(|play| play.arm(&name))
-                .is_some_and(|arm| {
-                    self.removals
-                        .get(&name)
-                        .is_some_and(|pending| Arc::ptr_eq(&arm, &pending.arm))
-                });
-            if stop || !still_owner {
+            if stop || !self.still_removal_owner(&name) {
                 self.removals.remove(&name);
             }
         }
+    }
+
+    /// Whether a pending removal is ready to stop its slot: the arm is gone,
+    /// or the current lifetime owns it and is disconnected or timed out.
+    fn removal_ready(
+        name: &str,
+        pending: &PendingRemoval<Io>,
+        play: Option<&Play>,
+        now: Instant,
+    ) -> (String, bool) {
+        let current_arm = play.and_then(|p| p.arm(name));
+        let owns_current_lifetime = current_arm
+            .as_ref()
+            .is_some_and(|arm| Arc::ptr_eq(arm, &pending.arm));
+        let disconnected = !play.is_some_and(|p| p.slot_connected(name));
+        let timed_out = now.saturating_duration_since(pending.started) >= SLOT_REMOVE_TIMEOUT;
+        // A missing arm means the pending lifetime ended by itself: retire its
+        // terminal row. A different arm is a replacement: drop the stale entry and
+        // never stop the replacement.
+        (
+            name.to_string(),
+            current_arm.is_none() || (owns_current_lifetime && (disconnected || timed_out)),
+        )
+    }
+
+    /// Whether `name`'s pending removal still belongs to the slot's current
+    /// arm; a replacement arm means the stale entry is dropped, not stopped.
+    fn still_removal_owner(&self, name: &str) -> bool {
+        self.play
+            .as_ref()
+            .and_then(|play| play.arm(name))
+            .is_some_and(|arm| Self::arm_matches_pending_removal(&arm, name, &self.removals))
+    }
+
+    /// Whether `arm` is the arm the pending removal for `name` holds.
+    fn arm_matches_pending_removal(
+        arm: &Arc<SlotArm>,
+        name: &str,
+        removals: &HashMap<String, PendingRemoval<Io>>,
+    ) -> bool {
+        removals
+            .get(name)
+            .is_some_and(|pending| Arc::ptr_eq(arm, &pending.arm))
     }
 
     /// Start every queued spawn whose previous worker has exited. It spawns
@@ -403,75 +433,102 @@ impl<Io> OperatorSession<Io> {
         let removals = &self.removals;
         let deferred = &self.deferred;
         self.operations.settle(|action, slot| {
-            let row = statuses.iter().find(|s| s.username == slot);
-            let arm = play.and_then(|p| p.arm(slot));
-            match action {
-                ActionKind::Login => {
-                    let row = match row {
-                        Some(row) => row,
-                        None if arm.is_none() && !deferred.contains_key(slot) => {
-                            return Some(Outcome::CANCELLED)
-                        }
-                        None => return None,
-                    };
-                    if row.ingame {
-                        Some(Outcome::COMPLETED)
-                    } else if let Some(error) = row.terminal_startup_error() {
-                        Some(Outcome::failed(error.to_string()))
-                    } else if row.worker_terminal.is_some() {
-                        Some(Outcome::failed(
-                            row.error.clone().unwrap_or_else(|| "worker ended".into()),
-                        ))
-                    } else if arm.as_ref().is_some_and(|arm| arm.login_latched()) {
-                        // The arm, not the row: a row published before the
-                        // Log in may still show the old latch.
-                        Some(Outcome::CANCELLED)
-                    } else {
-                        None
-                    }
-                }
-                ActionKind::Logout => match row {
-                    Some(row) if row.connected => None,
-                    _ => Some(Outcome::COMPLETED),
-                },
-                ActionKind::Remove => {
-                    let stopping = play.is_some_and(|p| p.slot_stopping(slot));
-                    (!removals.contains_key(slot) && arm.is_none() && !stopping)
-                        .then_some(Outcome::COMPLETED)
-                }
-                ActionKind::ScriptStop => {
-                    let state = play.map_or(script::RunState::Idle, |p| p.script_state(slot));
-                    matches!(state, script::RunState::Idle | script::RunState::Error)
-                        .then_some(Outcome::COMPLETED)
-                }
-                ActionKind::ScriptPause => {
-                    match play.map_or(script::RunState::Idle, |p| p.script_state(slot)) {
-                        script::RunState::Paused => Some(Outcome::COMPLETED),
-                        script::RunState::Idle | script::RunState::Error => {
-                            Some(Outcome::skipped("no running script"))
-                        }
-                        _ => None,
-                    }
-                }
-                ActionKind::ScriptResume => {
-                    match play.map_or(script::RunState::Idle, |p| p.script_state(slot)) {
-                        script::RunState::Paused => None,
-                        script::RunState::Idle | script::RunState::Error => {
-                            Some(Outcome::skipped("no script"))
-                        }
-                        _ => Some(Outcome::COMPLETED),
-                    }
-                }
-                // Settled at dispatch (Load, Select), by poll_starts, or by
-                // the profile writer.
-                ActionKind::Select
-                | ActionKind::Load
-                | ActionKind::ScriptStart
-                | ActionKind::SaveProfile
-                | ActionKind::DeleteProfile
-                | ActionKind::SyncSettings => None,
-            }
+            Self::settle_operation_action(action, slot, play, statuses, removals, deferred)
         });
+    }
+
+    /// The outcome a pending operation settles to, or `None` to leave it
+    /// pending.
+    fn settle_operation_action(
+        action: ActionKind,
+        slot: &str,
+        play: Option<&Play>,
+        statuses: &[SlotStatus],
+        removals: &HashMap<String, PendingRemoval<Io>>,
+        deferred: &HashMap<String, DeferredSpawn>,
+    ) -> Option<Outcome> {
+        let row = statuses.iter().find(|s| s.username == slot);
+        let arm = play.and_then(|p| p.arm(slot));
+        match action {
+            ActionKind::Login => Self::settle_login_action(row, arm.as_ref(), slot, deferred),
+            ActionKind::Logout => match row {
+                Some(row) if row.connected => None,
+                _ => Some(Outcome::COMPLETED),
+            },
+            ActionKind::Remove => {
+                let stopping = play.is_some_and(|p| p.slot_stopping(slot));
+                (!removals.contains_key(slot) && arm.is_none() && !stopping)
+                    .then_some(Outcome::COMPLETED)
+            }
+            ActionKind::ScriptStop => {
+                let state = play.map_or(script::RunState::Idle, |p| p.script_state(slot));
+                matches!(state, script::RunState::Idle | script::RunState::Error)
+                    .then_some(Outcome::COMPLETED)
+            }
+            ActionKind::ScriptPause => Self::settle_script_pause(play, slot),
+            ActionKind::ScriptResume => Self::settle_script_resume(play, slot),
+            // Settled at dispatch (Load, Select), by poll_starts, or by
+            // the profile writer.
+            ActionKind::Select
+            | ActionKind::Load
+            | ActionKind::ScriptStart
+            | ActionKind::SaveProfile
+            | ActionKind::DeleteProfile
+            | ActionKind::SyncSettings => None,
+        }
+    }
+
+    /// The Login outcome: a row that never spawned with no arm and no deferred
+    /// spawn cancels; otherwise the row's terminal state or the arm's latch.
+    fn settle_login_action(
+        row: Option<&SlotStatus>,
+        arm: Option<&Arc<SlotArm>>,
+        slot: &str,
+        deferred: &HashMap<String, DeferredSpawn>,
+    ) -> Option<Outcome> {
+        let row = match row {
+            Some(row) => row,
+            None if arm.is_none() && !deferred.contains_key(slot) => {
+                return Some(Outcome::CANCELLED)
+            }
+            None => return None,
+        };
+        if row.ingame {
+            Some(Outcome::COMPLETED)
+        } else if let Some(error) = row.terminal_startup_error() {
+            Some(Outcome::failed(error.to_string()))
+        } else if row.worker_terminal.is_some() {
+            Some(Outcome::failed(
+                row.error.clone().unwrap_or_else(|| "worker ended".into()),
+            ))
+        } else if arm.as_ref().is_some_and(|arm| arm.login_latched()) {
+            // The arm, not the row: a row published before the
+            // Log in may still show the old latch.
+            Some(Outcome::CANCELLED)
+        } else {
+            None
+        }
+    }
+
+    /// The ScriptPause outcome: paused completes, idle or errored skips.
+    fn settle_script_pause(play: Option<&Play>, slot: &str) -> Option<Outcome> {
+        match play.map_or(script::RunState::Idle, |p| p.script_state(slot)) {
+            script::RunState::Paused => Some(Outcome::COMPLETED),
+            script::RunState::Idle | script::RunState::Error => {
+                Some(Outcome::skipped("no running script"))
+            }
+            _ => None,
+        }
+    }
+
+    /// The ScriptResume outcome: paused is a no-op, idle or errored skips,
+    /// anything else completes.
+    fn settle_script_resume(play: Option<&Play>, slot: &str) -> Option<Outcome> {
+        match play.map_or(script::RunState::Idle, |p| p.script_state(slot)) {
+            script::RunState::Paused => None,
+            script::RunState::Idle | script::RunState::Error => Some(Outcome::skipped("no script")),
+            _ => Some(Outcome::COMPLETED),
+        }
     }
 }
 
@@ -480,49 +537,85 @@ fn record_transitions(
     current: &[SlotStatus],
     out: &mut Vec<SlotTransition>,
 ) {
-    let mut push = |slot: &str, transition| {
-        out.push(SlotTransition {
-            slot: slot.to_string(),
-            transition,
-        })
-    };
     for (index, s) in current.iter().enumerate() {
         let name = s.username.as_str();
         // Rows keep their order between polls: check the same index first.
         let before = previous
             .get(index)
             .filter(|p| p.username == s.username)
-            .or_else(|| previous.iter().find(|p| p.username == s.username));
-        match before {
-            None => {
-                push(name, Transition::SLOT_UP);
-                if let Some(e) = &s.error {
-                    push(name, Transition::login_error(e.clone()));
-                }
+            .or_else(|| find_status_by_name(previous, &s.username));
+        record_slot_transition(before, s, name, out);
+    }
+}
+
+/// The prior row for `s` by name, when the same index does not hold it.
+fn find_status_by_name<'a>(previous: &'a [SlotStatus], name: &str) -> Option<&'a SlotStatus> {
+    previous.iter().find(|p| p.username == name)
+}
+
+/// The transitions one slot's row change records: a new row is a slot up
+/// (plus any login error); a changed row reports its error, ingame, scene,
+/// welcome and welcome-failure flips.
+fn record_slot_transition(
+    before: Option<&SlotStatus>,
+    s: &SlotStatus,
+    name: &str,
+    out: &mut Vec<SlotTransition>,
+) {
+    match before {
+        None => {
+            out.push(SlotTransition {
+                slot: name.to_string(),
+                transition: Transition::SLOT_UP,
+            });
+            if let Some(e) = &s.error {
+                out.push(SlotTransition {
+                    slot: name.to_string(),
+                    transition: Transition::login_error(e.clone()),
+                });
             }
-            Some(p) => {
-                if p.error != s.error {
-                    if let Some(e) = &s.error {
-                        push(name, Transition::login_error(e.clone()));
-                    }
-                }
-                if !p.ingame && s.ingame {
-                    push(name, Transition::INGAME);
-                }
-                if p.scene_state != s.scene_state {
-                    push(name, Transition::scene(s.scene_state));
-                }
-                if p.welcome_notice != s.welcome_notice {
-                    if let Some(line) = &s.welcome_notice {
-                        push(name, Transition::welcome(line.clone()));
-                    }
-                }
-                if p.welcome_failure.is_none() {
-                    if let Some(line) = &s.welcome_failure {
-                        push(name, Transition::welcome_failure(line.clone()));
-                    }
-                }
-            }
+        }
+        Some(p) => record_slot_changes(p, s, name, out),
+    }
+}
+
+/// The transitions a changed row records: the error, ingame, scene, welcome
+/// and welcome-failure flips between the prior and the current row.
+fn record_slot_changes(p: &SlotStatus, s: &SlotStatus, name: &str, out: &mut Vec<SlotTransition>) {
+    if p.error != s.error {
+        if let Some(e) = &s.error {
+            out.push(SlotTransition {
+                slot: name.to_string(),
+                transition: Transition::login_error(e.clone()),
+            });
+        }
+    }
+    if !p.ingame && s.ingame {
+        out.push(SlotTransition {
+            slot: name.to_string(),
+            transition: Transition::INGAME,
+        });
+    }
+    if p.scene_state != s.scene_state {
+        out.push(SlotTransition {
+            slot: name.to_string(),
+            transition: Transition::scene(s.scene_state),
+        });
+    }
+    if p.welcome_notice != s.welcome_notice {
+        if let Some(line) = &s.welcome_notice {
+            out.push(SlotTransition {
+                slot: name.to_string(),
+                transition: Transition::welcome(line.clone()),
+            });
+        }
+    }
+    if p.welcome_failure.is_none() {
+        if let Some(line) = &s.welcome_failure {
+            out.push(SlotTransition {
+                slot: name.to_string(),
+                transition: Transition::welcome_failure(line.clone()),
+            });
         }
     }
 }

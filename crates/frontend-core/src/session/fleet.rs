@@ -37,8 +37,16 @@ impl FleetRow {
             Self::MultiBox(on) => OperatorCommand::SetMultiBox(on),
             Self::Card => OperatorCommand::SetFleetCard,
             Self::MarkOp(op) => OperatorCommand::MarkFleet(op),
+            rest => rest.plan_command(),
+        }
+    }
+
+    /// The command the plan-seam rows carry.
+    fn plan_command(self) -> OperatorCommand {
+        match self {
             Self::Plan(action) => OperatorCommand::PlanFleetAction(action),
             Self::CancelPlan => OperatorCommand::CancelFleetPlan,
+            _ => unreachable!("the other rows settle before the plan seam"),
         }
     }
 }
@@ -65,15 +73,16 @@ impl<Io> OperatorSession<Io> {
     /// The name of the profile `identity` names now: its vault row, or a
     /// loaded slot without one.
     fn profile_name_of(&self, identity: ProfileIdentity) -> Option<String> {
-        self.profiles()
+        if let Some(profile) = self
+            .profiles()
             .find(|profile| ProfileIdentity::uid(profile.uid()) == identity)
-            .map(|profile| profile.username().to_string())
-            .or_else(|| {
-                self.members()
-                    .iter()
-                    .find(|name| self.profile_identity_or_synthetic(name) == identity)
-                    .cloned()
-            })
+        {
+            return Some(profile.username().to_string());
+        }
+        self.members()
+            .iter()
+            .find(|name| self.profile_identity_or_synthetic(name) == identity)
+            .cloned()
     }
 
     /// Apply the staged reorder to the saved Load order and write it.
@@ -90,52 +99,9 @@ impl<Io> OperatorSession<Io> {
         let Some((op, from)) = self.commands.take_reorder() else {
             return Applied::Rejected(Rejection::NotStaged, Some("reorder: nothing staged".into()));
         };
-        let changed = match op {
-            crate::profile_order::ReorderOp::Move { moving, to } => {
-                if from == crate::profile_order::ReorderSurface::Fleet {
-                    if let Some(refused) = self.fleet_reorder_refusal(surface) {
-                        return refused;
-                    }
-                }
-                let (target, after) = match to {
-                    crate::profile_order::Placement::Before(target) => (target, false),
-                    crate::profile_order::Placement::After(target) => (target, true),
-                };
-                let (Some(moving), Some(target)) =
-                    (self.profile_name_of(moving), self.profile_name_of(target))
-                else {
-                    return Applied::Rejected(
-                        Rejection::UnknownProfile,
-                        Some("reorder: the profile no longer exists".into()),
-                    );
-                };
-                self.profile_order.move_to(&moving, &target, after)
-            }
-            crate::profile_order::ReorderOp::MarkedToTop => {
-                if from != crate::profile_order::ReorderSurface::Fleet {
-                    return Applied::Rejected(
-                        Rejection::NotApplicable,
-                        Some("reorder: the Profiles list has no marks to move".into()),
-                    );
-                }
-                if let Some(refused) = self.fleet_reorder_refusal(surface) {
-                    return refused;
-                }
-                let mut models = surface.models();
-                let Some(fleet) = models.fleet.as_deref_mut() else {
-                    return no_model("fleet order");
-                };
-                let marks = fleet.marks();
-                let marked: Vec<String> = self
-                    .profile_order
-                    .names()
-                    .iter()
-                    .filter(|name| marks.contains(self.profile_identity_or_synthetic(name)))
-                    .cloned()
-                    .collect();
-                self.profile_order
-                    .move_to_top(|name| marked.iter().any(|m| m == name))
-            }
+        let changed = match self.resolve_reorder(op, from, surface) {
+            Ok(changed) => changed,
+            Err(refused) => return refused,
         };
         if !changed {
             return Applied::Done;
@@ -145,6 +111,83 @@ impl<Io> OperatorSession<Io> {
         self.order_reconciled_at = Some(self.profiles_generation);
         self.sort_members_by_order();
         self.write_profile_order(request)
+    }
+
+    /// Dispatch the staged reorder to its resolver; the refusal travels as
+    /// `Err`, the saved-order change as `Ok`.
+    fn resolve_reorder<S: SlotSurface<Io = Io>>(
+        &mut self,
+        op: crate::profile_order::ReorderOp,
+        from: crate::profile_order::ReorderSurface,
+        surface: &mut S,
+    ) -> Result<bool, Applied> {
+        match op {
+            crate::profile_order::ReorderOp::Move { moving, to } => {
+                self.move_profile(to, from, moving, surface)
+            }
+            crate::profile_order::ReorderOp::MarkedToTop => self.move_marked_to_top(from, surface),
+        }
+    }
+
+    /// Resolve a staged Move to the saved order. `None` when the profile no
+    /// longer exists; the refusal travels as `Err`.
+    fn move_profile<S: SlotSurface<Io = Io>>(
+        &mut self,
+        to: crate::profile_order::Placement,
+        from: crate::profile_order::ReorderSurface,
+        moving: ProfileIdentity,
+        surface: &mut S,
+    ) -> Result<bool, Applied> {
+        if from == crate::profile_order::ReorderSurface::Fleet {
+            if let Some(refused) = self.fleet_reorder_refusal(surface) {
+                return Err(refused);
+            }
+        }
+        let (target, after) = match to {
+            crate::profile_order::Placement::Before(target) => (target, false),
+            crate::profile_order::Placement::After(target) => (target, true),
+        };
+        let (Some(moving), Some(target)) =
+            (self.profile_name_of(moving), self.profile_name_of(target))
+        else {
+            return Err(Applied::Rejected(
+                Rejection::UnknownProfile,
+                Some("reorder: the profile no longer exists".into()),
+            ));
+        };
+        Ok(self.profile_order.move_to(&moving, &target, after))
+    }
+
+    /// Move every marked profile to the top of the saved order. Only the
+    /// Fleet list has marks; `None` when the fleet model is absent, the
+    /// refusal travels as `Err`.
+    fn move_marked_to_top<S: SlotSurface<Io = Io>>(
+        &mut self,
+        from: crate::profile_order::ReorderSurface,
+        surface: &mut S,
+    ) -> Result<bool, Applied> {
+        if from != crate::profile_order::ReorderSurface::Fleet {
+            return Err(Applied::Rejected(
+                Rejection::NotApplicable,
+                Some("reorder: the Profiles list has no marks to move".into()),
+            ));
+        }
+        if let Some(refused) = self.fleet_reorder_refusal(surface) {
+            return Err(refused);
+        }
+        let mut models = surface.models();
+        let Some(fleet) = models.fleet.as_deref_mut() else {
+            return Err(no_model("fleet order"));
+        };
+        let marks = fleet.marks();
+        let marked: std::collections::HashSet<String> = self
+            .profile_order
+            .names()
+            .iter()
+            .filter(|name| marks.contains(self.profile_identity_or_synthetic(name)))
+            .cloned()
+            .collect();
+        Ok(self.profile_order.move_to_top(|name| marked.contains(name)))
     }
 
     /// Why a Fleet-list reorder cannot run now, when it cannot: no lent
@@ -183,83 +226,130 @@ impl<Io> OperatorSession<Io> {
             self.settle_app(request, command, Applied::NotAdmitted, submitted);
             return;
         }
-        let applied = match row {
+        let applied = self.fleet_row_applied(row, request, surface, submitted);
+        self.settle_app(request, command, applied, submitted);
+    }
+
+    /// The outcome `row` asks for. The mark row settles its own members and
+    /// reports `Done` here (its members carry the real outcomes).
+    fn fleet_row_applied<S: SlotSurface<Io = Io>>(
+        &mut self,
+        row: FleetRow,
+        request: RequestId,
+        surface: &mut S,
+        submitted: &mut Submitted,
+    ) -> Applied {
+        match row {
             FleetRow::Mark(on) => {
-                let names = self.admitted_names(request);
-                for name in &names {
-                    let identity = self.profile_identity_or_synthetic(name);
-                    let applied = match surface.models().fleet.as_deref_mut() {
-                        Some(fleet) => {
-                            fleet.set_mark(identity, on);
-                            Applied::Done
-                        }
-                        None => no_model("marks"),
-                    };
-                    self.settle_member(request, command, name, applied, submitted);
-                }
-                self.release_names(names);
-                return;
+                self.settle_mark_row(request, on, surface, submitted);
+                Applied::Done
             }
-            FleetRow::Filter => match surface.models().fleet.as_deref_mut() {
-                Some(fleet) => {
-                    fleet.commit_filter();
-                    Applied::Done
-                }
-                None => no_model("fleet filter"),
-            },
-            FleetRow::Sort(order) => match surface.models().fleet.as_deref_mut() {
-                Some(fleet) => {
-                    fleet.set_order(order);
-                    Applied::Done
-                }
-                None => no_model("fleet order"),
-            },
+            FleetRow::Filter => self.fleet_model_row(surface, "fleet filter", |fleet| {
+                fleet.commit_filter();
+            }),
+            FleetRow::Sort(order) => self.fleet_model_row(surface, "fleet order", |fleet| {
+                fleet.set_order(order);
+            }),
             FleetRow::MarkAll => {
                 let staged = std::mem::take(self.commands.mark_all_staging());
-                let applied = match surface.models().fleet.as_deref_mut() {
-                    Some(fleet) => {
-                        fleet.mark_all(staged.iter().copied());
-                        Applied::Done
-                    }
-                    None => no_model("marks"),
-                };
+                let applied = self.fleet_model_row(surface, "marks", |fleet| {
+                    fleet.mark_all(staged.iter().copied());
+                });
                 *self.commands.mark_all_staging() = staged;
                 applied
             }
-            FleetRow::ClearMarks => match surface.models().fleet.as_deref_mut() {
-                Some(fleet) => {
-                    fleet.clear_marks();
-                    Applied::Done
-                }
-                None => no_model("marks"),
-            },
+            FleetRow::ClearMarks => self.fleet_model_row(surface, "marks", |fleet| {
+                fleet.clear_marks();
+            }),
             FleetRow::Reorder => self.reorder_profiles(request, surface),
-            FleetRow::Card => match surface.models().fleet.as_deref_mut() {
-                Some(fleet) => match fleet.commit_card() {
-                    Some(_) => Applied::Done,
-                    None => Applied::Rejected(
-                        Rejection::NotStaged,
-                        Some("fleet card: nothing staged".into()),
-                    ),
-                },
-                None => no_model("fleet card"),
-            },
-            FleetRow::MarkOp(op) => match surface.models().fleet.as_deref_mut() {
-                Some(fleet) => {
-                    fleet.apply_mark_op(op);
-                    Applied::Done
-                }
-                None => no_model("marks"),
-            },
-            FleetRow::Plan(action) => self.plan_fleet_action(action, surface),
-            FleetRow::CancelPlan => self.cancel_fleet_plan(surface),
-            FleetRow::MultiBox(true) => {
-                self.seed_running();
+            FleetRow::Card => self.commit_fleet_card(surface),
+            FleetRow::MarkOp(op) => self.fleet_model_row(surface, "marks", |fleet| {
+                fleet.apply_mark_op(op);
+            }),
+            FleetRow::Plan(_) | FleetRow::CancelPlan => self.plan_seam_row(row, surface),
+            FleetRow::MultiBox(on) => self.multibox_row(on, surface),
+        }
+    }
+
+    /// One fleet-model row: `what` names the model in the refusal, and
+    /// `apply` runs on the lent model.
+    fn fleet_model_row<S: SlotSurface<Io = Io>>(
+        &mut self,
+        surface: &mut S,
+        what: &str,
+        apply: impl FnOnce(&mut crate::FleetModel),
+    ) -> Applied {
+        match surface.models().fleet.as_deref_mut() {
+            Some(fleet) => {
+                apply(fleet);
                 Applied::Done
             }
-            FleetRow::MultiBox(false) => self.multibox_off(surface),
-        };
-        self.settle_app(request, command, applied, submitted);
+            None => no_model(what),
+        }
+    }
+
+    /// The card row: `Done` when the lent model committed a card, refused
+    /// when nothing was staged.
+    fn commit_fleet_card<S: SlotSurface<Io = Io>>(&mut self, surface: &mut S) -> Applied {
+        match surface.models().fleet.as_deref_mut() {
+            Some(fleet) => match fleet.commit_card() {
+                Some(_) => Applied::Done,
+                None => Applied::Rejected(
+                    Rejection::NotStaged,
+                    Some("fleet card: nothing staged".into()),
+                ),
+            },
+            None => no_model("fleet card"),
+        }
+    }
+
+    /// The plan-seam rows: the next fleet action or its cancellation.
+    fn plan_seam_row<S: SlotSurface<Io = Io>>(
+        &mut self,
+        row: FleetRow,
+        surface: &mut S,
+    ) -> Applied {
+        match row {
+            FleetRow::Plan(action) => self.plan_fleet_action(action, surface),
+            FleetRow::CancelPlan => self.cancel_fleet_plan(surface),
+            _ => unreachable!("only the plan-seam rows reach here"),
+        }
+    }
+
+    /// MultiBox on adopts every running slot; off closes Profiles and its
+    /// form, staging the Discard / Keep editing decision while its save
+    /// settles.
+    fn multibox_row<S: SlotSurface<Io = Io>>(&mut self, on: bool, surface: &mut S) -> Applied {
+        if on {
+            self.seed_running();
+            Applied::Done
+        } else {
+            self.multibox_off(surface)
+        }
+    }
+
+    /// Settle one mark row across the admitted names.
+    fn settle_mark_row<S: SlotSurface<Io = Io>>(
+        &mut self,
+        request: RequestId,
+        on: bool,
+        surface: &mut S,
+        submitted: &mut Submitted,
+    ) {
+        let command = OperatorCommand::SetMark(on);
+        let names = self.admitted_names(request);
+        for name in &names {
+            let identity = self.profile_identity_or_synthetic(name);
+            let applied = match surface.models().fleet.as_deref_mut() {
+                Some(fleet) => {
+                    fleet.set_mark(identity, on);
+                    Applied::Done
+                }
+                None => no_model("marks"),
+            };
+            self.settle_member(request, command, name, applied, submitted);
+        }
+        self.release_names(names);
     }
 
     /// MultiBox off closes Profiles and its form: while the lent form's

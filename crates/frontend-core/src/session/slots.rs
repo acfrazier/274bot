@@ -62,37 +62,14 @@ impl<Io> OperatorSession<Io> {
         restart_terminal: bool,
         surface: &mut S,
     ) -> Result<(), String> {
-        if self.profile_saving(name) {
-            return Err(format!("{name}: {SAVING}"));
-        }
-        if self
-            .play
-            .as_ref()
-            .is_some_and(|play| play.arm(name).is_some())
-        {
-            return Ok(());
-        }
-        if self.slots.contains_key(name) && (self.play.is_none() || !restart_terminal) {
-            return Ok(());
+        if let Some(result) = self.spawn_guard(name, restart_terminal) {
+            return result;
         }
         let Some(mut profile) = self.durable_profile(name).cloned() else {
             return Ok(());
         };
-        self.deferred.remove(name);
-        let walk_was_armed = self.frames.end_lifetime(name);
-        surface.lifetime_reset(name, walk_was_armed);
-        let retained = self.slots.remove(name);
-        let attach = surface.attach(
-            name,
-            &mut crate::surface::SpawnProfile::new(&mut profile),
-            retained,
-        );
-        let (io, input, mailbox) = attach.into_parts();
-        if let Some(arm) = arm.as_ref() {
-            // The surface may apply a session-only override to the disposable
-            // spawn profile. Queue that mode for this lifetime's next login.
-            arm.set_lowmem_handshake(profile.settings.lowmem);
-        }
+        let (io, input, mailbox) =
+            self.spawn_preparation(name, &mut profile, arm.as_ref(), surface);
         if !self.spawn_workers {
             self.old_lifetime_retired(name);
             if let (Some(play), Some(arm)) = (self.play.as_mut(), arm.as_ref()) {
@@ -110,21 +87,96 @@ impl<Io> OperatorSession<Io> {
             .as_ref()
             .is_some_and(|play| play.slot_stopping(name))
         {
-            self.deferred.insert(
-                name.to_string(),
-                DeferredSpawn {
-                    profile,
-                    input,
-                    mailbox,
-                    arm,
-                },
-            );
-            self.slots.insert(name.to_string(), io);
+            self.deferred_spawn(name, profile, input, mailbox, arm, io);
             return Ok(());
         }
         if self.play.is_some() {
             self.old_lifetime_retired(name);
         }
+        self.try_spawn_slot(name, profile, input, mailbox, arm, io)
+    }
+
+    /// The guards that skip a spawn: a profile mid-save, an arm that already
+    /// exists, or retained IO with no terminal restart. `None` when the spawn
+    /// proceeds.
+    fn spawn_guard(&self, name: &str, restart_terminal: bool) -> Option<Result<(), String>> {
+        if self.profile_saving(name) {
+            return Some(Err(format!("{name}: {SAVING}")));
+        }
+        if self
+            .play
+            .as_ref()
+            .is_some_and(|play| play.arm(name).is_some())
+        {
+            return Some(Ok(()));
+        }
+        if self.slots.contains_key(name) && (self.play.is_none() || !restart_terminal) {
+            return Some(Ok(()));
+        }
+        None
+    }
+
+    /// Reset the slot's lifetime and attach a fresh surface IO for it, queueing
+    /// the spawn profile's lowmem override for this lifetime's next login.
+    fn spawn_preparation<S: SlotSurface<Io = Io>>(
+        &mut self,
+        name: &str,
+        profile: &mut Profile,
+        arm: Option<&Arc<SlotArm>>,
+        surface: &mut S,
+    ) -> (Io, Option<Arc<SlotInput>>, Option<Arc<FrameBuf>>) {
+        self.deferred.remove(name);
+        let walk_was_armed = self.frames.end_lifetime(name);
+        surface.lifetime_reset(name, walk_was_armed);
+        let retained = self.slots.remove(name);
+        let attach = surface.attach(
+            name,
+            &mut crate::surface::SpawnProfile::new(profile),
+            retained,
+        );
+        let (io, input, mailbox) = attach.into_parts();
+        if let Some(arm) = arm {
+            // The surface may apply a session-only override to the disposable
+            // spawn profile. Queue that mode for this lifetime's next login.
+            arm.set_lowmem_handshake(profile.settings.lowmem);
+        }
+        (io, input, mailbox)
+    }
+
+    /// Queue a spawn whose previous worker is still stopping; the retained IO
+    /// stays in `slots` and poll logs the worker in once the arm is replaced.
+    fn deferred_spawn(
+        &mut self,
+        name: &str,
+        profile: Profile,
+        input: Option<Arc<SlotInput>>,
+        mailbox: Option<Arc<FrameBuf>>,
+        arm: Option<Arc<SlotArm>>,
+        io: Io,
+    ) {
+        self.deferred.insert(
+            name.to_string(),
+            DeferredSpawn {
+                profile,
+                input,
+                mailbox,
+                arm,
+            },
+        );
+        self.slots.insert(name.to_string(), io);
+    }
+
+    /// Spawn the slot's worker; on failure the IO stays in `slots` so a later
+    /// Log in can retry.
+    fn try_spawn_slot(
+        &mut self,
+        name: &str,
+        profile: Profile,
+        input: Option<Arc<SlotInput>>,
+        mailbox: Option<Arc<FrameBuf>>,
+        arm: Option<Arc<SlotArm>>,
+        io: Io,
+    ) -> Result<(), String> {
         if let Some(play) = self.play.as_mut() {
             if let Err(error) = play.try_spawn_slot(profile, input, mailbox, arm) {
                 self.slots.insert(name.to_string(), io);
@@ -344,11 +396,8 @@ impl<Io> OperatorSession<Io> {
     /// Adopt every running slot into the fleet (MultiBox on), cancelling
     /// their pending removals so the retained IO returns.
     pub(crate) fn seed_running(&mut self) {
-        let running: Vec<String> = self
-            .play
-            .as_ref()
-            .map(|p| p.statuses().into_iter().map(|s| s.username).collect())
-            .unwrap_or_default();
+        let statuses = self.play.as_ref().map(|p| p.statuses()).unwrap_or_default();
+        let running: Vec<String> = statuses.into_iter().map(|s| s.username).collect();
         for name in &running {
             self.cancel_removal(name);
         }
@@ -376,11 +425,7 @@ impl<Io> OperatorSession<Io> {
         }
         let selected = self.selected.clone();
         let neighbour = self.fleet.focus_neighbour(name, selected.as_deref());
-        self.fleet.remove(name);
-        self.fleet.clear_latch(name);
-        self.operations.cancel_pending(ActionKind::Login, name);
-        self.deferred.remove(name);
-        self.mem_relog.remove(name);
+        self.forget_member(name);
         let connected = self
             .play
             .as_ref()
@@ -388,7 +433,7 @@ impl<Io> OperatorSession<Io> {
         let retained = self
             .slots
             .remove(name)
-            .or_else(|| self.removals.remove(name).and_then(|pending| pending.io));
+            .or_else(|| self.retained_io_for_removal(name));
         let arm = self.play.as_ref().and_then(|play| play.arm(name));
         match (connected, self.play.as_mut(), arm) {
             (true, Some(play), Some(arm)) => {
@@ -417,24 +462,50 @@ impl<Io> OperatorSession<Io> {
         let walk_was_armed = self.frames.end_lifetime(name);
         surface.lifetime_reset(name, walk_was_armed);
         surface.released(name);
-        let mut removal = Removal {
+        let (reselected, selection_cleared) = self.reselect_selection(selected, neighbour, name);
+        Removal {
             op,
-            reselected: None,
-            selection_cleared: false,
-        };
-        if selected.as_deref() == Some(name) {
-            match neighbour {
-                Some(next) => {
-                    self.select(&next);
-                    removal.reselected = Some(next);
-                }
-                None => {
-                    self.selected = None;
-                    removal.selection_cleared = true;
-                }
+            reselected,
+            selection_cleared,
+        }
+    }
+
+    /// Drop a removed member from the fleet, the pending login, the deferred
+    /// spawns and the memory-relog queue.
+    fn forget_member(&mut self, name: &str) {
+        self.fleet.remove(name);
+        self.fleet.clear_latch(name);
+        self.operations.cancel_pending(ActionKind::Login, name);
+        self.deferred.remove(name);
+        self.mem_relog.remove(name);
+    }
+
+    /// The IO a pending removal was holding, when the slot itself has none.
+    fn retained_io_for_removal(&mut self, name: &str) -> Option<Io> {
+        self.removals.remove(name).and_then(|pending| pending.io)
+    }
+
+    /// Move a removed selection to its neighbour, or clear it. Returns the
+    /// reselected profile and whether the selection cleared.
+    fn reselect_selection(
+        &mut self,
+        selected: Option<String>,
+        neighbour: Option<String>,
+        name: &str,
+    ) -> (Option<String>, bool) {
+        if selected.as_deref() != Some(name) {
+            return (None, false);
+        }
+        match neighbour {
+            Some(next) => {
+                self.select(&next);
+                (Some(next), false)
+            }
+            None => {
+                self.selected = None;
+                (None, true)
             }
         }
-        removal
     }
 }
 
