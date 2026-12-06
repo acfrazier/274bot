@@ -2,6 +2,10 @@
 
 use super::*;
 
+mod cell;
+
+pub(in crate::app) use cell::cell_body;
+
 /// The smallest height of the rail's tiles region at scale 1. While the
 /// open toolbar leaves less, the rail window scrolls as a whole; folding the
 /// toolbar gives the tiles the rest.
@@ -20,19 +24,7 @@ pub(super) fn rail_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
         )
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE | WindowFlags::NO_RESIZE)
-        .build(|| {
-            rail_toolbar(ui, &mut state.session);
-            ui.separator();
-            let height = ui.content_region_avail()[1].max(scale_px(ui, RAIL_TILES_MIN_H));
-            ui.child_window("##rail-tiles")
-                .size([0.0, height])
-                .build(ui, || {
-                    render_gate(ui, &mut state.session);
-                    rail_tiles(ui, gpu, state);
-                    add_bot_button(ui, state);
-                    resource_card(ui, state.session.core.resources());
-                });
-        });
+        .build(|| rail_window_body(ui, gpu, state));
     #[cfg(feature = "render-diagnostics")]
     gpu.note_rail_build(built.is_some());
     #[cfg(not(feature = "render-diagnostics"))]
@@ -42,6 +34,22 @@ pub(super) fn rail_window(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
     }
 }
 
+/// The rail window's contents: the fleet toolbar, then the scrolling tiles
+/// region (render gate, tiles, Profiles… and the resource card).
+fn rail_window_body(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
+    rail_toolbar(ui, &mut state.session);
+    ui.separator();
+    let height = ui.content_region_avail()[1].max(scale_px(ui, RAIL_TILES_MIN_H));
+    ui.child_window("##rail-tiles")
+        .size([0.0, height])
+        .build(ui, || {
+            render_gate(ui, &mut state.session);
+            rail_tiles(ui, gpu, state);
+            add_bot_button(ui, state);
+            resource_card(ui, state.session.core.resources());
+        });
+}
+
 /// The rail's fleet toolbar: the "Fleet" fold header and the toolbar (or,
 /// folded, its summary, plan and result).
 fn rail_toolbar(ui: &Ui, session: &mut Session) {
@@ -49,23 +57,33 @@ fn rail_toolbar(ui: &Ui, session: &mut Session) {
     crate::fleet_toolbar::body(ui, session, crate::fleet_toolbar::Site::Rail, open);
 }
 
+/// Inputs to the "only render focused" checkbox decision: the member's
+/// current state, the checkbox's new state, and whether the operator already
+/// acked the render-all warning.
+#[derive(Clone, Copy)]
+pub struct OnlyRenderSelectedChange {
+    pub current: bool,
+    pub checked: bool,
+    pub acked: bool,
+}
+
 /// Apply an "only render focused" checkbox change: re-checking on is
 /// immediate; unchecking keeps the safe default and opens the scary
 /// confirm instead, unless the operator saved "Don't show again" (`acked`),
 /// when it applies at once. Returns `(new_only_render_selected, open_warn)`.
-pub fn apply_only_render_selected(current: bool, checked: bool, acked: bool) -> (bool, bool) {
-    if checked && !current {
+pub fn apply_only_render_selected(change: OnlyRenderSelectedChange) -> (bool, bool) {
+    if change.checked && !change.current {
         // user just checked "only render focused" — apply immediately
         return (true, false);
     }
-    if !checked && current {
-        if acked {
+    if !change.checked && change.current {
+        if change.acked {
             return (false, false);
         }
         // user just unchecked — do not apply; open warning
         return (true, true);
     }
-    (current, false)
+    (change.current, false)
 }
 
 /// The "only render focused" checkbox was clicked to `checked`. The policy
@@ -77,8 +95,11 @@ pub(super) fn only_render_selected_clicked(session: &mut Session, checked: bool)
         .lock()
         .expect("focus lock is never poisoned")
         .only_render_selected;
-    let (next, open_warn) =
-        apply_only_render_selected(current, checked, session.ui.render_all_warning_ack);
+    let (next, open_warn) = apply_only_render_selected(OnlyRenderSelectedChange {
+        current,
+        checked,
+        acked: session.ui.render_all_warning_ack,
+    });
     if next != current {
         session.set_render_all(!next);
     }
@@ -121,129 +142,220 @@ fn rail_tiles(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
     // clicked action once they are back.
     let model = std::mem::take(&mut state.session.fleet_model);
     let labels = std::mem::take(&mut state.fleet_labels);
-    let debug_actions = state.session.debug_ui();
-    let switch_world = state.session.can_switch_world();
-    let only_selected = state
-        .session
-        .focus
-        .lock()
-        .expect("focus lock is never poisoned")
-        .only_render_selected;
-    {
-        let focus = state
-            .session
-            .focus
-            .lock()
-            .expect("focus lock is never poisoned");
-        dispose_idle_views(&mut state.views, gpu, |name| {
-            tile_shown(&model, name) && draw_for_slot(&focus, name)
-        });
-    }
-    let mut clicked = None;
+    let only_selected = rail_only_selected(state);
+    rail_dispose_idle_views(state, gpu, &model);
     // Dragging a tile reorders the saved Load order, so only that view
     // offers it.
     let reorder = model.order() == FleetOrder::LoadOrder;
-    for (index, row) in model.shown_rows().filter(|(_, row)| row.loaded()) {
-        let labels = &labels[index];
-        let name = row.name();
-        let (is_focused, draw) = {
-            let focus = state
-                .session
-                .focus
-                .lock()
-                .expect("focus lock is never poisoned");
-            (
-                focus.focused.as_deref() == Some(name),
-                draw_for_slot(&focus, name),
-            )
-        };
-        let avail = ui.content_region_avail()[0];
-        let preview = rail_preview_open(
-            name,
-            is_focused,
-            only_selected,
-            false,
-            &state.session.ui.rail_preview,
-        );
-        let mut marked = model.is_marked(index);
-        let restart_required = state.session.scripts.has_restart_badge(name);
-        let mut drag = reorder.then(|| CapDrag {
-            identity: model.identities()[index],
-            dropped: None,
-            dragging: false,
-        });
-        let CapClicks {
-            select: cap_select,
-            remove: cap_remove,
-            fold: cap_fold,
-            world: cap_world,
-        } = rail_cap(
+    let debug_actions = state.session.debug_ui();
+    let switch_world = state.session.can_switch_world();
+    let mut clicked = None;
+    {
+        let mut ctx = RailTileCtx {
             ui,
-            row,
-            labels,
-            CapDrawState {
-                is_focused,
-                width: avail,
-                preview,
-                restart_required,
-                debug_actions,
-                switch_world,
-            },
-            &mut marked,
-            drag.as_mut(),
-        );
-        if marked != model.is_marked(index) {
-            clicked = Some(TileClick::Mark(index, marked));
-        }
-        // The preview fold's saved state, inside the tile under its cap.
-        rail_preview_feedback_line(ui, &state.session, name, ui.cursor_pos()[0], avail);
-        rail_refusal_line(ui, row, ui.cursor_pos()[0], avail);
-        let mut dropped = drag.as_ref().and_then(|drag| drag.dropped);
-        let body_clicked = if preview {
-            let body_clicked = rail_body(ui, gpu, state, name, draw);
-            if reorder && dropped.is_none() {
-                dropped = crate::fleet::profile_drop_target(ui)
-                    .and_then(crate::fleet::ProfileDrop::dropped);
-            }
-            body_clicked
-        } else {
-            false
+            gpu,
+            state,
+            model: &model,
+            labels: &labels,
+            only_selected,
+            reorder,
+            debug_actions,
+            switch_world,
         };
-        if cap_fold {
-            let next = !preview;
-            state.session.ui.rail_preview.insert(name.to_string(), next);
-            let _ = state
-                .session
-                .persist_panel_member(&["rail_preview", name], Some(serde_json::Value::Bool(next)));
-        } else if cap_remove {
-            clicked = Some(TileClick::Remove(index));
-        } else if cap_world {
-            clicked = Some(TileClick::World(index));
-        } else if cap_select || body_clicked {
-            clicked = Some(TileClick::Select(index));
+        for (index, row) in model.shown_rows().filter(|(_, row)| row.loaded()) {
+            rail_tile(&mut ctx, index, row, &mut clicked);
         }
-        if let Some(op) = dropped.and_then(|moving| crate::fleet::drop_op(&model, moving, index)) {
-            clicked = Some(TileClick::Move(op));
-        }
-        ui.spacing();
     }
     if model.counts().shown_unloaded() > 0
         && ui.collapsing_header(&state.not_loaded_label, TreeNodeFlags::NONE)
     {
         for (index, row) in model.shown_rows().filter(|(_, row)| !row.loaded()) {
-            let _id = ui.push_id(row.name());
-            let mut marked = model.is_marked(index);
-            if ui.checkbox("##not-loaded-mark", &mut marked) {
-                clicked = Some(TileClick::Mark(index, marked));
-            }
-            ui.set_item_tooltip("mark, then Log in from the fleet toolbar, to load and log in");
-            ui.same_line();
-            ui.text_disabled(row.name());
+            rail_not_loaded_row(ui, &model, index, row, &mut clicked);
         }
     }
     state.session.fleet_model = model;
     state.fleet_labels = labels;
     apply_tile_click(&mut state.session, clicked);
+}
+
+/// The per-frame inputs one rail tile is drawn with: the lent-out fleet
+/// model and labels, the wall's render/switch/debug flags, and the live
+/// UI/GPU/state handles the tile's cap and body draw through.
+struct RailTileCtx<'a, 'b> {
+    ui: &'a Ui,
+    gpu: &'a mut Gpu<'b>,
+    state: &'a mut PanelState,
+    model: &'a frontend_core::FleetModel,
+    labels: &'a [CapLabels],
+    only_selected: bool,
+    reorder: bool,
+    debug_actions: bool,
+    switch_world: bool,
+}
+
+/// The wall's "only render selected" flag, read once per frame.
+fn rail_only_selected(state: &PanelState) -> bool {
+    state
+        .session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned")
+        .only_render_selected
+}
+
+/// Dispose the idle tile views the focused slot no longer paints.
+fn rail_dispose_idle_views(
+    state: &mut PanelState,
+    gpu: &mut Gpu,
+    model: &frontend_core::FleetModel,
+) {
+    let focus = state
+        .session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned");
+    dispose_idle_views(&mut state.views, gpu, |name| {
+        tile_shown(model, name) && draw_for_slot(&focus, name)
+    });
+}
+
+/// One shown wall member's tile: its cap, preview fold line, refusal line
+/// and body, plus any mark/move the interaction produced.
+fn rail_tile(ctx: &mut RailTileCtx, index: usize, row: &FleetRow, clicked: &mut Option<TileClick>) {
+    let labels = &ctx.labels[index];
+    let name = row.name();
+    let (is_focused, draw) = rail_slot_draw_state(ctx.state, name);
+    let avail = ctx.ui.content_region_avail()[0];
+    let preview = rail_preview_open(
+        name,
+        is_focused,
+        ctx.only_selected,
+        false,
+        &ctx.state.session.ui.rail_preview,
+    );
+    let mut marked = ctx.model.is_marked(index);
+    let restart_required = ctx.state.session.scripts.has_restart_badge(name);
+    let mut drag = ctx.reorder.then(|| CapDrag {
+        identity: ctx.model.identities()[index],
+        dropped: None,
+        dragging: false,
+    });
+    let cap = rail_cap(
+        ctx.ui,
+        row,
+        labels,
+        CapDrawState {
+            is_focused,
+            width: avail,
+            preview,
+            restart_required,
+            debug_actions: ctx.debug_actions,
+            switch_world: ctx.switch_world,
+        },
+        &mut marked,
+        drag.as_mut(),
+    );
+    if marked != ctx.model.is_marked(index) {
+        *clicked = Some(TileClick::Mark(index, marked));
+    }
+    // The preview fold's saved state, inside the tile under its cap.
+    rail_preview_feedback_line(
+        ctx.ui,
+        &ctx.state.session,
+        name,
+        ctx.ui.cursor_pos()[0],
+        avail,
+    );
+    rail_refusal_line(ctx.ui, row, ctx.ui.cursor_pos()[0], avail);
+    let mut dropped = drag.as_ref().and_then(|drag| drag.dropped);
+    let body_clicked = if preview {
+        let body_clicked = rail_body(ctx.ui, ctx.gpu, ctx.state, name, draw);
+        if ctx.reorder && dropped.is_none() {
+            dropped = crate::fleet::profile_drop_target(ctx.ui)
+                .and_then(crate::fleet::ProfileDrop::dropped);
+        }
+        body_clicked
+    } else {
+        false
+    };
+    rail_tile_click(
+        ctx,
+        TileClickRequest {
+            index,
+            name,
+            preview,
+            cap,
+            body_clicked,
+        },
+        clicked,
+    );
+    if let Some(op) = dropped.and_then(|moving| crate::fleet::drop_op(ctx.model, moving, index)) {
+        *clicked = Some(TileClick::Move(op));
+    }
+    ctx.ui.spacing();
+}
+
+/// The focused slot's focus and draw state for one member name.
+fn rail_slot_draw_state(state: &PanelState, name: &str) -> (bool, bool) {
+    let focus = state
+        .session
+        .focus
+        .lock()
+        .expect("focus lock is never poisoned");
+    (
+        focus.focused.as_deref() == Some(name),
+        draw_for_slot(&focus, name),
+    )
+}
+
+/// The inputs that decide which `TileClick` one tile's interaction sets.
+struct TileClickRequest<'a> {
+    index: usize,
+    name: &'a str,
+    preview: bool,
+    cap: CapClicks,
+    body_clicked: bool,
+}
+
+/// Fold, remove, world and select requests from a tile's cap and body turn
+/// into the one `TileClick` they set this frame.
+fn rail_tile_click(ctx: &mut RailTileCtx, req: TileClickRequest, clicked: &mut Option<TileClick>) {
+    if req.cap.fold {
+        let next = !req.preview;
+        ctx.state
+            .session
+            .ui
+            .rail_preview
+            .insert(req.name.to_string(), next);
+        let _ = ctx.state.session.persist_panel_member(
+            &["rail_preview", req.name],
+            Some(serde_json::Value::Bool(next)),
+        );
+    } else if req.cap.remove {
+        *clicked = Some(TileClick::Remove(req.index));
+    } else if req.cap.world {
+        *clicked = Some(TileClick::World(req.index));
+    } else if req.cap.select || req.body_clicked {
+        *clicked = Some(TileClick::Select(req.index));
+    }
+}
+
+/// One folded "Not loaded" group row: a mark checkbox and the disabled name.
+fn rail_not_loaded_row(
+    ui: &Ui,
+    model: &frontend_core::FleetModel,
+    index: usize,
+    row: &FleetRow,
+    clicked: &mut Option<TileClick>,
+) {
+    let _id = ui.push_id(row.name());
+    let mut marked = model.is_marked(index);
+    if ui.checkbox("##not-loaded-mark", &mut marked) {
+        *clicked = Some(TileClick::Mark(index, marked));
+    }
+    ui.set_item_tooltip("mark, then Log in from the fleet toolbar, to load and log in");
+    ui.same_line();
+    ui.text_disabled(row.name());
 }
 
 /// Cap row: the active public-world number (or a status dot for local
@@ -316,28 +428,65 @@ pub(super) fn rail_cap(
     } else {
         0.0
     };
+    let (marker_x, world) = rail_cap_marker(ui, labels, light, colour, dot_w, draw.switch_world);
+    ui.same_line_with_pos(marker_x + dot_w + gap);
+    ui.checkbox("##rail-mark", marked);
+    ui.set_item_tooltip(rail_mark_tooltip(draw.debug_actions));
+    ui.same_line_with_pos(marker_x + dot_w + gap + mark_w + gap);
+    let name_w =
+        (draw.width - btn * 2.0 - dot_w - mark_w - gap * 4.0 - restart_w).max(scale_px(ui, 10.0));
+    let mut clicked = rail_cap_name(ui, row, labels, name_w, draw.is_focused);
+    clicked = rail_cap_drag(ui, row, drag, clicked);
+    if draw.restart_required {
+        rail_restart_badge(ui, gap);
+    }
+    let folded = rail_fold_button(ui, draw.preview, btn);
+    let removed = rail_remove_button(ui, btn);
+    CapClicks {
+        select: clicked,
+        remove: removed,
+        fold: folded,
+        world,
+    }
+}
+
+/// The cap's status marker: a traffic-light dot for local profiles or the
+/// public-world bubble. Returns the marker's left edge (for aligning the
+/// mark checkbox) and whether the world marker was clicked.
+fn rail_cap_marker(
+    ui: &Ui,
+    labels: &CapLabels,
+    light: frontend_core::Light,
+    colour: [f32; 4],
+    dot_w: f32,
+    switch_world: bool,
+) -> (f32, bool) {
     let marker_x = ui.cursor_pos_x();
     let mut world = false;
     if labels.world.is_empty() {
         draw_status_dot(ui, light, dot_w);
     } else {
-        world = world_marker(ui, &labels.world, colour, dot_w, draw.switch_world);
-        if draw.switch_world {
+        world = world_marker(ui, &labels.world, colour, dot_w, switch_world);
+        if switch_world {
             world_switch_tooltip(ui, &labels.world_tip);
         } else {
             ui.set_item_tooltip(&labels.world_tip);
         }
     }
-    ui.same_line_with_pos(marker_x + dot_w + gap);
-    ui.checkbox("##rail-mark", marked);
-    let mark_tip = rail_mark_tooltip(draw.debug_actions);
-    ui.set_item_tooltip(mark_tip);
-    ui.same_line_with_pos(marker_x + dot_w + gap + mark_w + gap);
-    let name_w =
-        (draw.width - btn * 2.0 - dot_w - mark_w - gap * 4.0 - restart_w).max(scale_px(ui, 10.0));
-    let mut clicked = ui
+    (marker_x, world)
+}
+
+/// The cap's selectable name; a login refusal adds its tooltip.
+fn rail_cap_name(
+    ui: &Ui,
+    row: &FleetRow,
+    labels: &CapLabels,
+    name_w: f32,
+    is_focused: bool,
+) -> bool {
+    let clicked = ui
         .selectable_config(&labels.title)
-        .selected(draw.is_focused)
+        .selected(is_focused)
         .size([name_w, 0.0])
         .build();
     if let Some(refusal) = row.login_refusal() {
@@ -347,41 +496,50 @@ pub(super) fn rail_cap(
             refusal.explanation()
         ));
     }
-    if let Some(drag) = drag {
-        drag.dragging = crate::fleet::profile_drag_source(ui, drag.identity, row.name());
-        drag.dropped =
-            crate::fleet::profile_drop_target(ui).and_then(crate::fleet::ProfileDrop::dropped);
-        // A drag is not a click: it must not focus the bot.
-        clicked &= !drag.dragging;
-    }
-    if draw.restart_required {
-        ui.same_line_with_spacing(0.0, gap);
-        ui.text_colored(WARN, "[restart]");
-        ui.set_item_tooltip("saved settings need a restart to apply");
-    }
-    gap_line(ui);
-    let fold_g = if draw.preview {
-        FOLD_GLYPH
-    } else {
-        UNFOLD_GLYPH
+    clicked
+}
+
+/// The cap name's drag source/target (Load order only). A drag is not a
+/// click: it must not focus the bot.
+fn rail_cap_drag(ui: &Ui, row: &FleetRow, drag: Option<&mut CapDrag>, clicked: bool) -> bool {
+    let Some(drag) = drag else {
+        return clicked;
     };
+    drag.dragging = crate::fleet::profile_drag_source(ui, drag.identity, row.name());
+    drag.dropped =
+        crate::fleet::profile_drop_target(ui).and_then(crate::fleet::ProfileDrop::dropped);
+    // A drag is not a click: it must not focus the bot.
+    clicked & !drag.dragging
+}
+
+/// The "[restart]" badge when the saved settings need a restart to apply.
+fn rail_restart_badge(ui: &Ui, gap: f32) {
+    ui.same_line_with_spacing(0.0, gap);
+    ui.text_colored(WARN, "[restart]");
+    ui.set_item_tooltip("saved settings need a restart to apply");
+}
+
+/// The cap's fold/show-preview button.
+fn rail_fold_button(ui: &Ui, preview: bool, btn: f32) -> bool {
+    gap_line(ui);
+    let fold_g = if preview { FOLD_GLYPH } else { UNFOLD_GLYPH };
     let folded = ui.button_with_size(fold_g, [btn, 0.0]);
-    ui.set_item_tooltip(if draw.preview {
+    ui.set_item_tooltip(if preview {
         "fold preview"
     } else {
         "show preview"
     });
+    folded
+}
+
+/// The cap's red ✗ (remove from the wall) button.
+fn rail_remove_button(ui: &Ui, btn: f32) -> bool {
     gap_line(ui);
     let red = ui.push_style_color(StyleColor::Text, ERROR);
     let removed = ui.button_with_size(REMOVE_GLYPH, [btn, 0.0]);
     red.pop();
     ui.set_item_tooltip("drop from the wall — does not delete the vault profile");
-    CapClicks {
-        select: clicked,
-        remove: removed,
-        fold: folded,
-        world,
-    }
+    removed
 }
 
 /// Tooltip of a cap's mark checkbox. Debug actions exist only on servers that
@@ -443,175 +601,6 @@ fn world_switch_tooltip(ui: &Ui, tip: &str) {
             ui.text_disabled("click to switch world");
         });
     }
-}
-
-/// Tile body: the member's `FrameBuf` blitted into a `size` box via a
-/// cached [`GameView`] per name (uploaded when the mailbox hands a new
-/// frame to `take`), or the renderer-off placeholder. Returns whether the
-/// box was clicked (the grid cell / rail tile select path).
-pub(super) fn cell_body(
-    ui: &Ui,
-    gpu: &mut Gpu,
-    state: &mut PanelState,
-    name: &str,
-    size: [f32; 2],
-    draw: bool,
-) -> bool {
-    // A head the render service refused (its cap is full) draws nothing:
-    // its own cell says so.
-    let refused = draw
-        .then(|| state.session.core.slot_io(name))
-        .flatten()
-        .and_then(|io| io.pixels.refusal());
-    if !draw || refused.is_some() {
-        if let Some(tv) = state.views.remove(name) {
-            tv.view.dispose(gpu);
-        }
-        let _id = ui.push_id(name);
-        let label = match refused {
-            Some(refusal) => format!("renderer refused: {refusal}"),
-            None => "renderer off".to_string(),
-        };
-        return ui.selectable_config(&label).size(size).build();
-    }
-    if !state.views.contains_key(name) {
-        state.views.insert(
-            name.to_string(),
-            TileView {
-                view: GameView::init(gpu),
-            },
-        );
-    }
-    let tv = state.views.get_mut(name).expect("inserted above");
-    // One consumer per `FrameBuf`: in rail mode the Game pane draws the
-    // focused slot (or the first spawned slot when nothing is focused), so
-    // that member's tile must not take the same frame too (grid mode has
-    // no Game pane — the focused cell owns its frame).
-    let game_pane_owns = if state.session.wall.grid {
-        false
-    } else {
-        match state.session.focused_pixels() {
-            Some(buf) => state
-                .session
-                .core
-                .slot_io(name)
-                .map(|s| Arc::ptr_eq(&s.pixels, &buf))
-                .unwrap_or(false),
-            None => false,
-        }
-    };
-    #[cfg(feature = "scenario-luau")]
-    let file_held = state
-        .file_promoted
-        .as_ref()
-        .is_some_and(|(request, _)| request.account == name);
-    #[cfg(not(feature = "scenario-luau"))]
-    let file_held = false;
-    let held = file_held
-        || state
-            .shot_state
-            .lock()
-            .expect("shot_state lock is never poisoned")
-            .holds_actor_frame(name);
-    if !game_pane_owns && !held {
-        if let Some(slot) = state.session.core.slot_io(name) {
-            if let Some(frame) = slot.pixels.take_presented() {
-                #[cfg(feature = "scenario-luau")]
-                let file_frame = file_frame_for_upload_parts(
-                    &state.session,
-                    &state.file_shots,
-                    name,
-                    frame.stamp().mailbox_sequence(),
-                );
-                #[cfg(feature = "scenario-luau")]
-                let pending_file = state
-                    .shot_state
-                    .lock()
-                    .expect("shot_state lock is never poisoned")
-                    .pending_actor_request()
-                    .and_then(|shot| {
-                        state
-                            .file_shots
-                            .iter()
-                            .find(|request| request.label == shot.label && request.account == name)
-                    })
-                    .cloned();
-                let sequence = present_actor_frame(
-                    gpu,
-                    &mut tv.view,
-                    &state.shot_state,
-                    name,
-                    &slot.pixels,
-                    frame,
-                    |maximum| {
-                        if state.session.focused_name().as_deref() != Some(name) {
-                            return Err(crate::window::CaptureError::InvalidScene);
-                        }
-                        #[cfg(feature = "scenario-luau")]
-                        if let Some(request) = pending_file.as_ref() {
-                            let file_frame = file_frame
-                                .as_ref()
-                                .filter(|frame| {
-                                    frame.request_id == request.id
-                                        && frame.session == request.session
-                                        && frame.tick > request.tick
-                                })
-                                .ok_or(crate::window::CaptureError::InvalidScene)?;
-                            return bounded_file_actor_sidecar(
-                                &state.session,
-                                request,
-                                file_frame,
-                                maximum,
-                            );
-                        }
-                        bounded_pair_actor_sidecar(&state.session, name, maximum)
-                    },
-                );
-                #[cfg(not(feature = "scenario-luau"))]
-                let _ = sequence;
-                #[cfg(feature = "scenario-luau")]
-                if sequence > 0 {
-                    state.file_presented = file_frame.filter(|frame| frame.generation == sequence);
-                    if state
-                        .shot_state
-                        .lock()
-                        .expect("shot_state lock is never poisoned")
-                        .holds_actor_frame(name)
-                    {
-                        state.file_promoted = pending_file.and_then(|request| {
-                            state.file_presented.as_ref().map(|frame| (request, *frame))
-                        });
-                    }
-                }
-            }
-        }
-    }
-    ui.image(tv.view.texture_id(), size);
-    if state.session.wall.grid && state.session.focused_name().as_deref() == Some(name) {
-        let mut shots = state
-            .shot_state
-            .lock()
-            .expect("shot_state lock is never poisoned");
-        if shots.holds_actor_frame(name) {
-            if let Err(error) = shots.confirm_actor_display(name, tv.view.presented_stamp()) {
-                api::host_log!(
-                    api::hostlog::Category::Lifecycle,
-                    api::hostlog::Level::Warn,
-                    "capture {name} display refused: {error}"
-                );
-            }
-        }
-    }
-    let clicked = ui.is_item_clicked_with_button(MouseButton::Left);
-    let render_fault = state
-        .session
-        .core
-        .slot_io(name)
-        .and_then(|slot| slot.pixels.render_fault());
-    if let Some(fault) = render_fault {
-        ui.text_disabled(format!("render fault: {fault}"));
-    }
-    clicked
 }
 
 /// Rail tile body: the fixed `TILE_W`×`TILE_H` case of [`cell_body`].

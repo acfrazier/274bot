@@ -124,80 +124,99 @@ pub(super) fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<
         .focused(focus)
         .opened(&mut open)
         .flags(WindowFlags::NO_COLLAPSE)
-        .size(scale_size(ui, [PANEL_WIDTH, 560.0]), Condition::FirstUseEver)
-        .build(|| {
-            let right = chooser_right_edge(ui);
-            // Wrap text where the on-screen part of the window ends.
-            let wrap =
-                ui.cursor_screen_pos()[0] + on_screen_avail(ui, right) - ui.window_pos()[0];
-            let _wrap = ui.push_text_wrap_pos(wrap);
-            if !session.core.vault_open() {
-                vault_unlock_prompt(ui, session);
-            } else {
-                profiles_toolbar(ui, session, right);
-                let footer = profiles_footer_height(ui, session);
-                let region_h = (ui.content_region_avail()[1] - footer)
-                    .max(scale_px(ui, PROFILES_REGION_MIN_H));
-                let pick = profiles_regions(ui, session, right, region_h);
-                if let Some(op) = pick.reorder {
-                    // A delivered drop changes the saved order only.
-                    session.reorder_profiles(op, frontend_core::ReorderSurface::Profiles);
-                } else if let Some(name) = pick.edit {
-                    session.begin_edit_profile(Some(&name));
-                } else if let Some(name) = pick.removed {
-                    session.delete_understood = false;
-                    session.pending_profile_delete = Some(name);
-                    ui.open_popup(PROFILE_DELETE_POPUP);
-                } else if let Some(name) = pick.picked {
-                    // Row pick is pure focus (a wall load in MultiBox): the
-                    // picker and the editor pane stay exactly as they are.
-                    session.pick_profile(&name);
-                }
-                edit_switch_popup(ui, session);
-            }
-            ui.spacing();
-            // A pending or failed Load-order write shows here, as in the Fleet. The core holds the
-            // state, so it also shows on reopen; it clears when a later write resolves it or the
-            // error timeout passes.
-            setting_feedback_line(ui, session, Setting::ProfileOrder);
-            if let Some(record) = session.core.saves_in_flight().last() {
-                let name = record.destination();
-                ui.text_disabled("saving ");
-                ui.same_line_with_spacing(0.0, 0.0);
-                ui.text_disabled(name);
-                ui.same_line_with_spacing(0.0, 0.0);
-                ui.text_disabled("…");
-            }
-            let w = on_screen_avail(ui, right);
-            if ui.button_with_size("Close", [w, 0.0]) {
-                session.request_close_profiles();
-            }
-            let body: std::borrow::Cow<'_, str> = match session.pending_profile_delete.as_deref() {
-                Some(n) => std::borrow::Cow::Owned(format!(
-                    "Remove {n} from the vault? A running wall member stays up. This cannot be undone."
-                )),
-                None => std::borrow::Cow::Borrowed("Remove this profile from the vault?"),
-            };
-            if scary_confirm_popup(
-                ui,
-                PROFILE_DELETE_POPUP,
-                &body,
-                "Delete",
-                &mut session.delete_understood,
-            ) {
-                if let Some(name) = session.pending_profile_delete.take() {
-                    session.delete_profile(&name);
-                }
-            } else if !ui.is_popup_open(PROFILE_DELETE_POPUP) {
-                session.pending_profile_delete = None;
-            }
-        });
+        .size(
+            scale_size(ui, [PANEL_WIDTH, 560.0]),
+            Condition::FirstUseEver,
+        )
+        .build(|| chooser_window_body(ui, &mut *session));
     // The ✕ closes Profiles like Close does: while the form's save is
     // still being written Discard / Keep editing asks first.
     if !open {
         open = !session.request_close_profiles();
     }
     session.wall.chooser_open = session.wall.chooser_open && open;
+}
+
+fn chooser_window_body(ui: &Ui, session: &mut Session) {
+    let right = chooser_right_edge(ui);
+    // Wrap text where the on-screen part of the window ends.
+    let wrap = ui.cursor_screen_pos()[0] + on_screen_avail(ui, right) - ui.window_pos()[0];
+    let _wrap = ui.push_text_wrap_pos(wrap);
+    if session.core.vault_open() {
+        chooser_vault_body(ui, session, right);
+    } else {
+        vault_unlock_prompt(ui, session);
+    }
+    ui.spacing();
+    // A pending or failed Load-order write shows here, as in the Fleet. The core holds the
+    // state, so it also shows on reopen; it clears when a later write resolves it or the
+    // error timeout passes.
+    setting_feedback_line(ui, session, Setting::ProfileOrder);
+    chooser_saving_line(ui, session);
+    let w = on_screen_avail(ui, right);
+    if ui.button_with_size("Close", [w, 0.0]) {
+        session.request_close_profiles();
+    }
+    chooser_delete_popup(ui, session);
+}
+
+fn chooser_vault_body(ui: &Ui, session: &mut Session, right: f32) {
+    profiles_toolbar(ui, session, right);
+    let footer = profiles_footer_height(ui, session);
+    let region_h = (ui.content_region_avail()[1] - footer).max(scale_px(ui, PROFILES_REGION_MIN_H));
+    let pick = profiles_regions(ui, session, right, region_h);
+    chooser_apply_pick(ui, session, pick);
+    edit_switch_popup(ui, session);
+}
+
+fn chooser_apply_pick(ui: &Ui, session: &mut Session, pick: ListPick) {
+    if let Some(op) = pick.reorder {
+        // A delivered drop changes the saved order only.
+        session.reorder_profiles(op, frontend_core::ReorderSurface::Profiles);
+    } else if let Some(name) = pick.edit {
+        session.begin_edit_profile(Some(&name));
+    } else if let Some(name) = pick.removed {
+        session.delete_understood = false;
+        session.pending_profile_delete = Some(name);
+        ui.open_popup(PROFILE_DELETE_POPUP);
+    } else if let Some(name) = pick.picked {
+        // Row pick is pure focus (a wall load in MultiBox): the
+        // picker and the editor pane stay exactly as they are.
+        session.pick_profile(&name);
+    }
+}
+
+fn chooser_saving_line(ui: &Ui, session: &mut Session) {
+    if let Some(record) = session.core.saves_in_flight().last() {
+        let name = record.destination();
+        ui.text_disabled("saving ");
+        ui.same_line_with_spacing(0.0, 0.0);
+        ui.text_disabled(name);
+        ui.same_line_with_spacing(0.0, 0.0);
+        ui.text_disabled("…");
+    }
+}
+
+fn chooser_delete_popup(ui: &Ui, session: &mut Session) {
+    let body: std::borrow::Cow<'_, str> = match session.pending_profile_delete.as_deref() {
+        Some(n) => std::borrow::Cow::Owned(format!(
+            "Remove {n} from the vault? A running wall member stays up. This cannot be undone."
+        )),
+        None => std::borrow::Cow::Borrowed("Remove this profile from the vault?"),
+    };
+    if scary_confirm_popup(
+        ui,
+        PROFILE_DELETE_POPUP,
+        &body,
+        "Delete",
+        &mut session.delete_understood,
+    ) {
+        if let Some(name) = session.pending_profile_delete.take() {
+            session.delete_profile(&name);
+        }
+    } else if !ui.is_popup_open(PROFILE_DELETE_POPUP) {
+        session.pending_profile_delete = None;
+    }
 }
 
 /// Load all (MultiBox), then New profile; JavaScript builds also expose
@@ -364,33 +383,84 @@ fn profile_list(ui: &Ui, session: &Session, right: f32, size: [f32; 2]) -> ListP
                 ui.text_disabled("vault is empty — New profile then Save");
                 return;
             }
+            let ctx = ProfileListCtx {
+                ui,
+                session,
+                order,
+                multibox,
+                focused,
+                members,
+                right,
+                edit_waits,
+            };
             for (name, identity) in order.entries() {
-                let selected = if multibox {
-                    members.iter().any(|member| member.as_str() == name)
-                } else {
-                    focused == Some(name)
-                };
-                // A profile whose first save is still being written is not
-                // selectable, editable, deletable or draggable until the
-                // write settles.
-                let saving = session.core.profile_saving(name);
-                let _saving = saving.then(|| ui.begin_disabled());
-                let (p, r, e, d) =
-                    chooser_row(ui, order, name, identity, selected, right, edit_waits);
-                if saving {
-                    continue;
-                }
-                if let Some(moving) = d {
-                    dropped = Some((moving, identity));
-                } else if e {
-                    pick.edit = Some(name.to_owned());
-                } else if r {
-                    pick.removed = Some(name.to_owned());
-                } else if p {
-                    pick.picked = Some(name.to_owned());
-                }
+                profile_list_row(&ctx, name, identity, &mut pick, &mut dropped);
             }
         });
+    profile_list_drop(order, &mut pick, dropped);
+    pick
+}
+
+/// The per-frame borrow set one [`profile_list_row`] needs: the core's
+/// saved order and its selection, the wall's membership, and the editor
+/// wait flag. Built once per list, read per row.
+struct ProfileListCtx<'a> {
+    ui: &'a Ui,
+    session: &'a Session,
+    order: &'a frontend_core::ProfileOrder,
+    multibox: bool,
+    focused: Option<&'a str>,
+    members: &'a [String],
+    right: f32,
+    edit_waits: bool,
+}
+
+fn profile_list_row(
+    ctx: &ProfileListCtx<'_>,
+    name: &str,
+    identity: ProfileIdentity,
+    pick: &mut ListPick,
+    dropped: &mut Option<(u64, ProfileIdentity)>,
+) {
+    let selected = if ctx.multibox {
+        ctx.members.iter().any(|member| member.as_str() == name)
+    } else {
+        ctx.focused == Some(name)
+    };
+    // A profile whose first save is still being written is not
+    // selectable, editable, deletable or draggable until the
+    // write settles.
+    let saving = ctx.session.core.profile_saving(name);
+    let _saving = saving.then(|| ctx.ui.begin_disabled());
+    let req = ChooserRowReq {
+        ui: ctx.ui,
+        order: ctx.order,
+        name,
+        identity,
+        selected,
+        right: ctx.right,
+        edit_waits: ctx.edit_waits,
+    };
+    let (p, r, e, d) = chooser_row(req);
+    if saving {
+        return;
+    }
+    if let Some(moving) = d {
+        *dropped = Some((moving, identity));
+    } else if e {
+        pick.edit = Some(name.to_owned());
+    } else if r {
+        pick.removed = Some(name.to_owned());
+    } else if p {
+        pick.picked = Some(name.to_owned());
+    }
+}
+
+fn profile_list_drop(
+    order: &frontend_core::ProfileOrder,
+    pick: &mut ListPick,
+    dropped: Option<(u64, ProfileIdentity)>,
+) {
     if let Some((moving, target)) = dropped {
         // The drag payload is an identity's raw value; only a profile in
         // this order can be its source.
@@ -398,7 +468,6 @@ fn profile_list(ui: &Ui, session: &Session, right: f32, size: [f32; 2]) -> ListP
             pick.reorder = order.drop_op(moving, target);
         }
     }
-    pick
 }
 
 /// The editor pane in `size`: the edit form or the rs2b0t import. Its body scrolls on its own;
@@ -537,27 +606,55 @@ std::thread_local! {
     static ROW_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// One picker row: name (click focuses or loads; drag reorders), then Edit and red ✕ as sibling
-/// buttons so their clicks never also pick. Ends at `right` (see [`chooser_right_edge`]). A name
-/// too wide is cut with "…" (the widget id keeps the whole name). `edit_waits` disables Edit.
-/// Returns (picked, removed, edit, dropped-profile-raw).
-fn chooser_row(
-    ui: &Ui,
-    order: &frontend_core::ProfileOrder,
-    name: &str,
+/// The borrow set and row state one [`chooser_row`] needs.
+struct ChooserRowReq<'a> {
+    ui: &'a Ui,
+    order: &'a frontend_core::ProfileOrder,
+    name: &'a str,
     identity: ProfileIdentity,
     selected: bool,
     right: f32,
     edit_waits: bool,
-) -> (bool, bool, bool, Option<u64>) {
+}
+
+/// One picker row: name (click focuses or loads; drag reorders), then Edit and red ✕ as sibling
+/// buttons so their clicks never also pick. Ends at `right` (see [`chooser_right_edge`]). A name
+/// too wide is cut with "…" (the widget id keeps the whole name). `edit_waits` disables Edit.
+/// Returns (picked, removed, edit, dropped-profile-raw).
+fn chooser_row(req: ChooserRowReq<'_>) -> (bool, bool, bool, Option<u64>) {
     const EDIT_W: f32 = 44.0;
     const X_W: f32 = 28.0;
-    let avail = on_screen_avail(ui, right);
+    let ui = req.ui;
+    let avail = on_screen_avail(ui, req.right);
     let edit_w = scale_px(ui, EDIT_W);
     let x_w = scale_px(ui, X_W);
     let name_w = (avail - edit_w - x_w - scale_px(ui, BUTTON_GAP * 2.0)).max(scale_px(ui, 10.0));
     let inner_w = name_w - ui.clone_style().frame_padding()[0] * 2.0;
-    let text_w = ui.calc_text_size(name)[0];
+    let text_w = ui.calc_text_size(req.name)[0];
+    let cut = text_w > inner_w;
+    let loaded = chooser_row_name(ui, req.name, req.selected, name_w, inner_w, text_w);
+    let (rect_min, rect_max) = (ui.item_rect_min(), ui.item_rect_max());
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip(if cut { req.name } else { "drag to reorder" });
+    }
+    crate::fleet::profile_drag_source(ui, req.identity, req.name);
+    let dropped = chooser_row_drop(ui, req.order, req.identity, rect_min, rect_max);
+    gap_line(ui);
+    let edit = chooser_row_edit_button(ui, req.name, edit_w, req.edit_waits);
+    gap_line(ui);
+    let _red = ui.push_style_color(StyleColor::Text, ERROR);
+    let removed = chooser_row_remove_button(ui, req.name, x_w);
+    (loaded, removed, edit, dropped)
+}
+
+fn chooser_row_name(
+    ui: &Ui,
+    name: &str,
+    selected: bool,
+    name_w: f32,
+    inner_w: f32,
+    text_w: f32,
+) -> bool {
     let cut = text_w > inner_w;
     let build_name = |label: &str| {
         ui.selectable_config(label)
@@ -566,7 +663,7 @@ fn chooser_row(
             .size([name_w, 0.0])
             .build()
     };
-    let loaded = if cut {
+    if cut {
         ROW_LABEL.with_borrow_mut(|label| {
             label.clear();
             crate::picker::ellipsize_into(ui, name, inner_w, label);
@@ -576,13 +673,17 @@ fn chooser_row(
         })
     } else {
         build_name(name)
-    };
-    let (rect_min, rect_max) = (ui.item_rect_min(), ui.item_rect_max());
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip(if cut { name } else { "drag to reorder" });
     }
-    crate::fleet::profile_drag_source(ui, identity, name);
-    let dropped = match crate::fleet::profile_drop_target(ui) {
+}
+
+fn chooser_row_drop(
+    ui: &Ui,
+    order: &frontend_core::ProfileOrder,
+    identity: ProfileIdentity,
+    rect_min: [f32; 2],
+    rect_max: [f32; 2],
+) -> Option<u64> {
+    match crate::fleet::profile_drop_target(ui) {
         Some(crate::fleet::ProfileDrop::Dropped(raw)) => Some(raw),
         Some(crate::fleet::ProfileDrop::Hover(raw)) => {
             // The line marks where the drop would land in this order.
@@ -600,24 +701,24 @@ fn chooser_row(
             None
         }
         None => None,
-    };
-    gap_line(ui);
-    let edit = {
-        let _waits = ui.begin_disabled_with_cond(edit_waits);
-        ROW_LABEL.with_borrow_mut(|label| {
-            label.clear();
-            label.push_str("Edit##edit-");
-            label.push_str(name);
-            ui.button_with_size(&*label, [edit_w, 0.0])
-        })
-    };
-    gap_line(ui);
-    let _red = ui.push_style_color(StyleColor::Text, ERROR);
-    let removed = ROW_LABEL.with_borrow_mut(|label| {
+    }
+}
+
+fn chooser_row_edit_button(ui: &Ui, name: &str, edit_w: f32, edit_waits: bool) -> bool {
+    let _waits = ui.begin_disabled_with_cond(edit_waits);
+    ROW_LABEL.with_borrow_mut(|label| {
+        label.clear();
+        label.push_str("Edit##edit-");
+        label.push_str(name);
+        ui.button_with_size(&*label, [edit_w, 0.0])
+    })
+}
+
+fn chooser_row_remove_button(ui: &Ui, name: &str, x_w: f32) -> bool {
+    ROW_LABEL.with_borrow_mut(|label| {
         label.clear();
         label.push_str("✕##");
         label.push_str(name);
         ui.button_with_size(&*label, [x_w, 0.0])
-    });
-    (loaded, removed, edit, dropped)
+    })
 }
