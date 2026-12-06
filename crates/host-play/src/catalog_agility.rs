@@ -46,6 +46,44 @@ impl GnomeCourseCycle {
     }
 }
 
+/// The highest chat sequence in `baseline`, or `i32::MIN` when it has none.
+fn chat_baseline_sequence(baseline: &Observation) -> i32 {
+    baseline
+        .chat
+        .iter()
+        .map(|(sequence, _)| *sequence)
+        .max()
+        .unwrap_or(i32::MIN)
+}
+
+/// Whether a chat line newer than `baseline_sequence` contains `needle`,
+/// compared ASCII case-insensitively.
+fn fresh_chat(now: &Observation, baseline_sequence: i32, needle: &str) -> bool {
+    now.chat.iter().any(|(sequence, text)| {
+        *sequence > baseline_sequence
+            && text
+                .to_ascii_lowercase()
+                .contains(&needle.to_ascii_lowercase())
+    })
+}
+
+/// Record `now` as the next milestone once it is unset, XP has risen past the
+/// previous milestone, and the tile is near `dest`.
+fn advance_milestone(
+    slot: &mut Option<Observation>,
+    previous: Option<&Observation>,
+    now: &Observation,
+    xp: i32,
+    dest: (i32, i32, i32),
+) {
+    if slot.is_none()
+        && previous.is_some_and(|previous| xp > previous.skill_xp("agility"))
+        && near(now.tile, dest, 3)
+    {
+        *slot = Some(now.clone());
+    }
+}
+
 /// Ordered ridge, five-obstacle lap bonus, and next-pipe milestones from the
 /// selected m46_61 loc destinations. A queued click or aggregate XP alone
 /// cannot advance the chain.
@@ -63,64 +101,48 @@ pub struct WildyAgilityCycle {
 impl WildyAgilityCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
         let xp = now.skill_xp("agility");
-        let baseline_sequence = baseline
-            .chat
-            .iter()
-            .map(|(sequence, _)| *sequence)
-            .max()
-            .unwrap_or(i32::MIN);
-        let fresh_chat = |needle: &str| {
-            now.chat.iter().any(|(sequence, text)| {
-                *sequence > baseline_sequence
-                    && text
-                        .to_ascii_lowercase()
-                        .contains(&needle.to_ascii_lowercase())
-            })
-        };
+        let baseline_sequence = chat_baseline_sequence(baseline);
         let on_course = now.tile.is_some_and(|(x, z, level)| {
             level == 0 && (3932..=3967).contains(&z) && (x - 2998).abs() <= 24
         });
-        let ridge_failed = fresh_chat("lose your footing and fall into the wolf pit");
+        let ridge_failed = fresh_chat(
+            now,
+            baseline_sequence,
+            "lose your footing and fall into the wolf pit",
+        );
         if self.ridge.is_none()
             && on_course
             && !ridge_failed
             && (xp - baseline.skill_xp("agility") >= 15
-                || fresh_chat("skillfully balance across the ridge"))
+                || fresh_chat(
+                    now,
+                    baseline_sequence,
+                    "skillfully balance across the ridge",
+                ))
         {
             self.ridge = Some(now.clone());
         }
-        if let Some(ridge) = &self.ridge {
-            if self.pipe.is_none()
-                && xp > ridge.skill_xp("agility")
-                && near(now.tile, WILDY_PIPE_DEST, 3)
-            {
-                self.pipe = Some(now.clone());
-            }
-        }
-        if let Some(pipe) = &self.pipe {
-            if self.rope.is_none()
-                && xp > pipe.skill_xp("agility")
-                && near(now.tile, WILDY_ROPE_DEST, 3)
-            {
-                self.rope = Some(now.clone());
-            }
-        }
-        if let Some(rope) = &self.rope {
-            if self.stone.is_none()
-                && xp > rope.skill_xp("agility")
-                && near(now.tile, WILDY_STONE_DEST, 3)
-            {
-                self.stone = Some(now.clone());
-            }
-        }
-        if let Some(stone) = &self.stone {
-            if self.log.is_none()
-                && xp > stone.skill_xp("agility")
-                && near(now.tile, WILDY_LOG_DEST, 3)
-            {
-                self.log = Some(now.clone());
-            }
-        }
+        advance_milestone(
+            &mut self.pipe,
+            self.ridge.as_ref(),
+            now,
+            xp,
+            WILDY_PIPE_DEST,
+        );
+        advance_milestone(&mut self.rope, self.pipe.as_ref(), now, xp, WILDY_ROPE_DEST);
+        advance_milestone(
+            &mut self.stone,
+            self.rope.as_ref(),
+            now,
+            xp,
+            WILDY_STONE_DEST,
+        );
+        advance_milestone(&mut self.log, self.stone.as_ref(), now, xp, WILDY_LOG_DEST);
+        self.observe_rocks_and_further(baseline, now, xp);
+    }
+
+    /// The lap bonus at the rocks, then the further pipe after it.
+    fn observe_rocks_and_further(&mut self, baseline: &Observation, now: &Observation, xp: i32) {
         if let Some(log) = &self.log {
             if self.rocks.is_none()
                 && xp > log.skill_xp("agility")
@@ -175,9 +197,7 @@ pub struct BrimhavenAgilityCycle {
 impl BrimhavenAgilityCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
         let varp = now.varp(BRIMHAVEN_ARENA_VARP);
-        self.paid |= baseline.item_id(catalog_item_id("coins"))
-            - now.item_id(catalog_item_id("coins"))
-            >= 200
+        self.paid |= baseline.inventory_count("coins") - now.inventory_count("coins") >= 200
             && varp & 0b10 != 0;
         if !self.paid {
             return;
@@ -206,17 +226,10 @@ impl BrimhavenAgilityCycle {
             return;
         }
         if !self.first_tag {
-            let baseline_sequence = baseline
-                .chat
-                .iter()
-                .map(|(sequence, _)| *sequence)
-                .max()
-                .unwrap_or(i32::MIN);
-            let fresh_next_pillar = now.chat.iter().any(|(sequence, text)| {
-                *sequence > baseline_sequence && text.to_ascii_lowercase().contains("tag the next")
-            });
+            let fresh_next_pillar =
+                fresh_chat(now, chat_baseline_sequence(baseline), "tag the next");
             if varp & 0b1111 == 0b1111
-                && now.item_id(catalog_item_id("agilityarena_ticket")) == 0
+                && now.inventory_count("agilityarena_ticket") == 0
                 && fresh_next_pillar
             {
                 self.first_tag = true;
@@ -224,7 +237,7 @@ impl BrimhavenAgilityCycle {
             return;
         }
         if self.ticket.is_none() {
-            if now.item_id(catalog_item_id("agilityarena_ticket")) >= 1 {
+            if now.inventory_count("agilityarena_ticket") >= 1 {
                 if let Some(platform) = platform {
                     self.ticket = Some((platform, now.clone()));
                 }

@@ -288,6 +288,14 @@ pub(super) enum RouteOutcome {
     NoPath,
 }
 
+/// One route leg: its endpoints and the search options it is planned with.
+#[derive(Clone, Copy)]
+pub(super) struct RouteLeg {
+    pub(super) from: WorldTile,
+    pub(super) to: WorldTile,
+    pub(super) opts: FindOptions,
+}
+
 /// Strict `find_with`, then — only when `allow_bank_fetch` is on and the
 /// failure is solely missing item/worn reqs — plan a BankBudget session
 /// over [`planning_rows`] of the bank memory's `origin` and `bank` rows and
@@ -295,45 +303,27 @@ pub(super) enum RouteOutcome {
 /// edge into Dijkstra. Every search keeps out of `avoid`.
 pub(super) fn route_or_bank_fetch(
     world: &NavWorld,
-    from: WorldTile,
-    to: WorldTile,
-    opts: FindOptions,
+    leg: RouteLeg,
     state: &WorldState,
     bank: &nav_planner::bank_fetch::BankRows,
     avoid: &[AvoidRect],
 ) -> RouteOutcome {
-    match find_with_avoid(&world.collision, &world.graph, from, to, opts, state, avoid) {
+    match find_with_avoid(
+        &world.collision,
+        &world.graph,
+        leg.from,
+        leg.to,
+        leg.opts,
+        state,
+        avoid,
+    ) {
         Ok(route) => RouteOutcome::Routed(route),
         Err(error) => {
             let incomplete = error == nav_planner::router::RouteError::BudgetExhausted;
-            let fetched = opts
+            let fetched = leg
+                .opts
                 .allow_bank_fetch
-                .then(|| {
-                    find_missing_item_reqs_with_avoid(
-                        &world.collision,
-                        &world.graph,
-                        from,
-                        to,
-                        opts,
-                        state,
-                        avoid,
-                    )
-                    .and_then(|missing| {
-                        plan_bank_fetch(
-                            &missing,
-                            state,
-                            &planning_rows(bank.origin, &bank.rows, &missing),
-                            world.banks(),
-                            from,
-                            &world.collision,
-                            &world.graph,
-                            opts,
-                            avoid,
-                        )
-                        .ok()
-                    })
-                    .and_then(|fetch| session_route(world, from, to, fetch, opts, avoid))
-                })
+                .then(|| bank_fetch_route(world, leg, state, bank, avoid))
                 .flatten();
             fetched.unwrap_or_else(|| {
                 if incomplete {
@@ -346,6 +336,34 @@ pub(super) fn route_or_bank_fetch(
             })
         }
     }
+}
+
+/// Plans the bank-fetch session for the missing item and worn reqs, then
+/// re-finds the leg against the session's post state.
+fn bank_fetch_route(
+    world: &NavWorld,
+    leg: RouteLeg,
+    state: &WorldState,
+    bank: &nav_planner::bank_fetch::BankRows,
+    avoid: &[AvoidRect],
+) -> Option<RouteOutcome> {
+    let RouteLeg { from, to, opts } = leg;
+    find_missing_item_reqs_with_avoid(&world.collision, &world.graph, from, to, opts, state, avoid)
+        .and_then(|missing| {
+            plan_bank_fetch(
+                &missing,
+                state,
+                &planning_rows(bank.origin, &bank.rows, &missing),
+                world.banks(),
+                from,
+                &world.collision,
+                &world.graph,
+                opts,
+                avoid,
+            )
+            .ok()
+        })
+        .and_then(|fetch| session_route(world, from, to, fetch, opts, avoid))
 }
 /// Re-find `to` against a planned session's post state (ADR 0005: find
 /// itself stays fail-closed; the session is what unblocks).

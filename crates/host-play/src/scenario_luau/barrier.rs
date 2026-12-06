@@ -79,26 +79,7 @@ impl Barrier {
         let prefix = format!("get {}: ", self.varp);
         let query = self.queries.last_mut().ok_or("barrier has no query")?;
         if query.reply.is_none() {
-            let mut fresh = None;
-            for line in snapshot.chat_lines() {
-                if line.type_ != 0 || !after(line.sequence, query.chat_baseline) {
-                    continue;
-                }
-                if line.text == ACCESS_REFUSAL {
-                    return Err("barrier query was refused by the engine".into());
-                }
-                let Some(value) = line.text.strip_prefix(&prefix) else {
-                    continue;
-                };
-                if value.parse::<i32>().is_err() {
-                    return Err("barrier reply is not an ordinary integer varp value".into());
-                }
-                if fresh.is_some() {
-                    return Err("barrier query has more than one fresh reply".into());
-                }
-                fresh = Some((line.sequence, line.text.clone()));
-            }
-            match fresh {
+            match fresh_reply(query, snapshot, &prefix)? {
                 Some(reply) => query.reply = Some(reply),
                 None if u64::from(snapshot.tick()) >= query.sent_tick + QUERY_TICK_BUDGET => {
                     return Err(
@@ -138,15 +119,41 @@ impl Barrier {
 
     /// True for a line that is one of this barrier's own control replies.
     pub(super) fn is_control(&self, sequence: i32) -> bool {
-        self.queries.iter().any(|query| {
-            query
-                .reply
-                .as_ref()
-                .is_some_and(|reply| reply.0 == sequence)
-        })
+        self.queries
+            .iter()
+            .filter_map(|query| query.reply.as_ref())
+            .any(|reply| reply.0 == sequence)
     }
 }
 
 fn after(sequence: i32, baseline: Option<i32>) -> bool {
     baseline.is_none_or(|baseline| sequence.wrapping_sub(baseline) > 0)
+}
+
+/// The first fresh `get <varp>: ` reply after the query's chat baseline.
+fn fresh_reply(
+    query: &Query,
+    snapshot: &GameSnapshot,
+    prefix: &str,
+) -> Result<Option<(i32, String)>, String> {
+    let mut fresh = None;
+    for line in snapshot.chat_lines() {
+        if line.type_ != 0 || !after(line.sequence, query.chat_baseline) {
+            continue;
+        }
+        if line.text == ACCESS_REFUSAL {
+            return Err("barrier query was refused by the engine".into());
+        }
+        let Some(value) = line.text.strip_prefix(prefix) else {
+            continue;
+        };
+        if value.parse::<i32>().is_err() {
+            return Err("barrier reply is not an ordinary integer varp value".into());
+        }
+        if fresh.is_some() {
+            return Err("barrier query has more than one fresh reply".into());
+        }
+        fresh = Some((line.sequence, line.text.clone()));
+    }
+    Ok(fresh)
 }

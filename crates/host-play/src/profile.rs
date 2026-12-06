@@ -230,11 +230,10 @@ impl ServerProfile {
     }
     /// Process-lifetime ownership key for this loaded navigation world.
     pub fn nav_pack_id(&self) -> Option<nav_planner::contract::PackId> {
-        self.world.0.as_deref().and_then(|world| {
-            nav_planner::producer::identity(world)
-                .ok()
-                .map(|identity| identity.pack())
-        })
+        let world = self.world.0.as_deref()?;
+        nav_planner::producer::identity(world)
+            .ok()
+            .map(|identity| identity.pack())
     }
     /// Paint-reach words, decoded once on the first paint request.
     /// Routing never requests these words. Invalid payloads return `None`.

@@ -30,6 +30,8 @@ impl AirObservation {
     pub fn from_snapshot(snapshot: &GameSnapshot) -> Self {
         let tile = snapshot.tile();
         let trade = snapshot.trade();
+        let (essence_unnoted, essence_noted, air_runes, air_talisman) = inventory_counts(snapshot);
+        let (runecraft, runecraft_xp) = runecraft_levels(snapshot);
         Self {
             ingame: snapshot.ingame() && snapshot.attached(),
             scene_state: snapshot.scene_state(),
@@ -42,12 +44,12 @@ impl AirObservation {
                 .and_then(|local| local.player.actor.name.clone()),
             tile,
             tick: snapshot.tick(),
-            runecraft: stat(snapshot, "runecraft").map(|row| row.base).unwrap_or(0),
-            runecraft_xp: stat(snapshot, "runecraft").map(|row| row.xp).unwrap_or(0),
-            essence_unnoted: count_id(snapshot.inventory(), ESSENCE_UNNOTED_ID),
-            essence_noted: count_id(snapshot.inventory(), ESSENCE_NOTED_ID),
-            air_runes: count_id(snapshot.inventory(), AIR_RUNE_ID),
-            air_talisman: count_id(snapshot.inventory(), AIR_TALISMAN_ID),
+            runecraft,
+            runecraft_xp,
+            essence_unnoted,
+            essence_noted,
+            air_runes,
+            air_talisman,
             bank_open: snapshot.bank_component_id() >= 0,
             bank_loaded: snapshot.bank_loaded(),
             bank_session_generation: snapshot.bank_session_generation(),
@@ -65,6 +67,15 @@ impl AirObservation {
     pub fn trade_active(&self) -> bool {
         self.trade_offer_open || self.trade_confirm_open
     }
+
+    /// A confirm screen with no partner named: the exchange partner has gone.
+    pub fn partnerless_confirm(&self) -> bool {
+        self.trade_confirm_open
+            && self
+                .trade_partner
+                .as_deref()
+                .is_none_or(|partner| partner.is_empty())
+    }
 }
 /// The partly observed craft's running counters, borrowed from the pair state.
 pub(super) struct CraftCounters<'a> {
@@ -77,11 +88,16 @@ pub(super) struct CraftCounters<'a> {
     pub(super) post_exchange_craft_events: &'a mut u32,
 }
 
+/// The essence, air and experience a craft started from, before this frame.
+pub(super) struct RunecraftPrior {
+    pub(super) essence: i32,
+    pub(super) air: i32,
+    pub(super) xp: i32,
+}
+
 pub(super) fn observe_runecraft_work(
     observation: &AirObservation,
-    prev_ess: i32,
-    prev_air: i32,
-    prev_xp: i32,
+    prior: RunecraftPrior,
     expire: bool,
     counters: CraftCounters<'_>,
     partner_transfer_events: u32,
@@ -101,28 +117,22 @@ pub(super) fn observe_runecraft_work(
     // inventory/XP as consume or product.
     if expire || (*consumed > 0 && !observation.in_temple) {
         *input_from_exchange = 0;
-        *consumed = 0;
-        *xp_at_consume = 0;
-        *air_at_consume = 0;
-        *from_exchange = false;
+        forget_consumed(consumed, xp_at_consume, air_at_consume, from_exchange);
         return;
     }
     if observation.scene_state != 2 {
-        *consumed = 0;
-        *xp_at_consume = 0;
-        *air_at_consume = 0;
-        *from_exchange = false;
+        forget_consumed(consumed, xp_at_consume, air_at_consume, from_exchange);
         return;
     }
-    let ess_drop = (prev_ess - observation.essence_unnoted).max(0);
+    let ess_drop = (prior.essence - observation.essence_unnoted).max(0);
     if observation.in_temple
         && !observation.trade_active()
         && !observation.bank_open
         && ess_drop > 0
     {
         if *consumed == 0 {
-            *xp_at_consume = prev_xp;
-            *air_at_consume = prev_air;
+            *xp_at_consume = prior.xp;
+            *air_at_consume = prior.air;
         }
         if *input_from_exchange > 0 {
             let take = ess_drop.min(*input_from_exchange);
@@ -139,9 +149,37 @@ pub(super) fn observe_runecraft_work(
         if *from_exchange && *post_exchange_craft_events < partner_transfer_events {
             *post_exchange_craft_events = post_exchange_craft_events.saturating_add(1);
         }
-        *consumed = 0;
-        *xp_at_consume = 0;
-        *air_at_consume = 0;
-        *from_exchange = false;
+        forget_consumed(consumed, xp_at_consume, air_at_consume, from_exchange);
     }
+}
+
+/// Clears the record of a partly observed craft's consumed input.
+fn forget_consumed(
+    consumed: &mut i32,
+    xp_at_consume: &mut i32,
+    air_at_consume: &mut i32,
+    from_exchange: &mut bool,
+) {
+    *consumed = 0;
+    *xp_at_consume = 0;
+    *air_at_consume = 0;
+    *from_exchange = false;
+}
+
+/// Noted and unnoted essence, then the air runes and talisman, in the inventory.
+fn inventory_counts(snapshot: &GameSnapshot) -> (i32, i32, i32, i32) {
+    (
+        count_id(snapshot.inventory(), ESSENCE_UNNOTED_ID),
+        count_id(snapshot.inventory(), ESSENCE_NOTED_ID),
+        count_id(snapshot.inventory(), AIR_RUNE_ID),
+        count_id(snapshot.inventory(), AIR_TALISMAN_ID),
+    )
+}
+
+/// The runecraft base level and experience from the stat table.
+fn runecraft_levels(snapshot: &GameSnapshot) -> (i32, i32) {
+    (
+        stat(snapshot, "runecraft").map(|row| row.base).unwrap_or(0),
+        stat(snapshot, "runecraft").map(|row| row.xp).unwrap_or(0),
+    )
 }

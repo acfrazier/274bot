@@ -197,14 +197,17 @@ pub(super) fn scenario_loadouts(
         .fixture_loadouts
         .unwrap_or(&[])
         .iter()
-        .map(|row| {
-            row.carry.iter().fold(
-                api::loadout::Loadout::new(row.name),
-                |loadout, &(item, qty)| loadout.with_carry(item, qty),
-            )
-        })
+        .map(fixture_loadout)
         .collect::<Vec<_>>()
         .into()
+}
+
+/// One fixture row as a loadout: its name with each carried item added in order.
+fn fixture_loadout(row: &scenario::FixtureLoadout) -> api::loadout::Loadout {
+    row.carry.iter().fold(
+        api::loadout::Loadout::new(row.name),
+        |loadout, &(item, qty)| loadout.with_carry(item, qty),
+    )
 }
 
 pub(super) fn q4_accountleveler_probe_card(

@@ -48,16 +48,15 @@ impl AioTeleportCycle {
             restock,
             staff,
             air_from_pack,
+            ..
         } = spec;
         if self.teleported.is_none()
             && now.skill_xp("magic") > baseline.skill_xp("magic")
-            && now.item_id(catalog_item_id("lawrune"))
-                < baseline.item_id(catalog_item_id("lawrune"))
+            && now.inventory_count("lawrune") < baseline.inventory_count("lawrune")
             && near(now.tile, landing, 8)
             && staff.is_none_or(|id| now.equipment_id(id) >= 1)
             && (!air_from_pack
-                || now.item_id(catalog_item_id("airrune"))
-                    < baseline.item_id(catalog_item_id("airrune")))
+                || now.inventory_count("airrune") < baseline.inventory_count("airrune"))
         {
             self.teleported = Some(now.clone());
         }
@@ -75,10 +74,8 @@ impl AioTeleportCycle {
                 && now.bank_open
                 && now.bank_loaded
                 && now.bank_generation == deposited.bank_generation
-                && now.item_id(catalog_item_id("lawrune"))
-                    > deposited.item_id(catalog_item_id("lawrune"))
-                && now.bank_item_id(catalog_item_id("lawrune"))
-                    < deposited.bank_item_id(catalog_item_id("lawrune"))
+                && now.inventory_count("lawrune") > deposited.inventory_count("lawrune")
+                && now.bank_count("lawrune") < deposited.bank_count("lawrune")
             {
                 self.restocked = Some(now.clone());
             }
@@ -94,8 +91,7 @@ impl AioTeleportCycle {
                 self.further |= self.closed
                     && !now.bank_open
                     && now.skill_xp("magic") > teleported.skill_xp("magic")
-                    && now.item_id(catalog_item_id("lawrune"))
-                        < restocked.item_id(catalog_item_id("lawrune"));
+                    && now.inventory_count("lawrune") < restocked.inventory_count("lawrune");
             }
         }
     }

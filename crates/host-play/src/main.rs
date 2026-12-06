@@ -3,13 +3,16 @@
 
 use std::env;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
-use host_play::local_state::{LocalStateService, StateRoot};
+use host_play::local_state::{LocalStateService, RootUse, ServerRoster, StateRoot};
 use host_play::passphrase::{self, Purpose};
+use host_play::profile::ServerProfile;
 use host_play::profile_vault::{self, ProfileStore, VaultTarget};
 use host_play::{
     parse_profile_args, profile_password, run_with_template_and_state, set_debug, ProfileOptions,
+    SharedClientTemplate,
 };
 use vault::{Profile, ProfileSettings, VaultChange};
 
@@ -55,15 +58,11 @@ where
         if passphrase::is_removed_flag(&arg) {
             return Err(passphrase::removed_flag_error("host-play"));
         }
-        let mut value = || {
-            it.next()
-                .ok_or_else(|| format!("host-play: missing value for {arg}"))
-        };
         match arg.as_str() {
             "--vault-pass-stdin" => parsed.pass_stdin = true,
             "--lowmem" => parsed.lowmem = true,
             "--highmem" => parsed.lowmem = false,
-            "--user" => parsed.users.push(value()?),
+            "--user" => parsed.users.push(flag_value(&mut it, &arg)?),
             "--mainland" => parsed.mainland = true,
             "--debug" => set_debug(true),
             "--help" | "-h" => usage(),
@@ -74,6 +73,12 @@ where
         parsed.users.push("test".into());
     }
     Ok(parsed)
+}
+
+/// The value that follows the flag `arg`.
+fn flag_value(it: &mut impl Iterator<Item = String>, arg: &str) -> Result<String, String> {
+    it.next()
+        .ok_or_else(|| format!("host-play: missing value for {arg}"))
 }
 
 fn main() -> ExitCode {
@@ -95,19 +100,27 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    match launch(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// Opens the state root and the state service, then waits for the server roster.
+fn open_state() -> Result<(StateRoot, Arc<LocalStateService>, ServerRoster), ExitCode> {
     let home = match client::operator_home() {
         Ok(home) => home,
         Err(error) => {
             eprintln!("host-play: cannot resolve saved-data root: {error}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     let root = StateRoot::new(std::path::PathBuf::from(home).join(".274bot"));
-    let state_root_lock = match host_play::local_state::RootUse::acquire(&root) {
+    let state_root_lock = match RootUse::acquire(&root) {
         Ok(lock) => lock,
         Err(error) => {
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     let state = LocalStateService::open_process_with(
@@ -119,57 +132,80 @@ fn main() -> ExitCode {
         Ok(roster) => roster,
         Err(error) => {
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
+    Ok((root, state, roster))
+}
+
+/// Installs the script runtime and raises the file-descriptor limit before any slot starts.
+fn start_runtime() -> Result<(), ExitCode> {
     #[cfg(feature = "js")]
     {
         if let Err(error) = script_js::install_cards() {
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
         if let Err(error) = script_js::bootstrap_v8_platform() {
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     }
     // Before any slot starts: macOS defaults the soft limit to 256 open files.
     if let Some(line) = host_play::fd_limit::raise_at_startup() {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Info, "{line}");
     }
+    Ok(())
+}
 
+/// Resolves the selected profile against the roster, prepares its shared client
+/// template, and checks that it may run bot operations.
+fn resolve_template(
+    args: &Args,
+    root: &StateRoot,
+    roster: &ServerRoster,
+) -> Result<(Arc<SharedClientTemplate>, Arc<ServerProfile>), ExitCode> {
     // Resolve, prepare and decode before opening or creating a vault.
     // Revision-specific resource and host-action checks stay fail-closed.
     let environment = host_play::profile::ProfileEnvironment::capture();
     let selection = match args
         .profile
-        .resolve_with_roster(None, &environment, &root, &roster)
+        .resolve_with_roster(None, &environment, root, roster)
     {
         Ok(selection) => selection,
         Err(msg) => {
             eprintln!("host-play: server profile: {msg}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     let template = match selection.prepare_template() {
         Ok(template) => template,
         Err(msg) => {
             eprintln!("host-play: server profile: {msg}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     let profile = template.profile().clone();
     if let Err(msg) = profile.require_bot_operation() {
         eprintln!("host-play: {msg}");
-        return ExitCode::FAILURE;
+        return Err(ExitCode::FAILURE);
     }
+    Ok((template, profile))
+}
 
-    let vault_path = profile.vault_path().to_path_buf();
-    let target = match VaultTarget::for_profile(&profile) {
+/// Unlocks the selected profile's vault and returns the accounts for `--user`:
+/// each saved account as stored, and each missing one created and committed.
+fn unlock_and_seed_profiles(
+    args: &Args,
+    profile: &ServerProfile,
+    state: &Arc<LocalStateService>,
+) -> Result<Vec<Profile>, ExitCode> {
+    let vault_path = profile.vault_path();
+    let target = match VaultTarget::for_profile(profile) {
         Ok(target) => target,
         Err(error) => {
             eprintln!("host-play: vault {}: {error}", vault_path.display());
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     let pass = match passphrase::obtain(
@@ -180,37 +216,32 @@ fn main() -> ExitCode {
         Ok(pass) => pass,
         Err(msg) => {
             eprintln!("host-play: {msg}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
-    let vault = match profile_vault::open_or_create(&state, &target, &pass) {
+    let vault = match profile_vault::open_or_create(state, &target, &pass) {
         Ok(vault) => vault,
         Err(error) => {
             eprintln!("host-play: vault {}: {error}", vault_path.display());
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     // The passphrase has done its job; do not keep it through the long run.
     drop(pass);
 
     let mut profiles = Vec::new();
-    let mut store = ProfileStore::joined(vault.store(), std::sync::Arc::clone(&state));
+    let mut store = ProfileStore::joined(vault.store(), Arc::clone(state));
     for (i, username) in args.users.iter().enumerate() {
         match vault.get(username) {
             Some(existing) => profiles.push(existing.clone()),
             None => {
-                let account = Profile {
-                    username: username.clone(),
-                    password: profile_password(username).into(),
-                    uid: 274_000_000 + i as i32 + 1,
-                    settings: ProfileSettings::default(),
-                };
+                let account = new_account(username, i);
                 if let Err(error) = store.commit(&[VaultChange::Upsert(account.clone())]) {
                     eprintln!(
                         "host-play: could not save profile {username} to vault {}: {error}",
                         vault_path.display()
                     );
-                    return ExitCode::FAILURE;
+                    return Err(ExitCode::FAILURE);
                 }
                 profiles.push(account);
             }
@@ -220,7 +251,26 @@ fn main() -> ExitCode {
     // before the long run.
     drop(store);
     drop(vault);
+    Ok(profiles)
+}
 
+/// The account a missing `--user` is created as; `index` is its place in the
+/// `--user` order.
+fn new_account(username: &str, index: usize) -> Profile {
+    Profile {
+        username: username.to_string(),
+        password: profile_password(username).into(),
+        uid: 274_000_000 + index as i32 + 1,
+        settings: ProfileSettings::default(),
+    }
+}
+
+/// Runs the host from the opened state to the end of its `Play`.
+fn launch(args: Args) -> Result<(), ExitCode> {
+    let (root, state, roster) = open_state()?;
+    start_runtime()?;
+    let (template, profile) = resolve_template(&args, &root, &roster)?;
+    let mut profiles = unlock_and_seed_profiles(&args, &profile, &state)?;
     if !args.lowmem {
         for account in profiles.iter_mut() {
             account.settings.lowmem = false;
@@ -247,9 +297,9 @@ fn main() -> ExitCode {
         Ok(play) => play,
         Err(msg) => {
             eprintln!("host-play: {msg}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     play.join();
-    ExitCode::SUCCESS
+    Ok(())
 }

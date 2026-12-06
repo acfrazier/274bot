@@ -11,6 +11,9 @@ use serde_json::{Map, Value};
 use super::sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause};
 use super::*;
 
+mod store;
+use store::*;
+
 const DOMAIN: LocalStateDomain = LocalStateDomain::OperatorScriptSettings;
 pub(super) const MAX_BYTES: usize = 1024 * 1024;
 pub(super) const MAX_CARDS: usize = 8192;
@@ -397,8 +400,31 @@ impl Shared {
             |conn| read_for_edit(conn, &edit.card),
             |current| stage(current, edit),
         );
+        let settled = match self.settle_edit(edit, committed) {
+            Ok(settled) => settled,
+            Err(cause) => return Some(cause),
+        };
+        self.adopt_edit(edit, settled.adopted, settled.truncate_due);
+        if let Err(error) = &settled.result {
+            self.notice(
+                Level::Warn,
+                format_args!(
+                    "script-settings edit request={} refused: {error}",
+                    edit.request.get()
+                ),
+            );
+        }
+        edit.finish(settled.result);
+        None
+    }
+
+    fn settle_edit<'e>(
+        &self,
+        edit: &'e Edit,
+        committed: Result<Commit<Staged<'e>>, SqlFailure>,
+    ) -> Result<Settled<'e>, WaitCause> {
         let (result, adopted, truncate_due) = match committed {
-            Err(SqlFailure::Wait(cause)) => return Some(cause),
+            Err(SqlFailure::Wait(cause)) => return Err(cause),
             Err(SqlFailure::Refused { detail, .. }) => {
                 (Err(state_error(&self.root, detail)), None, false)
             }
@@ -444,6 +470,19 @@ impl Shared {
                 (Ok(()), Some((staged, durable.head.version)), truncate_due)
             }
         };
+        Ok(Settled {
+            result,
+            adopted,
+            truncate_due,
+        })
+    }
+
+    fn adopt_edit(
+        &self,
+        edit: &Edit,
+        adopted: Option<(Staged<'_>, StoreVersion)>,
+        truncate_due: bool,
+    ) {
         let mut state = self.state.lock();
         if let Some((staged, version)) = adopted {
             let cache = &mut state.operator_settings;
@@ -467,18 +506,6 @@ impl Shared {
         state.truncate.due |= truncate_due;
         state.operator_settings.active = false;
         state.operator_settings.queued_bytes -= edit.bytes;
-        drop(state);
-        if let Err(error) = &result {
-            self.notice(
-                Level::Warn,
-                format_args!(
-                    "script-settings edit request={} refused: {error}",
-                    edit.request.get()
-                ),
-            );
-        }
-        edit.finish(result);
-        None
     }
 }
 
@@ -524,86 +551,23 @@ impl Head {
     }
 }
 
-fn read_head(conn: &Connection) -> Result<Option<Head>, SqlFailure> {
-    conn.query_row(
-        "SELECT version, encoded_bytes, card_count FROM operator_script_head WHERE id = 1",
-        [],
-        |row| {
-            let raw = row
-                .get_ref(0)?
-                .as_blob()
-                .map_err(|_| rusqlite::Error::InvalidQuery)?;
-            let version = sql::decode_u64(raw).ok_or(rusqlite::Error::InvalidQuery)?;
-            let bounded = |index| {
-                usize::try_from(row.get::<_, i64>(index)?)
-                    .map_err(|_| rusqlite::Error::InvalidQuery)
-            };
-            Ok(Head {
-                version: StoreVersion::from_durable(version),
-                used: bounded(1)?,
-                count: bounded(2)?,
-            })
-        },
-    )
-    .optional()
-    .map_err(|error| sql::refused_by(error, "reading the operator script settings head"))
-}
-
-fn write_head(conn: &Connection, head: Head) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO operator_script_head (id, version, encoded_bytes, card_count) VALUES (1, ?1, ?2, ?3)
-         ON CONFLICT (id) DO UPDATE SET version = excluded.version, encoded_bytes = excluded.encoded_bytes,
-           card_count = excluded.card_count", params![sql::be(head.version.get()), head.used as i64, head.count as i64],
-    )?;
-    Ok(())
-}
-
-fn read_cards(conn: &Connection, head: Head) -> Result<Snapshot, SqlFailure> {
-    let read = (|| {
-        let mut stmt =
-            conn.prepare("SELECT card_key, bag FROM operator_script_card ORDER BY card_key")?;
-        let mut rows = stmt.query([])?;
-        let mut cards = BTreeMap::new();
-        while let Some(row) = rows.next()? {
-            let bytes = row
-                .get_ref(1)?
-                .as_blob()
-                .map_err(|_| rusqlite::Error::InvalidQuery)?;
-            let bag = decode_bag(bytes)?;
-            cards.insert(row.get(0)?, Arc::new(bag));
-        }
-        if cards.len() != head.count {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        Ok(Snapshot {
-            version: head.version,
-            cards,
-        })
-    })();
-    read.map_err(|error| sql::refused_by(error, "reading operator script settings"))
-}
-
-fn decode_bag(bytes: &[u8]) -> rusqlite::Result<Bag> {
-    serde_json::from_slice(bytes).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Blob, Box::new(error))
-    })
-}
-
 impl Db {
     fn read_operator_settings(&mut self) -> Result<Snapshot, SqlFailure> {
         self.open_for_domain()?;
-        let mut result = (|| {
-            let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Deferred)
-                .map_err(|error| db_error(error, "reading operator script settings"))?;
-            let snapshot = read_cards(&tx, read_head(&tx)?.unwrap_or_default())?;
-            tx.commit()
-                .map_err(|error| db_error(error, "ending the operator settings read"))?;
-            Ok(snapshot)
-        })();
+        let mut result = self.read_settings_transaction();
         self.after_failure(&mut result);
         result
+    }
+
+    fn read_settings_transaction(&mut self) -> Result<Snapshot, SqlFailure> {
+        let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(|error| db_error(error, "reading operator script settings"))?;
+        let snapshot = read_cards(&tx, read_head(&tx)?.unwrap_or_default())?;
+        tx.commit()
+            .map_err(|error| db_error(error, "ending the operator settings read"))?;
+        Ok(snapshot)
     }
 }
 
@@ -617,29 +581,11 @@ struct Card {
     width: usize,
 }
 
-fn read_for_edit(conn: &Connection, card: &str) -> Result<Loaded<Card>, SqlFailure> {
-    let head = read_head(conn)?.ok_or_else(|| {
-        SqlFailure::refused(FailureReason::Schema, "operator settings head is missing")
-    })?;
-    let current = conn
-        .query_row(
-            "SELECT bag FROM operator_script_card WHERE card_key = ?1",
-            [card],
-            |row| {
-                let bytes = row
-                    .get_ref(0)?
-                    .as_blob()
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
-                Ok((bytes.len(), Arc::new(decode_bag(bytes)?)))
-            },
-        )
-        .optional()
-        .map_err(|error| db_error(error, "reading an operator settings bag"))?;
-    let (width, bag) = current.map_or((0, None), |(width, bag)| (width, Some(bag)));
-    Ok(Loaded {
-        head: head.version,
-        observed: Some(Card { head, bag, width }),
-    })
+/// What a settled operator-settings edit leaves for its cache and its caller.
+struct Settled<'e> {
+    result: Result<(), ScriptSettingsError>,
+    adopted: Option<(Staged<'e>, StoreVersion)>,
+    truncate_due: bool,
 }
 
 struct Staged<'a> {

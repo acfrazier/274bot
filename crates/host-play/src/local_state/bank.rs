@@ -1,191 +1,30 @@
-//! Durable bank hints keyed by account and content scope.
-
-use std::sync::Arc;
-use std::time::Instant;
-
-use api::host_log;
-use api::hostlog::{Category, Level};
-use api::identity::{Cancellation, DurableTimestamp, RequestId, Settlement};
-use api::local_state::{
-    AuditCommit, AuditOrigin, BankHint, CommitAction, DomainEdit, DomainIdentity, DomainLease,
-    DurableReceipt, ErrorCode, FailureReason, LeaseSnapshot, LocalStateDomain, StoreVersion,
-    SubmitReceipt, ValidationReason,
-};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-
-use super::files::{self, ContentDigest, Rewrite, StoreKey};
+use super::decision::decide;
+use super::files::{ContentDigest, Rewrite, StoreKey};
 use super::sql::{
     be, closed, decode_u64, refused_by, wait_of, Commit, Db, Loaded, SqlFailure, Staging,
     WaitCause, BANK_ROWS_MAX, MAX_BANK_HINTS,
 };
-#[cfg(test)]
-use super::WriteIntent;
-use super::{
-    decide, dirty, io_failure, Cached, CachedDecision, FileState, LocalStateService, Queued,
-    ReadbackTicket, Rejection, Shared, Staged, State,
+use super::{files, Cached, FileState, Rejection, Shared, Staged, State};
+use api::host_log;
+use api::hostlog::{Category, Level};
+use api::identity::{DurableTimestamp, RequestId};
+use api::local_state::{
+    DomainLease, ErrorCode, FailureReason, LeaseSnapshot, LocalStateDomain, StoreVersion,
+    ValidationReason,
 };
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use std::sync::Arc;
+use std::time::Instant;
 
-/// The full account and content key, resolved once off the slot pump.
-#[derive(PartialEq, Eq)]
-pub(crate) struct BankHintBinding {
-    identity: DomainIdentity,
-    key: StoreKey,
-}
+#[cfg(any(test, feature = "test-support"))]
+mod evidence;
+mod hydration;
+mod write;
 
-impl BankHintBinding {
-    pub(crate) fn new(identity: DomainIdentity) -> Self {
-        assert_eq!(identity.domain(), LocalStateDomain::BankHints);
-        let key = StoreKey::of(&identity).expect("a bank identity has a store");
-        Self { identity, key }
-    }
-
-    pub(crate) fn identity(&self) -> &DomainIdentity {
-        &self.identity
-    }
-}
-
-/// A receipt for one session's read. Polling always uses the same bound
-/// identity, and the slot must check both generations before applying it.
-#[derive(Clone)]
-pub(crate) struct BankHydration {
-    binding: Arc<BankHintBinding>,
-    session: u64,
-    observation: u64,
-    ticket: ReadbackTicket,
-}
-
-impl BankHydration {
-    pub(crate) fn matches(
-        &self,
-        binding: &BankHintBinding,
-        session: u64,
-        observation: u64,
-    ) -> bool {
-        self.binding.as_ref() == binding
-            && self.session == session
-            && self.observation == observation
-    }
-}
-
-/// Only this small watermark survives cache eviction. No hint rows or
-/// request settlements are kept here.
-#[derive(Default)]
-pub(super) struct BankWatermark {
-    observation: u64,
-    attempt: Option<(u64, RequestId)>,
-    /// A known absent head has no durable version. Its synthetic cache
-    /// version can change on eviction without an outside write.
-    head: Option<StoreVersion>,
-    head_read: bool,
-    /// Observations at or below this order must not cross an outside change.
-    fence: u64,
-    expected: Option<StoreVersion>,
-}
-
-impl BankWatermark {
-    fn version_conflict(&self) -> ErrorCode {
-        ErrorCode::Conflict {
-            expected: self.expected.unwrap_or(StoreVersion::INITIAL),
-            found: self.head.unwrap_or(StoreVersion::INITIAL),
-        }
-    }
-}
-
-impl LocalStateService {
-    pub(crate) fn start_bank_hydration(
-        &self,
-        binding: &Arc<BankHintBinding>,
-        session: u64,
-        observation: u64,
-    ) -> Result<BankHydration, ErrorCode> {
-        let domain = LocalStateDomain::BankHints;
-        let mut state = self.shared.state.lock();
-        if !self.is_open(domain) || state.shutdown {
-            return Err(ErrorCode::NotReady { domain });
-        }
-        let ticket = self.enqueue_readback(&mut state, &binding.key)?;
-        Ok(BankHydration {
-            binding: Arc::clone(binding),
-            session,
-            observation,
-            ticket,
-        })
-    }
-
-    pub(crate) fn poll_bank_hydration(
-        &self,
-        hydration: &BankHydration,
-    ) -> Option<Result<Option<DomainLease>, ErrorCode>> {
-        self.finish_readback_key(
-            &hydration.binding.identity,
-            &hydration.binding.key,
-            hydration.ticket,
-            None,
-        )
-        .map(|result| result.map(|(lease, exists)| exists.then_some(lease)))
-    }
-
-    /// Called under the bank memory's write guard, at observation rather
-    /// than at save. Relog and retry keep this stamp with the same rows.
-    pub(crate) fn stamp_bank_observation(&self, binding: &BankHintBinding) -> u64 {
-        let key = &binding.key;
-        let mut state = self.shared.state.lock();
-        let order = state.next_seq();
-        if let Some(watermark) = state.bank_watermarks.get_mut(key) {
-            watermark.observation = order;
-            watermark.expected = watermark.head;
-        } else {
-            let cached = state.stores.get(key).and_then(|store| match &store.file {
-                FileState::Read(cached) => Some(cached),
-                _ => None,
-            });
-            let head = cached.and_then(|cached| cached.digest.map(|_| cached.version));
-            let head_read = cached.is_some();
-            state.bank_watermarks.insert(
-                key.clone(),
-                BankWatermark {
-                    observation: order,
-                    head,
-                    head_read,
-                    expected: head,
-                    ..BankWatermark::default()
-                },
-            );
-        }
-        order
-    }
-
-    pub(crate) fn submit_bank(
-        &self,
-        binding: &BankHintBinding,
-        hint: BankHint,
-        observation: u64,
-    ) -> SubmitReceipt {
-        let domain = LocalStateDomain::BankHints;
-        if !self.is_open(domain) {
-            return SubmitReceipt::Refused(ErrorCode::NotReady { domain });
-        }
-        if hint.identity() != binding.identity() || observation == 0 {
-            return SubmitReceipt::Refused(ErrorCode::Validation {
-                domain,
-                reason: ValidationReason::Identity,
-            });
-        }
-        self.submit_edit(DomainEdit::Bank(hint), &binding.key, observation)
-    }
-
-    pub(crate) fn is_bank_attempt(&self, binding: &BankHintBinding, request: RequestId) -> bool {
-        self.shared
-            .state
-            .lock()
-            .bank_watermarks
-            .get(&binding.key)
-            .is_some_and(|entry| {
-                entry.attempt == Some((entry.observation, request))
-                    && entry.observation > entry.fence
-            })
-    }
-}
+#[cfg(any(test, feature = "test-support"))]
+pub use evidence::StoredBankHint;
+pub(super) use hydration::BankWatermark;
+pub(crate) use hydration::{BankHintBinding, BankHydration};
 
 /// One bank hint's key: the account and the content scope it was observed
 /// under.
@@ -318,6 +157,17 @@ fn durable_of(
     })
 }
 
+fn read_error(error: rusqlite::Error) -> SqlFailure {
+    wait_of(&error).map_or_else(
+        || refused_by(error, "reading a bank hint"),
+        SqlFailure::Wait,
+    )
+}
+
+fn lease_when_exists((lease, exists): (DomainLease, bool)) -> Option<DomainLease> {
+    exists.then_some(lease)
+}
+
 fn absent_durable(version: StoreVersion) -> BankDurable {
     BankDurable {
         version,
@@ -402,23 +252,20 @@ fn insert_bank_row(
 impl Db {
     pub(super) fn bank_read(&mut self, key: &BankKey) -> Result<BankRead, SqlFailure> {
         self.open_for_domain()?;
-        let mut result = (|| {
-            let conn = self.conn.as_mut().ok_or_else(closed)?;
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Deferred)
-                .map_err(|error| {
-                    wait_of(&error).map_or_else(
-                        || refused_by(error, "reading a bank hint"),
-                        SqlFailure::Wait,
-                    )
-                })?;
-            let row = read_bank_row(&tx, key)?;
-            tx.commit()
-                .map_err(|error| refused_by(error, "ending the bank hint read"))?;
-            Ok(row.map_or(BankRead::Absent, BankRead::Hint))
-        })();
+        let mut result = self.bank_read_transaction(key);
         self.after_failure(&mut result);
         result
+    }
+
+    fn bank_read_transaction(&mut self, key: &BankKey) -> Result<BankRead, SqlFailure> {
+        let conn = self.conn.as_mut().ok_or_else(closed)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(read_error)?;
+        let row = read_bank_row(&tx, key)?;
+        tx.commit()
+            .map_err(|error| refused_by(error, "ending the bank hint read"))?;
+        Ok(row.map_or(BankRead::Absent, BankRead::Hint))
     }
 
     /// One bank save, through the one commit path the preferences take
@@ -603,103 +450,112 @@ impl State {
             return;
         };
         let known = !matches!(store.file, FileState::Cold);
+        match read {
+            BankRead::Hint(durable) => self.adopt_hint(key, durable, known),
+            BankRead::Absent => self.adopt_absent(key, known),
+        }
+    }
+
+    fn adopt_hint(&mut self, key: &StoreKey, durable: BankDurable, known: bool) {
         let label = BankKey::of(key)
             .map(|bank| bank.label())
             .unwrap_or_default();
-        match read {
-            BankRead::Hint(durable) => {
-                if let FileState::Read(cached) = &store.file {
-                    if cached.digest.is_some() && cached.version == durable.version {
-                        if let Some(FileState::Read(cached)) =
-                            self.stores.get_mut(key).map(|store| &mut store.file)
-                        {
-                            cached.refreshed_at = Instant::now();
-                        }
-                        return;
-                    }
-                }
-                self.observe_version(durable.version);
-                self.observe_bank_head(key, Some(durable.version), false);
-                let store = self.stores.get_mut(key).expect("checked above");
-                if known {
-                    store.external += 1;
-                    host_log!(
-                        Category::Lifecycle,
-                        Level::Info,
-                        "local state: bank-hints changed outside this service, now {} for {label}",
-                        durable.version
-                    );
-                }
-                let rewrite = if durable.omitted > 0 {
-                    host_log!(
-                        Category::Lifecycle,
-                        Level::Warn,
-                        "local state: bank-hints hint {label} has {} omitted field(s); its rows \
-                         were already saved in 0.3.0 with those omissions",
-                        durable.omitted
-                    );
-                    Rewrite::Refused {
-                        unreadable: 0,
-                        lossy: durable.omitted as usize,
-                    }
-                } else {
-                    Rewrite::Lossless
-                };
-                store.file = FileState::Read(Cached {
-                    version: durable.version,
-                    at: DurableTimestamp::from_unix_seconds(durable.observed_at),
-                    snapshot: durable.snapshot,
-                    preferences: None,
-                    refreshed_at: Instant::now(),
-                    digest: durable.digest,
-                    durable: true,
-                    written_len: 0,
-                    rewrite,
-                });
+        let unchanged = self.stores.get(key).is_some_and(|store| {
+            matches!(&store.file, FileState::Read(cached)
+                if cached.digest.is_some() && cached.version == durable.version)
+        });
+        if unchanged {
+            self.touch_cached(key);
+            return;
+        }
+        self.observe_version(durable.version);
+        self.observe_bank_head(key, Some(durable.version), false);
+        let store = self.stores.get_mut(key).expect("checked above");
+        if known {
+            store.external += 1;
+            host_log!(
+                Category::Lifecycle,
+                Level::Info,
+                "local state: bank-hints changed outside this service, now {} for {label}",
+                durable.version
+            );
+        }
+        let rewrite = if durable.omitted > 0 {
+            host_log!(
+                Category::Lifecycle,
+                Level::Warn,
+                "local state: bank-hints hint {label} has {} omitted field(s); its rows \
+                 were already saved in 0.3.0 with those omissions",
+                durable.omitted
+            );
+            Rewrite::Refused {
+                unreadable: 0,
+                lossy: durable.omitted as usize,
             }
-            BankRead::Absent => {
-                if let FileState::Read(cached) = &store.file {
-                    if cached.digest.is_none() {
-                        if let Some(FileState::Read(cached)) =
-                            self.stores.get_mut(key).map(|store| &mut store.file)
-                        {
-                            cached.refreshed_at = Instant::now();
-                        }
-                        return;
-                    }
-                }
-                self.observe_bank_head(key, None, false);
-                let version = self.next_version();
-                let store = self.stores.get_mut(key).expect("checked above");
-                let Some(version) = version else {
-                    store.file = FileState::Rejected(Rejection {
-                        reason: FailureReason::Io,
-                        detail: "the version space is spent".into(),
-                    });
-                    return;
-                };
-                if known {
-                    store.external += 1;
-                    host_log!(
-                        Category::Lifecycle,
-                        Level::Info,
-                        "local state: bank-hints removed outside this service, now {version} \
-                         for {label}"
-                    );
-                }
-                let absent = absent_durable(version);
-                store.file = FileState::Read(Cached {
-                    version,
-                    at: DurableTimestamp::now(),
-                    snapshot: absent.snapshot,
-                    preferences: None,
-                    refreshed_at: Instant::now(),
-                    digest: None,
-                    durable: true,
-                    written_len: 0,
-                    rewrite: Rewrite::Lossless,
-                });
-            }
+        } else {
+            Rewrite::Lossless
+        };
+        store.file = FileState::Read(Cached {
+            version: durable.version,
+            at: DurableTimestamp::from_unix_seconds(durable.observed_at),
+            snapshot: durable.snapshot,
+            preferences: None,
+            refreshed_at: Instant::now(),
+            digest: durable.digest,
+            durable: true,
+            written_len: 0,
+            rewrite,
+        });
+    }
+
+    fn adopt_absent(&mut self, key: &StoreKey, known: bool) {
+        let label = BankKey::of(key)
+            .map(|bank| bank.label())
+            .unwrap_or_default();
+        let unchanged = self.stores.get(key).is_some_and(
+            |store| matches!(&store.file, FileState::Read(cached) if cached.digest.is_none()),
+        );
+        if unchanged {
+            self.touch_cached(key);
+            return;
+        }
+        self.observe_bank_head(key, None, false);
+        let version = self.next_version();
+        let store = self.stores.get_mut(key).expect("checked above");
+        let Some(version) = version else {
+            store.file = FileState::Rejected(Rejection {
+                reason: FailureReason::Io,
+                detail: "the version space is spent".into(),
+            });
+            return;
+        };
+        if known {
+            store.external += 1;
+            host_log!(
+                Category::Lifecycle,
+                Level::Info,
+                "local state: bank-hints removed outside this service, now {version} \
+                 for {label}"
+            );
+        }
+        let absent = absent_durable(version);
+        store.file = FileState::Read(Cached {
+            version,
+            at: DurableTimestamp::now(),
+            snapshot: absent.snapshot,
+            preferences: None,
+            refreshed_at: Instant::now(),
+            digest: None,
+            durable: true,
+            written_len: 0,
+            rewrite: Rewrite::Lossless,
+        });
+    }
+
+    fn touch_cached(&mut self, key: &StoreKey) {
+        if let Some(FileState::Read(cached)) = self.stores.get_mut(key).map(|store| &mut store.file)
+        {
+            cached.refreshed_at = Instant::now();
         }
     }
 
@@ -754,379 +610,5 @@ impl Shared {
         state.bank_readback_retry = Default::default();
         state.readback_done(key);
         None
-    }
-
-    /// One bank hint save through the database: the worker decides the edit
-    /// against the hint the write transaction reads, at a version allocated
-    /// there. `Some` when the database asked to wait: the caller requeues the
-    /// save.
-    pub(super) fn write_bank(
-        &self,
-        db: &mut Db,
-        key: &StoreKey,
-        queued: &Queued,
-    ) -> Option<WaitCause> {
-        let domain = key.domain();
-        let request = queued.request;
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            let stall = self.state.lock().write_stall.clone();
-            if let Some(stall) = stall {
-                stall();
-            }
-            let fault = self.state.lock().write_fault.clone();
-            if fault.is_some_and(|fault| fault()) {
-                host_log!(
-                    Category::Lifecycle,
-                    Level::Warn,
-                    "local state: {domain} write failed (test fault) path={}",
-                    self.root.database_file().display()
-                );
-                self.finish(key, queued, io_failure(domain), false);
-                return None;
-            }
-        }
-        if self.state.lock().abandoned {
-            self.finish(
-                key,
-                queued,
-                Settlement::Cancelled(Cancellation::Shutdown),
-                false,
-            );
-            return None;
-        }
-        let bank = BankKey::of(key).expect("a bank write names a bank hint");
-        let (known, external, clock) = {
-            let state = self.state.lock();
-            let Some(store) = state.stores.get(key) else {
-                drop(state);
-                self.finish(key, queued, dirty(domain), false);
-                return None;
-            };
-            let known = match &store.file {
-                FileState::Read(cached) => BankDurable {
-                    version: cached.version,
-                    observed_at: cached.at.unix_seconds(),
-                    snapshot: cached.snapshot.clone(),
-                    digest: cached.digest,
-                    omitted: match cached.rewrite {
-                        Rewrite::Refused { lossy, .. } => lossy as u32,
-                        Rewrite::Lossless => 0,
-                    },
-                },
-                FileState::Rejected(rejection) => {
-                    let settlement = Settlement::Failed(ErrorCode::Failed {
-                        domain,
-                        reason: rejection.reason,
-                    });
-                    let detail = Arc::clone(&rejection.detail);
-                    drop(state);
-                    self.finish_with_detail(key, queued, settlement, Some(detail));
-                    return None;
-                }
-                FileState::Cold => {
-                    drop(state);
-                    self.finish(key, queued, dirty(domain), false);
-                    return None;
-                }
-            };
-            if queued.bank_observation != 0
-                && state
-                    .bank_watermarks
-                    .get(key)
-                    .is_some_and(|mark| queued.bank_observation <= mark.fence)
-            {
-                let conflict = Settlement::Failed(ErrorCode::Conflict {
-                    expected: queued.intent.expected().unwrap_or(queued.accepted_at),
-                    found: known.version,
-                });
-                drop(state);
-                self.finish(key, queued, conflict, false);
-                return None;
-            }
-            (known, store.external, state.clock)
-        };
-        let known_version = known.version;
-        let committed = db.bank_commit(
-            request,
-            clock,
-            &bank,
-            &known,
-            || self.begin_sql_write(key),
-            |durable| {
-                let external_now = if durable.version == known_version {
-                    external
-                } else {
-                    external + 1
-                };
-                let file = CachedDecision {
-                    version: durable.version,
-                    snapshot: None,
-                    preferences: None,
-                    digest: durable.digest,
-                    durable: true,
-                    written_len: 0,
-                    rewrite: if durable.omitted > 0 {
-                        Rewrite::Refused {
-                            unreadable: 0,
-                            lossy: durable.omitted as usize,
-                        }
-                    } else {
-                        Rewrite::Lossless
-                    },
-                };
-                let staged =
-                    decide(key, &file, external_now, queued).map_err(
-                        |settlement| match settlement {
-                            Settlement::Failed(code) => code,
-                            Settlement::Completed(_) | Settlement::Cancelled(_) => {
-                                ErrorCode::Failed {
-                                    domain,
-                                    reason: FailureReason::Dirty,
-                                }
-                            }
-                        },
-                    )?;
-                // A test may hold a save that will commit, inside its
-                // transaction; one that changes nothing is not held.
-                #[cfg(test)]
-                if !staged.unchanged {
-                    let hook = self.state.lock().hooks.bank_write.clone();
-                    if let (Some(hook), WriteIntent::Port(DomainEdit::Bank(hint))) =
-                        (hook, &queued.intent)
-                    {
-                        hook(hint.rows());
-                    }
-                }
-                Ok(BankStaged {
-                    key: bank.clone(),
-                    staged,
-                })
-            },
-        );
-        match committed {
-            Err(SqlFailure::Wait(cause)) => Some(cause),
-            Err(SqlFailure::Refused { reason, detail }) => {
-                self.state
-                    .lock()
-                    .reject_bank(key, reason, Arc::clone(&detail));
-                self.finish_with_detail(
-                    key,
-                    queued,
-                    Settlement::Failed(ErrorCode::Failed { domain, reason }),
-                    Some(detail),
-                );
-                None
-            }
-            Ok(Commit::Declined {
-                code,
-                detail,
-                observed,
-            }) => {
-                self.adopt_observed(key, observed);
-                self.finish_with_detail(key, queued, Settlement::Failed(code), detail);
-                None
-            }
-            Ok(Commit::Unresolved { detail, observed }) => {
-                self.adopt_observed(key, observed);
-                self.finish_unresolved(key, queued, io_failure(domain), detail);
-                None
-            }
-            Ok(Commit::Abandoned) => {
-                self.finish(
-                    key,
-                    queued,
-                    Settlement::Cancelled(Cancellation::Shutdown),
-                    false,
-                );
-                None
-            }
-            Ok(Commit::Unchanged { staged, observed }) => {
-                self.adopt_observed(key, observed);
-                self.finish(
-                    key,
-                    queued,
-                    Settlement::Completed(DurableReceipt::new(
-                        queued.intent.identity().clone(),
-                        staged.staged.previous,
-                        DurableTimestamp::now(),
-                        Some(request),
-                    )),
-                    false,
-                );
-                None
-            }
-            Ok(Commit::Committed {
-                staged,
-                durable,
-                observed,
-                truncate_due,
-                recovered,
-            }) => {
-                let version = durable.version;
-                {
-                    let mut state = self.state.lock();
-                    state.observe_version(version);
-                    state.observe_bank_head(key, Some(version), queued.bank_observation != 0);
-                    if truncate_due {
-                        state.truncate.due = true;
-                    }
-                    if let Some(store) = state.stores.get_mut(key) {
-                        if observed.is_some() {
-                            store.external += 1;
-                        }
-                        store.file = FileState::Read(Cached {
-                            version,
-                            at: staged.staged.at,
-                            snapshot: staged.staged.snapshot.clone(),
-                            preferences: None,
-                            refreshed_at: Instant::now(),
-                            digest: durable.digest,
-                            durable: true,
-                            written_len: 0,
-                            rewrite: Rewrite::Lossless,
-                        });
-                    }
-                }
-                let now = DurableTimestamp::now();
-                let identity = queued.intent.identity().clone();
-                if recovered {
-                    host_log!(
-                        Category::Lifecycle,
-                        Level::Info,
-                        "local state: recovered commit epoch={} request={} after an uncertain \
-                         COMMIT; it is durable at {version}",
-                        db.epoch.unwrap_or_default(),
-                        request.get()
-                    );
-                }
-                self.audit(AuditCommit::after_commit(
-                    identity.clone(),
-                    CommitAction::BankHintWrite,
-                    staged.staged.previous,
-                    version,
-                    AuditOrigin::Submitted { request },
-                    now,
-                ));
-                self.finish(
-                    key,
-                    queued,
-                    Settlement::Completed(DurableReceipt::new(
-                        identity,
-                        version,
-                        now,
-                        Some(request),
-                    )),
-                    true,
-                );
-                None
-            }
-        }
-    }
-
-    /// Take the hint another writer left, which a save found instead of the
-    /// one the service held, into the store.
-    fn adopt_observed(&self, key: &StoreKey, observed: Option<BankDurable>) {
-        let Some(observed) = observed else {
-            return;
-        };
-        let read = if observed.digest.is_some() {
-            BankRead::Hint(observed)
-        } else {
-            BankRead::Absent
-        };
-        self.state.lock().adopt_bank(key, read);
-    }
-}
-/// One bank hint as the state database holds it, for live-cell evidence and
-/// seeding (test builds only).
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredBankHint {
-    pub observed_at_unix: u64,
-    pub rows: Vec<(i32, i32)>,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl super::files::StateRoot {
-    /// The most recently saved hint of `account` under `profile`, whatever
-    /// content it was observed under, read through a connection of its own.
-    /// `Ok(None)` while the database or the hint does not exist.
-    pub fn stored_bank_hint(
-        &self,
-        profile: &str,
-        account: &str,
-    ) -> Result<Option<StoredBankHint>, String> {
-        let Some(conn) = self.test_connection(rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
-            return Ok(None);
-        };
-        let row = conn
-            .query_row(
-                "SELECT observed_at, rows FROM bank_hint
-                 WHERE profile = ?1 AND account = ?2 ORDER BY version DESC LIMIT 1",
-                params![profile, account],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?)),
-            )
-            .optional()
-            .map_err(|error| format!("reading the stored hint: {error}"))?;
-        row.map(|(observed_at, raw)| {
-            Ok(StoredBankHint {
-                observed_at_unix: u64::try_from(observed_at)
-                    .map_err(|_| "a negative observation time".to_string())?,
-                rows: decode_rows(&raw).ok_or_else(|| "rows that are not whole".to_string())?,
-            })
-        })
-        .transpose()
-    }
-
-    /// Replace the rows of the stored hints of `account` under `profile`
-    /// while no service runs on this root, as a live cell seeds a stale
-    /// hint between two processes. The version and the time stay.
-    pub fn replace_stored_bank_hint_rows(
-        &self,
-        profile: &str,
-        account: &str,
-        rows: &[(i32, i32)],
-    ) -> Result<(), String> {
-        let Some(conn) = self.test_connection(rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)? else {
-            return Err("there is no state database to change".to_string());
-        };
-        let changed = conn
-            .execute(
-                "UPDATE bank_hint SET rows = ?3 WHERE profile = ?1 AND account = ?2",
-                params![profile, account, encode_rows(rows)],
-            )
-            .map_err(|error| format!("replacing the stored rows: {error}"))?;
-        if changed == 0 {
-            return Err(format!("no stored bank hint of {profile}/{account}"));
-        }
-        Ok(())
-    }
-
-    /// Delete the stored hints of `account` under `profile` while no service
-    /// runs on this root, as the cold live cell starts from no hint.
-    pub fn remove_stored_bank_hint(&self, profile: &str, account: &str) -> Result<(), String> {
-        let Some(conn) = self.test_connection(rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)? else {
-            return Ok(());
-        };
-        conn.execute(
-            "DELETE FROM bank_hint WHERE profile = ?1 AND account = ?2",
-            params![profile, account],
-        )
-        .map_err(|error| format!("removing the stored hint: {error}"))?;
-        Ok(())
-    }
-
-    fn test_connection(&self, flags: rusqlite::OpenFlags) -> Result<Option<Connection>, String> {
-        match std::fs::symlink_metadata(self.database_file()) {
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(format!("the state database: {error}")),
-        }
-        let conn = Connection::open_with_flags(self.database_file(), flags)
-            .map_err(|error| format!("opening the state database: {error}"))?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|error| format!("the state database: {error}"))?;
-        Ok(Some(conn))
     }
 }

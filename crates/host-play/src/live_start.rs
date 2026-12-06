@@ -217,29 +217,28 @@ pub fn fleet_catalog_starts(
         None => None,
     };
     let catalog = script::ScriptSource::Catalog;
-    fleet
-        .members(names)?
-        .into_iter()
-        .map(|member| {
-            let name = member.card;
-            if !library.js_is_ready(catalog, name) {
-                return Err(format!("catalog card {name} is not prepared"));
-            }
-            let card = library
-                .get(catalog, name)
-                .cloned()
-                .ok_or_else(|| format!("$RS2B0T catalog has no {name} card"))?;
-            let overrides =
-                settings.map_or_else(Map::new, |settings| settings.overrides(catalog, name));
-            let mut bag = script::merge_bag(&card.settings_schema, &overrides, inject);
-            bag.extend(
-                member
-                    .settings
-                    .into_iter()
-                    .map(|(key, value)| (key.to_string(), Value::String(value))),
-            );
-            let siblings = card_siblings(library, &card)?;
-            Ok(PendingCatalogStart::load(
+    let mut starts = Vec::new();
+    for member in fleet.members(names)? {
+        let name = member.card;
+        if !library.js_is_ready(catalog, name) {
+            return Err(format!("catalog card {name} is not prepared"));
+        }
+        let card = library
+            .get(catalog, name)
+            .cloned()
+            .ok_or_else(|| format!("$RS2B0T catalog has no {name} card"))?;
+        let overrides =
+            settings.map_or_else(Map::new, |settings| settings.overrides(catalog, name));
+        let mut bag = script::merge_bag(&card.settings_schema, &overrides, inject);
+        bag.extend(
+            member
+                .settings
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), Value::String(value))),
+        );
+        let siblings = card_siblings(library, &card)?;
+        starts.push(
+            PendingCatalogStart::load(
                 names[member.slot].clone(),
                 card.js,
                 card.checked,
@@ -247,9 +246,10 @@ pub fn fleet_catalog_starts(
                 siblings,
                 loadouts.to_vec(),
             )
-            .with_delay_after_peers(member.delay_after_peers))
-        })
-        .collect()
+            .with_delay_after_peers(member.delay_after_peers),
+        );
+    }
+    Ok(starts)
 }
 
 /// The Play-owned handles a Start or setup settlement needs. The pump asks
@@ -341,6 +341,14 @@ pub enum StartScriptPump {
     Failed(String),
 }
 
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
+mod planned_stop;
+
 /// Pump stashed catalog lifetimes once per driven-slot frame. Start all pending
 /// cards on StartScript; otherwise settle already-started preparation/setup.
 /// StopScript revokes each slot and resets its pending Start for the restart.
@@ -356,163 +364,7 @@ pub fn fire_pending_catalog_start(
     arming: impl FnOnce() -> StartArming,
 ) -> StartScriptPump {
     if on_stop_script {
-        let arming = arming();
-        let Some(handle) = arming.handle else {
-            return StartScriptPump::Hold;
-        };
-        if arming.table_plan_id == 0 {
-            for card in pending.iter_mut() {
-                if handle.stop(&card.slot).is_err() {
-                    return StartScriptPump::Hold;
-                }
-                card.started = false;
-                card.settled = false;
-                card.delay_started = None;
-                card.waiting_reason = None;
-            }
-            return StartScriptPump::Continue;
-        }
-        #[cfg(not(any(
-            test,
-            feature = "live-harness",
-            feature = "test-support",
-            feature = "memory-profile"
-        )))]
-        {
-            return StartScriptPump::Failed("table Stop requires the scenario feature".into());
-        }
-        #[cfg(any(
-            test,
-            feature = "live-harness",
-            feature = "test-support",
-            feature = "memory-profile"
-        ))]
-        {
-            if arming.table_step_ordinal == 0 || arming.table_stop_ordinal == 0 {
-                return StartScriptPump::Failed(
-                    "table Stop has no planned step authorization".into(),
-                );
-            }
-            let authorization = script::StopAuthorization {
-                plan_id: arming.table_plan_id,
-                step_ordinal: arming.table_step_ordinal,
-                stop_ordinal: arming.table_stop_ordinal,
-            };
-            let mut joined = true;
-            for card in pending.iter_mut() {
-                let Some(trace) = card.table_executions.last_mut() else {
-                    return StartScriptPump::Failed(format!(
-                        "{}: planned Stop has no admitted Start execution",
-                        card.slot
-                    ));
-                };
-                if trace.plan_id != authorization.plan_id {
-                    return StartScriptPump::Failed(format!(
-                        "{}: planned Stop belongs to a different table plan",
-                        card.slot
-                    ));
-                }
-                if let Some(retirement) = trace.retirement.as_mut() {
-                    if retirement.ticket.execution != trace.execution
-                        || retirement.ticket.authorization != authorization
-                    {
-                        return StartScriptPump::Failed(format!(
-                            "{}: execution already has a different Stop authorization",
-                            card.slot
-                        ));
-                    }
-                    if retirement
-                        .end
-                        .as_ref()
-                        .is_some_and(|end| retirement.ticket.matches_idle(end))
-                    {
-                        card.started = false;
-                        card.settled = false;
-                        card.delay_started = None;
-                        card.waiting_reason = None;
-                        continue;
-                    }
-                } else {
-                    let Some(current) = handle.table_slot_observation(&card.slot) else {
-                        return StartScriptPump::Failed(format!(
-                            "{}: script slot execution is unavailable",
-                            card.slot
-                        ));
-                    };
-                    let execution = &current.execution;
-                    if execution.state == script::RunState::Idle && execution.execution.is_none() {
-                        if execution.matches_natural_completion(
-                            trace.execution,
-                            current.lifecycle.as_ref(),
-                            None,
-                        ) {
-                            card.started = false;
-                            card.settled = false;
-                            card.delay_started = None;
-                            card.waiting_reason = None;
-                            continue;
-                        }
-                        return StartScriptPump::Failed(format!(
-                        "{}: planned Stop found an idle slot without a natural completion receipt",
-                        card.slot
-                    ));
-                    }
-                    if execution.execution != Some(trace.execution) {
-                        return StartScriptPump::Failed(format!(
-                            "{}: planned Stop execution identity changed",
-                            card.slot
-                        ));
-                    }
-                }
-
-                let observation = match handle.stop_expected_execution(
-                    &card.slot,
-                    trace.execution,
-                    authorization,
-                ) {
-                    Ok(observation) => observation,
-                    Err(error) => return StartScriptPump::Failed(error),
-                };
-                let Some(ticket) = observation.execution.retirement_ticket else {
-                    return StartScriptPump::Failed(format!(
-                        "{}: expected Stop did not publish a retirement ticket",
-                        card.slot
-                    ));
-                };
-                if ticket.execution != trace.execution || ticket.authorization != authorization {
-                    return StartScriptPump::Failed(format!(
-                        "{}: slot returned a different retirement ticket",
-                        card.slot
-                    ));
-                }
-                let retirement = trace.retirement.get_or_insert(TableRetirement {
-                    ticket,
-                    end: None,
-                    lifecycle: None,
-                });
-                if retirement.ticket != ticket {
-                    return StartScriptPump::Failed(format!(
-                        "{}: retirement ticket changed while Stop was joining",
-                        card.slot
-                    ));
-                }
-                if ticket.matches_idle(&observation.execution) {
-                    retirement.end = Some(observation.execution);
-                    retirement.lifecycle = observation.lifecycle;
-                    card.started = false;
-                    card.settled = false;
-                    card.delay_started = None;
-                    card.waiting_reason = None;
-                } else {
-                    joined = false;
-                }
-            }
-            return if joined {
-                StartScriptPump::Continue
-            } else {
-                StartScriptPump::Hold
-            };
-        }
+        return stop_pending_catalog(pending, arming());
     }
     let settling = pending.iter().any(|card| card.started && !card.settled);
     let starting = on_start_script && pending.iter().any(|card| !card.started);
@@ -521,15 +373,106 @@ pub fn fire_pending_catalog_start(
     }
     let arming = arming();
     if settling {
-        if let Some(handle) = arming.handle.as_ref() {
-            if let Some(pump) = settle_started_catalog_cards(pending, handle, &arming) {
-                return pump;
-            }
+        if let Some(pump) = settle_armed(pending, &arming) {
+            return pump;
         }
     }
     if !starting {
         return StartScriptPump::Continue;
     }
+    start_armed(pending, &arming)
+}
+
+/// Settle setup once, keeping the card for a subsequent Stop/Start transaction.
+/// A failed setup fails the watch that armed its Start and returns a pump
+/// notice so the scenario fails its StartScript step with the reason.
+/// Compiled cards also return a Running notice so the scenario can latch it.
+fn settle_started_catalog_cards(
+    pending: &mut [PendingCatalogStart],
+    handle: &ScriptStartHandle,
+    arming: &StartArming,
+) -> Option<StartScriptPump> {
+    let mut settle_pump = None;
+    for card in pending
+        .iter_mut()
+        .filter(|card| card.started && !card.settled)
+    {
+        let compiled = card.compiled.is_some();
+        let Some((notice, error)) = poll_settlement(card, handle, compiled) else {
+            continue;
+        };
+        if let Some(notice) = notice {
+            settle_pump = Some(notice);
+        }
+        card.settled = true;
+        if let Some(error) = error {
+            if let Some(pair) = arming.pair.as_ref().filter(|pair| pair.configured()) {
+                pair.fail_start(error);
+            } else if let Some(watch) = arming.catalog.as_ref() {
+                watch.fail_start(&card.slot, error);
+            }
+        }
+    }
+    settle_pump
+}
+
+/// The StopScript path: revoke each card's Start, or join a planned table Stop.
+fn stop_pending_catalog(
+    pending: &mut [PendingCatalogStart],
+    arming: StartArming,
+) -> StartScriptPump {
+    let Some(handle) = arming.handle.as_ref() else {
+        return StartScriptPump::Hold;
+    };
+    if arming.table_plan_id == 0 {
+        for card in pending.iter_mut() {
+            if handle.stop(&card.slot).is_err() {
+                return StartScriptPump::Hold;
+            }
+            clear_started(card);
+        }
+        return StartScriptPump::Continue;
+    }
+    #[cfg(not(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    )))]
+    {
+        StartScriptPump::Failed("table Stop requires the scenario feature".into())
+    }
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
+    {
+        planned_stop::planned_stop_pending(pending, handle, &arming)
+    }
+}
+
+/// Reset a card to its not-started state for the next Start.
+fn clear_started(card: &mut PendingCatalogStart) {
+    card.started = false;
+    card.settled = false;
+    card.delay_started = None;
+    card.waiting_reason = None;
+}
+
+/// Settle the armed Start's cards, when there is a handle to poll.
+fn settle_armed(
+    pending: &mut [PendingCatalogStart],
+    arming: &StartArming,
+) -> Option<StartScriptPump> {
+    let handle = arming.handle.as_ref()?;
+    settle_started_catalog_cards(pending, handle, arming)
+}
+
+/// Start the cards of an armed Start: a planned table Start, a pair, or the
+/// catalog cards in order.
+fn start_armed(pending: &mut [PendingCatalogStart], arming: &StartArming) -> StartScriptPump {
     let Some(handle) = arming.handle.as_ref() else {
         return StartScriptPump::Hold;
     };
@@ -546,77 +489,84 @@ pub fn fire_pending_catalog_start(
         return StartScriptPump::Failed("table Start requires the scenario feature".into());
     }
     if let Some(pair) = arming.pair.as_ref().filter(|pair| pair.configured()) {
-        if pending.len() != 2 {
-            let reason = "pair core requires actual scripts on both visible slots";
-            pair.fail_start(reason);
-            return StartScriptPump::Failed(format!("start failed: {reason}"));
+        return start_pair_cards(pending, handle, pair, arming);
+    }
+    start_catalog_cards(pending, handle, arming)
+}
+
+/// Start the paired cards in order, after the pair barrier allows it.
+fn start_pair_cards(
+    pending: &mut [PendingCatalogStart],
+    handle: &ScriptStartHandle,
+    pair: &PairWatch,
+    arming: &StartArming,
+) -> StartScriptPump {
+    if let Some(pump) = pair_barrier(pending, pair) {
+        return pump;
+    }
+    for index in 0..pending.len() {
+        if pending[index].started {
+            continue;
         }
-        if pending.iter().all(|card| !card.started) {
-            match pair.barrier() {
-                StartBarrier::Wait => return StartScriptPump::Hold,
-                StartBarrier::RejectStartedWhileUnready => {
-                    let reason = "pair core Start while the counterpart is unready";
-                    pair.fail_start(reason);
+        let execution = match start_stashed_catalog_card(handle, &pending[index], || {
+            if index == 0 {
+                pair.begin_shared_start(&pending[0].slot, &pending[1].slot)
+            } else {
+                Ok(())
+            }
+        }) {
+            Ok(execution) => execution,
+            Err(error) => match error {
+                script::StartLoadError::Waiting(reason) => {
+                    pair.retry_start();
+                    pending[index].waiting(reason);
+                    return StartScriptPump::Hold;
+                }
+                error => {
+                    let reason = error.to_string();
+                    pair.fail_start(reason.clone());
                     return StartScriptPump::Failed(format!("start failed: {reason}"));
                 }
-                StartBarrier::StartBoth => {}
-            }
+            },
+        };
+        record_table_execution(&mut pending[index], arming, execution);
+        pending[index].started = true;
+        pending[index].waiting_reason = None;
+        if index == 0 {
+            pair.accept_start();
         }
-        for index in 0..pending.len() {
-            if pending[index].started {
-                continue;
-            }
-            let execution = match start_stashed_catalog_card(handle, &pending[index], || {
-                if index == 0 {
-                    pair.begin_shared_start(&pending[0].slot, &pending[1].slot)
-                } else {
-                    Ok(())
-                }
-            }) {
-                Ok(execution) => execution,
-                Err(error) => match error {
-                    script::StartLoadError::Waiting(reason) => {
-                        pair.retry_start();
-                        pending[index].waiting(reason);
-                        return StartScriptPump::Hold;
-                    }
-                    error => {
-                        let reason = error.to_string();
-                        pair.fail_start(reason.clone());
-                        return StartScriptPump::Failed(format!("start failed: {reason}"));
-                    }
-                },
-            };
-            #[cfg(any(
-                test,
-                feature = "live-harness",
-                feature = "test-support",
-                feature = "memory-profile"
-            ))]
-            if arming.table_plan_id != 0 {
-                pending[index].table_executions.push(TableExecutionTrace {
-                    plan_id: arming.table_plan_id,
-                    slot: pending[index].slot.clone(),
-                    execution,
-                    start_step_ordinal: arming.table_step_ordinal,
-                    retirement: None,
-                });
-            }
-            #[cfg(not(any(
-                test,
-                feature = "live-harness",
-                feature = "test-support",
-                feature = "memory-profile"
-            )))]
-            let _ = execution;
-            pending[index].started = true;
-            pending[index].waiting_reason = None;
-            if index == 0 {
-                pair.accept_start();
-            }
-        }
-        return StartScriptPump::Continue;
     }
+    StartScriptPump::Continue
+}
+
+/// The pair's start gate: a pump answer when it refuses or holds the Start,
+/// `None` when both cards may start.
+fn pair_barrier(pending: &[PendingCatalogStart], pair: &PairWatch) -> Option<StartScriptPump> {
+    if pending.len() != 2 {
+        let reason = "pair core requires actual scripts on both visible slots";
+        pair.fail_start(reason);
+        return Some(StartScriptPump::Failed(format!("start failed: {reason}")));
+    }
+    if pending.iter().all(|card| !card.started) {
+        match pair.barrier() {
+            StartBarrier::Wait => return Some(StartScriptPump::Hold),
+            StartBarrier::RejectStartedWhileUnready => {
+                let reason = "pair core Start while the counterpart is unready";
+                pair.fail_start(reason);
+                return Some(StartScriptPump::Failed(format!("start failed: {reason}")));
+            }
+            StartBarrier::StartBoth => {}
+        }
+    }
+    None
+}
+
+/// Start every not-yet-started catalog card, one delay at a time.
+fn start_catalog_cards(
+    pending: &mut [PendingCatalogStart],
+    handle: &ScriptStartHandle,
+    arming: &StartArming,
+) -> StartScriptPump {
     let watch = arming.catalog.clone().unwrap_or_default();
     for card in pending.iter_mut().filter(|card| !card.started) {
         if card.delaying(Instant::now()) {
@@ -638,103 +588,101 @@ pub fn fire_pending_catalog_start(
                     }
                 },
             };
-        #[cfg(any(
-            test,
-            feature = "live-harness",
-            feature = "test-support",
-            feature = "memory-profile"
-        ))]
-        if arming.table_plan_id != 0 {
-            card.table_executions.push(TableExecutionTrace {
-                plan_id: arming.table_plan_id,
-                slot: card.slot.clone(),
-                execution,
-                start_step_ordinal: arming.table_step_ordinal,
-                retirement: None,
-            });
-        }
-        #[cfg(not(any(
-            test,
-            feature = "live-harness",
-            feature = "test-support",
-            feature = "memory-profile"
-        )))]
-        let _ = execution;
+        record_table_execution(card, arming, execution);
         card.started = true;
         card.waiting_reason = None;
     }
     StartScriptPump::Continue
 }
 
-/// Settle setup once, keeping the card for a subsequent Stop/Start transaction.
-/// A failed setup fails the watch that armed its Start and returns a pump
-/// notice so the scenario fails its StartScript step with the reason.
-/// Compiled cards also return a Running notice so the scenario can latch it.
-fn settle_started_catalog_cards(
-    pending: &mut [PendingCatalogStart],
-    handle: &ScriptStartHandle,
+/// Keep a planned Start's execution on its card, for the Stop that retires it.
+fn record_table_execution(
+    card: &mut PendingCatalogStart,
     arming: &StartArming,
-) -> Option<StartScriptPump> {
-    let mut settle_pump = None;
-    for card in pending
-        .iter_mut()
-        .filter(|card| card.started && !card.settled)
-    {
-        let compiled = card.compiled.is_some();
-        let error = match handle.poll_start(&card.slot) {
-            script::StartPoll::Pending => continue,
-            script::StartPoll::Settled(script::StartOutcome::Failed(error)) => {
-                settle_pump = Some(StartScriptPump::Failed(format!("start failed: {error}")));
-                Some(error)
-            }
-            script::StartPoll::Settled(script::StartOutcome::Rejected(error)) => {
-                settle_pump = Some(StartScriptPump::Failed(format!("start rejected: {error}")));
-                Some(error.to_string())
-            }
-            script::StartPoll::Settled(script::StartOutcome::Ready) => {
-                if compiled {
-                    settle_pump = Some(StartScriptPump::CompiledRunning);
-                }
-                None
-            }
-            script::StartPoll::Settled(script::StartOutcome::Cancelled) => {
-                settle_pump = Some(StartScriptPump::Failed("start cancelled".into()));
-                None
-            }
-            // The frontend can consume the one-shot Start settlement before
-            // this pump. Check the live state for JS as well as compiled cards.
-            script::StartPoll::NotOwed => match handle.run_state(&card.slot) {
-                script::RunState::Running | script::RunState::Paused => {
-                    if compiled {
-                        settle_pump = Some(StartScriptPump::CompiledRunning);
-                    }
-                    None
-                }
-                _ => {
-                    let error = handle
-                        .last_error(&card.slot)
-                        .unwrap_or_else(|| "start did not reach running".into());
-                    api::host_log!(
-                        api::hostlog::Category::ScriptLifecycle,
-                        api::hostlog::Level::Info,
-                        slot = card.slot.as_str(),
-                        "catalog Start failed: {error}"
-                    );
-                    settle_pump = Some(StartScriptPump::Failed(format!("start failed: {error}")));
-                    Some(error)
-                }
-            },
-        };
-        card.settled = true;
-        if let Some(error) = error {
-            if let Some(pair) = arming.pair.as_ref().filter(|pair| pair.configured()) {
-                pair.fail_start(error);
-            } else if let Some(watch) = arming.catalog.as_ref() {
-                watch.fail_start(&card.slot, error);
-            }
+    execution: script::SlotExecutionRef,
+) {
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
+    if arming.table_plan_id != 0 {
+        card.table_executions.push(TableExecutionTrace {
+            plan_id: arming.table_plan_id,
+            slot: card.slot.clone(),
+            execution,
+            start_step_ordinal: arming.table_step_ordinal,
+            retirement: None,
+        });
+    }
+    #[cfg(not(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    )))]
+    let _ = (card, arming, execution);
+}
+
+/// One settlement poll for a started card. `None` while the Start is still
+/// pending; otherwise the notice it leaves (`None` keeps the earlier notice)
+/// and the failure to record on the pair or catalog watch.
+fn poll_settlement(
+    card: &PendingCatalogStart,
+    handle: &ScriptStartHandle,
+    compiled: bool,
+) -> Option<(Option<StartScriptPump>, Option<String>)> {
+    match handle.poll_start(&card.slot) {
+        script::StartPoll::Pending => None,
+        script::StartPoll::Settled(script::StartOutcome::Failed(error)) => Some((
+            Some(StartScriptPump::Failed(format!("start failed: {error}"))),
+            Some(error),
+        )),
+        script::StartPoll::Settled(script::StartOutcome::Rejected(error)) => Some((
+            Some(StartScriptPump::Failed(format!("start rejected: {error}"))),
+            Some(error.to_string()),
+        )),
+        script::StartPoll::Settled(script::StartOutcome::Ready) => {
+            Some((compiled.then_some(StartScriptPump::CompiledRunning), None))
+        }
+        script::StartPoll::Settled(script::StartOutcome::Cancelled) => Some((
+            Some(StartScriptPump::Failed("start cancelled".into())),
+            None,
+        )),
+        // The frontend can consume the one-shot Start settlement before
+        // this pump. Check the live state for JS as well as compiled cards.
+        script::StartPoll::NotOwed => Some(not_owed_settlement(card, handle, compiled)),
+    }
+}
+
+/// Settle a card whose one-shot Start settlement was already consumed, from
+/// its live run state.
+fn not_owed_settlement(
+    card: &PendingCatalogStart,
+    handle: &ScriptStartHandle,
+    compiled: bool,
+) -> (Option<StartScriptPump>, Option<String>) {
+    match handle.run_state(&card.slot) {
+        script::RunState::Running | script::RunState::Paused => {
+            (compiled.then_some(StartScriptPump::CompiledRunning), None)
+        }
+        _ => {
+            let error = handle
+                .last_error(&card.slot)
+                .unwrap_or_else(|| "start did not reach running".into());
+            api::host_log!(
+                api::hostlog::Category::ScriptLifecycle,
+                api::hostlog::Level::Info,
+                slot = card.slot.as_str(),
+                "catalog Start failed: {error}"
+            );
+            (
+                Some(StartScriptPump::Failed(format!("start failed: {error}"))),
+                Some(error),
+            )
         }
     }
-    settle_pump
 }
 
 #[cfg(feature = "js")]

@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "pair_mule/observe.rs"]
+mod observe;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MuleRole {
@@ -94,23 +97,23 @@ pub fn mule_prepared_current(
     expected_player: &str,
     observation: &AirObservation,
 ) -> Result<(), String> {
-    if !observation.ingame || observation.scene_state != 2 {
-        return Err(format!(
-            "Start baseline is not attached ingame scene2: {observation:?}"
-        ));
-    }
-    if !observation.inventory_tab_available {
-        return Err("Start baseline inventory tab is not bound after relog".into());
-    }
-    let player = observation
-        .player
-        .as_deref()
-        .ok_or_else(|| "Start baseline has no local player".to_string())?;
-    if !account_identity_eq(player, expected_player) {
-        return Err(format!(
-            "Start baseline player {player:?} is not fresh account {expected_player:?}"
-        ));
-    }
+    super::flax::baseline_attached_to_account(
+        expected_player,
+        super::flax::BaselineAttachment {
+            ingame: observation.ingame,
+            scene_state: observation.scene_state,
+            inventory_tab_available: observation.inventory_tab_available,
+            player: observation.player.as_deref(),
+        },
+        observation,
+    )?;
+    baseline_at_ruins_clear(observation)?;
+    baseline_load(role, observation)
+}
+
+/// The baseline stands at the Air ruins with no Air runes, noted essence,
+/// trade window or open bank.
+fn baseline_at_ruins_clear(observation: &AirObservation) -> Result<(), String> {
     if !near(observation.tile, AIR_RUINS, 8) {
         return Err(format!(
             "Start baseline is not at Air ruins: {:?}",
@@ -131,6 +134,12 @@ pub fn mule_prepared_current(
     if observation.bank_open {
         return Err("Start baseline still has an open bank".into());
     }
+    Ok(())
+}
+
+/// The role's own load: the crafter holds the Air talisman and one raw load,
+/// the mule the raw load without the talisman.
+fn baseline_load(role: MuleRole, observation: &AirObservation) -> Result<(), String> {
     match role {
         MuleRole::Crafter => {
             if observation.air_talisman <= 0 {
@@ -298,7 +307,7 @@ impl MuleSlotRecord {
         }
     }
 
-    fn drop_episode(&mut self) {
+    pub(super) fn drop_episode(&mut self) {
         self.episode_qty = 0;
         self.episode_qty_air = 0;
         self.confirm_gap_tick = None;
@@ -306,7 +315,7 @@ impl MuleSlotRecord {
         self.exchange_stage = MuleExchangeStage::Offer;
     }
 
-    fn bind_episode(&mut self, observation: &AirObservation) {
+    pub(super) fn bind_episode(&mut self, observation: &AirObservation) {
         let mine_stale = self.latest.as_ref().is_some_and(|prev| {
             !prev.trade_offer_open
                 && prev.trade_mine_essence == observation.trade_mine_essence
@@ -325,232 +334,6 @@ impl MuleSlotRecord {
         self.saw_offer_with_partner = true;
         self.exchange_stage = MuleExchangeStage::Confirm;
     }
-
-    fn partnerless_confirm(observation: &AirObservation) -> bool {
-        observation.trade_confirm_open
-            && observation
-                .trade_partner
-                .as_deref()
-                .is_none_or(|partner| partner.is_empty())
-    }
-
-    pub fn observe(&mut self, observation: AirObservation) {
-        self.post_start = self.post_start.saturating_add(1);
-        if observation
-            .player
-            .as_deref()
-            .is_some_and(|player| !account_identity_eq(player, &self.expected_player))
-        {
-            self.mixed_identity = true;
-        }
-        let prev_ess = self
-            .latest
-            .as_ref()
-            .map(|row| row.essence_unnoted)
-            .unwrap_or(self.baseline.essence_unnoted);
-        let prev_air = self
-            .latest
-            .as_ref()
-            .map(|row| row.air_runes)
-            .unwrap_or(self.baseline.air_runes);
-        let prev_xp = self
-            .latest
-            .as_ref()
-            .map(|row| row.runecraft_xp)
-            .unwrap_or(self.baseline.runecraft_xp);
-        let at_ruins = near(observation.tile, AIR_RUINS, 8);
-        let essence_in = (observation.essence_unnoted - prev_ess).max(0);
-        let air_out = (prev_air - observation.air_runes).max(0);
-        let named_partner = observation
-            .trade_partner
-            .as_deref()
-            .is_some_and(|partner| account_identity_eq(partner, &self.partner));
-        if observation.trade_active() {
-            if let Some(partner) = observation.trade_partner.as_deref() {
-                if !partner.is_empty() && !account_identity_eq(partner, &self.partner) {
-                    self.saw_wrong_partner = true;
-                }
-            }
-        }
-        let offer_rising = observation.trade_offer_open
-            && self
-                .latest
-                .as_ref()
-                .is_none_or(|prev| !prev.trade_offer_open);
-        let stage_before = self.exchange_stage;
-        if self.saw_wrong_partner {
-            self.drop_episode();
-        } else if offer_rising {
-            // A new offer ends the old episode even before its partner is known.
-            self.drop_episode();
-            self.craft_input_from_exchange = 0;
-            self.craft_consumed = 0;
-            self.craft_xp_at_consume = 0;
-            self.craft_air_at_consume = 0;
-            self.craft_from_exchange = false;
-            if named_partner {
-                self.bind_episode(&observation);
-            }
-        } else {
-            match self.exchange_stage {
-                MuleExchangeStage::Offer => {}
-                MuleExchangeStage::Confirm => {
-                    if Self::partnerless_confirm(&observation) {
-                        self.drop_episode();
-                    } else if observation.trade_confirm_open && named_partner {
-                        // The offer-to-confirm interface swap can post
-                        // inactive snapshots for a tick before the confirm
-                        // screen (the flax witness's gap rule,
-                        // `pair_flax.rs` `confirm_belongs_to_episode`):
-                        // a confirm on the gap tick or the one after it
-                        // still belongs to this episode.
-                        let after_gap = self.confirm_gap_tick.is_none_or(|gap_tick| {
-                            observation.tick >= gap_tick
-                                && observation.tick.saturating_sub(gap_tick) <= 1
-                        });
-                        if after_gap {
-                            self.saw_confirm_with_partner = true;
-                            self.exchange_stage = MuleExchangeStage::Transfer;
-                        } else {
-                            self.drop_episode();
-                        }
-                    } else if !observation.trade_active() {
-                        match self.confirm_gap_tick {
-                            None => self.confirm_gap_tick = Some(observation.tick),
-                            Some(gap_tick)
-                                if observation.tick >= gap_tick
-                                    && observation.tick.saturating_sub(gap_tick) <= 1 => {}
-                            Some(_) => self.drop_episode(),
-                        }
-                    }
-                }
-                MuleExchangeStage::Transfer => {
-                    if !observation.trade_active() {
-                        if self.transfer_close_tick.is_none() {
-                            self.transfer_close_tick = Some(observation.tick);
-                        }
-                        if self.transfer_close_tick != Some(observation.tick) {
-                            self.drop_episode();
-                        } else {
-                            let essence_out =
-                                (self.episode_qty - observation.essence_unnoted).max(0);
-                            let essence_in =
-                                (observation.essence_unnoted - self.episode_qty).max(0);
-                            let air_out = (self.episode_qty_air - observation.air_runes).max(0);
-                            let air_in = (observation.air_runes - self.episode_qty_air).max(0);
-                            let completed = at_ruins
-                                && match self.role {
-                                    MuleRole::Crafter => essence_in > 0 && air_out > 0,
-                                    MuleRole::Mule => essence_out > 0 && air_in > 0,
-                                };
-                            if completed {
-                                if self.role == MuleRole::Mule && self.partner_transfer_events == 1
-                                {
-                                    if self.returned_to_ruins {
-                                        self.second_exchange_after_bank_return = true;
-                                    } else {
-                                        self.second_exchange_before_bank_return = true;
-                                    }
-                                }
-                                self.transferred_out += essence_out;
-                                self.transferred_in += essence_in;
-                                self.air_transferred_out += air_out;
-                                self.air_transferred_in += air_in;
-                                self.partner_transfer_events =
-                                    self.partner_transfer_events.saturating_add(1);
-                                if self.role == MuleRole::Crafter {
-                                    self.craft_input_from_exchange =
-                                        self.craft_input_from_exchange.saturating_add(essence_in);
-                                }
-                                self.drop_episode();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        debug_trade_edge_mule(
-            &self.account,
-            &self.latest,
-            &observation,
-            stage_before,
-            self.exchange_stage,
-        );
-        let expire_craft = !observation.ingame
-            || self.mixed_identity
-            || self.saw_wrong_partner
-            || observation.bank_open;
-        if self.role == MuleRole::Crafter {
-            observe_runecraft_work(
-                &observation,
-                prev_ess,
-                prev_air,
-                prev_xp,
-                expire_craft,
-                CraftCounters {
-                    input_from_exchange: &mut self.craft_input_from_exchange,
-                    consumed: &mut self.craft_consumed,
-                    xp_at_consume: &mut self.craft_xp_at_consume,
-                    air_at_consume: &mut self.craft_air_at_consume,
-                    from_exchange: &mut self.craft_from_exchange,
-                    craft_events: &mut self.craft_events,
-                    post_exchange_craft_events: &mut self.post_exchange_craft_events,
-                },
-                self.partner_transfer_events,
-            );
-        } else if expire_craft {
-            self.craft_input_from_exchange = 0;
-            self.craft_consumed = 0;
-            self.craft_xp_at_consume = 0;
-            self.craft_air_at_consume = 0;
-            self.craft_from_exchange = false;
-        }
-        self.peak_essence = self.peak_essence.max(observation.essence_unnoted);
-        self.peak_air = self.peak_air.max(observation.air_runes);
-        self.min_essence_after_start = self
-            .min_essence_after_start
-            .min(observation.essence_unnoted);
-        if observation.bank_open && observation.bank_loaded {
-            self.saw_bank_open_loaded = true;
-            if near(observation.tile, FALADOR_EAST, 8) {
-                self.saw_bank_at_falador = true;
-            }
-        }
-        if self.role == MuleRole::Mule
-            && self.partner_transfer_events == 1
-            && self.deposited_received_air
-            && observation.bank_open
-            && observation.bank_loaded
-            && near(observation.tile, FALADOR_EAST, 8)
-            && essence_in > 0
-        {
-            self.restock_withdraw = true;
-        }
-        if self.role == MuleRole::Mule
-            && self.partner_transfer_events == 1
-            && !self.deposited_received_air
-            && observation.bank_open
-            && observation.bank_loaded
-            && near(observation.tile, FALADOR_EAST, 8)
-            && air_out > 0
-        {
-            self.deposited_received_air = true;
-        }
-        if self.role == MuleRole::Mule
-            && self.partner_transfer_events == 1
-            && self.restock_withdraw
-            && !observation.trade_active()
-            && observation.essence_unnoted > 0
-            && near(observation.tile, AIR_RUINS, 8)
-        {
-            self.returned_to_ruins = true;
-        }
-        self.air_from_script = self
-            .air_from_script
-            .max((observation.air_runes - self.baseline.air_runes).max(0));
-        self.xp_from_script = (observation.runecraft_xp - self.baseline.runecraft_xp).max(0);
-        self.latest = Some(observation);
-    }
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct MulePairWitness {
@@ -561,12 +344,26 @@ pub struct MulePairWitness {
 impl MulePairWitness {
     pub fn qualify_supported(&self) -> Result<MuleClaim, String> {
         self.qualify_common()?;
+        self.qualify_offers()?;
+        self.qualify_essence_conservation()?;
+        self.qualify_air_conservation()?;
+        self.qualify_craft_after_exchange()?;
+        Ok(MuleClaim::FirstExchangeCraft)
+    }
+
+    /// Both actors saw the offer and confirm phases with the partner.
+    fn qualify_offers(&self) -> Result<(), String> {
         if !self.crafter.saw_offer_with_partner || !self.mule.saw_offer_with_partner {
             return Err("one-sided confirmation: both actors never observed the offer phase with the partner".into());
         }
         if !self.crafter.saw_confirm_with_partner || !self.mule.saw_confirm_with_partner {
             return Err("one-sided confirmation: both actors never observed the confirm phase with the partner".into());
         }
+        Ok(())
+    }
+
+    /// Unnoted essence 1436 left the mule and reached the crafter, quantity for quantity.
+    fn qualify_essence_conservation(&self) -> Result<(), String> {
         if self.crafter.partner_transfer_events == 0 || self.mule.partner_transfer_events == 0 {
             return Err(
                 "missing conservation: no inventory transfer immediately followed a confirmed counterpart trade"
@@ -589,6 +386,11 @@ impl MulePairWitness {
                 self.mule.transferred_out, self.crafter.transferred_in
             ));
         }
+        Ok(())
+    }
+
+    /// Crafted Air 556 left the crafter and reached the mule, quantity for quantity.
+    fn qualify_air_conservation(&self) -> Result<(), String> {
         if self.crafter.air_transferred_out <= 0 || self.mule.air_transferred_in <= 0 {
             return Err(
                 "missing conservation: crafted Air 556 did not leave the crafter and enter the mule"
@@ -601,6 +403,12 @@ impl MulePairWitness {
                 self.crafter.air_transferred_out, self.mule.air_transferred_in
             ));
         }
+        Ok(())
+    }
+
+    /// The crafter's Air and XP gains came from fresh work after Start, not the
+    /// seeded baseline, and no stale trade is left open.
+    fn qualify_craft_after_exchange(&self) -> Result<(), String> {
         if self.crafter.air_from_script <= 0 {
             return Err(
                 "seed-only inventory/XP: crafter Air 556 did not increase after Start".into(),
@@ -628,11 +436,26 @@ impl MulePairWitness {
                 );
             }
         }
-        Ok(MuleClaim::FirstExchangeCraft)
+        Ok(())
     }
 
     pub fn qualify_full_cycle(&self) -> Result<MuleClaim, String> {
         self.qualify_supported()?;
+        self.qualify_mule_bank_deposit()?;
+        self.qualify_mule_restock()?;
+        self.qualify_second_exchange()?;
+        if self.crafter.post_exchange_craft_events < 2 {
+            return Err(
+                "no further work for full-cycle claims: no fresh crafter craft after the second exchange"
+                    .into(),
+            );
+        }
+        Ok(MuleClaim::MuleBankReturnSecondCycle)
+    }
+
+    /// The mule deposited the Air it received at Falador East, and no second
+    /// exchange preceded that deposit.
+    fn qualify_mule_bank_deposit(&self) -> Result<(), String> {
         if self.mule.second_exchange_before_bank_return {
             return Err("no further work for full-cycle claims: second transfer occurred before the mule bank deposit/restock/return".into());
         }
@@ -651,6 +474,11 @@ impl MulePairWitness {
                     .into(),
             );
         }
+        Ok(())
+    }
+
+    /// The mule restocked from the Falador East bank and returned to the ruins.
+    fn qualify_mule_restock(&self) -> Result<(), String> {
         if !self.mule.saw_bank_open_loaded || !self.mule.saw_bank_at_falador {
             return Err("no actual bank restock: mule never opened a loaded Falador East bank after the first exchange".into());
         }
@@ -660,6 +488,12 @@ impl MulePairWitness {
         if !self.mule.returned_to_ruins {
             return Err("no further work for full-cycle claims: mule did not return to the Air ruins after restock".into());
         }
+        Ok(())
+    }
+
+    /// A second exchange happened after the mule's bank return, and both sides
+    /// moved more than the seeded first load.
+    fn qualify_second_exchange(&self) -> Result<(), String> {
         if self.crafter.partner_transfer_events < 2
             || self.mule.partner_transfer_events < 2
             || !self.mule.second_exchange_after_bank_return
@@ -675,17 +509,24 @@ impl MulePairWitness {
                     .into(),
             );
         }
-        if self.crafter.post_exchange_craft_events < 2 {
-            return Err(
-                "no further work for full-cycle claims: no fresh crafter craft after the second exchange"
-                    .into(),
-            );
-        }
-        Ok(MuleClaim::MuleBankReturnSecondCycle)
+        Ok(())
     }
 
     fn qualify_common(&self) -> Result<(), String> {
         mule_mode_requires_partner(self.mule.role, &self.mule.partner)?;
+        self.qualify_roles_and_identity()?;
+        self.qualify_post_start_and_partner()?;
+        if self.crafter.baseline.essence_noted > 0 || self.mule.baseline.essence_noted > 0 {
+            return Err(
+                "seed-only inventory/XP: noted essence 1437 is not accepted on Mule Air".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// The slots are a Crafter and a Mule on distinct accounts whose published
+    /// players match the minted slots.
+    fn qualify_roles_and_identity(&self) -> Result<(), String> {
         if self.crafter.role != MuleRole::Crafter || self.mule.role != MuleRole::Mule {
             return Err("fixture miss: both Crafter is not a Crafter+Mule pair".into());
         }
@@ -695,6 +536,11 @@ impl MulePairWitness {
         if self.crafter.mixed_identity || self.mule.mixed_identity {
             return Err("mixed identities: published player did not match the minted slot".into());
         }
+        Ok(())
+    }
+
+    /// Both slots observed the game after Start, and each names the minted counterpart.
+    fn qualify_post_start_and_partner(&self) -> Result<(), String> {
         if self.crafter.post_start == 0 || self.mule.post_start == 0 {
             return Err("queued-only success: no post-Start observations".into());
         }
@@ -705,11 +551,6 @@ impl MulePairWitness {
             || !account_identity_eq(&self.mule.partner, &self.crafter.expected_player)
         {
             return Err("wrong partner: configured partner is not the minted counterpart".into());
-        }
-        if self.crafter.baseline.essence_noted > 0 || self.mule.baseline.essence_noted > 0 {
-            return Err(
-                "seed-only inventory/XP: noted essence 1437 is not accepted on Mule Air".into(),
-            );
         }
         Ok(())
     }

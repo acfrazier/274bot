@@ -9,6 +9,15 @@ pub struct CoreWitness {
     pub max_xp: BTreeMap<String, i32>,
     pub saw_bury_chat: bool,
     pub post_start_observations: u64,
+    #[serde(flatten)]
+    pub cycles: WitnessCycles,
+    pub ordered_first_exhausted: bool,
+}
+
+/// The per-case observation cycles, flattened into the witness's serialized
+/// form so their keys stay at the witness's top level.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WitnessCycles {
     pub bone_bank_cycle: BoneBankCycle,
     pub bank_fletcher_cycle: BankFletcherCycle,
     pub bank_fletcher_option_cycle: BankFletcherOptionCycle,
@@ -60,7 +69,6 @@ pub struct CoreWitness {
     pub ranging_guild_bank_cycle: RangingGuildBankCycle,
     pub ranging_guild_full_cycle: RangingGuildFullCycle,
     pub brimhaven_moss_inspect_cycle: BrimhavenMossInspectCycle,
-    pub ordered_first_exhausted: bool,
 }
 impl CoreWitness {
     pub fn new(case: CoreCase, baseline: Observation) -> Self {
@@ -81,57 +89,7 @@ impl CoreWitness {
             case,
             saw_bury_chat: false,
             post_start_observations: 0,
-            bone_bank_cycle: BoneBankCycle::default(),
-            bank_fletcher_cycle: BankFletcherCycle::default(),
-            bank_fletcher_option_cycle: BankFletcherOptionCycle::default(),
-            bank_fletcher_string_cycle: BankFletcherStringCycle::default(),
-            bank_fletcher_cut_string_cycle: BankFletcherCutStringCycle::default(),
-            alcher_defaults_cycle: AlcherGeneratedCustomCycle::default(),
-            alcher_generated_custom_cycle: AlcherGeneratedCustomCycle::default(),
-            alcher_spell_cycle: AlcherGeneratedCustomCycle::default(),
-            alcher_swarm_cycle: AlcherSwarmDrainCycle::default(),
-            dart_fletcher_cycle: DartFletcherCycle::default(),
-            herb_cleaner_cycle: HerbCleanerCycle::default(),
-            herb_cleaner_empty_cycle: HerbCleanerEmptyCycle::default(),
-            gem_cutter_cycle: GemCutterCycle::default(),
-            door_opener_cycle: DoorOpenerCycle::default(),
-            gnome_course_cycle: GnomeCourseCycle::default(),
-            wildy_agility_cycle: WildyAgilityCycle::default(),
-            brimhaven_agility_cycle: BrimhavenAgilityCycle::default(),
-            flax_picker_cycle: FlaxPickerCycle::default(),
-            superheater_cycle: SuperheaterCycle::default(),
-            chicken_killer_bank_cycle: ChickenKillerBankCycle::default(),
-            vial_filler_cycle: VialFillerCycle::default(),
-            potion_maker_cycle: PotionMakerCycle::default(),
-            tanner_bot_cycle: TannerBotCycle::default(),
-            rune_crafter_cycle: RuneCrafterCycle::default(),
-            ardy_cakes_cycle: ArdyCakesCycle::default(),
-            ardy_cakes_fight_cycle: ArdyCakesFightCycle::default(),
-            ardy_thiever_cycle: ArdyThieverCycle::default(),
-            ardy_thiever_fight_cycle: ArdyThieverFightCycle::default(),
-            gnome_chop_cycle: GnomeChopCycle::default(),
-            gnome_fletch_cycle: GnomeFletchCycle::default(),
-            coal_trucks_cycle: CoalTrucksCycle::default(),
-            station_production_cycle: StationProductionCycle::default(),
-            flax_aio_cycle: FlaxAioCycle::default(),
-            flax_aio_pick_cycle: FlaxAioPickCycle::default(),
-            herblore_eggs_cycle: HerbloreEggsCycle::default(),
-            herblore_newt_cycle: HerbloreNewtCycle::default(),
-            combat_core_cycle: CombatCoreCycle::default(),
-            combat_dart_branch_cycle: CombatDartBranchCycle::default(),
-            combat_bank_cycle: CombatBankCycle::default(),
-            combat_approach_cycle: CombatApproachCycle::default(),
-            aio_teleport_cycle: AioTeleportCycle::default(),
-            shop_buyout_cycle: ShopBuyoutCycle::default(),
-            smithing_bot_cycle: SmithingBotCycle::default(),
-            leather_crafter_cycle: LeatherCrafterCycle::default(),
-            firemaker_cycle: FiremakerCycle::default(),
-            climbing_boots_cycle: ClimbingBootsCycle::default(),
-            ranging_guild_round_cycle: RangingGuildRoundCycle::default(),
-            ranging_guild_redeem_cycle: RangingGuildRedeemCycle::default(),
-            ranging_guild_bank_cycle: RangingGuildBankCycle::default(),
-            ranging_guild_full_cycle: RangingGuildFullCycle::default(),
-            brimhaven_moss_inspect_cycle: BrimhavenMossInspectCycle::default(),
+            cycles: WitnessCycles::default(),
             ordered_first_exhausted: false,
         }
     }
@@ -143,407 +101,22 @@ impl CoreWitness {
         {
             return;
         }
-        if matches!(self.case, CoreCase::BoneBurier) {
-            self.bone_bank_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::BankFletcher) {
-            self.bank_fletcher_cycle
-                .observe(&self.baseline, observation);
-        }
-        if let Some(spec) = bank_fletcher_option_spec(self.case) {
-            self.bank_fletcher_option_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::BankFletcherString) {
-            self.bank_fletcher_string_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::BankFletcherCutString) {
-            self.bank_fletcher_cut_string_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(
-            self.case,
-            CoreCase::AlcherCustomAlias | CoreCase::AlcherCustomName
-        ) {
-            self.alcher_generated_custom_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::AlcherDefaults) {
-            self.alcher_defaults_cycle.observe_target(
-                &self.baseline,
-                observation,
-                catalog_item_id("yew_longbow"),
-                catalog_item_id("cert_yew_longbow"),
-                YEW_LONGBOW_ALCH_COINS,
-            );
-        }
-        if matches!(
-            self.case,
-            CoreCase::AlcherLow | CoreCase::AlcherFireBattlestaff
-        ) {
-            let expectation = match self.case {
-                CoreCase::AlcherLow => *ALCHER_LOW_EXPECTATION,
-                _ => *ALCHER_FIRE_BATTLESTAFF_EXPECTATION,
-            };
-            self.alcher_spell_cycle.observe_spelled(
-                expectation,
-                &self.baseline,
-                observation,
-                catalog_item_id("rune_chainbody"),
-                catalog_item_id("cert_rune_chainbody"),
-            );
-        }
-        if matches!(self.case, CoreCase::AlcherSwarmDrain) {
-            self.alcher_swarm_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::DartFletcher) {
-            self.dart_fletcher_cycle.observe(
-                catalog_item_id("bronze_dart_tip"),
-                catalog_item_id("feather"),
-                catalog_item_id("bronze_dart"),
-                catalog_item_id("iron_dart"),
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::DartFletcherIron) {
-            self.dart_fletcher_cycle.observe(
-                catalog_item_id("iron_dart_tip"),
-                catalog_item_id("feather"),
-                catalog_item_id("iron_dart"),
-                catalog_item_id("bronze_dart"),
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(
-            self.case,
-            CoreCase::HerbCleaner | CoreCase::HerbCleanerNamed
-        ) {
-            self.herb_cleaner_cycle.observe(
-                matches!(self.case, CoreCase::HerbCleanerNamed),
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::HerbCleanerEmptyBank) {
-            self.herb_cleaner_empty_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::GemCutter | CoreCase::GemCutterNamed) {
-            self.gem_cutter_cycle.observe(
-                matches!(self.case, CoreCase::GemCutterNamed),
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::DoorOpener) {
-            self.door_opener_cycle.observe(
-                false,
-                LUMBRIDGE_DOOR,
-                WOODEN_DOOR_CLOSED_ID,
-                WOODEN_DOOR_OPEN_ID,
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::DoorOpenerGate) {
-            self.door_opener_cycle.observe(
-                true,
-                LUMBRIDGE_GATE,
-                WOODEN_GATE_CLOSED_ID,
-                WOODEN_GATE_OPEN_ID,
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(
-            self.case,
-            CoreCase::GnomeCourse | CoreCase::GnomeCourseRadius
-        ) {
-            self.gnome_course_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::WildyAgility) {
-            self.wildy_agility_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::BrimhavenAgility) {
-            self.brimhaven_agility_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::FlaxPicker) {
-            self.flax_picker_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::FlaxAio) {
-            self.flax_aio_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::FlaxAioPick) {
-            self.flax_aio_pick_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::HerbloreSecondaries) {
-            self.herblore_eggs_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::HerbloreSecondariesNewt) {
-            self.herblore_newt_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::MossGiantDart) {
-            if let Some(spec) = combat_spec(self.case) {
-                self.combat_dart_branch_cycle
-                    .observe(spec, &self.baseline, observation);
-            }
-        } else if let Some(spec) = combat_spec(self.case) {
-            self.combat_core_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if let (Some(spec), Some(bank)) = (combat_spec(self.case), combat_bank_spec(self.case)) {
-            self.combat_bank_cycle
-                .observe(spec, bank, &self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::FireGiantApproach) {
-            if let Some(spec) = combat_spec(self.case) {
-                self.combat_approach_cycle
-                    .observe(spec, &self.baseline, observation);
-            }
-        }
-        if let Some(spec) = aio_teleport_spec(self.case) {
-            self.aio_teleport_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if let Some(spec) = shop_buyout_spec(self.case) {
-            self.shop_buyout_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if let Some(spec) = smithing_bot_spec(self.case) {
-            self.smithing_bot_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if let Some(spec) = leather_crafter_spec(self.case) {
-            self.leather_crafter_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if let Some(spec) = firemaker_spec(self.case) {
-            self.firemaker_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if let Some(spec) = climbing_boots_spec(self.case) {
-            self.climbing_boots_cycle
-                .observe(spec, &self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::RangingGuildRound) {
-            self.ranging_guild_round_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::RangingGuildRedeem) {
-            self.ranging_guild_redeem_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::RangingGuildBank) {
-            self.ranging_guild_bank_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::RangingGuildFull) {
-            self.ranging_guild_full_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::BrimhavenMossInspectV1) {
-            self.brimhaven_moss_inspect_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::Superheater) {
-            self.superheater_cycle.observe(
-                SuperheaterSpec {
-                    bar: catalog_item_id("bronze_bar"),
-                    primary: catalog_item_id("copper_ore"),
-                    secondary: catalog_item_id("tin_ore"),
-                    staff: catalog_item_id("staff_of_fire"),
-                    steel: false,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::SuperheaterSteel) {
-            self.superheater_cycle.observe(
-                SuperheaterSpec {
-                    bar: catalog_item_id("steel_bar"),
-                    primary: catalog_item_id("iron_ore"),
-                    secondary: catalog_item_id("coal"),
-                    staff: catalog_item_id("staff_of_fire"),
-                    steel: true,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::SuperheaterFireBattlestaff) {
-            self.superheater_cycle.observe(
-                SuperheaterSpec {
-                    bar: catalog_item_id("bronze_bar"),
-                    primary: catalog_item_id("copper_ore"),
-                    secondary: catalog_item_id("tin_ore"),
-                    staff: catalog_item_id("fire_battlestaff"),
-                    steel: false,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::SuperheaterSilverLowNatures) {
-            // Single-ore: primary == secondary so the pair-ratio check is a no-op.
-            self.superheater_cycle.observe(
-                SuperheaterSpec {
-                    bar: catalog_item_id("silver_bar"),
-                    primary: catalog_item_id("silver_ore"),
-                    secondary: catalog_item_id("silver_ore"),
-                    staff: catalog_item_id("staff_of_fire"),
-                    steel: false,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::ChickenKillerBank) {
-            self.chicken_killer_bank_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::VialFiller | CoreCase::VialFillerEast) {
-            self.vial_filler_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::PotionMaker) {
-            self.potion_maker_cycle.observe(
-                PotionMakerSpec {
-                    herb: catalog_item_id("guam_leaf"),
-                    unf: catalog_item_id("guamvial"),
-                    secondary: catalog_item_id("eye_of_newt"),
-                    finished: catalog_item_id("3dose1attack"),
-                    wrong_unf: catalog_item_id("ranarrvial"),
-                    wrong_finished: catalog_item_id("3doseprayerrestore"),
-                    named: false,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::PotionMakerNamed) {
-            self.potion_maker_cycle.observe(
-                PotionMakerSpec {
-                    herb: catalog_item_id("ranarr_weed"),
-                    unf: catalog_item_id("ranarrvial"),
-                    secondary: catalog_item_id("snape_grass"),
-                    finished: catalog_item_id("3doseprayerrestore"),
-                    wrong_unf: catalog_item_id("guamvial"),
-                    wrong_finished: catalog_item_id("3dose1attack"),
-                    named: true,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::TannerBot) {
-            self.tanner_bot_cycle.observe(
-                TannerBotSpec {
-                    product: catalog_item_id("leather"),
-                    wrong_product: catalog_item_id("hard_leather"),
-                    tan_all: SOFT_TAN_ALL_COM,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::TannerBotHard) {
-            self.tanner_bot_cycle.observe(
-                TannerBotSpec {
-                    product: catalog_item_id("hard_leather"),
-                    wrong_product: catalog_item_id("leather"),
-                    tan_all: HARD_TAN_ALL_COM,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::RuneCrafter) {
-            self.rune_crafter_cycle.observe(
-                RuneCrafterSpec {
-                    rune: catalog_item_id("airrune"),
-                    wrong_rune: catalog_item_id("earthrune"),
-                    ruins: RUNECRAFTER_AIR_RUINS,
-                    bank: FALADOR_EAST_BANK,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::RuneCrafterEarth) {
-            self.rune_crafter_cycle.observe(
-                RuneCrafterSpec {
-                    rune: catalog_item_id("earthrune"),
-                    wrong_rune: catalog_item_id("airrune"),
-                    ruins: RUNECRAFTER_EARTH_RUINS,
-                    bank: VARROCK_EAST_BANK,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::MuleCrafter) {
-            self.rune_crafter_cycle.observe(
-                RuneCrafterSpec {
-                    rune: catalog_item_id("airrune"),
-                    wrong_rune: catalog_item_id("earthrune"),
-                    ruins: MULECRAFTER_AIR_RUINS,
-                    bank: FALADOR_EAST_BANK,
-                },
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::ArdyCakes) {
-            self.ardy_cakes_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::ArdyCakesFight) {
-            self.ardy_cakes_fight_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(
-            self.case,
-            CoreCase::ArdyThiever | CoreCase::ArdyThieverKnight
-        ) {
-            self.ardy_thiever_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::ArdyThieverFight) {
-            self.ardy_thiever_fight_cycle
-                .observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::GnomeChop) {
-            self.gnome_chop_cycle.observe(&self.baseline, observation);
-        }
-        if matches!(self.case, CoreCase::GnomeFletchShort) {
-            self.gnome_fletch_cycle.observe(
-                catalog_item_id("unstrung_magic_shortbow"),
-                catalog_item_id("unstrung_magic_longbow"),
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::GnomeFletchLong) {
-            self.gnome_fletch_cycle.observe(
-                catalog_item_id("unstrung_magic_longbow"),
-                catalog_item_id("unstrung_magic_shortbow"),
-                &self.baseline,
-                observation,
-            );
-        }
-        if matches!(self.case, CoreCase::CoalTrucks) {
-            self.coal_trucks_cycle.observe(&self.baseline, observation);
-        }
-        if let Some(spec) = station_production_spec(self.case, observation) {
-            self.station_production_cycle
-                .observe(spec, &self.baseline, observation);
-        }
+        self.observe_bank_and_fletcher_cycles(observation);
+        self.observe_alchemy_dart_and_herb_cycles(observation);
+        self.observe_herb_gem_door_and_agility_cycles(observation);
+        self.observe_agility_flax_and_herblore_cycles(observation);
+        self.observe_combat_and_teleport_cycles(observation);
+        self.observe_shop_and_craft_cycles(observation);
+        self.observe_ranging_guild_and_moss_cycles(observation);
+        self.observe_superheater_and_chicken_cycles(observation);
+        self.observe_vial_potion_tanner_and_rune_cycles_a(observation);
+        self.observe_rune_crafter_and_ardy_cycles(observation);
+        self.observe_gnome_fletch_coal_and_station_cycles(observation);
+        self.observe_bookkeeping(observation);
+    }
+
+    /// The chat, the item and XP peaks, the ordered-chain flag, and the latest snapshot.
+    fn observe_bookkeeping(&mut self, observation: &Observation) {
         let baseline_sequence = self
             .baseline
             .chat
@@ -578,9 +151,11 @@ impl CoreWitness {
     pub fn observe_script_lifecycle(&mut self, receipt: script::ScriptLifecycleReceipt) {
         match self.case {
             CoreCase::HerbCleanerEmptyBank => self
+                .cycles
                 .herb_cleaner_empty_cycle
                 .observe_script_lifecycle(receipt),
             CoreCase::RangingGuildFull => self
+                .cycles
                 .ranging_guild_full_cycle
                 .observe_script_lifecycle(receipt),
             _ => {}
@@ -592,7 +167,7 @@ impl CoreWitness {
             format!(
                 "{} core post-Start delta incomplete {}",
                 self.case.scenario_name(),
-                self.alcher_swarm_cycle.phase_status()
+                self.cycles.alcher_swarm_cycle.phase_status()
             )
         } else {
             format!(
@@ -616,7 +191,7 @@ impl CoreWitness {
         stopped.then(|| {
             format!(
                 "alcher_swarm_drain stopped without ordered recovery {}",
-                self.alcher_swarm_cycle.phase_status()
+                self.cycles.alcher_swarm_cycle.phase_status()
             )
         })
     }
@@ -647,22 +222,36 @@ impl CoreWitness {
         if self.post_start_observations == 0 {
             return false;
         }
+        self.qualified_bone_chicken_thief_and_spell_cases()
+            .or_else(|| self.qualified_alchemy_spell_cases())
+            .or_else(|| self.qualified_swarm_alchemy_and_bank_fletcher_cases())
+            .or_else(|| self.qualified_herb_gem_door_and_agility_cases())
+            .or_else(|| self.qualified_flax_superheat_potion_and_tanner_cases())
+            .or_else(|| self.qualified_ardy_gnome_coal_and_station_cases())
+            .or_else(|| self.qualified_flax_herblore_and_giant_teleport_cases())
+            .or_else(|| self.qualified_shop_craft_boots_and_ranging_cases())
+            .or_else(|| self.qualified_ranging_moss_and_dragon_cases())
+            .unwrap_or(false)
+    }
+
+    /// Bone burying, chicken killing, thieving, and the first alchemy spells.
+    fn qualified_bone_chicken_thief_and_spell_cases(&self) -> Option<bool> {
         match self.case {
             CoreCase::BoneBurier => {
-                self.bone_bank_cycle.buried_after_withdrawal && self.saw_bury_chat
+                Some(self.cycles.bone_bank_cycle.buried_after_withdrawal && self.saw_bury_chat)
             }
-            CoreCase::ChickenKiller => {
+            CoreCase::ChickenKiller => Some({
                 self.xp_gained("strength")
                     && self.acquired_then_consumed("Bones")
                     && self.xp_gained("prayer")
                     && self.saw_bury_chat
-            }
-            CoreCase::ChickenKillerBank => self.chicken_killer_bank_cycle.qualified(),
-            CoreCase::Thiever => self.xp_gained("thieving") && self.item_increased("Coins"),
+            }),
+            CoreCase::ChickenKillerBank => Some(self.cycles.chicken_killer_bank_cycle.qualified()),
+            CoreCase::Thiever => Some(self.xp_gained("thieving") && self.item_increased("Coins")),
             CoreCase::Alcher
             | CoreCase::AlcherCustom
             | CoreCase::AlcherOrdered
-            | CoreCase::AlcherLargeBatch => {
+            | CoreCase::AlcherLargeBatch => Some({
                 self.xp_gained("magic")
                     && self.acquired_then_consumed("Nature rune")
                     && self.item_increased("Coins")
@@ -680,76 +269,136 @@ impl CoreWitness {
                         }
                         _ => self.acquired_then_consumed("Rune chainbody"),
                     }
-            }
+            }),
+            _ => None,
+        }
+    }
+
+    /// The custom alchemy and the low and fire battlestaff alchemy spells.
+    fn qualified_alchemy_spell_cases(&self) -> Option<bool> {
+        match self.case {
             CoreCase::AlcherCustomAlias | CoreCase::AlcherCustomName => {
-                self.alcher_generated_custom_cycle.consumed
+                Some(self.cycles.alcher_generated_custom_cycle.consumed)
             }
             CoreCase::AlcherLow | CoreCase::AlcherFireBattlestaff => {
-                self.alcher_spell_cycle.qualified_spell()
+                Some(self.cycles.alcher_spell_cycle.qualified_spell())
             }
-            CoreCase::AlcherSwarmDrain => self.alcher_swarm_cycle.qualified(),
-            CoreCase::AlcherDefaults => self.alcher_defaults_cycle.consumed,
-            CoreCase::BankFletcher => {
-                self.bank_fletcher_cycle.crafted_after_withdrawal
+            _ => None,
+        }
+    }
+
+    /// Swarm drain, alchemy defaults, bank fletching, and dart fletching.
+    fn qualified_swarm_alchemy_and_bank_fletcher_cases(&self) -> Option<bool> {
+        match self.case {
+            CoreCase::AlcherSwarmDrain => Some(self.cycles.alcher_swarm_cycle.qualified()),
+            CoreCase::AlcherDefaults => Some(self.cycles.alcher_defaults_cycle.consumed),
+            CoreCase::BankFletcher => Some({
+                self.cycles.bank_fletcher_cycle.crafted_after_withdrawal
                     && self.xp_gained("fletching")
                     && self.item_consumed_from_baseline("Willow logs")
                     && self.item_increased("Willow shortbow")
-            }
+            }),
             CoreCase::BankFletcherShafts | CoreCase::BankFletcherHeadless => {
-                self.bank_fletcher_option_cycle.qualified()
+                Some(self.cycles.bank_fletcher_option_cycle.qualified())
             }
-            CoreCase::BankFletcherString => self.bank_fletcher_string_cycle.strung_after_withdrawal,
-            CoreCase::BankFletcherCutString => {
-                self.bank_fletcher_cut_string_cycle.string_pair_created
-            }
+            CoreCase::BankFletcherString => Some({
+                self.cycles
+                    .bank_fletcher_string_cycle
+                    .strung_after_withdrawal
+            }),
+            CoreCase::BankFletcherCutString => Some({
+                self.cycles
+                    .bank_fletcher_cut_string_cycle
+                    .string_pair_created
+            }),
             CoreCase::DartFletcher | CoreCase::DartFletcherIron => {
-                self.dart_fletcher_cycle.qualified()
+                Some(self.cycles.dart_fletcher_cycle.qualified())
             }
+            _ => None,
+        }
+    }
+
+    /// Herb cleaning, gem cutting, doors, and the first agility courses.
+    fn qualified_herb_gem_door_and_agility_cases(&self) -> Option<bool> {
+        match self.case {
             CoreCase::HerbCleaner | CoreCase::HerbCleanerNamed => {
-                self.herb_cleaner_cycle.qualified()
+                Some(self.cycles.herb_cleaner_cycle.qualified())
             }
-            CoreCase::HerbCleanerEmptyBank => self.herb_cleaner_empty_cycle.qualified(),
-            CoreCase::GemCutter | CoreCase::GemCutterNamed => self.gem_cutter_cycle.qualified(),
-            CoreCase::DoorOpener | CoreCase::DoorOpenerGate => self.door_opener_cycle.qualified(),
+            CoreCase::HerbCleanerEmptyBank => {
+                Some(self.cycles.herb_cleaner_empty_cycle.qualified())
+            }
+            CoreCase::GemCutter | CoreCase::GemCutterNamed => {
+                Some(self.cycles.gem_cutter_cycle.qualified())
+            }
+            CoreCase::DoorOpener | CoreCase::DoorOpenerGate => {
+                Some(self.cycles.door_opener_cycle.qualified())
+            }
             CoreCase::GnomeCourse | CoreCase::GnomeCourseRadius => {
-                self.gnome_course_cycle.qualified()
+                Some(self.cycles.gnome_course_cycle.qualified())
             }
-            CoreCase::WildyAgility => self.wildy_agility_cycle.qualified(),
-            CoreCase::BrimhavenAgility => self.brimhaven_agility_cycle.qualified(),
-            CoreCase::FlaxPicker => self.flax_picker_cycle.qualified(),
+            CoreCase::WildyAgility => Some(self.cycles.wildy_agility_cycle.qualified()),
+            CoreCase::BrimhavenAgility => Some(self.cycles.brimhaven_agility_cycle.qualified()),
+            _ => None,
+        }
+    }
+
+    /// Flax picking, superheating, vials, potions, tanning, and rune crafting.
+    fn qualified_flax_superheat_potion_and_tanner_cases(&self) -> Option<bool> {
+        match self.case {
+            CoreCase::FlaxPicker => Some(self.cycles.flax_picker_cycle.qualified()),
             CoreCase::Superheater
             | CoreCase::SuperheaterSteel
             | CoreCase::SuperheaterFireBattlestaff
-            | CoreCase::SuperheaterSilverLowNatures => self.superheater_cycle.qualified(),
-            CoreCase::VialFiller | CoreCase::VialFillerEast => self.vial_filler_cycle.qualified(),
+            | CoreCase::SuperheaterSilverLowNatures => {
+                Some(self.cycles.superheater_cycle.qualified())
+            }
+            CoreCase::VialFiller | CoreCase::VialFillerEast => {
+                Some(self.cycles.vial_filler_cycle.qualified())
+            }
             CoreCase::PotionMaker | CoreCase::PotionMakerNamed => {
-                self.potion_maker_cycle.qualified()
+                Some(self.cycles.potion_maker_cycle.qualified())
             }
-            CoreCase::TannerBot | CoreCase::TannerBotHard => self.tanner_bot_cycle.qualified(),
+            CoreCase::TannerBot | CoreCase::TannerBotHard => {
+                Some(self.cycles.tanner_bot_cycle.qualified())
+            }
             CoreCase::RuneCrafter | CoreCase::RuneCrafterEarth | CoreCase::MuleCrafter => {
-                self.rune_crafter_cycle.qualified()
+                Some(self.cycles.rune_crafter_cycle.qualified())
             }
-            CoreCase::ArdyCakes => self.ardy_cakes_cycle.qualified(),
-            CoreCase::ArdyCakesFight => self.ardy_cakes_fight_cycle.qualified(),
+            CoreCase::ArdyCakes => Some(self.cycles.ardy_cakes_cycle.qualified()),
+            _ => None,
+        }
+    }
+
+    /// Ardy cakes and thieving, gnome chopping and fletching, coal trucks, and station production.
+    fn qualified_ardy_gnome_coal_and_station_cases(&self) -> Option<bool> {
+        match self.case {
+            CoreCase::ArdyCakesFight => Some(self.cycles.ardy_cakes_fight_cycle.qualified()),
             CoreCase::ArdyThiever | CoreCase::ArdyThieverKnight => {
-                self.ardy_thiever_cycle.qualified()
+                Some(self.cycles.ardy_thiever_cycle.qualified())
             }
-            CoreCase::ArdyThieverFight => self.ardy_thiever_fight_cycle.qualified(),
-            CoreCase::GnomeChop => self.gnome_chop_cycle.qualified(),
+            CoreCase::ArdyThieverFight => Some(self.cycles.ardy_thiever_fight_cycle.qualified()),
+            CoreCase::GnomeChop => Some(self.cycles.gnome_chop_cycle.qualified()),
             CoreCase::GnomeFletchShort | CoreCase::GnomeFletchLong => {
-                self.gnome_fletch_cycle.qualified()
+                Some(self.cycles.gnome_fletch_cycle.qualified())
             }
-            CoreCase::CoalTrucks => self.coal_trucks_cycle.qualified(),
+            CoreCase::CoalTrucks => Some(self.cycles.coal_trucks_cycle.qualified()),
             CoreCase::CookBot
             | CoreCase::CookBotLobster
             | CoreCase::SmelterBot
             | CoreCase::SmelterBotSteel
             | CoreCase::FlaxSpinner
-            | CoreCase::FlaxAioSpin => self.station_production_cycle.qualified(),
-            CoreCase::FlaxAio => self.flax_aio_cycle.qualified(),
-            CoreCase::FlaxAioPick => self.flax_aio_pick_cycle.qualified(),
-            CoreCase::HerbloreSecondaries => self.herblore_eggs_cycle.qualified(),
-            CoreCase::HerbloreSecondariesNewt => self.herblore_newt_cycle.qualified(),
+            | CoreCase::FlaxAioSpin => Some(self.cycles.station_production_cycle.qualified()),
+            _ => None,
+        }
+    }
+
+    /// Flax AIO, herblore secondaries, fighter banks, fire giants, and AIO teleports.
+    fn qualified_flax_herblore_and_giant_teleport_cases(&self) -> Option<bool> {
+        match self.case {
+            CoreCase::FlaxAio => Some(self.cycles.flax_aio_cycle.qualified()),
+            CoreCase::FlaxAioPick => Some(self.cycles.flax_aio_pick_cycle.qualified()),
+            CoreCase::HerbloreSecondaries => Some(self.cycles.herblore_eggs_cycle.qualified()),
+            CoreCase::HerbloreSecondariesNewt => Some(self.cycles.herblore_newt_cycle.qualified()),
             CoreCase::AutoFighterBank
             | CoreCase::MossGiantBank
             | CoreCase::HillGiantBank
@@ -762,41 +411,61 @@ impl CoreWitness {
             | CoreCase::GreenDragonTele
             | CoreCase::FireGiantBank
             | CoreCase::FireGiantBankPrepared
-            | CoreCase::FireGiantCamelotPrepared => {
+            | CoreCase::FireGiantCamelotPrepared => Some({
                 match (combat_spec(self.case), combat_bank_spec(self.case)) {
-                    (Some(spec), Some(bank)) => self.combat_bank_cycle.qualified(spec, bank),
+                    (Some(spec), Some(bank)) => self.cycles.combat_bank_cycle.qualified(spec, bank),
                     _ => false,
                 }
-            }
-            CoreCase::FireGiantApproach => self.combat_approach_cycle.qualified(),
+            }),
+            CoreCase::FireGiantApproach => Some(self.cycles.combat_approach_cycle.qualified()),
             CoreCase::AioTeleport | CoreCase::AioTeleportFalador | CoreCase::AioTeleportNoStaff => {
-                self.aio_teleport_cycle.qualified()
+                Some(self.cycles.aio_teleport_cycle.qualified())
             }
+            _ => None,
+        }
+    }
+
+    /// Shop buyouts, smithing, leather, firemaking, boots, and ranging guild rounds.
+    fn qualified_shop_craft_boots_and_ranging_cases(&self) -> Option<bool> {
+        match self.case {
             CoreCase::ShopBuyout
             | CoreCase::ShopBuyoutAubury
             | CoreCase::ShopBuyoutLowe
             | CoreCase::ShopBuyoutHickton
             | CoreCase::ShopBuyoutHarry
             | CoreCase::ShopBuyoutBetty
-            | CoreCase::ShopBuyoutGerrant => self.shop_buyout_cycle.qualified(),
+            | CoreCase::ShopBuyoutGerrant => Some(self.cycles.shop_buyout_cycle.qualified()),
             CoreCase::SmithingBot | CoreCase::SmithingBotPlatebody => {
-                self.smithing_bot_cycle.qualified()
+                Some(self.cycles.smithing_bot_cycle.qualified())
             }
             CoreCase::LeatherCrafter | CoreCase::LeatherCrafterHardBody => {
-                self.leather_crafter_cycle.qualified()
+                Some(self.cycles.leather_crafter_cycle.qualified())
             }
-            CoreCase::Firemaker | CoreCase::FiremakerOak => self.firemaker_cycle.qualified(),
-            CoreCase::ClimbingBoots | CoreCase::ClimbingBootsTeleport => {
+            CoreCase::Firemaker | CoreCase::FiremakerOak => {
+                Some(self.cycles.firemaker_cycle.qualified())
+            }
+            CoreCase::ClimbingBoots | CoreCase::ClimbingBootsTeleport => Some({
                 match climbing_boots_spec(self.case) {
-                    Some(spec) => self.climbing_boots_cycle.qualified(spec),
+                    Some(spec) => self.cycles.climbing_boots_cycle.qualified(spec),
                     None => false,
                 }
+            }),
+            CoreCase::RangingGuildRound => Some(self.cycles.ranging_guild_round_cycle.qualified()),
+            CoreCase::RangingGuildRedeem => {
+                Some(self.cycles.ranging_guild_redeem_cycle.qualified())
             }
-            CoreCase::RangingGuildRound => self.ranging_guild_round_cycle.qualified(),
-            CoreCase::RangingGuildRedeem => self.ranging_guild_redeem_cycle.qualified(),
-            CoreCase::RangingGuildBank => self.ranging_guild_bank_cycle.qualified(),
-            CoreCase::RangingGuildFull => self.ranging_guild_full_cycle.qualified(),
-            CoreCase::BrimhavenMossInspectV1 => self.brimhaven_moss_inspect_cycle.qualified(),
+            _ => None,
+        }
+    }
+
+    /// Ranging guild banking, moss giants, the chaos druid, and the dragon mage.
+    fn qualified_ranging_moss_and_dragon_cases(&self) -> Option<bool> {
+        match self.case {
+            CoreCase::RangingGuildBank => Some(self.cycles.ranging_guild_bank_cycle.qualified()),
+            CoreCase::RangingGuildFull => Some(self.cycles.ranging_guild_full_cycle.qualified()),
+            CoreCase::BrimhavenMossInspectV1 => {
+                Some(self.cycles.brimhaven_moss_inspect_cycle.qualified())
+            }
             CoreCase::ChaosDruid
             | CoreCase::ChaosDruidTower
             | CoreCase::ChaosDruidYanille
@@ -816,12 +485,17 @@ impl CoreWitness {
             | CoreCase::GreenDragonPotionsPrepared
             | CoreCase::FireGiant
             | CoreCase::FireGiantPrepared
-            | CoreCase::ArdyFighter => {
-                combat_spec(self.case).is_some_and(|spec| self.combat_core_cycle.qualified(spec))
+            | CoreCase::ArdyFighter => Some(
+                combat_spec(self.case)
+                    .is_some_and(|spec| self.cycles.combat_core_cycle.qualified(spec)),
+            ),
+            CoreCase::MossGiantDart => Some(self.cycles.combat_dart_branch_cycle.qualified()),
+            CoreCase::GreenDragonMagePrepared => {
+                Some(combat_spec(self.case).is_some_and(|spec| {
+                    qualified_mage_branch(&self.cycles.combat_core_cycle, spec)
+                }))
             }
-            CoreCase::MossGiantDart => self.combat_dart_branch_cycle.qualified(),
-            CoreCase::GreenDragonMagePrepared => combat_spec(self.case)
-                .is_some_and(|spec| qualified_mage_branch(&self.combat_core_cycle, spec)),
+            _ => None,
         }
     }
 
@@ -841,57 +515,57 @@ impl CoreWitness {
             "max_xp": self.max_xp,
             "saw_bury_chat": self.saw_bury_chat,
             "post_start_observations": self.post_start_observations,
-            "bone_bank_cycle": self.bone_bank_cycle,
-            "bank_fletcher_cycle": self.bank_fletcher_cycle,
-            "bank_fletcher_option_cycle": self.bank_fletcher_option_cycle,
-            "bank_fletcher_string_cycle": self.bank_fletcher_string_cycle,
-            "bank_fletcher_cut_string_cycle": self.bank_fletcher_cut_string_cycle,
-            "alcher_defaults_cycle": self.alcher_defaults_cycle,
-            "alcher_generated_custom_cycle": self.alcher_generated_custom_cycle,
-            "alcher_spell_cycle": self.alcher_spell_cycle,
-            "alcher_swarm_cycle": self.alcher_swarm_cycle,
-            "dart_fletcher_cycle": self.dart_fletcher_cycle,
-            "herb_cleaner_cycle": self.herb_cleaner_cycle,
-            "herb_cleaner_empty_cycle": self.herb_cleaner_empty_cycle,
-            "gem_cutter_cycle": self.gem_cutter_cycle,
-            "door_opener_cycle": self.door_opener_cycle,
-            "gnome_course_cycle": self.gnome_course_cycle,
-            "wildy_agility_cycle": self.wildy_agility_cycle,
-            "brimhaven_agility_cycle": self.brimhaven_agility_cycle,
-            "flax_picker_cycle": self.flax_picker_cycle,
-            "superheater_cycle": self.superheater_cycle,
-            "chicken_killer_bank_cycle": self.chicken_killer_bank_cycle,
-            "vial_filler_cycle": self.vial_filler_cycle,
-            "potion_maker_cycle": self.potion_maker_cycle,
-            "tanner_bot_cycle": self.tanner_bot_cycle,
-            "rune_crafter_cycle": self.rune_crafter_cycle,
-            "ardy_cakes_cycle": self.ardy_cakes_cycle,
-            "ardy_cakes_fight_cycle": self.ardy_cakes_fight_cycle,
-            "ardy_thiever_cycle": self.ardy_thiever_cycle,
-            "ardy_thiever_fight_cycle": self.ardy_thiever_fight_cycle,
-            "gnome_chop_cycle": self.gnome_chop_cycle,
-            "gnome_fletch_cycle": self.gnome_fletch_cycle,
-            "coal_trucks_cycle": self.coal_trucks_cycle,
-            "station_production_cycle": self.station_production_cycle,
-            "flax_aio_cycle": self.flax_aio_cycle,
-            "flax_aio_pick_cycle": self.flax_aio_pick_cycle,
-            "herblore_eggs_cycle": self.herblore_eggs_cycle,
-            "herblore_newt_cycle": self.herblore_newt_cycle,
-            "combat_core_cycle": self.combat_core_cycle,
-            "combat_dart_branch_cycle": self.combat_dart_branch_cycle,
-            "combat_bank_cycle": self.combat_bank_cycle,
-            "combat_approach_cycle": self.combat_approach_cycle,
-            "aio_teleport_cycle": self.aio_teleport_cycle,
-            "shop_buyout_cycle": self.shop_buyout_cycle,
-            "smithing_bot_cycle": self.smithing_bot_cycle,
-            "leather_crafter_cycle": self.leather_crafter_cycle,
-            "firemaker_cycle": self.firemaker_cycle,
-            "climbing_boots_cycle": self.climbing_boots_cycle,
-            "ranging_guild_round_cycle": self.ranging_guild_round_cycle,
-            "ranging_guild_redeem_cycle": self.ranging_guild_redeem_cycle,
-            "ranging_guild_bank_cycle": self.ranging_guild_bank_cycle,
-            "ranging_guild_full_cycle": self.ranging_guild_full_cycle,
-            "brimhaven_moss_inspect_cycle": self.brimhaven_moss_inspect_cycle,
+            "bone_bank_cycle": self.cycles.bone_bank_cycle,
+            "bank_fletcher_cycle": self.cycles.bank_fletcher_cycle,
+            "bank_fletcher_option_cycle": self.cycles.bank_fletcher_option_cycle,
+            "bank_fletcher_string_cycle": self.cycles.bank_fletcher_string_cycle,
+            "bank_fletcher_cut_string_cycle": self.cycles.bank_fletcher_cut_string_cycle,
+            "alcher_defaults_cycle": self.cycles.alcher_defaults_cycle,
+            "alcher_generated_custom_cycle": self.cycles.alcher_generated_custom_cycle,
+            "alcher_spell_cycle": self.cycles.alcher_spell_cycle,
+            "alcher_swarm_cycle": self.cycles.alcher_swarm_cycle,
+            "dart_fletcher_cycle": self.cycles.dart_fletcher_cycle,
+            "herb_cleaner_cycle": self.cycles.herb_cleaner_cycle,
+            "herb_cleaner_empty_cycle": self.cycles.herb_cleaner_empty_cycle,
+            "gem_cutter_cycle": self.cycles.gem_cutter_cycle,
+            "door_opener_cycle": self.cycles.door_opener_cycle,
+            "gnome_course_cycle": self.cycles.gnome_course_cycle,
+            "wildy_agility_cycle": self.cycles.wildy_agility_cycle,
+            "brimhaven_agility_cycle": self.cycles.brimhaven_agility_cycle,
+            "flax_picker_cycle": self.cycles.flax_picker_cycle,
+            "superheater_cycle": self.cycles.superheater_cycle,
+            "chicken_killer_bank_cycle": self.cycles.chicken_killer_bank_cycle,
+            "vial_filler_cycle": self.cycles.vial_filler_cycle,
+            "potion_maker_cycle": self.cycles.potion_maker_cycle,
+            "tanner_bot_cycle": self.cycles.tanner_bot_cycle,
+            "rune_crafter_cycle": self.cycles.rune_crafter_cycle,
+            "ardy_cakes_cycle": self.cycles.ardy_cakes_cycle,
+            "ardy_cakes_fight_cycle": self.cycles.ardy_cakes_fight_cycle,
+            "ardy_thiever_cycle": self.cycles.ardy_thiever_cycle,
+            "ardy_thiever_fight_cycle": self.cycles.ardy_thiever_fight_cycle,
+            "gnome_chop_cycle": self.cycles.gnome_chop_cycle,
+            "gnome_fletch_cycle": self.cycles.gnome_fletch_cycle,
+            "coal_trucks_cycle": self.cycles.coal_trucks_cycle,
+            "station_production_cycle": self.cycles.station_production_cycle,
+            "flax_aio_cycle": self.cycles.flax_aio_cycle,
+            "flax_aio_pick_cycle": self.cycles.flax_aio_pick_cycle,
+            "herblore_eggs_cycle": self.cycles.herblore_eggs_cycle,
+            "herblore_newt_cycle": self.cycles.herblore_newt_cycle,
+            "combat_core_cycle": self.cycles.combat_core_cycle,
+            "combat_dart_branch_cycle": self.cycles.combat_dart_branch_cycle,
+            "combat_bank_cycle": self.cycles.combat_bank_cycle,
+            "combat_approach_cycle": self.cycles.combat_approach_cycle,
+            "aio_teleport_cycle": self.cycles.aio_teleport_cycle,
+            "shop_buyout_cycle": self.cycles.shop_buyout_cycle,
+            "smithing_bot_cycle": self.cycles.smithing_bot_cycle,
+            "leather_crafter_cycle": self.cycles.leather_crafter_cycle,
+            "firemaker_cycle": self.cycles.firemaker_cycle,
+            "climbing_boots_cycle": self.cycles.climbing_boots_cycle,
+            "ranging_guild_round_cycle": self.cycles.ranging_guild_round_cycle,
+            "ranging_guild_redeem_cycle": self.cycles.ranging_guild_redeem_cycle,
+            "ranging_guild_bank_cycle": self.cycles.ranging_guild_bank_cycle,
+            "ranging_guild_full_cycle": self.cycles.ranging_guild_full_cycle,
+            "brimhaven_moss_inspect_cycle": self.cycles.brimhaven_moss_inspect_cycle,
             "ordered_first_exhausted": self.ordered_first_exhausted,
         }))
     }

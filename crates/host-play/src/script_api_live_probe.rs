@@ -1,28 +1,32 @@
 //! Test-only host receipts and coordination for the ignored Script API C/D cells.
-use crate::{script_runtime::script_slot, Play};
+use crate::{
+    script_runtime::{script_slot, ScriptWall},
+    Play,
+};
 
 impl Play {
     #[doc(hidden)]
     pub fn script_api_live_probe(&self, name: &str) -> serde_json::Value {
-        script_slot(&self.scripting.scripts, name)
-            .and_then(|cell| cell.lock().ok().map(|mut slot| slot.api_live_test_probe()))
+        let Some(cell) = script_slot(&self.scripting.scripts, name) else {
+            return serde_json::Value::Null;
+        };
+        cell.lock()
+            .ok()
+            .map(|mut slot| slot.api_live_test_probe())
             .unwrap_or(serde_json::Value::Null)
     }
 
     /// The actual slot-owned seat, read without modifying its custody.
     #[doc(hidden)]
     pub fn script_seat_probe(&self, name: &str) -> Option<script::slot::SeatProbe> {
-        script_slot(&self.scripting.scripts, name)
-            .and_then(|cell| cell.lock().ok().and_then(|slot| slot.seat_probe()))
+        let cell = script_slot(&self.scripting.scripts, name)?;
+        let slot = cell.lock().ok()?;
+        slot.seat_probe()
     }
     /// The logical outer compat walk, or its ordinary live follow before handover.
     #[doc(hidden)]
     pub fn script_live_walk_request_id(&self, name: &str) -> Option<u64> {
-        if let Some(request_id) = script_slot(&self.scripting.scripts, name).and_then(|cell| {
-            cell.lock()
-                .ok()
-                .and_then(|slot| slot.api_live_compat_walk_request_id())
-        }) {
+        if let Some(request_id) = compat_walk_request_id(&self.scripting.scripts, name) {
             return Some(request_id);
         }
         self.script_live_follow_request_id(name)
@@ -67,4 +71,12 @@ impl Play {
             .map_err(|error| error.to_string())?;
         Ok(())
     }
+}
+
+/// The logical compat walk the slot's isolate reports; `None` for a slot with
+/// no script or a poisoned lock.
+fn compat_walk_request_id(scripts: &ScriptWall, name: &str) -> Option<u64> {
+    let cell = script_slot(scripts, name)?;
+    let slot = cell.lock().ok()?;
+    slot.api_live_compat_walk_request_id()
 }

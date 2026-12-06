@@ -9,6 +9,11 @@ use vault::{FileDigest, ProfileSettings};
 use super::sql::{self, Db, SqlFailure};
 use super::*;
 
+mod schema_upgrade;
+use schema_upgrade::migrate_v8;
+mod writes;
+use writes::*;
+
 const PROFILE_SQL_TIMEOUT: Duration = Duration::from_secs(60);
 const SETTINGS_MAX: usize = (sql::PROFILE_PAGES * sql::PAGE_SIZE) as usize;
 
@@ -191,24 +196,7 @@ impl LocalStateService {
         let map_fail = Arc::clone(&map_err);
         let job = ProfileJob {
             run: Mutex::new(Box::new(move |db: &mut Db| {
-                let mut result = db.open_for_domain().and_then(|()| op(db));
-                db.after_failure(&mut result);
-                match result {
-                    Ok(value) => {
-                        let _ = done.try_send(value);
-                        Ok(())
-                    }
-                    Err(SqlFailure::Wait(cause)) => Err(SqlFailure::Wait(cause)),
-                    Err(SqlFailure::Refused { reason, detail }) => {
-                        let error = if reason == FailureReason::Dirty {
-                            ProfileSqlError::NeedsUnlock(detail.to_string())
-                        } else {
-                            ProfileSqlError::Refused(detail.to_string())
-                        };
-                        let _ = done.try_send(Err(map_run(error)));
-                        Ok(())
-                    }
-                }
+                run_profile_job(db, &mut op, &done, &*map_run)
             })),
             fail: Box::new(move |text| {
                 let _ = reply.try_send(Err(map_fail(ProfileSqlError::Unavailable(text))));
@@ -239,14 +227,7 @@ impl LocalStateService {
     ) -> Result<ProfileState, ProfileSqlError> {
         let (server, component) = (server.to_string(), component.to_string());
         self.profile_sql("reading profile rows", move |db| {
-            let conn = db.conn.as_ref().ok_or_else(sql::closed)?;
-            let tx = conn
-                .unchecked_transaction()
-                .map_err(|e| db_error(e, "reading profiles"))?;
-            let state = with_settings_limit(&tx, || read_state(&tx, &server, &component))?;
-            tx.commit()
-                .map_err(|e| db_error(e, "ending the profile read"))?;
-            Ok(state)
+            read_profile_state(db, &server, &component)
         })
     }
 
@@ -285,14 +266,7 @@ impl LocalStateService {
         server: &str,
         component: &str,
     ) -> Result<(), ProfileSqlError> {
-        self.binding_write(server, component, "recording a vault", |tx, server, _| {
-            tx.execute(
-                "UPDATE vault_binding SET absent_ok = 0 WHERE server = ?1",
-                [server],
-            )
-            .map_err(|e| db_error(e, "recording a vault"))?;
-            Ok(())
-        })
+        self.binding_write(server, component, "recording a vault", mark_present)
     }
 
     pub(crate) fn cancel_reset(
@@ -300,19 +274,7 @@ impl LocalStateService {
         server: &str,
         component: &str,
     ) -> Result<(), ProfileSqlError> {
-        self.binding_write(
-            server,
-            component,
-            "cancelling a vault reset",
-            |tx, server, _| {
-                tx.execute(
-                    "UPDATE vault_binding SET reset_image = NULL WHERE server = ?1",
-                    [server],
-                )
-                .map_err(|e| db_error(e, "cancelling a vault reset"))?;
-                Ok(())
-            },
-        )
+        self.binding_write(server, component, "cancelling a vault reset", clear_reset)
     }
 
     pub(crate) fn prepare_reset(
@@ -325,15 +287,7 @@ impl LocalStateService {
             server,
             component,
             "preparing a vault reset",
-            move |tx, server, component| {
-                insert_binding(tx, server, component)?;
-                tx.execute(
-                    "UPDATE vault_binding SET reset_image = ?2 WHERE server = ?1",
-                    params![server, digest],
-                )
-                .map_err(|e| db_error(e, "preparing a vault reset"))?;
-                Ok(())
-            },
+            move |tx, server, component| prepare_reset_row(tx, server, component, digest),
         )
     }
 
@@ -344,15 +298,7 @@ impl LocalStateService {
     ) -> Result<(), ProfileSqlError> {
         let (server, component) = (server.to_owned(), component.to_owned());
         self.profile_sql("resetting profile rows", move |db| {
-            write(db, "resetting profile rows", sql::DB_TOTAL_PAGES, |tx| {
-                check_binding(tx, &server, &component)?;
-                insert_binding(tx, &server, &component)?;
-                tx.execute("DELETE FROM profile_row WHERE server = ?1", [&server])
-                    .map_err(|e| db_error(e, "resetting profile rows"))?;
-                tx.execute("UPDATE vault_binding SET absent_ok = 1, image_before = NULL,                             image_after = NULL, reset_image = NULL WHERE server = ?1", [&server])
-                    .map_err(|e| db_error(e, "clearing the vault binding image"))?;
-                Ok(())
-            })
+            reset_profile_rows(db, &server, &component)
         })
     }
 
@@ -365,10 +311,7 @@ impl LocalStateService {
     ) -> Result<(), ProfileSqlError> {
         let (server, component) = (server.to_owned(), component.to_owned());
         self.profile_sql(what, move |db| {
-            write(db, what, 16, |tx| {
-                check_binding(tx, &server, &component)?;
-                f(tx, &server, &component)
-            })
+            write_bound(db, what, &server, &component, &f)
         })
     }
 
@@ -389,42 +332,7 @@ impl LocalStateService {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.profile_sql("saving profile rows", move |db| {
-            write(db, "saving profile rows", sql::DB_TOTAL_PAGES, |tx| with_settings_limit(tx, || {
-                check_binding(tx, &server, &component)?;
-                insert_binding(tx, &server, &component)?;
-                let binding = binding_of(tx, &server)?.ok_or_else(damaged)?;
-                if binding.reset_image.is_some() || image.zip(binding.image).is_some_and(|(next, current)| next.before != current.after) {
-                    return Err(SqlFailure::refused(FailureReason::Dirty, "The vault changed. Unlock it again before saving."));
-                }
-                let mut uid_high = binding.uid_high;
-                for change in &encoded {
-                    let altered = match change {
-                        RowChange::Remove(account) => tx.execute(
-                            "DELETE FROM profile_row WHERE server = ?1 AND account = ?2", params![server, account]),
-                        RowChange::Add(row) => {
-                            uid_high = uid_high.max(i64::from(row.uid));
-                            tx.execute(
-                                "INSERT INTO profile_row (server, account, username, uid, settings) VALUES (?1, ?2, ?3, ?4, ?5)",
-                                params![server, row.account, row.username, row.uid, row.settings])
-                        }
-                        RowChange::Update(row) => tx.execute(
-                            "UPDATE profile_row SET settings = ?5 WHERE server = ?1 AND account = ?2 AND username = ?3 AND uid = ?4",
-                            params![server, row.account, row.username, row.uid, row.settings]),
-                    }.map_err(|e| db_error(e, "saving a profile row"))?;
-                    if altered != 1 {
-                        return Err(SqlFailure::refused(FailureReason::Dirty, "A saved profile changed. Unlock the vault again."));
-                    }
-                }
-                if let Some(image) = image {
-                    tx.execute("UPDATE vault_binding SET uid_high = ?2, image_before = ?3, image_after = ?4 WHERE server = ?1",
-                        params![server, uid_high, image.before, image.after])
-                        .map_err(|e| db_error(e, "recording the committed vault image"))?;
-                } else if uid_high != binding.uid_high {
-                    tx.execute("UPDATE vault_binding SET uid_high = ?2 WHERE server = ?1", params![server, uid_high])
-                        .map_err(|e| db_error(e, "recording the profile uid high-water"))?;
-                }
-                Ok(())
-            }))
+            save_profile_rows(db, &server, &component, &encoded, image)
         })
     }
 }
@@ -473,19 +381,21 @@ fn write<T>(
     let tx =
         sql::begin_write_reserved(conn, &db.root, &guard, what, pages.min(sql::WAL_MAX_FRAMES))?;
     let value = f(&tx)?;
-    tx.commit().map_err(|error| {
-        sql::wait_of(&error).map_or_else(
-            || {
-                SqlFailure::refused(
-                    FailureReason::Dirty,
-                    format!("{what}: commit outcome is unknown ({error}). Unlock the vault again."),
-                )
-            },
-            SqlFailure::Wait,
-        )
-    })?;
+    tx.commit().map_err(|error| commit_failure(error, what))?;
     drop(guard);
     Ok(value)
+}
+
+fn commit_failure(error: rusqlite::Error, what: &str) -> SqlFailure {
+    sql::wait_of(&error).map_or_else(
+        || {
+            SqlFailure::refused(
+                FailureReason::Dirty,
+                format!("{what}: commit outcome is unknown ({error}). Unlock the vault again."),
+            )
+        },
+        SqlFailure::Wait,
+    )
 }
 
 fn with_settings_limit<T>(
@@ -520,17 +430,7 @@ fn read_state(
         .next()
         .map_err(|e| db_error(e, "reading profile rows"))?
     {
-        let bytes = row
-            .get_ref(3)
-            .map_err(|_| damaged())?
-            .as_blob()
-            .map_err(|_| damaged())?;
-        rows.push(StoredProfile {
-            account: row.get(0).map_err(|_| damaged())?,
-            username: row.get(1).map_err(|_| damaged())?,
-            uid: row.get(2).map_err(|_| damaged())?,
-            settings: serde_json::from_slice(bytes).map_err(|_| damaged())?,
-        });
+        rows.push(stored_profile(row)?);
     }
     Ok(ProfileState {
         binding,
@@ -542,17 +442,25 @@ fn read_state(
 fn binding_of(conn: &Connection, server: &str) -> Result<Option<BindingRow>, SqlFailure> {
     conn.query_row(
         "SELECT component, absent_ok, uid_high, image_before, image_after, reset_image FROM vault_binding WHERE server = ?1",
-        [server], |row| {
-            let before: Option<FileDigest> = row.get(3)?;
-            let after: Option<FileDigest> = row.get(4)?;
-            Ok(BindingRow {
-                component: row.get(0)?,
-                absent_ok: row.get(1)?,
-                uid_high: row.get(2)?,
-                image: before.zip(after).map(|(before, after)| WriteImage { before, after }),
-                reset_image: row.get(5)?,
-            })
-        }).optional().map_err(|e| db_error(e, "reading the vault binding"))
+        [server],
+        binding_row,
+    )
+    .optional()
+    .map_err(|e| db_error(e, "reading the vault binding"))
+}
+
+fn binding_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BindingRow> {
+    let before: Option<FileDigest> = row.get(3)?;
+    let after: Option<FileDigest> = row.get(4)?;
+    Ok(BindingRow {
+        component: row.get(0)?,
+        absent_ok: row.get(1)?,
+        uid_high: row.get(2)?,
+        image: before
+            .zip(after)
+            .map(|(before, after)| WriteImage { before, after }),
+        reset_image: row.get(5)?,
+    })
 }
 
 fn insert_binding(tx: &Connection, server: &str, component: &str) -> Result<(), SqlFailure> {
@@ -605,193 +513,6 @@ pub fn component_taken(server: &str, component: &str, owner: &str) -> String {
         "Vault component {component:?} is bound to server profile {owner}, not {server}. \
          Restore the configured binding in the server roster. Nothing was opened or changed."
     )
-}
-
-/// Reassemble only the rows 0.3.0 would join, including a published pending
-/// rename or mixed save. No vault is rewritten by the schema migration.
-pub(super) fn migrate_v8(tx: &Transaction<'_>, root: &StateRoot) -> Result<(), SqlFailure> {
-    let migration = |e| db_error(e, "upgrading 0.3.0 profile storage");
-    let pending_resets = settle_v8(tx, root)?;
-    tx.execute_batch("ALTER TABLE profile_row RENAME TO profile_row_v8; ALTER TABLE vault_binding RENAME TO vault_binding_v8;")
-        .map_err(migration)?;
-    tx.execute_batch(SCHEMA).map_err(migration)?;
-    tx.execute_batch(
-        "INSERT INTO vault_binding (server, component, absent_ok, uid_high)
-        SELECT server, component, absent_ok, uid_high FROM vault_binding_v8;
-        DELETE FROM profile_setting WHERE row NOT IN (
-           SELECT r.id FROM profile_row_v8 r JOIN vault_binding_v8 b USING (server)
-           WHERE r.state = 'active' AND r.generation = b.generation
-        );",
-    )
-    .map_err(migration)?;
-    for (server, component, digest) in pending_resets {
-        insert_binding(tx, &server, &component)?;
-        tx.execute(
-            "UPDATE vault_binding SET reset_image = ?2 WHERE server = ?1",
-            params![server, digest],
-        )
-        .map_err(migration)?;
-    }
-    let mut query = tx.prepare("SELECT r.id, r.server, r.account, r.username, r.uid FROM profile_row_v8 r
-        JOIN vault_binding_v8 b USING (server) WHERE r.state = 'active' AND r.generation = b.generation")
-        .map_err(migration)?;
-    let mut rows = query.query([]).map_err(migration)?;
-    let mut parts = tx
-        .prepare(
-            "SELECT part, chunk, body FROM profile_setting WHERE row = ?1 ORDER BY part, chunk",
-        )
-        .map_err(migration)?;
-    while let Some(row) = rows.next().map_err(migration)? {
-        let id: i64 = row.get(0).map_err(migration)?;
-        let settings = decode_v8(&mut parts, id)?;
-        let bytes = serde_json::to_vec(&settings).map_err(|_| damaged())?;
-        if bytes.len() > SETTINGS_MAX {
-            return Err(damaged());
-        }
-        tx.execute("DELETE FROM profile_setting WHERE row = ?1", [id])
-            .map_err(migration)?;
-        tx.execute(
-            "INSERT INTO profile_row VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                row.get::<_, String>(1).map_err(migration)?,
-                row.get::<_, String>(2).map_err(migration)?,
-                row.get::<_, String>(3).map_err(migration)?,
-                row.get::<_, i32>(4).map_err(migration)?,
-                bytes,
-            ],
-        )
-        .map_err(migration)?;
-    }
-    drop(rows);
-    drop(parts);
-    drop(query);
-    tx.execute_batch("DROP TABLE profile_setting; DROP TABLE profile_row_v8; DROP TABLE vault_pending; DROP TABLE vault_binding_v8;")
-        .map_err(migration)
-}
-
-fn decode_v8(query: &mut rusqlite::Statement<'_>, id: i64) -> Result<ProfileSettings, SqlFailure> {
-    let migration = |e| db_error(e, "reading 0.3.0 profile settings");
-    let mut rows = query.query([id]).map_err(migration)?;
-    let mut parts: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut previous: Option<(String, i64)> = None;
-    while let Some(row) = rows.next().map_err(migration)? {
-        let part: String = row.get(0).map_err(migration)?;
-        let chunk: i64 = row.get(1).map_err(migration)?;
-        let expected = previous
-            .as_ref()
-            .filter(|(name, _)| name == &part)
-            .map_or(0, |(_, index)| index + 1);
-        if chunk != expected {
-            return Err(damaged());
-        }
-        let body = row
-            .get_ref(2)
-            .map_err(migration)?
-            .as_blob()
-            .map_err(|_| damaged())?;
-        parts
-            .entry(part.clone())
-            .or_default()
-            .extend_from_slice(body);
-        previous = Some((part, chunk));
-    }
-    let base = parts.remove("").ok_or_else(damaged)?;
-    let mut settings: ProfileSettings = serde_json::from_slice(&base).map_err(|_| damaged())?;
-    for (name, bytes) in parts {
-        let key = name.strip_prefix("bag:").ok_or_else(damaged)?;
-        let bag = serde_json::from_slice(&bytes).map_err(|_| damaged())?;
-        settings.script_settings.insert(key.to_owned(), bag);
-    }
-    Ok(settings)
-}
-
-fn settle_v8(
-    tx: &Transaction<'_>,
-    root: &StateRoot,
-) -> Result<Vec<(String, String, FileDigest)>, SqlFailure> {
-    let migration = |e| db_error(e, "settling a 0.3.0 vault write");
-    let mut query = tx.prepare("SELECT p.server, p.kind, p.old_digest, p.new_digest, p.old_row, p.new_row,
-             coalesce(s.vault, b.component) FROM vault_pending p
-             LEFT JOIN vault_binding b USING (server) LEFT JOIN server_profile s ON s.name_key = p.server
-             ORDER BY p.server, p.kind = 'reset' DESC").map_err(migration)?;
-    let mut rows = query.query([]).map_err(migration)?;
-    let mut pending_resets = Vec::new();
-    let mut completed_reset = None;
-    while let Some(row) = rows.next().map_err(migration)? {
-        let server: String = row.get(0).map_err(migration)?;
-        if completed_reset.as_deref() == Some(server.as_str()) {
-            continue;
-        }
-        let kind: String = row.get(1).map_err(migration)?;
-        let before: Option<FileDigest> = row.get(2).map_err(migration)?;
-        let after: Option<FileDigest> = row.get(3).map_err(migration)?;
-        let old_id: Option<i64> = row.get(4).map_err(migration)?;
-        let new_id: Option<i64> = row.get(5).map_err(migration)?;
-        let component: Option<String> = row.get(6).map_err(migration)?;
-        let refuse = || {
-            SqlFailure::refused(
-                FailureReason::Dirty,
-                format!(
-                    "Finish the pending vault write for {server} in 274bot 0.3.0 before upgrading."
-                ),
-            )
-        };
-        let component = component.ok_or_else(refuse)?;
-        vault::VaultBinding::new(&server, &component).map_err(|_| refuse())?;
-        let path = root.path().join(&component);
-        let actual = vault::current_digest(&path).map_err(|_| refuse())?;
-        if kind == "reset" {
-            match (actual, before) {
-                // Keep the reset pending until an authenticated unlock or reconfirmed reset.
-                (Some(actual), Some(before)) if actual == before => {
-                    pending_resets.push((server, component, before));
-                }
-                (None, previous) => {
-                    if previous.is_some() {
-                        vault::sync_directory(&path).map_err(|_| refuse())?;
-                    }
-                    tx.execute(
-                        "INSERT INTO vault_binding (server, component, origin, generation, absent_ok)
-                         VALUES (?1, ?2, 'reset', 1 + max(
-                             coalesce((SELECT max(generation) FROM profile_row WHERE server = ?1), 0),
-                             coalesce((SELECT generation FROM vault_binding WHERE server = ?1), 0)
-                         ), 1)
-                         ON CONFLICT(server) DO UPDATE SET generation = excluded.generation, absent_ok = 1",
-                        params![server, component],
-                    )
-                    .map_err(migration)?;
-                    // A completed reset cancels every other pending write for this server.
-                    completed_reset = Some(server);
-                }
-                _ => return Err(refuse()),
-            }
-        } else if kind == "rename" && actual.is_some() && actual == after {
-            vault::sync_directory(&path).map_err(|_| refuse())?;
-            if let (Some(old), Some(new)) = (old_id, new_id) {
-                tx.execute(
-                    "UPDATE profile_row SET state = 'retired' WHERE id = ?1 AND server = ?2",
-                    params![old, server],
-                )
-                .map_err(migration)?;
-                tx.execute(
-                    "UPDATE profile_row SET state = 'active' WHERE id = ?1 AND server = ?2",
-                    params![new, server],
-                )
-                .map_err(migration)?;
-            } else {
-                tx.execute("UPDATE profile_row AS old SET state = 'retired' WHERE server = ?1 AND state = 'active'
-                    AND EXISTS (SELECT 1 FROM profile_row AS new WHERE new.server = old.server AND new.generation = old.generation
-                        AND new.account = old.account AND new.state = 'pending')", [&server]).map_err(migration)?;
-                tx.execute("UPDATE profile_row SET state = 'active' WHERE server = ?1 AND state = 'pending' AND generation = (
-                    SELECT generation FROM vault_binding WHERE server = ?1)", [&server]).map_err(migration)?;
-            }
-        } else if kind == "seal" && actual.is_some() && actual == after {
-            vault::sync_directory(&path).map_err(|_| refuse())?;
-        } else if kind == "seal" || actual.is_none() || actual != before {
-            return Err(refuse());
-        }
-    }
-    Ok(pending_resets)
 }
 
 pub(super) fn upgrade(tx: &Transaction<'_>, root: &StateRoot) -> Result<(), SqlFailure> {

@@ -4,63 +4,80 @@ impl Run {
     /// The profile's game-data trust decision, serialized once.
     pub(super) fn game_data_json(&mut self, play: &Play) -> serde_json::Value {
         self.game_data
-            .get_or_insert_with(|| {
-                play.server_profile()
-                    .map_or(serde_json::Value::Null, |profile| {
-                        profile.game_data_status().to_json()
-                    })
-            })
+            .get_or_insert_with(|| game_data_status_json(play))
             .clone()
     }
 
     /// One outcome per slot: whether it ever reached `ingame && scene_state
     /// == 2` and its last observed session, scenario and script state.
     fn slot_outcomes(&self, play: &Play) -> Vec<serde_json::Value> {
-        use crate::memory_slots::{slot_outcome, slot_qualified, ScriptView, SeedView};
         let now = Instant::now();
         let statuses = play.statuses();
         let seeds = SEEDS.lock().expect("SEEDS mutex poisoned");
+        let seeds = seeds.as_ref();
         self.names
             .iter()
-            .map(|name| {
-                let seed = seeds
-                    .as_ref()
-                    .and_then(|map| map.get(name))
-                    .map(|seed| seed.lock().expect("seed mutex poisoned"));
-                let status = statuses.iter().find(|s| &s.username == name);
-                let script_state = play.script_state(name);
-                let qualified_now = slot_qualified(
-                    self.config.workload,
-                    self.card.is_some(),
-                    status.is_some_and(|s| s.ingame && s.scene_state == 2),
-                    seed.as_ref()
-                        .map(|seed| (seed.runner.status(), seed.runner.on_start_script()))
-                        .as_ref()
-                        .map(|(status, on_start)| (status, *on_start)),
-                    script_state == script::RunState::Running,
-                );
-                slot_outcome(
-                    name,
-                    self.ready_latch
-                        .first_ready(name)
-                        .map(|at| at.saturating_duration_since(self.started).as_secs_f64()),
-                    status,
-                    now,
-                    seed.as_ref().map(|seed| SeedView {
-                        status: seed.runner.status(),
-                        started: seed.started,
-                        step_names: &seed.step_names,
-                        last_step: seed.last_step,
-                    }),
-                    ScriptView {
-                        state: format!("{script_state:?}"),
-                        error: play.script_last_error(name),
-                        runtime: play.memory_script_progress(name),
-                    },
-                    qualified_now,
-                )
-            })
+            .map(|name| self.slot_outcome_for(play, name, &statuses, seeds, now))
             .collect()
+    }
+
+    /// One slot's outcome record, from its status row, seed and script state.
+    fn slot_outcome_for(
+        &self,
+        play: &Play,
+        name: &str,
+        statuses: &[crate::SlotStatus],
+        seeds: Option<&HashMap<String, Arc<Mutex<Seed>>>>,
+        now: Instant,
+    ) -> serde_json::Value {
+        use crate::memory_slots::{slot_outcome, ScriptView, SeedView, SlotOutcomeInput};
+        let seed = seeds
+            .and_then(|map| map.get(name))
+            .map(|seed| seed.lock().expect("seed mutex poisoned"));
+        let status = statuses.iter().find(|s| s.username == name);
+        let script_state = play.script_state(name);
+        let qualified_now = self.slot_qualified_now(status, seed.as_ref(), script_state);
+        slot_outcome(SlotOutcomeInput {
+            name,
+            first_ready_s: self
+                .ready_latch
+                .first_ready(name)
+                .map(|at| at.saturating_duration_since(self.started).as_secs_f64()),
+            status,
+            now,
+            seed: seed.as_ref().map(|seed| SeedView {
+                status: seed.runner.status(),
+                started: seed.started,
+                step_names: &seed.step_names,
+                last_step: seed.last_step,
+            }),
+            script: ScriptView {
+                state: format!("{script_state:?}"),
+                error: play.script_last_error(name),
+                runtime: play.memory_script_progress(name),
+            },
+            qualified_now,
+        })
+    }
+
+    /// Whether a slot satisfies the run's qualification definition right now.
+    fn slot_qualified_now(
+        &self,
+        status: Option<&crate::SlotStatus>,
+        seed: Option<&std::sync::MutexGuard<'_, Seed>>,
+        script_state: script::RunState,
+    ) -> bool {
+        crate::memory_slots::slot_qualified(
+            self.config.workload,
+            crate::memory_slots::SlotFacts {
+                ready_now: status.is_some_and(|s| s.ingame && s.scene_state == 2),
+                has_card: self.card.is_some(),
+                script_running: script_state == script::RunState::Running,
+            },
+            seed.map(|seed| (seed.runner.status(), seed.runner.on_start_script()))
+                .as_ref()
+                .map(|(status, on_start)| (status, *on_start)),
+        )
     }
 
     // Two boundary reads preserve script progress evidence when verbose
@@ -205,4 +222,12 @@ impl Run {
         let n = self.names.len().max(1);
         (self.started.elapsed().as_secs() / 30) as usize % n
     }
+}
+
+/// The game-data trust decision as JSON, or null without a server profile.
+fn game_data_status_json(play: &Play) -> serde_json::Value {
+    play.server_profile()
+        .map_or(serde_json::Value::Null, |profile| {
+            profile.game_data_status().to_json()
+        })
 }

@@ -1,4 +1,4 @@
-#[path = "seed_pack.rs"]
+#[path = "seed_pack/mod.rs"]
 pub(in crate::scenario_luau) mod seed_pack;
 
 use std::{
@@ -245,71 +245,21 @@ impl FilePlan {
         profile: &ProfileSelection,
         headed: bool,
     ) -> Result<Self, String> {
-        if profile.profile_class() != ProfileClass::Local || !profile.supported_server() {
-            return Err("Luau File scenarios require a supported Local profile".into());
-        }
+        require_local_profile(profile)?;
         let revision = profile.selection().revision;
-        let (original, source_identity) = match &options.source {
-            FileSource::Path(path) => {
-                let path = if path.is_relative() {
-                    profile
-                        .catalog_root()
-                        .map_or_else(|| path.clone(), |root| root.join(path))
-                } else {
-                    path.clone()
-                };
-                if path.extension().and_then(|ext| ext.to_str()) != Some("luau") {
-                    return Err("scenario source must have a .luau extension".into());
-                }
-                (read_source(&path)?, path.display().to_string())
-            }
-            FileSource::Registered(entry) => {
-                if entry.source.len() as u64 > MAX_SOURCE_BYTES {
-                    return Err("registered scenario source exceeds 1 MiB".into());
-                }
-                (
-                    Arc::<str>::from(entry.source),
-                    format!("registry:{}/{}", entry.name, entry.file_name),
-                )
-            }
-        };
-        let source_sha256 = format!("{:x}", Sha256::digest(original.as_bytes()));
+        let (original, source_identity, source_sha256) =
+            read_original_source(&options.source, profile)?;
         let source = script_luau::scenario_source(original).map_err(|err| err.to_string())?;
         let header = source
             .header
             .into_json()
             .map_err(|error| format!("scenario_header: {error:?}"))?;
         let scenario = file_scenario(header, options.case.as_deref(), revision, headed)?;
-        let seed_pack = options
-            .seed_pack
-            .as_deref()
-            .map(seed_pack::SeedPack::load)
-            .transpose()?;
-        if seed_pack.is_none() && options.seed_pack_grant.is_some() {
-            return Err("a seed pack grant requires --seed-pack".into());
-        }
-        if let Some(pack) = &seed_pack {
-            pack.validate_admission(scenario.confirmed_only, options.seed_pack_grant.as_deref())?;
-        }
-        let engine = mirror_head(profile.engine_dir())?;
-        expected("engine mirror", &engine, options.expect_engine.as_deref())?;
-        let content = mirror_head(profile.content_dir())?;
-        expected(
-            "content mirror",
-            &content,
-            options.expect_content.as_deref(),
-        )?;
-        let game_endpoint = (profile.game_host().to_owned(), profile.game_port());
-        let asset_endpoint = (profile.asset_host().to_owned(), profile.asset_port());
-        let crc =
-            Client::get_jag_checksums_for(profile.transport(), &asset_endpoint.0, asset_endpoint.1)
-                .map_err(|error| format!("selected profile /crc: {error}"))?;
-        let served_crc_sha256 = crc_sha256(crc);
-        expected(
-            "served CRC SHA-256",
-            &served_crc_sha256,
-            options.expect_crc.as_deref(),
-        )?;
+        let seed_pack = load_seed_pack(&options, &scenario)?;
+        let (engine, content) = verify_mirrors(profile, &options)?;
+        let (game_endpoint, asset_endpoint) = endpoints(profile);
+        let served_crc_sha256 =
+            verify_served_crc(profile, &asset_endpoint, options.expect_crc.as_deref())?;
         Ok(Self(Box::new(Plan {
             scenario,
             headed,
@@ -326,7 +276,7 @@ impl FilePlan {
                 served_crc_sha256,
                 source: source_identity,
                 source_sha256,
-                seed_pack_sha256: seed_pack.as_ref().map(|pack| pack.sha256().to_owned()),
+                seed_pack_sha256: seed_pack_digest(seed_pack.as_ref()),
                 seed_pack_grant: options.seed_pack_grant.clone(),
             },
             engine_dir: profile.engine_dir().to_path_buf(),
@@ -347,13 +297,7 @@ impl FilePlan {
             .scenario
             .roles
             .values()
-            .map(|role| {
-                let mut names = role.fresh.as_deref().map_or_else(
-                    || crate::mint_live_names(1),
-                    |prefix| crate::play_bootstrap::mint_live_names_with(prefix, 1),
-                );
-                names.pop().expect("requested one minted account")
-            })
+            .map(|role| mint_account(role.fresh.as_deref()))
             .collect()
     }
     pub fn deadline(&self) -> Duration {
@@ -405,6 +349,114 @@ fn read_source(path: &Path) -> Result<Arc<str>, String> {
     Ok(source.into())
 }
 
+/// The scenario source text, the identity its receipt records and its SHA-256.
+fn read_original_source(
+    source: &FileSource,
+    profile: &ProfileSelection,
+) -> Result<(Arc<str>, String, String), String> {
+    let (original, source_identity) = read_registered_or_path(source, profile)?;
+    let source_sha256 = format!("{:x}", Sha256::digest(original.as_bytes()));
+    Ok((original, source_identity, source_sha256))
+}
+
+/// The bytes and receipt identity of a caller-selected path or registered source.
+fn read_registered_or_path(
+    source: &FileSource,
+    profile: &ProfileSelection,
+) -> Result<(Arc<str>, String), String> {
+    match source {
+        FileSource::Path(path) => {
+            let path = if path.is_relative() {
+                profile
+                    .catalog_root()
+                    .map_or_else(|| path.clone(), |root| root.join(path))
+            } else {
+                path.clone()
+            };
+            if path.extension().and_then(|ext| ext.to_str()) != Some("luau") {
+                return Err("scenario source must have a .luau extension".into());
+            }
+            Ok((read_source(&path)?, path.display().to_string()))
+        }
+        FileSource::Registered(entry) => {
+            if entry.source.len() as u64 > MAX_SOURCE_BYTES {
+                return Err("registered scenario source exceeds 1 MiB".into());
+            }
+            Ok((
+                Arc::<str>::from(entry.source),
+                format!("registry:{}/{}", entry.name, entry.file_name),
+            ))
+        }
+    }
+}
+
+/// The seed pack named by the options, admitted against the scenario's
+/// confirmation policy and the grant.
+fn load_seed_pack(
+    options: &FileOptions,
+    scenario: &FileScenario,
+) -> Result<Option<seed_pack::SeedPack>, String> {
+    let seed_pack = options
+        .seed_pack
+        .as_deref()
+        .map(seed_pack::SeedPack::load)
+        .transpose()?;
+    if seed_pack.is_none() && options.seed_pack_grant.is_some() {
+        return Err("a seed pack grant requires --seed-pack".into());
+    }
+    if let Some(pack) = &seed_pack {
+        pack.validate_admission(scenario.confirmed_only, options.seed_pack_grant.as_deref())?;
+    }
+    Ok(seed_pack)
+}
+
+/// The engine and content mirror heads, each checked against its expectation.
+fn verify_mirrors(
+    profile: &ProfileSelection,
+    options: &FileOptions,
+) -> Result<(String, String), String> {
+    let engine = mirror_head(profile.engine_dir())?;
+    expected("engine mirror", &engine, options.expect_engine.as_deref())?;
+    let content = mirror_head(profile.content_dir())?;
+    expected(
+        "content mirror",
+        &content,
+        options.expect_content.as_deref(),
+    )?;
+    Ok((engine, content))
+}
+
+/// The SHA-256 of the served CRC table, checked against its expectation.
+fn verify_served_crc(
+    profile: &ProfileSelection,
+    asset_endpoint: &(String, u16),
+    expect: Option<&str>,
+) -> Result<String, String> {
+    let crc =
+        Client::get_jag_checksums_for(profile.transport(), &asset_endpoint.0, asset_endpoint.1)
+            .map_err(|error| format!("selected profile /crc: {error}"))?;
+    let served_crc_sha256 = crc_sha256(crc);
+    expected("served CRC SHA-256", &served_crc_sha256, expect)?;
+    Ok(served_crc_sha256)
+}
+
+/// The game and asset endpoints the selected profile names.
+fn endpoints(profile: &ProfileSelection) -> ((String, u16), (String, u16)) {
+    (
+        (profile.game_host().to_owned(), profile.game_port()),
+        (profile.asset_host().to_owned(), profile.asset_port()),
+    )
+}
+
+/// One live account name for a role: from its fresh prefix when it names one.
+fn mint_account(fresh: Option<&str>) -> String {
+    let mut names = fresh.map_or_else(
+        || crate::mint_live_names(1),
+        |prefix| crate::play_bootstrap::mint_live_names_with(prefix, 1),
+    );
+    names.pop().expect("requested one minted account")
+}
+
 fn mirror_head(dir: &Path) -> Result<String, String> {
     let output = Command::new("git")
         .current_dir(dir)
@@ -437,4 +489,15 @@ fn crc_sha256(crc: [i32; 9]) -> String {
         checksum.update(word.to_be_bytes());
     }
     format!("{:x}", checksum.finalize())
+}
+
+fn require_local_profile(profile: &ProfileSelection) -> Result<(), String> {
+    if profile.profile_class() != ProfileClass::Local || !profile.supported_server() {
+        return Err("Luau File scenarios require a supported Local profile".into());
+    }
+    Ok(())
+}
+
+fn seed_pack_digest(seed_pack: Option<&seed_pack::SeedPack>) -> Option<String> {
+    seed_pack.map(|pack| pack.sha256().to_owned())
 }

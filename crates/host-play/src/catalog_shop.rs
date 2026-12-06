@@ -37,6 +37,7 @@ pub struct ShopBuyoutCycle {
     pub trip_bank_product: Option<i32>,
 }
 
+#[derive(Clone, Copy)]
 pub struct ShopBuyoutSpec {
     pub stand: (i32, i32, i32),
     pub stand_radius: i32,
@@ -97,7 +98,7 @@ fn shop_bought_id(
     {
         return None;
     }
-    if now.item_id(catalog_item_id("coins")) >= before.item_id(catalog_item_id("coins")) {
+    if now.inventory_count("coins") >= before.inventory_count("coins") {
         return None;
     }
     let mut found = None;
@@ -106,8 +107,7 @@ fn shop_bought_id(
             if row.id == catalog_item_id("vial_empty") {
                 return Some((
                     catalog_item_id("vial_empty"),
-                    now.item_id(catalog_item_id("vial_empty"))
-                        - before.item_id(catalog_item_id("vial_empty")),
+                    now.inventory_count("vial_empty") - before.inventory_count("vial_empty"),
                 ));
             }
             if found.is_none() {
@@ -121,17 +121,12 @@ fn shop_bought_id(
 /// First-purchase replay: equal shop stock, carried product, and coins.
 fn shop_same_purchase(left: &Observation, right: &Observation, id: i32) -> bool {
     left.item_id(id) == right.item_id(id)
-        && left.item_id(catalog_item_id("coins")) == right.item_id(catalog_item_id("coins"))
+        && left.inventory_count("coins") == right.inventory_count("coins")
         && left.shop_stock == right.shop_stock
 }
 
 impl ShopBuyoutCycle {
     pub fn observe(&mut self, spec: ShopBuyoutSpec, baseline: &Observation, now: &Observation) {
-        let ShopBuyoutSpec {
-            stand,
-            stand_radius,
-            restock,
-        } = spec;
         // Inv/shop/bank packets can publish later frames in the same game tick.
         // Reject only backwards ticks; identical no-delta replays must still
         // fail the stage predicates below rather than this cadence gate.
@@ -139,6 +134,18 @@ impl ShopBuyoutCycle {
             return;
         }
         self.last_tick = Some(now.tick);
+        self.observe_opening(now, spec);
+        self.observe_deposit(baseline, now, spec);
+        self.observe_funding_and_return(now, spec);
+    }
+
+    /// The shop opening, then the purchase of the product from the shop.
+    fn observe_opening(&mut self, now: &Observation, spec: ShopBuyoutSpec) {
+        let ShopBuyoutSpec {
+            stand,
+            stand_radius,
+            ..
+        } = spec;
         if self.opened.is_none()
             && now.shop_open
             && now.main_modal == SHOPMAIN
@@ -156,6 +163,11 @@ impl ShopBuyoutCycle {
                 }
             }
         }
+    }
+
+    /// The deposit of the product, and the first loaded bank of the trip.
+    fn observe_deposit(&mut self, baseline: &Observation, now: &Observation, spec: ShopBuyoutSpec) {
+        let ShopBuyoutSpec { restock, .. } = spec;
         if let Some(id) = self.bought_id {
             if self.deposited.is_none() {
                 self.earned_quantity = self.earned_quantity.max(now.item_id(id));
@@ -181,11 +193,20 @@ impl ShopBuyoutCycle {
                 && self
                     .trip_bank_product
                     .is_some_and(|before| now.bank_item_id(id) >= before + self.earned_quantity)
-                && now.item_id(catalog_item_id("coins")) >= 1
+                && now.inventory_count("coins") >= 1
             {
                 self.deposited = Some(now.clone());
             }
         }
+    }
+
+    /// The funding of the restock, the return from the bank, and the reopened shop.
+    fn observe_funding_and_return(&mut self, now: &Observation, spec: ShopBuyoutSpec) {
+        let ShopBuyoutSpec {
+            stand,
+            stand_radius,
+            ..
+        } = spec;
         // Retained funding is recordable on the deposit observation when
         // carried and bank coins did not move, so a later open-bank tick is
         // not required. A real withdrawal in the same session overwrites as
@@ -193,10 +214,10 @@ impl ShopBuyoutCycle {
         if let Some(deposited) = &self.deposited {
             if now.bank_open && now.bank_loaded && now.bank_generation == deposited.bank_generation
             {
-                let carried_now = now.item_id(catalog_item_id("coins"));
-                let carried_then = deposited.item_id(catalog_item_id("coins"));
-                let bank_now = now.bank_item_id(catalog_item_id("coins"));
-                let bank_then = deposited.bank_item_id(catalog_item_id("coins"));
+                let carried_now = now.inventory_count("coins");
+                let carried_then = deposited.inventory_count("coins");
+                let bank_now = now.bank_count("coins");
+                let bank_then = deposited.bank_count("coins");
                 if carried_now > carried_then && bank_now < bank_then {
                     self.funding = Some(ShopFunding::TopUp {
                         carried_before: carried_then,

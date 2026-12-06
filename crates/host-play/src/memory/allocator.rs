@@ -178,152 +178,222 @@ fn set_once(slot: &mut Option<u64>, value: u64) -> Option<()> {
 /// mixed forms are rejected.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(super) fn parse_glibc_malloc_info(xml: &str) -> Option<GlibcAllocatorStats> {
-    let mut root_started = false;
-    let mut root_closed = false;
-    let mut in_heap = false;
-    let mut heap_fields = GlibcHeapFields::default();
-    let mut arena_count = 0_u64;
-    let mut fast_arena_count = 0_u64;
-    let mut fast_free = None;
-    let mut rest_free = None;
-    let mut arena_system_bytes = None;
-    let mut arena_aspace_total_bytes = None;
-    let mut arena_aspace_mprotect_bytes = None;
-    let mut mmap_bytes = None;
-    let mut mmap_regions = None;
-
+    let mut parse = MallocInfoParse::default();
     for raw_line in xml.lines() {
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
         }
-        if !root_started {
-            if !line.starts_with("<malloc ") || xml_attribute(line, "version") != Some("1") {
-                return None;
-            }
-            root_started = true;
-            continue;
+        parse.line(line)?;
+    }
+    parse.finish()
+}
+
+/// The running state of one `malloc_info` document.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[derive(Default)]
+struct MallocInfoParse {
+    root_started: bool,
+    root_closed: bool,
+    in_heap: bool,
+    heap_fields: GlibcHeapFields,
+    arena_count: u64,
+    fast_arena_count: u64,
+    fast_free: Option<u64>,
+    rest_free: Option<u64>,
+    arena_system_bytes: Option<u64>,
+    arena_aspace_total_bytes: Option<u64>,
+    arena_aspace_mprotect_bytes: Option<u64>,
+    mmap_bytes: Option<u64>,
+    mmap_regions: Option<u64>,
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+impl MallocInfoParse {
+    /// Consume one trimmed, non-empty line. `None` rejects the document.
+    fn line(&mut self, line: &str) -> Option<()> {
+        if !self.root_started {
+            return self.root_line(line);
         }
-        if root_closed {
+        if self.root_closed {
             return None;
         }
-        if line == "</malloc>" {
-            if in_heap {
-                return None;
-            }
-            root_closed = true;
-            continue;
+        match line {
+            "</malloc>" => self.close_root(),
+            "</heap>" => self.close_heap(),
+            _ if line.starts_with("<heap ") => self.open_heap(line),
+            _ if self.in_heap => self.heap_line(line),
+            _ => self.top_line(line),
         }
-        if line.starts_with("<heap ") {
-            if in_heap || xml_attribute(line, "nr")?.parse::<u64>().is_err() {
-                return None;
-            }
-            in_heap = true;
-            heap_fields = GlibcHeapFields::default();
-            continue;
-        }
-        if line == "</heap>" {
-            if !in_heap || !heap_fields.complete() {
-                return None;
-            }
-            in_heap = false;
-            arena_count = arena_count.checked_add(1)?;
-            fast_arena_count = fast_arena_count.checked_add(u64::from(heap_fields.fast))?;
-            continue;
-        }
+    }
 
-        if in_heap {
-            if line.starts_with("<total ") {
-                let kind = xml_attribute(line, "type")?;
-                let _count = xml_attribute(line, "count")?.parse::<u64>().ok()?;
-                let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
-                let seen = match kind {
-                    "fast" => &mut heap_fields.fast,
-                    "rest" => &mut heap_fields.rest,
-                    _ => continue,
-                };
-                if std::mem::replace(seen, true) {
-                    return None;
-                }
-            } else if line.starts_with("<system ") {
-                if xml_attribute(line, "type")? == "current" {
-                    let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
-                    if std::mem::replace(&mut heap_fields.system_current, true) {
-                        return None;
-                    }
-                }
-            } else if line.starts_with("<aspace ") {
-                let kind = xml_attribute(line, "type")?;
-                let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
-                let seen = match kind {
-                    "total" => &mut heap_fields.aspace_total,
-                    "mprotect" => &mut heap_fields.aspace_mprotect,
-                    _ => continue,
-                };
-                if std::mem::replace(seen, true) {
-                    return None;
-                }
-            }
-            continue;
+    fn close_root(&mut self) -> Option<()> {
+        if self.in_heap {
+            return None;
         }
+        self.root_closed = true;
+        Some(())
+    }
 
+    fn root_line(&mut self, line: &str) -> Option<()> {
+        if !line.starts_with("<malloc ") || xml_attribute(line, "version") != Some("1") {
+            return None;
+        }
+        self.root_started = true;
+        Some(())
+    }
+
+    fn open_heap(&mut self, line: &str) -> Option<()> {
+        if self.in_heap || xml_attribute(line, "nr")?.parse::<u64>().is_err() {
+            return None;
+        }
+        self.in_heap = true;
+        self.heap_fields = GlibcHeapFields::default();
+        Some(())
+    }
+
+    fn close_heap(&mut self) -> Option<()> {
+        if !self.in_heap || !self.heap_fields.complete() {
+            return None;
+        }
+        self.in_heap = false;
+        self.arena_count = self.arena_count.checked_add(1)?;
+        self.fast_arena_count = self
+            .fast_arena_count
+            .checked_add(u64::from(self.heap_fields.fast))?;
+        Some(())
+    }
+
+    /// Lines inside a `<heap>`: each completes its field once; unknown kinds
+    /// are ignored.
+    fn heap_line(&mut self, line: &str) -> Option<()> {
         if line.starts_with("<total ") {
-            let kind = xml_attribute(line, "type")?;
-            let count = xml_attribute(line, "count")?.parse::<u64>().ok()?;
-            let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
-            match kind {
-                "fast" => set_once(&mut fast_free, size)?,
-                "rest" => set_once(&mut rest_free, size)?,
-                "mmap" => {
-                    set_once(&mut mmap_regions, count)?;
-                    set_once(&mut mmap_bytes, size)?;
-                }
-                _ => return None,
-            }
+            self.heap_total(line)
         } else if line.starts_with("<system ") {
-            if xml_attribute(line, "type")? == "current" {
-                let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
-                set_once(&mut arena_system_bytes, size)?;
-            }
+            self.heap_system(line)
         } else if line.starts_with("<aspace ") {
-            let kind = xml_attribute(line, "type")?;
-            let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
-            match kind {
-                "total" => set_once(&mut arena_aspace_total_bytes, size)?,
-                "mprotect" => set_once(&mut arena_aspace_mprotect_bytes, size)?,
-                "subheaps" => {}
-                _ => return None,
-            }
+            self.heap_aspace(line)
+        } else {
+            Some(())
         }
     }
 
-    if !root_started || !root_closed || in_heap || arena_count == 0 {
-        return None;
+    fn heap_total(&mut self, line: &str) -> Option<()> {
+        let kind = xml_attribute(line, "type")?;
+        let _count = xml_attribute(line, "count")?.parse::<u64>().ok()?;
+        let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+        let seen = match kind {
+            "fast" => &mut self.heap_fields.fast,
+            "rest" => &mut self.heap_fields.rest,
+            _ => return Some(()),
+        };
+        if std::mem::replace(seen, true) {
+            return None;
+        }
+        Some(())
     }
-    let fastbin_free_bytes = match (fast_free, fast_arena_count) {
-        (Some(free), count) if count == arena_count => Some(free),
-        (None, 0) => None,
-        _ => return None,
-    };
-    let rest_free = rest_free?;
-    let arena_free_bytes = match fastbin_free_bytes {
-        Some(free) => free.checked_add(rest_free)?,
-        None => rest_free,
-    };
-    let arena_system_bytes = arena_system_bytes?;
-    let arena_in_use_bytes = arena_system_bytes.checked_sub(arena_free_bytes)?;
 
-    Some(GlibcAllocatorStats {
-        arena_count,
-        arena_in_use_bytes,
-        arena_free_bytes,
-        fastbin_free_bytes,
-        arena_system_bytes,
-        arena_aspace_total_bytes: arena_aspace_total_bytes?,
-        arena_aspace_mprotect_bytes: arena_aspace_mprotect_bytes?,
-        mmap_bytes: mmap_bytes?,
-        mmap_regions: mmap_regions?,
-    })
+    fn heap_system(&mut self, line: &str) -> Option<()> {
+        if xml_attribute(line, "type")? == "current" {
+            let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+            if std::mem::replace(&mut self.heap_fields.system_current, true) {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    fn heap_aspace(&mut self, line: &str) -> Option<()> {
+        let kind = xml_attribute(line, "type")?;
+        let _size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+        let seen = match kind {
+            "total" => &mut self.heap_fields.aspace_total,
+            "mprotect" => &mut self.heap_fields.aspace_mprotect,
+            _ => return Some(()),
+        };
+        if std::mem::replace(seen, true) {
+            return None;
+        }
+        Some(())
+    }
+
+    /// Lines outside a `<heap>`: the arena-wide totals.
+    fn top_line(&mut self, line: &str) -> Option<()> {
+        if line.starts_with("<total ") {
+            self.top_total(line)
+        } else if line.starts_with("<system ") {
+            self.top_system(line)
+        } else if line.starts_with("<aspace ") {
+            self.top_aspace(line)
+        } else {
+            Some(())
+        }
+    }
+
+    fn top_total(&mut self, line: &str) -> Option<()> {
+        let kind = xml_attribute(line, "type")?;
+        let count = xml_attribute(line, "count")?.parse::<u64>().ok()?;
+        let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+        match kind {
+            "fast" => set_once(&mut self.fast_free, size),
+            "rest" => set_once(&mut self.rest_free, size),
+            "mmap" => {
+                set_once(&mut self.mmap_regions, count)?;
+                set_once(&mut self.mmap_bytes, size)
+            }
+            _ => None,
+        }
+    }
+
+    fn top_system(&mut self, line: &str) -> Option<()> {
+        if xml_attribute(line, "type")? == "current" {
+            let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+            set_once(&mut self.arena_system_bytes, size)?;
+        }
+        Some(())
+    }
+
+    fn top_aspace(&mut self, line: &str) -> Option<()> {
+        let kind = xml_attribute(line, "type")?;
+        let size = xml_attribute(line, "size")?.parse::<u64>().ok()?;
+        match kind {
+            "total" => set_once(&mut self.arena_aspace_total_bytes, size),
+            "mprotect" => set_once(&mut self.arena_aspace_mprotect_bytes, size),
+            "subheaps" => Some(()),
+            _ => None,
+        }
+    }
+
+    /// Check the document is complete and consistent, then derive the stats.
+    fn finish(self) -> Option<GlibcAllocatorStats> {
+        if !self.root_started || !self.root_closed || self.in_heap || self.arena_count == 0 {
+            return None;
+        }
+        let fastbin_free_bytes = match (self.fast_free, self.fast_arena_count) {
+            (Some(free), count) if count == self.arena_count => Some(free),
+            (None, 0) => None,
+            _ => return None,
+        };
+        let rest_free = self.rest_free?;
+        let arena_free_bytes = match fastbin_free_bytes {
+            Some(free) => free.checked_add(rest_free)?,
+            None => rest_free,
+        };
+        let arena_system_bytes = self.arena_system_bytes?;
+        let arena_in_use_bytes = arena_system_bytes.checked_sub(arena_free_bytes)?;
+
+        Some(GlibcAllocatorStats {
+            arena_count: self.arena_count,
+            arena_in_use_bytes,
+            arena_free_bytes,
+            fastbin_free_bytes,
+            arena_system_bytes,
+            arena_aspace_total_bytes: self.arena_aspace_total_bytes?,
+            arena_aspace_mprotect_bytes: self.arena_aspace_mprotect_bytes?,
+            mmap_bytes: self.mmap_bytes?,
+            mmap_regions: self.mmap_regions?,
+        })
+    }
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]

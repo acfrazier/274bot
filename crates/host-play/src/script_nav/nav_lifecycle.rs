@@ -14,11 +14,13 @@ pub(crate) fn reset_script_nav(
     let Some(nav) = navs.get_mut(name) else {
         return false;
     };
-    if terminal_generation.is_some_and(|generation| {
-        nav.terminal_nav_reset_generation
+    if let Some(generation) = terminal_generation {
+        if nav
+            .terminal_nav_reset_generation
             .is_some_and(|last| last >= generation)
-    }) {
-        return false;
+        {
+            return false;
+        }
     }
     end_route_follow(nav);
     nav.reset_walk_outcome();
@@ -124,19 +126,17 @@ pub(crate) fn hold_script_nav(
                         Some(outer.prereq_allow.quest_start),
                     )
                 });
-            let (avoid, cross) = nav.requested_exclusions.as_deref().map_or_else(
-                || (Vec::new(), Vec::new()),
-                |exclusions| {
-                    (
-                        exclusions.avoid_wire.clone(),
-                        exclusions
-                            .cross
-                            .iter()
-                            .map(|name| name.to_string())
-                            .collect(),
-                    )
-                },
-            );
+            let (avoid, cross) = match nav.requested_exclusions.as_deref() {
+                None => (Vec::new(), Vec::new()),
+                Some(exclusions) => (
+                    exclusions.avoid_wire.clone(),
+                    exclusions
+                        .cross
+                        .iter()
+                        .map(|name| name.to_string())
+                        .collect(),
+                ),
+            };
             let request = if radius > 0 {
                 script::interact::InteractReq::WalkNear {
                     x: to.x,

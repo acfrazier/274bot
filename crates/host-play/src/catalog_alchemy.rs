@@ -97,7 +97,7 @@ impl AlcherGeneratedCustomCycle {
             && now.item_id(noted) >= 1
             && now.item_id(unnoted) == 0
             && now.item_id(noted) > baseline.item_id(noted)
-            && now.item_id(catalog_item_id("naturerune")) >= 1
+            && now.inventory_count("naturerune") >= 1
     }
 
     /// The High/default rows keep their own name-based guard on top of the
@@ -117,11 +117,8 @@ impl AlcherGeneratedCustomCycle {
             self.consumed |= !now.bank_open
                 && !now.bank_loaded
                 && now.item_id(noted) < withdrawn.item_id(noted)
-                && now.item_id(catalog_item_id("naturerune"))
-                    < withdrawn.item_id(catalog_item_id("naturerune"))
-                && now.item_id(catalog_item_id("coins"))
-                    - baseline.item_id(catalog_item_id("coins"))
-                    == alch_coins
+                && now.inventory_count("naturerune") < withdrawn.inventory_count("naturerune")
+                && now.inventory_count("coins") - baseline.inventory_count("coins") == alch_coins
                 && now.skill_xp("magic") - baseline.skill_xp("magic") >= HIGH_ALCH_MAGIC_XP
                 && now.item("Rune chainbody") == 0;
         }
@@ -163,14 +160,11 @@ impl AlcherGeneratedCustomCycle {
         }
         let coins = expectation.coins_per_cast * casts;
         let xp = expectation.magic_xp * casts;
-        let consumed = withdrawn.item_id(catalog_item_id("naturerune"))
-            - now.item_id(catalog_item_id("naturerune"))
+        let consumed = withdrawn.inventory_count("naturerune") - now.inventory_count("naturerune")
             == casts
-            && now.item_id(catalog_item_id("coins")) - withdrawn.item_id(catalog_item_id("coins"))
-                == coins
+            && now.inventory_count("coins") - withdrawn.inventory_count("coins") == coins
             && now.skill_xp("magic") - withdrawn.skill_xp("magic") == xp
-            && now.item_id(catalog_item_id("coins")) - baseline.item_id(catalog_item_id("coins"))
-                == coins
+            && now.inventory_count("coins") - baseline.inventory_count("coins") == coins
             && now.skill_xp("magic") - baseline.skill_xp("magic") == xp
             && worn_fire_staff(now) == Some(expectation.staff);
         if consumed {
@@ -194,12 +188,17 @@ impl AlcherGeneratedCustomCycle {
 }
 
 fn swarm_targeting_local(observation: &Observation) -> bool {
-    observation.npc_facts.iter().any(|npc| {
-        npc.name
+    for npc in &observation.npc_facts {
+        if npc
+            .name
             .as_deref()
             .is_some_and(|name| name.eq_ignore_ascii_case("Swarm"))
             && npc.targeting_local
-    })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn evade_hold(observation: &Observation) -> bool {
@@ -221,17 +220,15 @@ fn high_cast(from: &Observation, now: &Observation, noted: i32, coins_per_cast: 
     if casts < 1 {
         return false;
     }
-    from.item_id(catalog_item_id("naturerune")) - now.item_id(catalog_item_id("naturerune"))
-        == casts
-        && now.item_id(catalog_item_id("coins")) - from.item_id(catalog_item_id("coins"))
-            == coins_per_cast * casts
+    from.inventory_count("naturerune") - now.inventory_count("naturerune") == casts
+        && now.inventory_count("coins") - from.inventory_count("coins") == coins_per_cast * casts
         && now.skill_xp("magic") - from.skill_xp("magic") == HIGH_ALCH_MAGIC_XP * casts
         && worn_fire_staff(now) == Some(catalog_item_id("staff_of_fire"))
 }
 
 fn rich_chainbody_exhausted(observation: &Observation) -> bool {
-    observation.item_id(catalog_item_id("cert_rune_chainbody")) == 0
-        && observation.item_id(catalog_item_id("rune_chainbody")) == 0
+    observation.inventory_count("cert_rune_chainbody") == 0
+        && observation.inventory_count("rune_chainbody") == 0
 }
 
 /// Ordered High-alch interruption: first cast, targeted Swarm + positive hit,
@@ -258,18 +255,31 @@ pub struct AlcherSwarmDrainCycle {
 
 impl AlcherSwarmDrainCycle {
     pub fn observe(&mut self, baseline: &Observation, now: &Observation) {
+        self.observe_staff(baseline, now);
+        self.observe_first_cast(baseline, now);
+        self.observe_swarm_and_guardian(now);
+        self.observe_further_cast(baseline, now);
+        self.observe_poor_longbow(baseline, now);
+    }
+
+    /// The fire staff the baseline wore, and whether a different one is worn now.
+    fn observe_staff(&mut self, baseline: &Observation, now: &Observation) {
         if self.baseline_staff.is_none() {
             self.baseline_staff = worn_fire_staff(baseline);
         }
         self.wrong_staff |=
             worn_fire_staff(now).is_some_and(|worn| worn != catalog_item_id("staff_of_fire"));
+    }
+
+    /// The rune chainbody withdrawal, then the first high-alch cast from it.
+    fn observe_first_cast(&mut self, baseline: &Observation, now: &Observation) {
         if self.withdrawn.is_none()
             && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("cert_rune_chainbody")) >= 1
-            && now.item_id(catalog_item_id("rune_chainbody")) == 0
-            && now.item_id(catalog_item_id("cert_rune_chainbody"))
-                > baseline.item_id(catalog_item_id("cert_rune_chainbody"))
-            && now.item_id(catalog_item_id("naturerune")) >= 1
+            && now.inventory_count("cert_rune_chainbody") >= 1
+            && now.inventory_count("rune_chainbody") == 0
+            && now.inventory_count("cert_rune_chainbody")
+                > baseline.inventory_count("cert_rune_chainbody")
+            && now.inventory_count("naturerune") >= 1
         {
             self.withdrawn = Some(now.clone());
         }
@@ -285,6 +295,10 @@ impl AlcherSwarmDrainCycle {
                 }
             }
         }
+    }
+
+    /// The swarm hit, the evade hold, the flight from it, and the release.
+    fn observe_swarm_and_guardian(&mut self, now: &Observation) {
         if self.first_cast.is_some()
             && self.swarm_hit.is_none()
             && swarm_targeting_local(now)
@@ -312,6 +326,10 @@ impl AlcherSwarmDrainCycle {
         {
             self.released = Some(now.clone());
         }
+    }
+
+    /// The further high-alch cast once released, then the rich chainbody retirement at the bank.
+    fn observe_further_cast(&mut self, baseline: &Observation, now: &Observation) {
         if self.further_cast.is_none() {
             if let Some(released) = &self.released {
                 if high_cast(
@@ -333,21 +351,25 @@ impl AlcherSwarmDrainCycle {
             && now.bank_open
             && now.bank_loaded
             && now.bank_generation > baseline.bank_generation
-            && now.bank_item_id(catalog_item_id("rune_chainbody")) == 0
-            && now.bank_item_id(catalog_item_id("cert_rune_chainbody")) == 0
+            && now.bank_count("rune_chainbody") == 0
+            && now.bank_count("cert_rune_chainbody") == 0
             && rich_chainbody_exhausted(now)
             && near(now.tile, VARROCK_WEST_BANK, 6)
         {
             self.rich_retired = Some(now.clone());
         }
+    }
+
+    /// The yew longbow withdrawal after the rich retirement, then its high-alch cast.
+    fn observe_poor_longbow(&mut self, baseline: &Observation, now: &Observation) {
         if self.rich_retired.is_some()
             && self.poor_withdrawn.is_none()
             && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("cert_yew_longbow")) >= 1
-            && now.item_id(catalog_item_id("yew_longbow")) == 0
-            && now.item_id(catalog_item_id("cert_yew_longbow"))
-                > baseline.item_id(catalog_item_id("cert_yew_longbow"))
-            && now.item_id(catalog_item_id("naturerune")) >= 1
+            && now.inventory_count("cert_yew_longbow") >= 1
+            && now.inventory_count("yew_longbow") == 0
+            && now.inventory_count("cert_yew_longbow")
+                > baseline.inventory_count("cert_yew_longbow")
+            && now.inventory_count("naturerune") >= 1
         {
             self.poor_withdrawn = Some(now.clone());
         }

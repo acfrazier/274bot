@@ -7886,9 +7886,13 @@ export default class NativeStop extends LoopingBot {{
             &dart_baseline,
             [&dart_pack, &dart_worn, &dart_field],
         );
-        assert!(dart_ok.combat_dart_branch_cycle.qualified());
+        assert!(dart_ok.cycles.combat_dart_branch_cycle.qualified());
         assert!(
-            !dart_ok.combat_dart_branch_cycle.combat.qualified(dart_spec),
+            !dart_ok
+                .cycles
+                .combat_dart_branch_cycle
+                .combat
+                .qualified(dart_spec),
             "one engagement must not satisfy generic qualified()"
         );
         assert!(dart_ok.qualify().is_ok());
@@ -7930,6 +7934,7 @@ export default class NativeStop extends LoopingBot {{
             &dart_baseline,
             [&dart_bank_pull, &dart_worn_from_bank, &dart_field_from_bank]
         )
+        .cycles
         .combat_dart_branch_cycle
         .qualified());
 
@@ -7955,6 +7960,7 @@ export default class NativeStop extends LoopingBot {{
                 &dart_baseline,
                 [&dart_worn_only, &dart_worn_only_field]
             )
+            .cycles
             .combat_dart_branch_cycle
             .qualified(),
             "worn-only with untouched open bank must not prove withdrawal"
@@ -7983,6 +7989,7 @@ export default class NativeStop extends LoopingBot {{
                 &dart_baseline,
                 [&dart_closed_bank_worn, &dart_closed_field]
             )
+            .cycles
             .combat_dart_branch_cycle
             .withdrawn,
             "closed-bank absent snapshot must not count as bank withdraw"
@@ -8054,9 +8061,12 @@ export default class NativeStop extends LoopingBot {{
         mage_hit.local_in_combat = true;
         mage_hit.local_target_npc = Some(8);
         let mage_ok = witness(mage_case, &mage_baseline, [&mage_hit]);
-        assert!(qualified_mage_branch(&mage_ok.combat_core_cycle, mage_spec));
+        assert!(qualified_mage_branch(
+            &mage_ok.cycles.combat_core_cycle,
+            mage_spec
+        ));
         assert!(
-            !mage_ok.combat_core_cycle.qualified(mage_spec),
+            !mage_ok.cycles.combat_core_cycle.qualified(mage_spec),
             "mage branch must not claim generic 2/1/further_work"
         );
         assert!(mage_ok.qualify().is_ok());
@@ -8079,11 +8089,11 @@ export default class NativeStop extends LoopingBot {{
             [&mage_precombat, &mage_cast_bare],
         );
         assert!(
-            mixed_shield.combat_core_cycle.shield_worn,
+            mixed_shield.cycles.combat_core_cycle.shield_worn,
             "sticky shield_worn preserves accepted full-kill semantics"
         );
         assert!(
-            !qualified_mage_branch(&mixed_shield.combat_core_cycle, mage_spec),
+            !qualified_mage_branch(&mixed_shield.cycles.combat_core_cycle, mage_spec),
             "precombat worn then missing during cast must not qualify mage branch"
         );
         assert!(mixed_shield.qualify().is_err());
@@ -8102,7 +8112,7 @@ export default class NativeStop extends LoopingBot {{
 
         let continuous = witness(mage_case, &mage_baseline, [&mage_precombat, &mage_hit]);
         assert!(qualified_mage_branch(
-            &continuous.combat_core_cycle,
+            &continuous.cycles.combat_core_cycle,
             mage_spec
         ));
         assert!(continuous.qualify().is_ok());
@@ -8417,17 +8427,17 @@ export default class NativeStop extends LoopingBot {{
 
         let exact = trace(FIRE_GIANT_BANK_PREPARED_RESTOCK);
         assert_eq!(FIRE_GIANT_BANK_PREPARED_RESTOCK + 1 + 1, 27);
-        assert_eq!(exact.combat_bank_cycle.combat.defeats, 1);
-        assert!(exact.combat_bank_cycle.combat.looted);
-        assert!(exact.combat_bank_cycle.banked.is_some());
-        assert!(exact.combat_bank_cycle.restocked);
-        assert!(exact.combat_bank_cycle.closed);
-        assert!(exact.combat_bank_cycle.returned);
-        assert!(exact.combat_bank_cycle.further);
+        assert_eq!(exact.cycles.combat_bank_cycle.combat.defeats, 1);
+        assert!(exact.cycles.combat_bank_cycle.combat.looted);
+        assert!(exact.cycles.combat_bank_cycle.banked.is_some());
+        assert!(exact.cycles.combat_bank_cycle.restocked);
+        assert!(exact.cycles.combat_bank_cycle.closed);
+        assert!(exact.cycles.combat_bank_cycle.returned);
+        assert!(exact.cycles.combat_bank_cycle.further);
         assert!(exact.qualify().is_ok());
 
         let short = trace(FIRE_GIANT_BANK_PREPARED_RESTOCK - 1);
-        assert!(!short.combat_bank_cycle.restocked);
+        assert!(!short.cycles.combat_bank_cycle.restocked);
         assert!(short.qualify().is_err());
     }
 
@@ -8557,16 +8567,16 @@ export default class NativeStop extends LoopingBot {{
 
         let exact = trace(FIRE_GIANT_CAMELOT_PREPARED_RESTOCK);
         assert_eq!(FIRE_GIANT_CAMELOT_PREPARED_RESTOCK + 1 + 1 + 1, 27);
-        assert!(exact.combat_bank_cycle.via_seen);
-        assert!(exact.combat_bank_cycle.via_magic);
-        assert!(exact.combat_bank_cycle.restocked);
-        assert!(exact.combat_bank_cycle.returned);
-        assert!(exact.combat_bank_cycle.further);
+        assert!(exact.cycles.combat_bank_cycle.via_seen);
+        assert!(exact.cycles.combat_bank_cycle.via_magic);
+        assert!(exact.cycles.combat_bank_cycle.restocked);
+        assert!(exact.cycles.combat_bank_cycle.returned);
+        assert!(exact.cycles.combat_bank_cycle.further);
         assert!(exact.qualify().is_ok());
 
         let barrel_food = trace(FIRE_GIANT_BANK_PREPARED_RESTOCK);
         assert!(
-            !barrel_food.combat_bank_cycle.restocked,
+            !barrel_food.cycles.combat_bank_cycle.restocked,
             "25-food restock must not satisfy the Camelot 24 observer line"
         );
         assert!(barrel_food.qualify().is_err());
@@ -8622,10 +8632,10 @@ export default class NativeStop extends LoopingBot {{
                 ],
             )
         };
-        assert!(bank_only_closed.combat_bank_cycle.restocked);
-        assert!(bank_only_closed.combat_bank_cycle.closed);
-        assert!(!bank_only_closed.combat_bank_cycle.returned);
-        assert!(!bank_only_closed.combat_bank_cycle.further);
+        assert!(bank_only_closed.cycles.combat_bank_cycle.restocked);
+        assert!(bank_only_closed.cycles.combat_bank_cycle.closed);
+        assert!(!bank_only_closed.cycles.combat_bank_cycle.returned);
+        assert!(!bank_only_closed.cycles.combat_bank_cycle.further);
         assert!(bank_only_closed.qualify().is_err());
     }
 
@@ -13841,7 +13851,7 @@ export default class NativeStop extends LoopingBot {{
         evidenced.chat = vec![(0, "Tenzing has given you some Climbing boots.".into())];
         let smoke = witness(walk, &walk_baseline, [&evidenced]);
         assert!(
-            smoke.climbing_boots_cycle.purchase_smoke(),
+            smoke.cycles.climbing_boots_cycle.purchase_smoke(),
             "purchase plus Tenzing/dialogue evidence is the smoke"
         );
         assert!(
@@ -13854,10 +13864,13 @@ export default class NativeStop extends LoopingBot {{
         // reopen, buy.
         let walk_frames = climbing_boots_frames(&walk_baseline, &tenzing, 28, false);
         let walk_ok = witness(walk, &walk_baseline, walk_frames.iter());
-        assert_eq!(walk_ok.climbing_boots_cycle.bought_pairs, 1);
-        assert_eq!(walk_ok.climbing_boots_cycle.earned_boots, 28);
-        assert_eq!(walk_ok.climbing_boots_cycle.boot_bank_empty, Some(true));
-        assert!(walk_ok.climbing_boots_cycle.cast.is_none());
+        assert_eq!(walk_ok.cycles.climbing_boots_cycle.bought_pairs, 1);
+        assert_eq!(walk_ok.cycles.climbing_boots_cycle.earned_boots, 28);
+        assert_eq!(
+            walk_ok.cycles.climbing_boots_cycle.boot_bank_empty,
+            Some(true)
+        );
+        assert!(walk_ok.cycles.climbing_boots_cycle.cast.is_none());
         assert!(walk_ok.qualify().is_ok());
         // A partial cycle (no departure/further) fails closed.
         assert!(witness(
@@ -13873,11 +13886,12 @@ export default class NativeStop extends LoopingBot {{
             .is_err());
         let tele_frames = climbing_boots_frames(&tele_baseline, &tenzing, 25, true);
         let tele_ok = witness(teleport, &tele_baseline, tele_frames.iter());
-        assert_eq!(tele_ok.climbing_boots_cycle.bought_pairs, 1);
-        assert_eq!(tele_ok.climbing_boots_cycle.earned_boots, 25);
-        assert!(tele_ok.climbing_boots_cycle.cast.is_some());
+        assert_eq!(tele_ok.cycles.climbing_boots_cycle.bought_pairs, 1);
+        assert_eq!(tele_ok.cycles.climbing_boots_cycle.earned_boots, 25);
+        assert!(tele_ok.cycles.climbing_boots_cycle.cast.is_some());
         assert_eq!(
             tele_ok
+                .cycles
                 .climbing_boots_cycle
                 .cast
                 .as_ref()
@@ -13914,7 +13928,7 @@ export default class NativeStop extends LoopingBot {{
         pre_purchase_cast.extend(later_walk);
         let pre_cast = witness(teleport, &tele_baseline, pre_purchase_cast.iter());
         assert!(
-            pre_cast.climbing_boots_cycle.cast.is_none(),
+            pre_cast.cycles.climbing_boots_cycle.cast.is_none(),
             "a pre-purchase landing must not latch the return cast"
         );
         assert!(pre_cast.qualify().is_err());
@@ -13946,7 +13960,10 @@ export default class NativeStop extends LoopingBot {{
             .item_ids
             .insert(r289_item_id("death_climbingboots"), 0);
         let leftover = witness(walk, &walk_baseline, leftover_deposit.iter());
-        assert_eq!(leftover.climbing_boots_cycle.boot_bank_empty, Some(false));
+        assert_eq!(
+            leftover.cycles.climbing_boots_cycle.boot_bank_empty,
+            Some(false)
+        );
         assert!(leftover.qualify().is_err());
     }
 
@@ -14198,14 +14215,14 @@ export default class NativeStop extends LoopingBot {{
         let frames = shop_buyout_trace(&baseline);
 
         let top_up = witness(case, &baseline, frames.top_up_cycle());
-        assert_eq!(top_up.shop_buyout_cycle.earned_quantity, 27);
-        assert_eq!(top_up.shop_buyout_cycle.trip_bank_product, Some(0));
+        assert_eq!(top_up.cycles.shop_buyout_cycle.earned_quantity, 27);
+        assert_eq!(top_up.cycles.shop_buyout_cycle.trip_bank_product, Some(0));
         assert_eq!(
-            top_up.shop_buyout_cycle.bought_id,
+            top_up.cycles.shop_buyout_cycle.bought_id,
             Some(r289_item_id("vial_empty"))
         );
         assert_eq!(
-            top_up.shop_buyout_cycle.funding,
+            top_up.cycles.shop_buyout_cycle.funding,
             Some(ShopFunding::TopUp {
                 carried_before: 1460,
                 carried_after: 3460,
@@ -14248,7 +14265,7 @@ export default class NativeStop extends LoopingBot {{
             ],
         );
         assert_eq!(
-            retained.shop_buyout_cycle.funding,
+            retained.cycles.shop_buyout_cycle.funding,
             Some(ShopFunding::Retained {
                 carried_coins: 1460
             })
@@ -14267,18 +14284,18 @@ export default class NativeStop extends LoopingBot {{
         sold_bought.item_ids.insert(r289_item_id("coins"), 1900);
         let sold = witness(case, &baseline, [&sold_opened, &sold_bought]);
         assert_eq!(
-            sold.shop_buyout_cycle.bought_id,
+            sold.cycles.shop_buyout_cycle.bought_id,
             Some(r289_item_id("vial_empty"))
         );
-        assert_eq!(sold.shop_buyout_cycle.earned_quantity, 5);
+        assert_eq!(sold.cycles.shop_buyout_cycle.earned_quantity, 5);
         assert!(sold.qualify().is_err());
 
         let mut backwards = frames.bought.clone();
         backwards.tick = frames.opened.tick - 1;
         let backwards_w = witness(case, &baseline, [&frames.opened, &backwards]);
-        assert!(backwards_w.shop_buyout_cycle.opened.is_some());
+        assert!(backwards_w.cycles.shop_buyout_cycle.opened.is_some());
         assert!(
-            backwards_w.shop_buyout_cycle.bought.is_none(),
+            backwards_w.cycles.shop_buyout_cycle.bought.is_none(),
             "a backwards tick must not latch purchase"
         );
 
@@ -14288,7 +14305,7 @@ export default class NativeStop extends LoopingBot {{
         closed_purchase.shop_stock.clear();
         let closed_w = witness(case, &baseline, [&frames.opened, &closed_purchase]);
         assert!(
-            closed_w.shop_buyout_cycle.bought.is_none(),
+            closed_w.cycles.shop_buyout_cycle.bought.is_none(),
             "a closed shop must not latch purchase"
         );
 
@@ -14296,7 +14313,7 @@ export default class NativeStop extends LoopingBot {{
         wrong_location.tile = Some(VARROCK_EAST_BANK);
         let wrong_w = witness(case, &baseline, [&frames.opened, &wrong_location]);
         assert!(
-            wrong_w.shop_buyout_cycle.bought.is_none(),
+            wrong_w.cycles.shop_buyout_cycle.bought.is_none(),
             "a purchase off the shop stand must not latch"
         );
 
@@ -14304,7 +14321,7 @@ export default class NativeStop extends LoopingBot {{
         queued.tick = 12;
         let queued_w = witness(case, &baseline, [&frames.opened, &queued]);
         assert!(
-            queued_w.shop_buyout_cycle.bought.is_none(),
+            queued_w.cycles.shop_buyout_cycle.bought.is_none(),
             "no-delta shop replay must not manufacture a purchase"
         );
 
@@ -14348,9 +14365,9 @@ export default class NativeStop extends LoopingBot {{
                 &partial_further,
             ],
         );
-        assert_eq!(partial_w.shop_buyout_cycle.earned_quantity, 27);
+        assert_eq!(partial_w.cycles.shop_buyout_cycle.earned_quantity, 27);
         assert!(
-            partial_w.shop_buyout_cycle.deposited.is_none(),
+            partial_w.cycles.shop_buyout_cycle.deposited.is_none(),
             "banking the first 5 of a 27 peak must not qualify deposit"
         );
         assert!(partial_w.qualify().is_err());
@@ -14380,9 +14397,12 @@ export default class NativeStop extends LoopingBot {{
                 &frames.further,
             ],
         );
-        assert_eq!(preseed_w.shop_buyout_cycle.trip_bank_product, Some(100));
+        assert_eq!(
+            preseed_w.cycles.shop_buyout_cycle.trip_bank_product,
+            Some(100)
+        );
         assert!(
-            preseed_w.shop_buyout_cycle.deposited.is_none(),
+            preseed_w.cycles.shop_buyout_cycle.deposited.is_none(),
             "a preseeded bank plus first-delta deposit must not cover peak load"
         );
         assert!(preseed_w.qualify().is_err());
@@ -14403,9 +14423,9 @@ export default class NativeStop extends LoopingBot {{
                 &frames.further,
             ],
         );
-        assert_eq!(miss_w.shop_buyout_cycle.trip_bank_product, None);
+        assert_eq!(miss_w.cycles.shop_buyout_cycle.trip_bank_product, None);
         assert!(
-            miss_w.shop_buyout_cycle.deposited.is_none(),
+            miss_w.cycles.shop_buyout_cycle.deposited.is_none(),
             "an already-empty pack on first loaded bank must fail closed"
         );
         assert!(miss_w.qualify().is_err());
@@ -14428,9 +14448,9 @@ export default class NativeStop extends LoopingBot {{
                 &stale,
             ],
         );
-        assert!(stale_w.shop_buyout_cycle.reopened.is_some());
+        assert!(stale_w.cycles.shop_buyout_cycle.reopened.is_some());
         assert!(
-            !stale_w.shop_buyout_cycle.further,
+            !stale_w.cycles.shop_buyout_cycle.further,
             "replaying the first purchase must not count as further"
         );
         assert!(stale_w.qualify().is_err());
@@ -14454,7 +14474,7 @@ export default class NativeStop extends LoopingBot {{
             ],
         );
         assert!(
-            !no_delta_w.shop_buyout_cycle.further,
+            !no_delta_w.cycles.shop_buyout_cycle.further,
             "a later identical shop frame must not manufacture further"
         );
         assert!(no_delta_w.qualify().is_err());

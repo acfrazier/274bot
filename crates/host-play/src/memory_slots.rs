@@ -141,13 +141,23 @@ fn client_json(status: &SlotStatus, now: Instant) -> Value {
 /// ready alone for an unseeded idle fleet, seed complete with no running
 /// script for a seeded idle one, and ready, proof passed and script running for
 /// an active or lifecycle one. Readiness plus a non-failed seed is not enough.
+/// The slot facts that qualification reads beyond the seed view.
+pub(crate) struct SlotFacts {
+    pub(crate) ready_now: bool,
+    pub(crate) has_card: bool,
+    pub(crate) script_running: bool,
+}
+
 pub(crate) fn slot_qualified(
     workload: Workload,
-    has_card: bool,
-    ready_now: bool,
+    facts: SlotFacts,
     seed: Option<(&RunnerStatus, bool)>,
-    script_running: bool,
 ) -> bool {
+    let SlotFacts {
+        ready_now,
+        has_card,
+        script_running,
+    } = facts;
     let seeded =
         seed.is_some_and(|(status, on_start)| matches!(status, RunnerStatus::Passed) || on_start);
     let proved = seed.is_some_and(|(status, _)| matches!(status, RunnerStatus::Passed));
@@ -167,15 +177,27 @@ pub(crate) fn slot_qualified(
 /// it satisfies the qualification definition now (`qualified_now`: the
 /// authority for a stopped-at summary, since `reached_ingame_scene2` is
 /// history and `state` alone says nothing about the proof) and where it stopped.
-pub(crate) fn slot_outcome(
-    name: &str,
-    first_ready_s: Option<f64>,
-    status: Option<&SlotStatus>,
-    now: Instant,
-    seed: Option<SeedView<'_>>,
-    script: ScriptView,
-    qualified_now: bool,
-) -> Value {
+/// The inputs to one slot's outcome record.
+pub(crate) struct SlotOutcomeInput<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) first_ready_s: Option<f64>,
+    pub(crate) status: Option<&'a SlotStatus>,
+    pub(crate) now: Instant,
+    pub(crate) seed: Option<SeedView<'a>>,
+    pub(crate) script: ScriptView,
+    pub(crate) qualified_now: bool,
+}
+
+pub(crate) fn slot_outcome(input: SlotOutcomeInput<'_>) -> Value {
+    let SlotOutcomeInput {
+        name,
+        first_ready_s,
+        status,
+        now,
+        seed,
+        script,
+        qualified_now,
+    } = input;
     json!({
         "name": name,
         "reached_ingame_scene2": first_ready_s.is_some(),

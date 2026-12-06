@@ -60,7 +60,7 @@ mod script_walk;
 pub(super) use script_walk::{
     abort_script_walk, observe_compat_walk, pause_script, session_freezes_follow,
     step_bank_fetch_on_bot, step_manual_walk_guard, step_nav_bot, step_script_walk_guard,
-    take_manual_walk_ownership, NavStepContext,
+    take_manual_walk_ownership, ManualGuardFrame, ManualTakeover, NavStepContext,
 };
 #[cfg(not(test))]
 use script_walk::{apply_watchdog_nav_action, WatchdogNav};
@@ -102,7 +102,7 @@ use script_observe::try_clone_world_state;
 pub(super) use script_observe::SnapshotArgument;
 pub(super) use script_observe::{
     nav_world_state_for_observe, observe_script_inv, script_observe_cached_with_channels,
-    NavWorldStateCache, ObserveInputs, ScriptObservation,
+    NavWorldStateCache, ObserveInputs, ScriptInvGate, ScriptObservation, WorldStateNeeds,
 };
 #[cfg(feature = "js")]
 pub(super) use script_observe::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
@@ -121,15 +121,7 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
         .expect("wall mutex poisoned")
         .entry(name.to_string())
         .or_insert_with(|| {
-            static NEXT_INCARNATION: std::sync::atomic::AtomicU64 =
-                std::sync::atomic::AtomicU64::new(1);
-            let incarnation = NEXT_INCARNATION
-                .try_update(
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                    |next| next.checked_add(1),
-                )
-                .expect("slot incarnation exhausted");
+            let incarnation = allocate_slot_incarnation();
             let mut slot = SlotScript::new();
             slot.bind_incarnation(incarnation);
             #[cfg(feature = "js")]
@@ -139,6 +131,18 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
             Arc::new(Mutex::new(slot))
         })
         .clone()
+}
+
+/// The next slot incarnation: process-unique and never reused.
+fn allocate_slot_incarnation() -> u64 {
+    static NEXT_INCARNATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT_INCARNATION
+        .try_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |next| next.checked_add(1),
+        )
+        .expect("slot incarnation exhausted")
 }
 
 #[cfg(feature = "js")]
@@ -182,15 +186,28 @@ pub(super) fn js_start_card(
 }
 
 #[cfg(feature = "js")]
+/// The account-scoped facts a JS start surface carries beside its card.
+pub(super) struct JsSurfaceInputs {
+    pub(super) settings_bag: Option<Arc<script::native::SettingsBag>>,
+    pub(super) game_data: Option<Arc<api::game_data::SelectedGameData>>,
+    pub(super) named_banks: Arc<api::named_banks::NamedBankFacts>,
+    pub(super) loadouts: Arc<[api::loadout::Loadout]>,
+    pub(super) wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
+}
+
+#[cfg(feature = "js")]
 pub(super) fn js_surface_start_for_account(
     card: Arc<script_js::surface::JsStartCard>,
     account: &str,
-    settings_bag: Option<Arc<script::native::SettingsBag>>,
-    game_data: Option<Arc<api::game_data::SelectedGameData>>,
-    named_banks: Arc<api::named_banks::NamedBankFacts>,
-    loadouts: Arc<[api::loadout::Loadout]>,
-    wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
+    inputs: JsSurfaceInputs,
 ) -> script::surface::SurfaceStart {
+    let JsSurfaceInputs {
+        settings_bag,
+        game_data,
+        named_banks,
+        loadouts,
+        wilderness_rules,
+    } = inputs;
     #[cfg(feature = "memory-profile")]
     let card: Arc<dyn script::surface::SurfaceCard> =
         Arc::new(script_js::surface::ProfiledJsStartCard {
@@ -291,16 +308,18 @@ pub(super) struct ScriptFrame {
 /// and capacity gates. Script observation re-checks the state under its own
 /// dispatch fence.
 pub(super) fn script_frame(scripts: &ScriptWall, name: &str) -> ScriptFrame {
-    script_slot(scripts, name)
-        .and_then(|slot| {
-            slot.lock().ok().map(|slot| ScriptFrame {
-                state: Some(slot.state()),
-                frozen: slot.watchdog().frozen(),
-                no_game_packets: slot.watchdog().no_game_packets(),
-                runtime_generation: slot.runtime_generation(),
-            })
-        })
-        .unwrap_or_default()
+    let Some(cell) = script_slot(scripts, name) else {
+        return ScriptFrame::default();
+    };
+    let Ok(slot) = cell.lock() else {
+        return ScriptFrame::default();
+    };
+    ScriptFrame {
+        state: Some(slot.state()),
+        frozen: slot.watchdog().frozen(),
+        no_game_packets: slot.watchdog().no_game_packets(),
+        runtime_generation: slot.runtime_generation(),
+    }
 }
 
 pub(super) fn script_movement_owned(state: Option<script::RunState>) -> bool {
@@ -319,12 +338,14 @@ pub(super) fn script_movement_owned(state: Option<script::RunState>) -> bool {
 /// `AutoRelogin.ts:138-141`): started and not stopping. An offline slot's
 /// started script reads Paused.
 pub(super) fn script_active(scripts: &ScriptWall, name: &str) -> bool {
-    script_slot(scripts, name)
-        .and_then(|slot| slot.lock().ok().map(|slot| slot.state()))
-        .is_some_and(|state| {
-            matches!(
-                state,
-                script::RunState::Starting | script::RunState::Running | script::RunState::Paused
-            )
-        })
+    let Some(cell) = script_slot(scripts, name) else {
+        return false;
+    };
+    let Ok(slot) = cell.lock() else {
+        return false;
+    };
+    matches!(
+        slot.state(),
+        script::RunState::Starting | script::RunState::Running | script::RunState::Paused
+    )
 }

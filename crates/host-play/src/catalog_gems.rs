@@ -12,33 +12,31 @@ pub struct GemCutterCycle {
 
 impl GemCutterCycle {
     pub fn observe(&mut self, named: bool, baseline: &Observation, now: &Observation) {
-        if now.item_id(catalog_item_id("crushed_gemstone")) > 0
-            || now.bank_item_id(catalog_item_id("crushed_gemstone")) > 0
-        {
+        if now.inventory_count("crushed_gemstone") > 0 || now.bank_count("crushed_gemstone") > 0 {
             self.filter_violated = true;
         }
         if named
-            && (now.item_id(catalog_item_id("uncut_opal")) > 0
+            && (now.inventory_count("uncut_opal") > 0
                 || (now.bank_open
                     && now.bank_loaded
-                    && now.bank_item_id(catalog_item_id("uncut_opal")) < 4
+                    && now.bank_count("uncut_opal") < 4
                     && now.bank_generation > baseline.bank_generation))
         {
             self.filter_violated = true;
         }
-        self.first_pack |= now.item_id(catalog_item_id("sapphire")) >= 27
-            && now.item_id(catalog_item_id("uncut_sapphire")) == 0
-            && now.item_id(catalog_item_id("chisel")) == 1
+        self.first_pack |= now.inventory_count("sapphire") >= 27
+            && now.inventory_count("uncut_sapphire") == 0
+            && now.inventory_count("chisel") == 1
             && now.skill_xp("crafting") > baseline.skill_xp("crafting")
-            && baseline.item_id(catalog_item_id("sapphire")) == 0;
+            && baseline.inventory_count("sapphire") == 0;
         if self.first_pack
             && self.deposited.is_none()
             && now.bank_open
             && now.bank_loaded
             && now.bank_generation > baseline.bank_generation
-            && now.item_id(catalog_item_id("sapphire")) == 0
-            && now.item_id(catalog_item_id("chisel")) == 1
-            && now.bank_item_id(catalog_item_id("sapphire")) == 27
+            && now.inventory_count("sapphire") == 0
+            && now.inventory_count("chisel") == 1
+            && now.bank_count("sapphire") == 27
         {
             self.deposited = Some(now.clone());
         }
@@ -47,11 +45,10 @@ impl GemCutterCycle {
                 && now.bank_open
                 && now.bank_loaded
                 && now.bank_generation == deposited.bank_generation
-                && now.item_id(catalog_item_id("uncut_sapphire")) >= 1
-                && now.item_id(catalog_item_id("chisel")) == 1
-                && now.bank_item_id(catalog_item_id("uncut_sapphire"))
-                    < deposited.bank_item_id(catalog_item_id("uncut_sapphire"))
-                && (!named || now.bank_item_id(catalog_item_id("uncut_opal")) == 4)
+                && now.inventory_count("uncut_sapphire") >= 1
+                && now.inventory_count("chisel") == 1
+                && now.bank_count("uncut_sapphire") < deposited.bank_count("uncut_sapphire")
+                && (!named || now.bank_count("uncut_opal") == 4)
             {
                 self.withdrawn = Some(now.clone());
             }
@@ -59,10 +56,10 @@ impl GemCutterCycle {
         if let Some(withdrawn) = &self.withdrawn {
             self.cut_after_withdrawal |= !now.bank_open
                 && !now.bank_loaded
-                && now.item_id(catalog_item_id("sapphire")) > 0
-                && now.item_id(catalog_item_id("chisel")) == 1
-                && now.item_id(catalog_item_id("uncut_sapphire"))
-                    < withdrawn.item_id(catalog_item_id("uncut_sapphire"))
+                && now.inventory_count("sapphire") > 0
+                && now.inventory_count("chisel") == 1
+                && now.inventory_count("uncut_sapphire")
+                    < withdrawn.inventory_count("uncut_sapphire")
                 && now.skill_xp("crafting") > withdrawn.skill_xp("crafting");
         }
     }

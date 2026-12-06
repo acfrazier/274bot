@@ -2,12 +2,12 @@ use super::*;
 pub fn cook_wrong_or_burnt(observation: &Observation, wrong: i32) -> bool {
     observation.item_id(wrong) > 0
         || observation.bank_item_id(wrong) > 0
-        || observation.item_id(catalog_item_id("burntfish1")) > 0
-        || observation.bank_item_id(catalog_item_id("burntfish1")) > 0
-        || observation.item_id(catalog_item_id("burntfish2")) > 0
-        || observation.bank_item_id(catalog_item_id("burntfish2")) > 0
-        || observation.item_id(catalog_item_id("burnt_lobster")) > 0
-        || observation.bank_item_id(catalog_item_id("burnt_lobster")) > 0
+        || observation.inventory_count("burntfish1") > 0
+        || observation.bank_count("burntfish1") > 0
+        || observation.inventory_count("burntfish2") > 0
+        || observation.bank_count("burntfish2") > 0
+        || observation.inventory_count("burnt_lobster") > 0
+        || observation.bank_count("burnt_lobster") > 0
 }
 
 pub fn cook_noted(observation: &Observation, noted_raw: i32, noted_product: i32) -> bool {
@@ -61,23 +61,23 @@ pub fn smelter_bot_baseline_ready(
         && baseline.item_id(secondary) == 0
         && baseline.item_id(product) == 0
         && baseline.item_id(wrong) == 0
-        && baseline.item_id(catalog_item_id("iron_bar")) == 0
+        && baseline.inventory_count("iron_bar") == 0
         && !smelter_noted(baseline, primary + 1, secondary + 1, product + 1)
 }
 
 pub fn flax_spinner_noted(observation: &Observation) -> bool {
-    observation.item_id(catalog_item_id("cert_flax")) > 0
-        || observation.bank_item_id(catalog_item_id("cert_flax")) > 0
-        || observation.item_id(catalog_item_id("cert_bow_string")) > 0
-        || observation.bank_item_id(catalog_item_id("cert_bow_string")) > 0
+    observation.inventory_count("cert_flax") > 0
+        || observation.bank_count("cert_flax") > 0
+        || observation.inventory_count("cert_bow_string") > 0
+        || observation.bank_count("cert_bow_string") > 0
 }
 
 pub fn flax_spinner_baseline_ready(baseline: &Observation) -> bool {
     near(baseline.tile, FLAX_SPINNER_BANK, 8)
         && baseline.level("crafting") >= 1
-        && baseline.item_id(catalog_item_id("flax")) == 0
-        && baseline.item_id(catalog_item_id("bow_string")) == 0
-        && baseline.item_id(catalog_item_id("ball_of_wool")) == 0
+        && baseline.inventory_count("flax") == 0
+        && baseline.inventory_count("bow_string") == 0
+        && baseline.inventory_count("ball_of_wool") == 0
         && !flax_spinner_noted(baseline)
 }
 /// Produce exact unnoted output with relevant XP after Start, deposit into a
@@ -95,6 +95,7 @@ pub struct StationProductionCycle {
     pub noted: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct StationProductionSpec {
     pub product: i32,
     pub input: i32,
@@ -120,10 +121,8 @@ impl StationProductionCycle {
             extra_input,
             wrong,
             extra_wrong,
-            skill,
-            station,
-            station_radius,
             noted,
+            ..
         } = spec;
         self.wrong_product |= now.item_id(wrong) > 0
             || now.bank_item_id(wrong) > 0
@@ -140,6 +139,29 @@ impl StationProductionCycle {
         {
             self.withdrawn = Some(now.clone());
         }
+        self.observe_produce(baseline, now, spec);
+        self.observe_bank(baseline, now, spec);
+    }
+
+    /// The production after the withdrawal, with the input spent and the station in reach.
+    fn observe_produce(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: StationProductionSpec,
+    ) {
+        let StationProductionSpec {
+            product,
+            input,
+            extra_input,
+            wrong,
+            extra_wrong,
+            skill,
+            station,
+            station_radius,
+            noted,
+            ..
+        } = spec;
         if let Some(withdrawn) = &self.withdrawn {
             if self.produced.is_none()
                 && now.item_id(product) >= 1
@@ -154,6 +176,26 @@ impl StationProductionCycle {
                 self.produced = Some(now.clone());
             }
         }
+    }
+
+    /// The deposit of the product, the restock of the input, and the further production after the return.
+    fn observe_bank(
+        &mut self,
+        baseline: &Observation,
+        now: &Observation,
+        spec: StationProductionSpec,
+    ) {
+        let StationProductionSpec {
+            product,
+            input,
+            extra_input,
+            wrong,
+            extra_wrong,
+            skill,
+            station,
+            station_radius,
+            ..
+        } = spec;
         if self.produced.is_some()
             && self.deposited.is_none()
             && now.bank_open
@@ -204,7 +246,8 @@ impl StationProductionCycle {
     }
 }
 
-pub fn station_production_spec(
+/// The cooking stations: the salmon and lobster ranges.
+fn cook_production_spec(
     case: CoreCase,
     observation: &Observation,
 ) -> Option<StationProductionSpec> {
@@ -239,6 +282,16 @@ pub fn station_production_spec(
                 catalog_item_id("cert_lobster"),
             ) || cook_wrong_or_burnt(observation, catalog_item_id("salmon")),
         }),
+        _ => None,
+    }
+}
+
+/// The smelting furnaces: bronze and steel bars.
+fn smelter_production_spec(
+    case: CoreCase,
+    observation: &Observation,
+) -> Option<StationProductionSpec> {
+    match case {
         CoreCase::SmelterBot => Some(StationProductionSpec {
             product: catalog_item_id("bronze_bar"),
             input: catalog_item_id("copper_ore"),
@@ -271,28 +324,35 @@ pub fn station_production_spec(
                 catalog_item_id("cert_steel_bar"),
             ),
         }),
-        CoreCase::FlaxSpinner => Some(StationProductionSpec {
-            product: catalog_item_id("bow_string"),
-            input: catalog_item_id("flax"),
-            extra_input: None,
-            wrong: catalog_item_id("ball_of_wool"),
-            extra_wrong: None,
-            skill: "crafting",
-            station: FLAX_SPINNER_WHEEL,
-            station_radius: 8,
-            noted: flax_spinner_noted(observation),
-        }),
-        CoreCase::FlaxAioSpin => Some(StationProductionSpec {
-            product: catalog_item_id("bow_string"),
-            input: catalog_item_id("flax"),
-            extra_input: None,
-            wrong: catalog_item_id("ball_of_wool"),
-            extra_wrong: None,
-            skill: "crafting",
-            station: FLAX_SPINNER_WHEEL,
-            station_radius: 8,
-            noted: flax_spinner_noted(observation),
-        }),
+        _ => None,
+    }
+}
+
+/// The flax spinning wheel, for both the plain and the AIO spin.
+fn flax_production_spec(observation: &Observation) -> StationProductionSpec {
+    StationProductionSpec {
+        product: catalog_item_id("bow_string"),
+        input: catalog_item_id("flax"),
+        extra_input: None,
+        wrong: catalog_item_id("ball_of_wool"),
+        extra_wrong: None,
+        skill: "crafting",
+        station: FLAX_SPINNER_WHEEL,
+        station_radius: 8,
+        noted: flax_spinner_noted(observation),
+    }
+}
+
+pub fn station_production_spec(
+    case: CoreCase,
+    observation: &Observation,
+) -> Option<StationProductionSpec> {
+    match case {
+        CoreCase::CookBot | CoreCase::CookBotLobster => cook_production_spec(case, observation),
+        CoreCase::SmelterBot | CoreCase::SmelterBotSteel => {
+            smelter_production_spec(case, observation)
+        }
+        CoreCase::FlaxSpinner | CoreCase::FlaxAioSpin => Some(flax_production_spec(observation)),
         _ => None,
     }
 }

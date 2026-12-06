@@ -47,18 +47,22 @@ impl Default for PublicWorlds {
 }
 
 fn is_numbered_wss_world(world: &PublicWorld, expected_domain: &str) -> bool {
-    world.port == 443
-        && world.host.split_once('.').is_some_and(|(label, domain)| {
-            domain.eq_ignore_ascii_case(expected_domain)
-                && label
-                    .as_bytes()
-                    .split_first()
-                    .is_some_and(|(prefix, number)| {
-                        prefix.eq_ignore_ascii_case(&b'w')
-                            && !number.is_empty()
-                            && number.iter().all(u8::is_ascii_digit)
-                    })
-        })
+    if world.port != 443 {
+        return false;
+    }
+    let Some((label, domain)) = world.host.split_once('.') else {
+        return false;
+    };
+    if !domain.eq_ignore_ascii_case(expected_domain) {
+        return false;
+    }
+    matches!(
+        label.as_bytes().split_first(),
+        Some((prefix, number))
+            if prefix.eq_ignore_ascii_case(&b'w')
+                && !number.is_empty()
+                && number.iter().all(u8::is_ascii_digit)
+    )
 }
 
 impl PublicWorlds {
@@ -116,13 +120,14 @@ impl WorldRound {
     ) -> Result<Self, String> {
         let number = choice.or(auto_default);
 
-        let index = number.map_or(Ok(0), |n| {
-            worlds
+        let index = match number {
+            None => 0,
+            Some(n) => worlds
                 .worlds
                 .iter()
                 .position(|w| w.number == n)
-                .ok_or_else(|| format!("world {n} is not in the configured public worlds"))
-        })?;
+                .ok_or_else(|| format!("world {n} is not in the configured public worlds"))?,
+        };
         Ok(Self {
             index,
             full_in_round: 0,
@@ -207,15 +212,7 @@ pub fn modulus_for(
             return Ok(value.clone());
         }
     }
-    match fetch(&world.host, world.port).filter(|digits| {
-        let mut nonzero = false;
-        digits.len() >= 250
-            && digits.bytes().all(|b| {
-                nonzero |= b != b'0';
-                b.is_ascii_digit()
-            })
-            && nonzero
-    }) {
+    match fetch(&world.host, world.port).filter(|digits| is_plausible_modulus(digits)) {
         Some(value) => {
             cache.lock().insert(world.host.clone(), value.clone());
             Ok(value)
@@ -233,4 +230,15 @@ pub fn modulus_for(
             }
         }
     }
+}
+
+/// A served login modulus: at least 250 decimal digits and not all zero.
+fn is_plausible_modulus(digits: &str) -> bool {
+    let mut nonzero = false;
+    digits.len() >= 250
+        && digits.bytes().all(|b| {
+            nonzero |= b != b'0';
+            b.is_ascii_digit()
+        })
+        && nonzero
 }
