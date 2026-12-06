@@ -162,73 +162,6 @@ fn update_ready_min(minimum: &mut u8, hp: usize, food: usize, phase: usize, mass
     }
 }
 
-/// Apply one event to the state distribution. The event is applied after every
-/// earlier event at its tick; canonical sorting is performed by the caller.
-fn apply_event(
-    current: &[f64],
-    next: &mut [f64],
-    event: Event,
-    hp_max: u8,
-    max_food: u8,
-    visits: &mut u32,
-) -> Result<u8, UnknownWhy> {
-    let hit = if event.kind == EventKind::Attack {
-        event.hit.get()
-    } else {
-        1.0
-    };
-    if event.amount == 0 || hit == 0.0 {
-        return Ok(0);
-    }
-
-    next.fill(0.0);
-    let hp_cap = usize::from(hp_max);
-    let food_cap = usize::from(max_food);
-    let amount = usize::from(event.amount);
-    let (hit_zero, hit_positive) = if event.kind == EventKind::Attack {
-        let positive = hit / (f64::from(event.amount) + 1.0);
-        let zero = 1.0 - hit + positive;
-        // One division, one subtraction, one addition in the event kernel.
-        add_visits(visits, 3)?;
-        (zero, positive)
-    } else {
-        (1.0, 0.0)
-    };
-    let mut ready_min = 0;
-    for hp in 0..=hp_cap {
-        for food in 0..=food_cap {
-            for phase in 0..PHASE_STATES {
-                let mass = current[state_index(hp, food, phase)];
-                if mass == 0.0 {
-                    continue;
-                }
-                if hp == 0 || event.kind != EventKind::Attack {
-                    let target_hp = if hp == 0 {
-                        0
-                    } else {
-                        hp.saturating_sub(amount)
-                    };
-                    let target = state_index(target_hp, food, phase);
-                    add_mass(next, target, mass, 1.0, visits)?;
-                    update_ready_min(&mut ready_min, target_hp, food, phase, next[target], hp_max);
-                    continue;
-                }
-                for damage in 0..=amount {
-                    let probability = if damage == 0 { hit_zero } else { hit_positive };
-                    if probability == 0.0 {
-                        continue;
-                    }
-                    let target_hp = hp.saturating_sub(damage);
-                    let target = state_index(target_hp, food, phase);
-                    add_mass(next, target, mass, probability, visits)?;
-                    update_ready_min(&mut ready_min, target_hp, food, phase, next[target], hp_max);
-                }
-            }
-        }
-    }
-    Ok(ready_min)
-}
-
 /// Decrement the 3-tick ordinary-food clock. A bite at T enters phase 3;
 /// damage at T+2 is applied while phase 1 is still pending, then its heal lands.
 fn advance_phase(
@@ -378,105 +311,288 @@ pub fn guarded_bound(
     }
     validate_attacks(events)?;
 
-    SCRATCH.with(|scratch| {
-        let mut borrowed = scratch.borrow_mut();
-        let scratch = &mut *borrowed;
-        scratch.current.fill(0.0);
-        scratch.next.fill(0.0);
-        for (slot, event) in events.iter().copied().enumerate() {
-            scratch.ordered[slot] = event;
+    SCRATCH.with(|scratch| guarded_walk(&mut scratch.borrow_mut(), events, hp, hp_max, food, guard))
+}
+
+/// Walk the sorted event schedule over the scratch distributions, admitting the
+/// guard's bites at each tick.
+fn guarded_walk(
+    scratch: &mut Scratch,
+    events: &[Event],
+    hp: u8,
+    hp_max: u8,
+    food: Food,
+    guard: impl Fn(u16) -> GuardTick,
+) -> Result<DeathBound, UnknownWhy> {
+    scratch.current.fill(0.0);
+    scratch.next.fill(0.0);
+    for (slot, event) in events.iter().copied().enumerate() {
+        scratch.ordered[slot] = event;
+    }
+    scratch.ordered[..events.len()].sort_unstable_by_key(event_key);
+
+    let max_food = food.count;
+    let initial = state_index(usize::from(hp), usize::from(max_food), 0);
+    scratch.current[initial] = 1.0;
+    let final_tick = u32::from(scratch.ordered[events.len() - 1].tick);
+    let mut walk = GuardedWalk {
+        scratch,
+        len: events.len(),
+        hp_max,
+        max_food,
+        heal: food.heal,
+        ready_min: if hp < hp_max { hp } else { 0 },
+        phase_mask: 0,
+        visits: 0,
+        event_index: 0,
+    };
+    for tick in 0..=final_tick {
+        if tick != 0 && walk.phase_mask != 0 {
+            walk.advance()?;
         }
-        scratch.ordered[..events.len()].sort_unstable_by_key(event_key);
+        walk.apply_events_at(tick)?;
+        walk.deliver_due_heal()?;
+        walk.guarded_meal(tick, &guard)?;
+    }
 
-        let max_food = food.count;
-        let initial = state_index(usize::from(hp), usize::from(max_food), 0);
-        scratch.current[initial] = 1.0;
-        let mut ready_min = if hp < hp_max { hp } else { 0 };
-        let mut phase_mask = 0_u8;
-        let mut visits = 0_u32;
-        let final_tick = u32::from(scratch.ordered[events.len() - 1].tick);
-        let mut event_index = 0;
-
-        for tick in 0..=final_tick {
-            if tick != 0 && phase_mask != 0 {
-                let (new_ready_min, new_phase_mask) = advance_phase(
-                    &scratch.current,
-                    &mut scratch.next,
-                    hp_max,
-                    max_food,
-                    &mut visits,
-                )?;
-                std::mem::swap(&mut scratch.current, &mut scratch.next);
-                ready_min = new_ready_min;
-                phase_mask = new_phase_mask;
-            }
-
-            while event_index < events.len() && u32::from(scratch.ordered[event_index].tick) == tick
-            {
-                let event = scratch.ordered[event_index];
-                let old_min = ready_min;
-                let new_min = apply_event(
-                    &scratch.current,
-                    &mut scratch.next,
-                    event,
-                    hp_max,
-                    max_food,
-                    &mut visits,
-                )?;
-                if event.amount != 0 && (event.kind != EventKind::Attack || event.hit.get() != 0.0)
-                {
-                    std::mem::swap(&mut scratch.current, &mut scratch.next);
-                    ready_min = new_min;
-                } else {
-                    ready_min = old_min;
-                }
-                event_index += 1;
-            }
-
-            if phase_mask & (1 << PHASE_HEAL_DUE) != 0 {
-                deliver_heal(
-                    &mut scratch.current,
-                    hp_max,
-                    max_food,
-                    food.heal,
-                    &mut visits,
-                )?;
-            }
-
-            let observation = guard(tick as u16);
-            let can_eat = !observation.input_locked && ready_min != 0;
-            if can_eat {
-                let hp_cap = i32::from(hp_max);
-                let heal = i32::from(food.heal);
-                let inputs = policy::EatInputs {
-                    hp: i32::from(ready_min),
-                    hp_max: hp_cap,
-                    danger: observation.danger,
-                    burst: observation.burst,
-                    poison_fire: observation.poison_fire,
-                    tick: tick as u16,
-                    eat_floor: observation.eat_floor,
-                    top_up: observation.top_up,
-                };
-                if inputs.tier() != policy::BiteTier::None {
-                    let (new_ready_min, ate) = admit_food(
-                        &scratch.current,
-                        &mut scratch.next,
-                        hp_max,
-                        max_food,
-                        |hp| policy::EatInputs { hp, ..inputs }.accepts(heal),
-                        &mut visits,
-                    )?;
-                    std::mem::swap(&mut scratch.current, &mut scratch.next);
-                    ready_min = new_ready_min;
-                    if ate {
-                        phase_mask |= 1 << PHASE_COOLDOWN_3;
-                    }
-                }
-            }
-        }
-
-        let bound = death_probability(&scratch.current, max_food, &mut visits)?;
-        Ok(DeathBound { bound, visits })
+    let bound = death_probability(&walk.scratch.current, max_food, &mut walk.visits)?;
+    Ok(DeathBound {
+        bound,
+        visits: walk.visits,
     })
+}
+
+/// Mutable state of one guarded walk over the reused scratch distributions.
+struct GuardedWalk<'s> {
+    scratch: &'s mut Scratch,
+    len: usize,
+    hp_max: u8,
+    max_food: u8,
+    heal: u8,
+    ready_min: u8,
+    phase_mask: u8,
+    visits: u32,
+    event_index: usize,
+}
+
+impl GuardedWalk<'_> {
+    /// Decrement the ordinary-food clock by one tick.
+    fn advance(&mut self) -> Result<(), UnknownWhy> {
+        let (ready_min, phase_mask) = advance_phase(
+            &self.scratch.current,
+            &mut self.scratch.next,
+            self.hp_max,
+            self.max_food,
+            &mut self.visits,
+        )?;
+        std::mem::swap(&mut self.scratch.current, &mut self.scratch.next);
+        self.ready_min = ready_min;
+        self.phase_mask = phase_mask;
+        Ok(())
+    }
+
+    /// Apply every scheduled event at `tick`, in canonical order.
+    fn apply_events_at(&mut self, tick: u32) -> Result<(), UnknownWhy> {
+        while self.event_index < self.len
+            && u32::from(self.scratch.ordered[self.event_index].tick) == tick
+        {
+            let event = self.scratch.ordered[self.event_index];
+            let old_min = self.ready_min;
+            let new_min = apply_event(
+                &self.scratch.current,
+                &mut self.scratch.next,
+                event,
+                self.hp_max,
+                self.max_food,
+                &mut self.visits,
+            )?;
+            if event.amount != 0 && (event.kind != EventKind::Attack || event.hit.get() != 0.0) {
+                std::mem::swap(&mut self.scratch.current, &mut self.scratch.next);
+                self.ready_min = new_min;
+            } else {
+                self.ready_min = old_min;
+            }
+            self.event_index += 1;
+        }
+        Ok(())
+    }
+
+    /// Deliver the heal that falls due after this tick's damage.
+    fn deliver_due_heal(&mut self) -> Result<(), UnknownWhy> {
+        if self.phase_mask & (1 << PHASE_HEAL_DUE) != 0 {
+            deliver_heal(
+                &mut self.scratch.current,
+                self.hp_max,
+                self.max_food,
+                self.heal,
+                &mut self.visits,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Admit the guard's bite at `tick` when the observed guard allows one.
+    fn guarded_meal(
+        &mut self,
+        tick: u32,
+        guard: &impl Fn(u16) -> GuardTick,
+    ) -> Result<(), UnknownWhy> {
+        let observation = guard(tick as u16);
+        let can_eat = !observation.input_locked && self.ready_min != 0;
+        if !can_eat {
+            return Ok(());
+        }
+        let hp_cap = i32::from(self.hp_max);
+        let heal = i32::from(self.heal);
+        let inputs = policy::EatInputs {
+            hp: i32::from(self.ready_min),
+            hp_max: hp_cap,
+            danger: observation.danger,
+            burst: observation.burst,
+            poison_fire: observation.poison_fire,
+            tick: tick as u16,
+            eat_floor: observation.eat_floor,
+            top_up: observation.top_up,
+        };
+        if inputs.tier() == policy::BiteTier::None {
+            return Ok(());
+        }
+        let (new_ready_min, ate) = admit_food(
+            &self.scratch.current,
+            &mut self.scratch.next,
+            self.hp_max,
+            self.max_food,
+            |hp| policy::EatInputs { hp, ..inputs }.accepts(heal),
+            &mut self.visits,
+        )?;
+        std::mem::swap(&mut self.scratch.current, &mut self.scratch.next);
+        self.ready_min = new_ready_min;
+        if ate {
+            self.phase_mask |= 1 << PHASE_COOLDOWN_3;
+        }
+        Ok(())
+    }
+}
+
+/// One event's damage split, shared by every state it reaches.
+#[derive(Clone, Copy)]
+struct Strike {
+    amount: usize,
+    attack: bool,
+    zero: f64,
+    positive: f64,
+    hp_max: u8,
+}
+
+/// Apply one event to the state distribution. The event is applied after every
+/// earlier event at its tick; canonical sorting is performed by the caller.
+fn apply_event(
+    current: &[f64],
+    next: &mut [f64],
+    event: Event,
+    hp_max: u8,
+    max_food: u8,
+    visits: &mut u32,
+) -> Result<u8, UnknownWhy> {
+    let hit = if event.kind == EventKind::Attack {
+        event.hit.get()
+    } else {
+        1.0
+    };
+    if event.amount == 0 || hit == 0.0 {
+        return Ok(0);
+    }
+
+    next.fill(0.0);
+    let hp_cap = usize::from(hp_max);
+    let food_cap = usize::from(max_food);
+    let amount = usize::from(event.amount);
+    let (hit_zero, hit_positive) = if event.kind == EventKind::Attack {
+        let positive = hit / (f64::from(event.amount) + 1.0);
+        let zero = 1.0 - hit + positive;
+        // One division, one subtraction, one addition in the event kernel.
+        add_visits(visits, 3)?;
+        (zero, positive)
+    } else {
+        (1.0, 0.0)
+    };
+    let strike = Strike {
+        amount,
+        attack: event.kind == EventKind::Attack,
+        zero: hit_zero,
+        positive: hit_positive,
+        hp_max,
+    };
+    let mut ready_min = 0;
+    for hp in 0..=hp_cap {
+        for food in 0..=food_cap {
+            for phase in 0..PHASE_STATES {
+                let mass = current[state_index(hp, food, phase)];
+                if mass == 0.0 {
+                    continue;
+                }
+                apply_to_state(
+                    next,
+                    visits,
+                    &mut ready_min,
+                    (hp, food, phase),
+                    mass,
+                    strike,
+                )?;
+            }
+        }
+    }
+    Ok(ready_min)
+}
+
+/// Move one state's mass through one event: a dead state or a non-attack keeps
+/// its full mass; an attack splits it over every damage it can deal.
+fn apply_to_state(
+    next: &mut [f64],
+    visits: &mut u32,
+    ready_min: &mut u8,
+    (hp, food, phase): (usize, usize, usize),
+    mass: f64,
+    strike: Strike,
+) -> Result<(), UnknownWhy> {
+    if hp == 0 || !strike.attack {
+        let target_hp = if hp == 0 {
+            0
+        } else {
+            hp.saturating_sub(strike.amount)
+        };
+        let target = state_index(target_hp, food, phase);
+        add_mass(next, target, mass, 1.0, visits)?;
+        update_ready_min(
+            ready_min,
+            target_hp,
+            food,
+            phase,
+            next[target],
+            strike.hp_max,
+        );
+        return Ok(());
+    }
+    for damage in 0..=strike.amount {
+        let probability = if damage == 0 {
+            strike.zero
+        } else {
+            strike.positive
+        };
+        if probability == 0.0 {
+            continue;
+        }
+        let target_hp = hp.saturating_sub(damage);
+        let target = state_index(target_hp, food, phase);
+        add_mass(next, target, mass, probability, visits)?;
+        update_ready_min(
+            ready_min,
+            target_hp,
+            food,
+            phase,
+            next[target],
+            strike.hp_max,
+        );
+    }
+    Ok(())
 }

@@ -160,51 +160,68 @@ fn distribution<'a>(
     current[fixed.min(cap)] = 1.0;
     let mut visits = 0;
     let mut previous = None;
-    loop {
-        let mut selected = None;
-        let mut count = 0;
-        for event in events {
-            if event.kind != EventKind::Attack || event.amount == 0 || event.hit.get() == 0.0 {
-                continue;
-            }
-            let key = (event.amount, event.hit.0.to_bits());
-            if previous.is_some_and(|prior| key <= prior) {
-                continue;
-            }
-            match selected {
-                Some(best) if key > best => {}
-                Some(best) if key == best => count += 1,
-                _ => {
-                    selected = Some(key);
-                    count = 1;
-                }
-            }
-        }
-        let Some((amount, hit_bits)) = selected else {
-            break;
-        };
+    while let Some(((amount, hit_bits), count)) = next_attack_group(events, previous) {
         let hit = f64::from(f32::from_bits(hit_bits));
-        let positive = hit / (f64::from(amount) + 1.0);
-        let zero = 1.0 - hit + positive;
         for _ in 0..count {
-            next.fill(0.0);
-            next[cap] = current[cap];
-            for (damage_so_far, &mass) in current[..cap].iter().enumerate() {
-                if mass == 0.0 {
-                    continue;
-                }
-                for damage in 0..=usize::from(amount) {
-                    let probability = if damage == 0 { zero } else { positive };
-                    let target = (damage_so_far + damage).min(cap);
-                    next[target] = mass.mul_add(probability, next[target]);
-                    visits += 1;
-                }
-            }
+            visits += convolve_attack(current, next, cap, amount, hit);
             std::mem::swap(&mut current, &mut next);
         }
-        previous = selected;
+        previous = Some((amount, hit_bits));
     }
     Ok((current, visits))
+}
+
+/// The smallest attack distribution key after `previous`, with its number of
+/// equal events. Zero-damage and zero-hit attacks contribute nothing.
+fn next_attack_group(events: &[Event], previous: Option<(u8, u32)>) -> Option<((u8, u32), usize)> {
+    let mut selected = None;
+    let mut count: usize = 0;
+    for event in events {
+        if event.kind != EventKind::Attack || event.amount == 0 || event.hit.get() == 0.0 {
+            continue;
+        }
+        let key = (event.amount, event.hit.0.to_bits());
+        if previous.is_some_and(|prior| key <= prior) {
+            continue;
+        }
+        match selected {
+            Some(best) if key > best => {}
+            Some(best) if key == best => count += 1,
+            _ => {
+                selected = Some(key);
+                count = 1;
+            }
+        }
+    }
+    selected.map(|key| (key, count))
+}
+
+/// Convolve one attack distribution into `next` from `current`, capping total
+/// damage at `cap`. Returns the number of probability-cell visits.
+fn convolve_attack(
+    current: &[f64; CELLS],
+    next: &mut [f64; CELLS],
+    cap: usize,
+    amount: u8,
+    hit: f64,
+) -> u32 {
+    let positive = hit / (f64::from(amount) + 1.0);
+    let zero = 1.0 - hit + positive;
+    let mut visits = 0;
+    next.fill(0.0);
+    next[cap] = current[cap];
+    for (damage_so_far, &mass) in current[..cap].iter().enumerate() {
+        if mass == 0.0 {
+            continue;
+        }
+        for damage in 0..=usize::from(amount) {
+            let probability = if damage == 0 { zero } else { positive };
+            let target = (damage_so_far + damage).min(cap);
+            next[target] = mass.mul_add(probability, next[target]);
+            visits += 1;
+        }
+    }
+    visits
 }
 
 /// `P(total damage >= hp0)`, without food, prayer, regeneration or escape.
