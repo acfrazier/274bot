@@ -257,12 +257,17 @@ fn run_selected_steps(
         .map_err(|error| format!("cannot create {}: {error}", summary_path.display()))?;
     let mut failed = false;
     for step in selected_steps {
-        let code = run_one_step(step, root, options);
+        let (code, log_path) = run_one_step(step, root, options);
         failed |= code != 0;
         let line = format!("{} exit={code}", step.name);
         writeln!(summary, "{line}")
             .map_err(|error| format!("cannot write {}: {error}", summary_path.display()))?;
         println!("{line}");
+        if code != 0
+            && let Err(error) = cli::print_failed_log(&log_path)
+        {
+            eprintln!("xtask: cannot print {}: {error}", log_path.display());
+        }
     }
     summary
         .flush()
@@ -270,7 +275,7 @@ fn run_selected_steps(
     Ok(u8::from(failed))
 }
 
-fn run_one_step(step: &Step, root: &Path, options: &Options) -> i32 {
+fn run_one_step(step: &Step, root: &Path, options: &Options) -> (i32, PathBuf) {
     let log_path = options.log_dir.join(format!("{}.log", step.name));
     let code = match File::create(&log_path) {
         Ok(mut log) => {
@@ -289,12 +294,7 @@ fn run_one_step(step: &Step, root: &Path, options: &Options) -> i32 {
             1
         }
     };
-    if code != 0
-        && let Err(error) = cli::print_failed_log(&log_path)
-    {
-        eprintln!("xtask: cannot print {}: {error}", log_path.display());
-    }
-    code
+    (code, log_path)
 }
 
 fn steps() -> Vec<Step> {

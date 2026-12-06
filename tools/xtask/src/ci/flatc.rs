@@ -154,10 +154,10 @@ fn parse_flatbuffers_version(dependency: &str) -> Result<String, String> {
 }
 
 fn extract_version_quote(dependency: &str) -> Option<&str> {
-    let value = match dependency.split_once("version") {
-        Some((_, rest)) => rest.split_once('=').map(|(_, rhs)| rhs.trim())?,
-        None => dependency,
-    };
+    let value = dependency
+        .split_once("version")
+        .and_then(|(_, rest)| rest.split_once('='))
+        .map_or(dependency, |(_, rhs)| rhs.trim());
     let rest = value.strip_prefix('"')?;
     let (version, _) = rest.split_once('"')?;
     Some(version)
