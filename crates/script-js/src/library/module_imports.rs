@@ -3,8 +3,10 @@
 //! are flagged so load scans follow only what the transpiled module imports.
 
 use super::ast::strip_bom;
-use deno_ast::swc::ast::ExportSpecifier;
-use deno_ast::swc::ast::{ImportSpecifier, ModuleDecl, ModuleExportName, ModuleItem};
+use deno_ast::swc::ast::{
+    ExportSpecifier, ImportDecl, ImportSpecifier, ModuleDecl, ModuleExportName, ModuleItem,
+    NamedExport, Str,
+};
 use deno_ast::ProgramRef;
 
 /// One static module dependency of a source, in source order.
@@ -32,18 +34,7 @@ impl ModuleImport {
 /// Every static dependency of `source`. A source that does not parse as
 /// TypeScript has none here; the transpile at Load reports that failure.
 pub fn module_imports(source: &str) -> Vec<ModuleImport> {
-    let (source, _) = strip_bom(source);
-    let Ok(specifier) = deno_ast::ModuleSpecifier::parse("file:///module.ts") else {
-        return Vec::new();
-    };
-    let Ok(parsed) = deno_ast::parse_module(deno_ast::ParseParams {
-        specifier,
-        text: source.into(),
-        media_type: deno_ast::MediaType::TypeScript,
-        capture_tokens: false,
-        scope_analysis: false,
-        maybe_syntax: None,
-    }) else {
+    let Some(parsed) = parse_typescript(source) else {
         return Vec::new();
     };
     let ProgramRef::Module(module) = parsed.program_ref() else {
@@ -54,65 +45,96 @@ pub fn module_imports(source: &str) -> Vec<ModuleImport> {
         let ModuleItem::ModuleDecl(decl) = item else {
             continue;
         };
-        match decl {
-            ModuleDecl::Import(import) => {
-                let bindings = import
-                    .specifiers
-                    .iter()
-                    .filter_map(|spec| match spec {
-                        ImportSpecifier::Named(named) => {
-                            let local = named.local.sym.to_string();
-                            let exported = named
-                                .imported
-                                .as_ref()
-                                .map_or_else(|| local.clone(), export_name);
-                            Some((local, exported))
-                        }
-                        ImportSpecifier::Default(default) => {
-                            let local = default.local.sym.to_string();
-                            Some((local.clone(), local))
-                        }
-                        ImportSpecifier::Namespace(_) => None,
-                    })
-                    .collect();
-
-                let all_type_only = !import.specifiers.is_empty()
-                    && import.specifiers.iter().all(
-                        |spec| matches!(spec, ImportSpecifier::Named(named) if named.is_type_only),
-                    );
-                out.push(ModuleImport {
-                    specifier: import.src.value.to_string_lossy().into_owned(),
-                    bindings,
-
-                    runtime: !import.type_only && !all_type_only,
-                });
-            }
-            ModuleDecl::ExportAll(export) => out.push(ModuleImport {
-                specifier: export.src.value.to_string_lossy().into_owned(),
-                bindings: Vec::new(),
-
-                runtime: !export.type_only,
-            }),
-            ModuleDecl::ExportNamed(export) => {
-                let Some(src) = export.src.as_ref() else {
-                    continue;
-                };
-
-                let all_type_only = !export.specifiers.is_empty()
-                    && export.specifiers.iter().all(
-                        |spec| matches!(spec, ExportSpecifier::Named(named) if named.is_type_only),
-                    );
-                out.push(ModuleImport {
-                    specifier: src.value.to_string_lossy().into_owned(),
-                    bindings: Vec::new(),
-
-                    runtime: !export.type_only && !all_type_only,
-                });
-            }
-            _ => {}
-        }
+        out.extend(module_decl_import(decl));
     }
     out
+}
+
+fn parse_typescript(source: &str) -> Option<deno_ast::ParsedSource> {
+    let (source, _) = strip_bom(source);
+    let specifier = deno_ast::ModuleSpecifier::parse("file:///module.ts").ok()?;
+    deno_ast::parse_module(deno_ast::ParseParams {
+        specifier,
+        text: source.into(),
+        media_type: deno_ast::MediaType::TypeScript,
+        capture_tokens: false,
+        scope_analysis: false,
+        maybe_syntax: None,
+    })
+    .ok()
+}
+
+fn module_decl_import(decl: &ModuleDecl) -> Option<ModuleImport> {
+    match decl {
+        ModuleDecl::Import(import) => Some(import_decl(import)),
+        ModuleDecl::ExportAll(export) => Some(ModuleImport {
+            specifier: specifier_text(&export.src),
+            bindings: Vec::new(),
+            runtime: !export.type_only,
+        }),
+        ModuleDecl::ExportNamed(export) => named_export_import(export),
+        _ => None,
+    }
+}
+
+fn import_decl(import: &ImportDecl) -> ModuleImport {
+    ModuleImport {
+        specifier: specifier_text(&import.src),
+        bindings: import
+            .specifiers
+            .iter()
+            .filter_map(import_binding)
+            .collect(),
+        runtime: !import.type_only && !all_type_only_imports(&import.specifiers),
+    }
+}
+
+/// A re-export without a source (`export { a }`) imports nothing.
+fn named_export_import(export: &NamedExport) -> Option<ModuleImport> {
+    let src = export.src.as_ref()?;
+    Some(ModuleImport {
+        specifier: specifier_text(src),
+        bindings: Vec::new(),
+        runtime: !export.type_only && !all_type_only_exports(&export.specifiers),
+    })
+}
+
+fn import_binding(spec: &ImportSpecifier) -> Option<(String, String)> {
+    match spec {
+        ImportSpecifier::Named(named) => {
+            let local = named.local.sym.to_string();
+            let exported = named
+                .imported
+                .as_ref()
+                .map_or_else(|| local.clone(), export_name);
+            Some((local, exported))
+        }
+        ImportSpecifier::Default(default) => {
+            let local = default.local.sym.to_string();
+            Some((local.clone(), local))
+        }
+        ImportSpecifier::Namespace(_) => None,
+    }
+}
+
+fn all_type_only_imports(specs: &[ImportSpecifier]) -> bool {
+    !specs.is_empty() && specs.iter().all(is_type_only_import)
+}
+
+fn is_type_only_import(spec: &ImportSpecifier) -> bool {
+    matches!(spec, ImportSpecifier::Named(named) if named.is_type_only)
+}
+
+fn all_type_only_exports(specs: &[ExportSpecifier]) -> bool {
+    !specs.is_empty() && specs.iter().all(is_type_only_export)
+}
+
+fn is_type_only_export(spec: &ExportSpecifier) -> bool {
+    matches!(spec, ExportSpecifier::Named(named) if named.is_type_only)
+}
+
+fn specifier_text(src: &Str) -> String {
+    src.value.to_string_lossy().into_owned()
 }
 
 fn export_name(name: &ModuleExportName) -> String {

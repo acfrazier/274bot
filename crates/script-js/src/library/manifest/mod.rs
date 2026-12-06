@@ -18,7 +18,7 @@ use script::manifest::literal::SpannedLiteral as SpannedValue;
 use script::manifest::{validate_capabilities, DeclaredHostCapabilities, ManifestValidationReason};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A syntax-recognized legacy compatibility shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,15 +64,7 @@ pub(crate) fn analyze_with_sources(
             return Ok(ScriptAnalysis::NotBotShape);
         };
         let capabilities = extract_host_capabilities(&graph)?;
-        let erased_spans = graph
-            .suppliers("hostCapabilities")
-            .into_iter()
-            .filter_map(|supplier| {
-                supplier
-                    .direct_const
-                    .map(|declaration| declaration.statement_span)
-            })
-            .collect();
+        let erased_spans = host_capability_erased_spans(&graph);
         return Ok(ScriptAnalysis::Compat {
             shape: match shape {
                 LoadShape::CompatDefineBot => CompatShape::DefineBot,
@@ -101,6 +93,21 @@ pub(crate) fn analyze_with_sources(
     }
     reject_non_compat_host_capabilities(&graph)?;
     Ok(ScriptAnalysis::NotBotShape)
+}
+
+/// Spans of the `hostCapabilities` declarations, erased from the transpiled source.
+fn host_capability_erased_spans(graph: &ModuleGraph) -> Vec<Range<usize>> {
+    graph
+        .suppliers("hostCapabilities")
+        .into_iter()
+        .filter_map(direct_const_statement_span)
+        .collect()
+}
+
+fn direct_const_statement_span(supplier: ExportSupplier) -> Option<Range<usize>> {
+    supplier
+        .direct_const
+        .map(|declaration| declaration.statement_span)
 }
 
 fn native_js_v2_marker(graph: &ModuleGraph) -> Option<(&'static str, Range<usize>)> {
@@ -257,33 +264,17 @@ fn declaration_error(
 
 fn parse_source(path: &Path, source: &str) -> Result<(ParsedSource, usize), ExtractionError> {
     let (parser_text, source_offset) = strip_bom(source);
-    let media_type = match path.extension().and_then(|extension| extension.to_str()) {
-        Some("js" | "mjs" | "cjs") => MediaType::JavaScript,
-        Some("ts") => MediaType::TypeScript,
-        _ => {
-            return Err(ScriptDeclarationError::new(
-                path,
-                source,
-                0..0,
-                "source",
-                DeclarationReason::Syntax,
-            )
-            .into());
-        }
+    let Some(media_type) = manifest_media_type(path) else {
+        return Err(ScriptDeclarationError::new(
+            path,
+            source,
+            0..0,
+            "source",
+            DeclarationReason::Syntax,
+        )
+        .into());
     };
-    let absolute = path.canonicalize().unwrap_or_else(|_| {
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            std::env::current_dir()
-                .map(|cwd| cwd.join(path))
-                .unwrap_or_else(|_| path.to_path_buf())
-        }
-    });
-    let specifier = deno_ast::ModuleSpecifier::from_file_path(&absolute).unwrap_or_else(|_| {
-        deno_ast::ModuleSpecifier::parse("file:///manifest.js")
-            .expect("fixed manifest URL is valid")
-    });
+    let specifier = module_specifier(&absolute_manifest_path(path));
     let parsed = deno_ast::parse_module(ParseParams {
         specifier,
         text: parser_text.to_owned().into(),
@@ -328,6 +319,36 @@ fn parse_source(path: &Path, source: &str) -> Result<(ParsedSource, usize), Extr
         .into());
     }
     Ok((parsed, source_offset))
+}
+
+fn manifest_media_type(path: &Path) -> Option<MediaType> {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("js" | "mjs" | "cjs") => Some(MediaType::JavaScript),
+        Some("ts") => Some(MediaType::TypeScript),
+        _ => None,
+    }
+}
+
+/// The path the parser sees: the canonical file when it exists, otherwise
+/// anchored at the working directory.
+fn absolute_manifest_path(path: &Path) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    match std::env::current_dir() {
+        Ok(cwd) => cwd.join(path),
+        Err(_) => path.to_path_buf(),
+    }
+}
+
+fn module_specifier(absolute: &Path) -> deno_ast::ModuleSpecifier {
+    deno_ast::ModuleSpecifier::from_file_path(absolute).unwrap_or_else(|_| {
+        deno_ast::ModuleSpecifier::parse("file:///manifest.js")
+            .expect("fixed manifest URL is valid")
+    })
 }
 
 fn source_range(span: Span, parsed_text: &str, source_offset: usize) -> Range<usize> {

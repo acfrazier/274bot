@@ -45,6 +45,8 @@
 //! lives in this struct or in an isolate slot, and both are dropped before
 //! the isolate is disposed.
 
+use super::exception_text::located_message;
+pub(crate) use super::exception_text::{error_message, exception_message, render_exception};
 use crate::materialize::value_v8;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -266,18 +268,7 @@ impl Runtime {
     /// `heap_limit` caps the V8 heap in bytes; `None` keeps V8's own cap.
     /// Reaching the cap latches the runtime.
     pub(crate) fn new(heap_limit: Option<usize>) -> Result<Self, String> {
-        let mut params = v8::CreateParams::default();
-        if let Some(limit) = heap_limit {
-            params = params.heap_limits(0, limit);
-        }
-        let mut isolate = v8::Isolate::new(params);
-        isolate.set_microtasks_policy(v8::MicrotasksPolicy::Auto);
-        isolate.set_capture_stack_trace_for_uncaught_exceptions(true, 10);
-        isolate.set_promise_reject_callback(promise_rejected);
-        isolate.set_host_import_module_dynamically_callback(super::module_loader::dynamic_import);
-        isolate.set_host_initialize_import_meta_object_callback(
-            super::module_loader::initialize_import_meta,
-        );
+        let mut isolate = new_isolate(heap_limit);
         let heap = Arc::new(HeapGuard {
             terminate: isolate.thread_safe_handle(),
             exhausted: AtomicBool::new(false),
@@ -287,11 +278,7 @@ impl Runtime {
         isolate.set_slot(Rc::clone(&uncaught));
         isolate.set_slot(Rc::clone(&loader));
         isolate.set_slot(HeapLatch(Arc::clone(&heap)));
-        let context = {
-            v8::scope!(let scope, &mut isolate);
-            let context = v8::Context::new(scope, v8::ContextOptions::default());
-            v8::Global::new(scope, context)
-        };
+        let context = create_context(&mut isolate);
         let mut runtime = Self {
             context,
             uncaught,
@@ -368,13 +355,7 @@ impl Runtime {
         let uncaught = Rc::clone(&self.uncaught);
         scope!(scope, self);
         v8::tc_scope!(let tc, scope);
-        let Some(code) = v8::String::new(tc, source) else {
-            return Err(JsError::Host("script exceeds the V8 string limit".into()));
-        };
-        let name = v8::String::empty(tc).into();
-        let origin = script_origin(tc, name, false);
-        let value = v8::Script::compile(tc, code, Some(&origin)).and_then(|script| script.run(tc));
-        let Some(value) = value else {
+        let Some(value) = run_source(tc, source)? else {
             let (terminated, exception) = (tc.has_terminated(), tc.exception());
             return Err(failure(&heap, tc, terminated, exception));
         };
@@ -390,19 +371,7 @@ impl Runtime {
         if let Some(error) = take_uncaught(&uncaught, tc) {
             return Err(error);
         }
-        let value = match promise {
-            None => value,
-            Some(promise) => match promise.state() {
-                v8::PromiseState::Fulfilled => promise.result(tc),
-                v8::PromiseState::Rejected => {
-                    let reason = promise.result(tc);
-                    return Err(JsError::Exception(render_exception(tc, reason, false)));
-                }
-                v8::PromiseState::Pending => {
-                    return Err(JsError::Pending("the evaluated promise is still pending"))
-                }
-            },
-        };
+        let value = settled_value(tc, value, promise)?;
         Ok(value_v8::from_v8(tc, value)?)
     }
 
@@ -426,15 +395,7 @@ impl Runtime {
         name: &str,
         args: impl CallArgs,
     ) -> Result<HeldPromise, JsError> {
-        self.call_with(name, args, |scope, value| {
-            let promise = v8::Local::<v8::Promise>::try_from(value).map_err(|_| {
-                JsError::Convert(format!(
-                    "Expected a promise, found `{}`",
-                    value.to_rust_string_lossy(scope)
-                ))
-            })?;
-            Ok(HeldPromise(v8::Global::new(scope, promise)))
-        })
+        self.call_with(name, args, held_promise)
     }
 
     fn call_with<R>(
@@ -446,17 +407,7 @@ impl Runtime {
         self.admit()?;
         let heap = Arc::clone(&self.heap);
         scope!(scope, self);
-        let global = scope.get_current_context().global(scope);
-        let Some(key) = v8::String::new(scope, name) else {
-            return Err(JsError::NotFound(name.to_string()));
-        };
-        let function = match global.get(scope, key.into()) {
-            Some(function) if !function.is_undefined() => function,
-            _ => return Err(JsError::NotFound(name.to_string())),
-        };
-        let Ok(function) = v8::Local::<v8::Function>::try_from(function) else {
-            return Err(JsError::NotCallable(name.to_string()));
-        };
+        let function = global_function(scope, name)?;
         v8::tc_scope!(let tc, scope);
         let receiver = v8::undefined(tc).into();
         let result = args.with(tc, |args| function.call(tc, receiver, args))?;
@@ -496,6 +447,100 @@ impl Runtime {
             None => Ok(()),
         }
     }
+}
+
+/// A V8 isolate with its heap cap and the promise, dynamic-import, and
+/// `import.meta` hooks installed.
+fn new_isolate(heap_limit: Option<usize>) -> v8::OwnedIsolate {
+    let mut params = v8::CreateParams::default();
+    if let Some(limit) = heap_limit {
+        params = params.heap_limits(0, limit);
+    }
+    let mut isolate = v8::Isolate::new(params);
+    isolate.set_microtasks_policy(v8::MicrotasksPolicy::Auto);
+    isolate.set_capture_stack_trace_for_uncaught_exceptions(true, 10);
+    isolate.set_promise_reject_callback(promise_rejected);
+    isolate.set_host_import_module_dynamically_callback(super::module_loader::dynamic_import);
+    isolate.set_host_initialize_import_meta_object_callback(
+        super::module_loader::initialize_import_meta,
+    );
+    isolate
+}
+
+/// The one context every entry of the runtime runs in.
+fn create_context(isolate: &mut v8::OwnedIsolate) -> v8::Global<v8::Context> {
+    v8::scope!(let scope, isolate);
+    let context = v8::Context::new(scope, v8::ContextOptions::default());
+    v8::Global::new(scope, context)
+}
+
+/// Compiles and runs `source` as a classic script in the global scope. `None`
+/// when it threw; the caller reads the failure from its own scope.
+fn run_source<'s>(
+    tc: &mut v8::PinScope<'s, '_>,
+    source: &str,
+) -> Result<Option<v8::Local<'s, v8::Value>>, JsError> {
+    let Some(code) = v8::String::new(tc, source) else {
+        return Err(JsError::Host("script exceeds the V8 string limit".into()));
+    };
+    let name = v8::String::empty(tc).into();
+    let origin = script_origin(tc, name, false);
+    Ok(v8::Script::compile(tc, code, Some(&origin)).and_then(|script| script.run(tc)))
+}
+
+/// The value an entry answers with: a promise's fulfilment value, or its
+/// rejection as the error. A value that is not a promise passes through.
+fn settled_value<'s>(
+    tc: &mut v8::PinScope<'s, '_>,
+    value: v8::Local<'s, v8::Value>,
+    promise: Option<v8::Local<'s, v8::Promise>>,
+) -> Result<v8::Local<'s, v8::Value>, JsError> {
+    let Some(promise) = promise else {
+        return Ok(value);
+    };
+    match promise.state() {
+        v8::PromiseState::Fulfilled => Ok(promise.result(tc)),
+        v8::PromiseState::Rejected => {
+            let reason = promise.result(tc);
+            Err(JsError::Exception(render_exception(tc, reason, false)))
+        }
+        v8::PromiseState::Pending => {
+            Err(JsError::Pending("the evaluated promise is still pending"))
+        }
+    }
+}
+
+/// The promise a global call answered with, held for polling.
+fn held_promise<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    value: v8::Local<'s, v8::Value>,
+) -> Result<HeldPromise, JsError> {
+    let promise = v8::Local::<v8::Promise>::try_from(value).map_err(|_| {
+        JsError::Convert(format!(
+            "Expected a promise, found `{}`",
+            value.to_rust_string_lossy(scope)
+        ))
+    })?;
+    Ok(HeldPromise(v8::Global::new(scope, promise)))
+}
+
+/// The global function `name`, which must be present and callable.
+fn global_function<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    name: &str,
+) -> Result<v8::Local<'s, v8::Function>, JsError> {
+    let global = scope.get_current_context().global(scope);
+    let Some(key) = v8::String::new(scope, name) else {
+        return Err(JsError::NotFound(name.to_string()));
+    };
+    let function = match global.get(scope, key.into()) {
+        Some(function) if !function.is_undefined() => function,
+        _ => return Err(JsError::NotFound(name.to_string())),
+    };
+    let Ok(function) = v8::Local::<v8::Function>::try_from(function) else {
+        return Err(JsError::NotCallable(name.to_string()));
+    };
+    Ok(function)
 }
 
 impl Drop for Runtime {
@@ -583,158 +628,4 @@ pub(super) fn script_origin<'s>(
     v8::ScriptOrigin::new(
         scope, name, 0, 0, false, -1, None, false, false, is_module, None,
     )
-}
-
-/// `<script>:<line>: <message>` for an exception a host call did not catch.
-fn located_message(scope: &v8::PinScope, message: v8::Local<v8::Message>) -> String {
-    let text = message.get(scope).to_rust_string_lossy(scope);
-    match message.get_script_resource_name(scope) {
-        Some(name) => {
-            let name = name.to_rust_string_lossy(scope);
-            let line = message.get_line_number(scope).unwrap_or_default();
-            format!("{name}:{line}: {text}")
-        }
-        None => text,
-    }
-}
-
-/// Whether `value` has `Error.prototype` on its prototype chain (the
-/// `instanceof Error` test, without running script code).
-fn is_error(scope: &v8::PinScope, value: v8::Local<v8::Value>) -> bool {
-    let Ok(object) = v8::Local::<v8::Object>::try_from(value) else {
-        return false;
-    };
-    let empty = v8::String::empty(scope);
-    let Some(error_prototype) = v8::Exception::error(scope, empty)
-        .to_object(scope)
-        .and_then(|error| error.get_prototype(scope))
-    else {
-        return false;
-    };
-    let mut prototype = object.get_prototype(scope);
-    // A proxy in the chain may answer forever; an error's chain is short.
-    for _ in 0..64 {
-        let Some(current) = prototype else {
-            return false;
-        };
-        if current.strict_equals(error_prototype) {
-            return true;
-        }
-        let Ok(current) = v8::Local::<v8::Object>::try_from(current) else {
-            return false;
-        };
-        prototype = current.get_prototype(scope);
-    }
-    false
-}
-
-/// The own or inherited string property `key`, read without a getter
-/// running twice. `None` when it is absent or not a string.
-fn string_property(
-    scope: &v8::PinScope,
-    object: v8::Local<v8::Object>,
-    key: &str,
-) -> Option<Option<String>> {
-    let key = v8::String::new(scope, key)?;
-    let value = object.get(scope, key.into())?;
-    if value.is_undefined() {
-        Some(None)
-    } else if value.is_string() {
-        Some(Some(value.to_rust_string_lossy(scope)))
-    } else {
-        None
-    }
-}
-
-/// `error.message` when `exception` is an `Error` with string `name` and
-/// `message` properties.
-pub(crate) fn error_message(
-    scope: &mut v8::PinScope,
-    exception: v8::Local<v8::Value>,
-) -> Option<String> {
-    // The reads below may run a getter; what it throws is not this error.
-    v8::tc_scope!(let scope, scope);
-    if !is_error(scope, exception) {
-        return None;
-    }
-    let object = v8::Local::<v8::Object>::try_from(exception).ok()?;
-    string_property(scope, object, "name")?;
-    string_property(scope, object, "message")?
-}
-
-/// V8's own one-line text of `exception` (`Uncaught <value>`).
-pub(crate) fn exception_message(scope: &v8::PinScope, exception: v8::Local<v8::Value>) -> String {
-    let message = v8::Exception::create_message(scope, exception);
-    message.get(scope).to_rust_string_lossy(scope)
-}
-
-/// Render a thrown value for a log line.
-///
-/// An `Error` with stack frames is its stack. Any other `Error` is
-/// `Uncaught <name>: <message>` followed by the source position when V8
-/// knows one (a syntax error). Any other value is V8's `Uncaught <value>`.
-/// `in_promise` marks an unhandled rejection.
-pub(crate) fn render_exception(
-    scope: &mut v8::PinScope,
-    exception: v8::Local<v8::Value>,
-    in_promise: bool,
-) -> String {
-    // The reads below may run a getter; what it throws is not this error.
-    v8::tc_scope!(let tc, scope);
-    render_exception_caught(tc, exception, in_promise)
-}
-
-fn render_exception_caught(
-    scope: &v8::PinScope,
-    exception: v8::Local<v8::Value>,
-    in_promise: bool,
-) -> String {
-    let prefix = if in_promise {
-        "Uncaught (in promise)"
-    } else {
-        "Uncaught"
-    };
-    let message = v8::Exception::create_message(scope, exception);
-    let object = v8::Local::<v8::Object>::try_from(exception)
-        .ok()
-        .filter(|_| is_error(scope, exception));
-    let Some(object) = object else {
-        let text = message.get(scope).to_rust_string_lossy(scope);
-        return match text.strip_prefix("Uncaught ") {
-            Some(rest) => format!("{prefix} {rest}"),
-            None => text,
-        };
-    };
-    // A name or message that is present but not a string hides both, as a
-    // typed read of `{ name, message }` does.
-    let (name, text) = match (
-        string_property(scope, object, "name"),
-        string_property(scope, object, "message"),
-    ) {
-        (Some(name), Some(text)) => (name, text),
-        _ => (None, None),
-    };
-    let stack = string_property(scope, object, "stack").flatten();
-    if let Some(stack) = stack.filter(|stack| stack.lines().nth(1).is_some()) {
-        return stack;
-    }
-    let name = name.unwrap_or_else(|| "Error".into());
-    let text = text.unwrap_or_default();
-    let mut rendered = match (name.is_empty(), text.is_empty()) {
-        (false, false) => format!("{prefix} {name}: {text}"),
-        (false, true) => format!("{prefix} {name}"),
-        (true, false) => format!("{prefix} {text}"),
-        (true, true) => prefix.to_string(),
-    };
-    if let Some(resource) = message
-        .get_script_resource_name(scope)
-        .filter(|resource| resource.is_string())
-    {
-        let resource = resource.to_rust_string_lossy(scope);
-        if let Some(line) = message.get_line_number(scope) {
-            let column = message.get_start_column() + 1;
-            rendered.push_str(&format!("\n    at {resource}:{line}:{column}"));
-        }
-    }
-    rendered
 }

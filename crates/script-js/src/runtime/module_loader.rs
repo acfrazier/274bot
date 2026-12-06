@@ -204,9 +204,18 @@ impl Loader {
         identities
             .get(&module.get_identity_hash())?
             .iter()
-            .find(|url| modules.get(&***url).is_some_and(|known| *known == module))
+            .find(|url| is_registered_as(&modules, url, module))
             .cloned()
     }
+}
+
+/// Whether `url` names `module` in the compiled-module table.
+fn is_registered_as(
+    modules: &HashMap<Rc<str>, v8::Global<v8::Module>>,
+    url: &Rc<str>,
+    module: v8::Local<v8::Module>,
+) -> bool {
+    modules.get(&**url).is_some_and(|known| *known == module)
 }
 
 fn loader(scope: &v8::PinScope) -> Option<Rc<Loader>> {
@@ -435,15 +444,7 @@ impl Runtime {
         side: &[ModuleSource],
         main: &ModuleSource,
     ) -> Result<(), JsError> {
-        self.admit()?;
-        let loader = Rc::clone(&self.loader);
-        let mut order = Vec::with_capacity(side.len() + 1);
-        for module in side {
-            order.push(loader.admit(module)?);
-        }
-        let main = loader.admit(main)?;
-        *loader.main.borrow_mut() = Some(main.as_str().to_string());
-        order.push(main);
+        let (loader, order) = self.admit_load(side, main)?;
         let heap = self.heap_latch();
         let uncaught = self.uncaught();
         v8_runtime::scope!(scope, self);
@@ -489,4 +490,34 @@ impl Runtime {
         }
         Ok(())
     }
+
+    /// Refuses a load on a runtime that reached its heap limit, then admits
+    /// every source of the load. Returns the loader and the evaluation order.
+    fn admit_load(
+        &self,
+        side: &[ModuleSource],
+        main: &ModuleSource,
+    ) -> Result<(Rc<Loader>, Vec<Url>), JsError> {
+        self.admit()?;
+        let loader = Rc::clone(&self.loader);
+        let order = admit_modules(&loader, side, main)?;
+        Ok((loader, order))
+    }
+}
+
+/// Admits every source, then records `main` as the host wrapper. Returns the
+/// evaluation order: `side` in list order, then `main`.
+fn admit_modules(
+    loader: &Loader,
+    side: &[ModuleSource],
+    main: &ModuleSource,
+) -> Result<Vec<Url>, JsError> {
+    let mut order = Vec::with_capacity(side.len() + 1);
+    for module in side {
+        order.push(loader.admit(module)?);
+    }
+    let main = loader.admit(main)?;
+    *loader.main.borrow_mut() = Some(main.as_str().to_string());
+    order.push(main);
+    Ok(order)
 }

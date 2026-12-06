@@ -360,59 +360,69 @@ fn scan_registers(src: &str) -> Vec<RegisterInfo> {
 }
 
 fn extract_braced_block(src: &str, open: usize) -> Option<String> {
-    let mut i = open;
-    while i < src.len()
-        && src[i..]
-            .chars()
-            .next()
-            .expect("source contains a character at this valid byte offset")
-            .is_whitespace()
-    {
-        i += src[i..]
-            .chars()
-            .next()
-            .expect("source contains a character at this valid byte offset")
-            .len_utf8();
-    }
+    let i = skip_whitespace(src, open);
     if i >= src.len() || !src[i..].starts_with('{') {
         return None;
     }
+    let end = braced_block_end(src, i)?;
+    Some(src[i..=end].to_string())
+}
+
+/// The character starting at byte offset `at`.
+fn char_at(src: &str, at: usize) -> char {
+    src[at..]
+        .chars()
+        .next()
+        .expect("source contains a character at this valid byte offset")
+}
+
+/// Byte offset just past the character starting at `at`.
+fn after_char(src: &str, at: usize) -> usize {
+    at + char_at(src, at).len_utf8()
+}
+
+fn skip_whitespace(src: &str, mut i: usize) -> usize {
+    while i < src.len() && char_at(src, i).is_whitespace() {
+        i = after_char(src, i);
+    }
+    i
+}
+
+/// Byte offset of the `}` that closes the `{` at `open`, skipping string literals.
+fn braced_block_end(src: &str, open: usize) -> Option<usize> {
     let mut depth = 0u32;
-    let mut j = i;
+    let mut j = open;
     let mut in_str: Option<char> = None;
     while j < src.len() {
-        let c = src[j..]
-            .chars()
-            .next()
-            .expect("source contains a character at this valid byte offset");
-        if let Some(q) = in_str {
-            if c == '\\' {
-                j += c.len_utf8();
-                if j < src.len() {
-                    j += src[j..]
-                        .chars()
-                        .next()
-                        .expect("source contains a character at this valid byte offset")
-                        .len_utf8();
-                }
+        let c = char_at(src, j);
+        match in_str {
+            Some(_) if c == '\\' => {
+                j = after_escape(src, j);
                 continue;
             }
-            if c == q {
-                in_str = None;
-            }
-        } else if c == '\'' || c == '"' {
-            in_str = Some(c);
-        } else if c == '{' {
-            depth += 1;
-        } else if c == '}' {
-            depth -= 1;
-            if depth == 0 {
-                return Some(src[i..=j].to_string());
-            }
+            Some(q) if c == q => in_str = None,
+            Some(_) => {}
+            None => match c {
+                '\'' | '"' => in_str = Some(c),
+                '{' => depth += 1,
+                '}' if depth == 1 => return Some(j),
+                '}' => depth -= 1,
+                _ => {}
+            },
         }
-        j += c.len_utf8();
+        j = after_char(src, j);
     }
     None
+}
+
+/// Byte offset just past the escape sequence whose backslash is at `at`.
+fn after_escape(src: &str, at: usize) -> usize {
+    let next = after_char(src, at);
+    if next < src.len() {
+        after_char(src, next)
+    } else {
+        next
+    }
 }
 
 /// The quoted string following the first `key:` in `block`.
@@ -519,34 +529,34 @@ fn parse_string_array(s: &str) -> Option<Vec<String>> {
 fn find_matching_bracket(s: &str, open: char, close: char) -> Option<usize> {
     let mut depth = 0i32;
     let mut in_str: Option<char> = None;
-    let mut skip = false;
-    for (i, c) in s.char_indices() {
-        if skip {
-            skip = false;
-            continue;
-        }
+    let mut chars = s.char_indices();
+    while let Some((i, c)) = chars.next() {
         if let Some(q) = in_str {
-            if c == '\\' {
-                skip = true;
-                continue;
-            }
-            if c == q {
-                in_str = None;
-            }
+            in_str = after_string_char(q, c, &mut chars);
             continue;
         }
-        if c == '\'' || c == '"' {
-            in_str = Some(c);
-        } else if c == open {
-            depth += 1;
-        } else if c == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i);
-            }
+        match c {
+            '\'' | '"' => in_str = Some(c),
+            _ if c == open => depth += 1,
+            _ if c == close && depth == 1 => return Some(i),
+            _ if c == close => depth -= 1,
+            _ => {}
         }
     }
     None
+}
+
+/// The string state after `c` inside a string quoted by `q`. A backslash also
+/// consumes the character that follows it.
+fn after_string_char(q: char, c: char, chars: &mut std::str::CharIndices<'_>) -> Option<char> {
+    if c == '\\' {
+        chars.next();
+        Some(q)
+    } else if c == q {
+        None
+    } else {
+        Some(q)
+    }
 }
 
 /// The constructor ident in `create: () => new X()`.

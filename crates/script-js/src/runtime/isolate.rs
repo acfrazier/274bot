@@ -11,6 +11,8 @@ mod stop_join;
 mod supervisor;
 #[path = "isolate/teardown.rs"]
 mod teardown;
+mod teardown_execution;
+mod teardown_hook;
 mod testing;
 #[path = "isolate/thread.rs"]
 mod thread;

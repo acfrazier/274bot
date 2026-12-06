@@ -1,6 +1,7 @@
 pub(crate) mod activity_v8;
 pub(crate) mod bindings;
 pub(crate) mod crypto_stub;
+pub(crate) mod exception_text;
 mod host_globals;
 pub(crate) mod isolate;
 pub(crate) mod lifecycle_v8;

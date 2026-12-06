@@ -1,6 +1,7 @@
 //! One process validation coordinator. Its bounded queue and single seat
 //! prevent a refresh from starting an isolate per card or per window.
 
+use super::stop_join::Retirement;
 use super::{IsolateLoad, LoadIsolate, LoadIsolateError, Ready, JOIN_TIMEOUT, VALIDATION_TIMEOUT};
 use crate::library::store::PreparedCard;
 use script::surface::StopCompletion;
@@ -205,6 +206,12 @@ pub(super) fn validate_batch(
     })
 }
 
+/// Facts shared by every card of one validation batch.
+struct BatchFacts {
+    game_data: Arc<api::game_data::SelectedGameData>,
+    named_banks: Arc<api::named_banks::NamedBankFacts>,
+}
+
 fn run(rx: Receiver<Job>) {
     // Validation admission stays occupied through a credited quarantine.
     let mut retiring: Option<Receiver<StopCompletion>> = None;
@@ -223,6 +230,10 @@ fn run(rx: Receiver<Job>) {
             reply,
             cancelled,
         } = job;
+        let facts = BatchFacts {
+            game_data,
+            named_banks,
+        };
         let mut results = Vec::with_capacity(cards.len());
         for card in cards {
             if cancelled.load(Ordering::Acquire) {
@@ -231,15 +242,7 @@ fn run(rx: Receiver<Job>) {
             let outcome = if retiring_pending(&mut retiring) {
                 Err("validation isolate is still retiring".into())
             } else {
-                validate_one(
-                    card.card.js.clone(),
-                    std::sync::Arc::from(card.card.name.as_str()),
-                    card.card.checked,
-                    card.siblings.clone(),
-                    Arc::clone(&game_data),
-                    Arc::clone(&named_banks),
-                    &mut retiring,
-                )
+                validate_one(&card, &facts, &mut retiring)
             }
             .map_err(|error| format!("prepare {}: {error}", card.card.name));
             results.push((
@@ -280,22 +283,18 @@ fn refuse(job: Job, reason: &str) {
 }
 
 fn validate_one(
-    js: String,
-    card_name: std::sync::Arc<str>,
-    checked: crate::library::prepare::CheckedLoad,
-    siblings: Vec<(String, String)>,
-    game_data: Arc<api::game_data::SelectedGameData>,
-    named_banks: Arc<api::named_banks::NamedBankFacts>,
+    card: &PreparedCard,
+    facts: &BatchFacts,
     retiring: &mut Option<Receiver<StopCompletion>>,
 ) -> Result<(), String> {
     let isolate = LoadIsolate::spawn_inner(
         IsolateLoad {
-            js,
-            card_name,
-            checked,
-            siblings,
-            game_data: Some(game_data),
-            named_banks,
+            js: card.card.js.clone(),
+            card_name: std::sync::Arc::from(card.card.name.as_str()),
+            checked: card.card.checked,
+            siblings: card.siblings.clone(),
+            game_data: Some(Arc::clone(&facts.game_data)),
+            named_banks: Arc::clone(&facts.named_banks),
             wilderness_rules: script::surface::no_wilderness(),
             execution: None,
             local_state: None,
@@ -310,7 +309,7 @@ fn validate_one(
         Ready::Pending => Err("validation setup did not settle".into()),
     };
     let (done_tx, done_rx) = mpsc::channel();
-    isolate.retire(false, true, done_tx);
+    isolate.retire(Retirement::Validation, done_tx);
     match done_rx.recv_timeout(JOIN_TIMEOUT + Duration::from_millis(250)) {
         Ok(_) => result,
         Err(_) => {

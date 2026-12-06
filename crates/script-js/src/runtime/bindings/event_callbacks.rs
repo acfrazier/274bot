@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::runtime::v8_runtime::Runtime;
 
-use crate::materialize::callback_v8;
+use crate::materialize::callback_v8::{self, JsResult};
 use crate::materialize::lineage_v8;
 
 const INVOKE_LISTENER: &str = "__rs2b0t_invoke_native_event_listener";
@@ -82,11 +82,8 @@ pub(crate) fn add_callback<'s>(
     let activity_id = lineage_v8::current_activity_id(scope);
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        if let Some(existing) = registry.listeners.iter().flatten().find(|listener| {
-            v8::Local::new(scope, &listener.event).strict_equals(event)
-                && v8::Local::new(scope, &listener.callback).strict_equals(callback)
-        }) {
-            return existing.id;
+        if let Some(existing) = existing_listener_id(&registry, scope, event, callback) {
+            return existing;
         }
 
         let id = allocate_id(&mut registry);
@@ -111,11 +108,7 @@ pub(crate) fn add_callback<'s>(
 pub(crate) fn remove_callback(id: u32) {
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        let Some(index) = registry
-            .listeners
-            .iter()
-            .position(|entry| entry.as_ref().is_some_and(|listener| listener.id == id))
-        else {
+        let Some(index) = index_of_id(&registry, id) else {
             return;
         };
         remove_at(&mut registry, index);
@@ -131,12 +124,7 @@ pub(crate) fn remove_callback_for<'s>(
 ) {
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
-        let Some(index) = registry.listeners.iter().position(|entry| {
-            entry.as_ref().is_some_and(|listener| {
-                v8::Local::new(scope, &listener.event).strict_equals(event)
-                    && v8::Local::new(scope, &listener.callback).strict_equals(callback)
-            })
-        }) else {
+        let Some(index) = index_of_pair(&registry, scope, event, callback) else {
             return;
         };
         remove_at(&mut registry, index);
@@ -213,34 +201,39 @@ fn bot_on<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let (owner, event, callback) = (args.get(0), args.get(1), args.get(2));
-        if !callback.is_function() {
-            return Ok(v8::undefined(scope).into());
-        }
-        if !is_supported_event(scope, event) {
-            return Err(callback_v8::type_error(
-                scope,
-                "events.on: unsupported event name",
-            ));
-        }
-        let id = add_callback(scope, event, callback);
-        let data: v8::Local<v8::Value> = v8::Number::new(scope, f64::from(id)).into();
-        let unsubscribe = v8::Function::builder(unsubscribe)
-            .data(data)
-            .build(scope)
-            .ok_or_else(|| callback_v8::type_error(scope, "events.on: unsubscribe function"))?;
-        let subscriptions = callback_v8::get(scope, owner, "subscriptions")?;
-        callback_v8::call_method(
-            scope,
-            subscriptions,
-            "push",
-            &[unsubscribe.into()],
-            "this.subscriptions.push",
-        )?;
-        Ok(v8::undefined(scope).into())
-    })();
+    let result = subscribe_bot_listener(scope, &args);
     callback_v8::finish(scope, rv, result);
+}
+
+fn subscribe_bot_listener<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let (owner, event, callback) = (args.get(0), args.get(1), args.get(2));
+    if !callback.is_function() {
+        return Ok(v8::undefined(scope).into());
+    }
+    if !is_supported_event(scope, event) {
+        return Err(callback_v8::type_error(
+            scope,
+            "events.on: unsupported event name",
+        ));
+    }
+    let id = add_callback(scope, event, callback);
+    let data: v8::Local<v8::Value> = v8::Number::new(scope, f64::from(id)).into();
+    let unsubscribe = v8::Function::builder(unsubscribe)
+        .data(data)
+        .build(scope)
+        .ok_or_else(|| callback_v8::type_error(scope, "events.on: unsubscribe function"))?;
+    let subscriptions = callback_v8::get(scope, owner, "subscriptions")?;
+    callback_v8::call_method(
+        scope,
+        subscriptions,
+        "push",
+        &[unsubscribe.into()],
+        "this.subscriptions.push",
+    )?;
+    Ok(v8::undefined(scope).into())
 }
 
 /// The unsubscribe function `bot_on` records: removes the listener whose id it carries.
@@ -334,6 +327,8 @@ fn dispatch_batch<'s>(
     Ok(())
 }
 
+/// Calls every listener of `event` in registration order through the
+/// JavaScript invoker, passing `payload` when one is given.
 fn emit_value<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     event: &str,
@@ -342,12 +337,7 @@ fn emit_value<'s>(
 ) -> Result<(), String> {
     let event_key = v8::String::new(scope, event).ok_or("event name")?;
     let event_key: v8::Local<v8::Value> = event_key.into();
-    let helper_key = v8::String::new(scope, INVOKE_LISTENER).ok_or("event invoker name")?;
-    let helper = global
-        .get(scope, helper_key.into())
-        .ok_or("event invoker missing")?;
-    let helper = v8::Local::<v8::Function>::try_from(helper)
-        .map_err(|_| "event invoker is not a function")?;
+    let helper = event_invoker(scope, global)?;
     let receiver = v8::undefined(scope).into();
     let has_payload = v8::Boolean::new(scope, payload.is_some()).into();
     let payload = payload.unwrap_or_else(|| v8::undefined(scope).into());
@@ -359,38 +349,125 @@ fn emit_value<'s>(
         if crate::runtime::v8_runtime::heap_exhausted(scope) {
             return Err("event listeners skipped: heap exhausted".to_string());
         }
-        let listener = REGISTRY.with(|registry| {
-            let registry = registry.borrow();
-            while index < registry.listeners.len() {
-                let current = index;
-                index += 1;
-                let Some(listener) = registry.listeners[current].as_ref() else {
-                    continue;
-                };
-                if v8::Local::new(scope, &listener.event).strict_equals(event_key) {
-                    return Some((
-                        v8::Local::new(scope, &listener.callback),
-                        listener.activity_id,
-                    ));
-                }
-            }
-            None
-        });
-        let Some((callback, activity_id)) = listener else {
+        let Some((callback, activity_id)) = next_listener_for(&mut index, scope, event_key) else {
             break;
         };
-        let arguments = [callback, payload, has_payload];
-        let invoked = match activity_id {
-            Some(activity_id) => lineage_v8::enter_activity(scope, activity_id, |scope| {
-                helper.call(scope, receiver, &arguments)
-            }),
-            None => Ok(helper.call(scope, receiver, &arguments)),
-        };
-        if !matches!(invoked, Ok(Some(_))) {
-            return Err("event listener invocation failed".to_string());
-        }
+        invoke_listener(
+            scope,
+            helper,
+            receiver,
+            activity_id,
+            &[callback, payload, has_payload],
+        )?;
     }
     Ok(())
+}
+
+fn event_invoker<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    global: v8::Local<'s, v8::Object>,
+) -> Result<v8::Local<'s, v8::Function>, String> {
+    let helper_key = v8::String::new(scope, INVOKE_LISTENER).ok_or("event invoker name")?;
+    let helper = global
+        .get(scope, helper_key.into())
+        .ok_or("event invoker missing")?;
+    let helper = v8::Local::<v8::Function>::try_from(helper)
+        .map_err(|_| "event invoker is not a function")?;
+    Ok(helper)
+}
+
+/// The next registered listener at or after `*index` for `event_key`,
+/// advancing `*index` past it.
+fn next_listener_for<'s>(
+    index: &mut usize,
+    scope: &mut v8::PinScope<'s, '_>,
+    event_key: v8::Local<'s, v8::Value>,
+) -> Option<(v8::Local<'s, v8::Value>, Option<lineage_v8::ActivityId>)> {
+    REGISTRY.with(|registry| {
+        let registry = registry.borrow();
+        while *index < registry.listeners.len() {
+            let current = *index;
+            *index += 1;
+            let Some(listener) = registry.listeners[current].as_ref() else {
+                continue;
+            };
+            if v8::Local::new(scope, &listener.event).strict_equals(event_key) {
+                return Some((
+                    v8::Local::new(scope, &listener.callback),
+                    listener.activity_id,
+                ));
+            }
+        }
+        None
+    })
+}
+
+fn invoke_listener<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    helper: v8::Local<'s, v8::Function>,
+    receiver: v8::Local<'s, v8::Value>,
+    activity_id: Option<lineage_v8::ActivityId>,
+    arguments: &[v8::Local<'s, v8::Value>],
+) -> Result<(), String> {
+    let invoked = match activity_id {
+        Some(activity_id) => lineage_v8::enter_activity(scope, activity_id, |scope| {
+            helper.call(scope, receiver, arguments)
+        }),
+        None => Ok(helper.call(scope, receiver, arguments)),
+    };
+    if !matches!(invoked, Ok(Some(_))) {
+        return Err("event listener invocation failed".to_string());
+    }
+    Ok(())
+}
+
+/// The id of a live listener already registered for this event/callback pair.
+fn existing_listener_id(
+    registry: &Registry,
+    scope: &mut v8::PinScope<'_, '_>,
+    event: v8::Local<v8::Value>,
+    callback: v8::Local<v8::Value>,
+) -> Option<u32> {
+    for listener in registry.listeners.iter().flatten() {
+        if pair_matches(scope, listener, event, callback) {
+            return Some(listener.id);
+        }
+    }
+    None
+}
+
+fn index_of_pair(
+    registry: &Registry,
+    scope: &mut v8::PinScope<'_, '_>,
+    event: v8::Local<v8::Value>,
+    callback: v8::Local<v8::Value>,
+) -> Option<usize> {
+    for (index, entry) in registry.listeners.iter().enumerate() {
+        let Some(listener) = entry else {
+            continue;
+        };
+        if pair_matches(scope, listener, event, callback) {
+            return Some(index);
+        }
+    }
+    None
+}
+
+fn pair_matches(
+    scope: &mut v8::PinScope<'_, '_>,
+    listener: &Listener,
+    event: v8::Local<v8::Value>,
+    callback: v8::Local<v8::Value>,
+) -> bool {
+    v8::Local::new(scope, &listener.event).strict_equals(event)
+        && v8::Local::new(scope, &listener.callback).strict_equals(callback)
+}
+
+fn index_of_id(registry: &Registry, id: u32) -> Option<usize> {
+    registry
+        .listeners
+        .iter()
+        .position(|entry| matches!(entry, Some(listener) if listener.id == id))
 }
 
 fn callback_id(scope: &mut v8::PinScope<'_, '_>, value: v8::Local<v8::Value>) -> Option<u32> {
