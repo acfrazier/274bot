@@ -105,6 +105,7 @@ impl CrossArgs {
 
 /// What the machine waits on. Each wait is read first on the tick after it
 /// was armed, as a scheduler wait is.
+#[derive(Clone, Copy)]
 enum Phase {
     /// The caller's turn: `isFar()`, the stray box, the stand walk.
     Start,
@@ -188,10 +189,13 @@ impl Facts {
 /// 21-29`, `opIndex`).
 fn lists<L: OpLabels>(loc: &L, op: &str) -> bool {
     let op = op.to_lowercase();
-    (1..=loc.op_len()).any(|slot| {
-        loc.op_label(slot)
-            .is_some_and(|have| !have.is_empty() && have.to_lowercase() == op)
-    })
+    (1..=loc.op_len()).any(|slot| offers_op(loc, slot, &op))
+}
+
+/// Whether slot `slot` of `loc` is a non-empty label equal to the lowered `op`.
+fn offers_op<L: OpLabels>(loc: &L, slot: i32, op: &str) -> bool {
+    loc.op_label(slot)
+        .is_some_and(|have| !have.is_empty() && have.to_lowercase() == op)
 }
 
 /// `Inventory.items()` (`Inventory.ts:10-12,92-95`): the bank's side pack
@@ -205,6 +209,41 @@ fn pack<S: SceneView>(scene: &S) -> Option<(&[S::Item], bool)> {
     } else {
         Some((scene.inv()?, false))
     }
+}
+
+/// The door among the posted locs: the nearest with this id within
+/// `ID_REACH`, else the nearest with this exact name within `NAME_REACH`.
+fn door_loc<S: SceneView>(scene: &S, op: &str, id: i32, name: &str) -> Option<S::Loc> {
+    let locs = scene.locs()?;
+    if let Some(loc) = nearest_door(locs, op, ID_REACH, &|loc| loc.id() == id) {
+        return Some(loc.clone());
+    }
+    nearest_door(locs, op, NAME_REACH, &|loc| loc.name() == Some(name)).cloned()
+}
+
+/// The nearest loc within `reach` that offers `op` and passes `keep`; the
+/// first of equals.
+fn nearest_door<'a, L: LocRow>(
+    locs: &'a [L],
+    op: &str,
+    reach: i32,
+    keep: &dyn Fn(&L) -> bool,
+) -> Option<&'a L> {
+    locs.iter()
+        .filter(|loc| loc_offers(*loc, op) && loc.distance() <= reach && keep(loc))
+        .min_by_key(|loc| loc.distance())
+}
+
+/// The key the posted pack holds as `item`, and whether the pack is the bank's
+/// side pack (whose items cannot start a Use).
+fn posted_key<S: SceneView>(scene: &S, item: i32) -> Option<(Option<Key>, bool)> {
+    let (rows, component_ops) = pack(scene)?;
+    let key = rows.iter().find(|row| row.id() == item).map(|row| Key {
+        name: row.name().unwrap_or_default().to_owned(),
+        id: row.id(),
+        slot: row.slot(),
+    });
+    Some((key, component_ops))
 }
 
 /// The key a `use_item` crossing uses.
@@ -302,94 +341,101 @@ impl CrossTeleportDoor {
         let op = self.door.op().to_lowercase();
         let name = self.door.name();
         let id = self.door.id;
-        host.observe(|scene| {
-            let locs = scene.locs()?;
-            let nearest = |reach: i32, keep: &dyn Fn(&<H::Scene as SceneView>::Loc) -> bool| {
-                locs.iter()
-                    .filter(|loc| loc_offers(*loc, &op) && loc.distance() <= reach && keep(loc))
-                    .min_by_key(|loc| loc.distance())
-            };
-            nearest(ID_REACH, &|loc| loc.id() == id)
-                .or_else(|| nearest(NAME_REACH, &|loc| loc.name() == Some(name)))
-                .cloned()
-        })
+        host.observe(|scene| door_loc(scene, &op, id, name))
     }
 
     /// The door lookup, the click or the key, and the first wait
     /// (`prompts.ts:210-235`).
     fn click<H: Host>(&mut self, host: &mut H) -> Flowed<H> {
-        let name = self.door.name().to_lowercase();
-        let id = self.door.id;
-        let op = self.door.op().to_owned();
         let Some(loc) = self.find_door(host) else {
-            let (x, z) = (self.door.stand.x, self.door.stand.z);
-            Self::say(
-                host,
-                &format!("no {name} {id} offering '{op}' within four tiles of ({x},{z})"),
-            )?;
-            return Ok(Flow::Out(Tick::Done(false)));
+            return self.no_door(host);
         };
         // Why: a crossing prints nothing, so any game message after the click
         // is a refusal, and the refusal can be the click's immediate answer.
         self.said = host.game_messages_mark();
         let tile = loc.tile();
         if let Some(item) = self.door.use_item {
-            let found = host.observe(|scene| {
-                pack(scene).map(|(rows, component_ops)| {
-                    let key = rows.iter().find(|row| row.id() == item).map(|row| Key {
-                        name: row.name().unwrap_or_default().to_owned(),
-                        id: row.id(),
-                        slot: row.slot(),
-                    });
-                    (key, component_ops)
-                })
-            });
-            let Some((key, component_ops)) = found else {
-                return Ok(Flow::Out(Tick::not_implemented(
-                    "not impl: crossTeleportDoor reads the posted pack",
-                )));
-            };
-            let Some(key) = key else {
-                Self::say(host, &format!("no key {item} in the pack for {name} {id}"))?;
-                return Ok(Flow::Out(Tick::Done(false)));
-            };
-            if component_ops {
-                Self::say(host, &format!("{name} {id} refused the key"))?;
-                return Ok(Flow::Out(Tick::Done(false)));
-            }
-            // The use-item-on-loc the boat fare sends, with the door's own id
-            // so the host refuses rather than take a co-located loc.
-            host.emit(InteractReq::UseOn {
-                name: key.name,
-                kind: "loc".into(),
-                target_name: loc
-                    .name()
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_owned),
-                x: tile.x,
-                z: tile.z,
-                level: tile.level,
-                index: None,
-                source_item_id: key.slot.map(|_| key.id),
-                source_item_slot: key.slot,
-                target_item_id: Some(loc.id()),
-                target_item_slot: None,
-            });
-        } else if lists(&loc, &op) {
-            host.emit(InteractReq::Loc {
-                x: tile.x,
-                z: tile.z,
-                level: tile.level,
-                action: op,
-                id: Some(loc.id()),
-            });
-        } else {
+            return self.use_key(host, &loc, item);
+        }
+        let op = self.door.op().to_owned();
+        if !lists(&loc, &op) {
+            let (name, id) = (self.door.name().to_lowercase(), self.door.id);
             Self::say(host, &format!("{name} {id} refused the {op} click"))?;
             return Ok(Flow::Out(Tick::Done(false)));
         }
+        host.emit(InteractReq::Loc {
+            x: tile.x,
+            z: tile.z,
+            level: tile.level,
+            action: op,
+            id: Some(loc.id()),
+        });
+        Ok(self.arm_talk(host))
+    }
+
+    /// The door is not posted within reach of the stand: say so and end the crossing.
+    fn no_door<H: Host>(&self, host: &mut H) -> Flowed<H> {
+        let name = self.door.name().to_lowercase();
+        let id = self.door.id;
+        let op = self.door.op();
+        let (x, z) = (self.door.stand.x, self.door.stand.z);
+        Self::say(
+            host,
+            &format!("no {name} {id} offering '{op}' within four tiles of ({x},{z})"),
+        )?;
+        Ok(Flow::Out(Tick::Done(false)))
+    }
+
+    /// The use-item click on the door: the posted pack's key goes onto the
+    /// door, unless the pack holds no key or the door refuses one.
+    fn use_key<H: Host>(
+        &mut self,
+        host: &mut H,
+        loc: &<H::Scene as SceneView>::Loc,
+        item: i32,
+    ) -> Flowed<H> {
+        let name = self.door.name().to_lowercase();
+        let id = self.door.id;
+        let tile = loc.tile();
+        let Some((key, component_ops)) = host.observe(|scene| posted_key(scene, item)) else {
+            return Ok(Flow::Out(Tick::not_implemented(
+                "not impl: crossTeleportDoor reads the posted pack",
+            )));
+        };
+        let Some(key) = key else {
+            Self::say(host, &format!("no key {item} in the pack for {name} {id}"))?;
+            return Ok(Flow::Out(Tick::Done(false)));
+        };
+        if component_ops {
+            Self::say(host, &format!("{name} {id} refused the key"))?;
+            return Ok(Flow::Out(Tick::Done(false)));
+        }
+        // The use-item-on-loc the boat fare sends, with the door's own id
+        // so the host refuses rather than take a co-located loc.
+        host.emit(InteractReq::UseOn {
+            name: key.name,
+            kind: "loc".into(),
+            target_name: loc
+                .name()
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
+            x: tile.x,
+            z: tile.z,
+            level: tile.level,
+            index: None,
+            source_item_id: key.slot.map(|_| key.id),
+            source_item_slot: key.slot,
+            target_item_id: Some(loc.id()),
+            target_item_slot: None,
+        });
+        Ok(self.arm_talk(host))
+    }
+
+    /// Arm the dialogue window after a click went out, and wait on it.
+    fn arm_talk<H: Host>(&mut self, host: &mut H) -> Flow<H::Thrown> {
         host.arm(DIALOG_MS);
         self.phase = Phase::Talk;
-        Ok(Flow::Out(Tick::Wait))
+        Flow::Out(Tick::Wait)
     }
 
     /// `delayUntil(isFar || said, DOOR_MS)` (`prompts.ts:243`).
@@ -420,41 +466,16 @@ impl CrossTeleportDoor {
     /// One pass of `driveBoxes` (`prompts.ts:108-141`). Its answer is not
     /// used, so each way out only runs the `expect()` it ends on.
     fn pass<H: Host, C: Children<H>>(&mut self, host: &mut H, kids: &mut C) -> Flowed<H> {
-        if host.now() >= self.deadline {
-            self.far(host)?;
-            return self.cross(host);
-        }
-        if self.far(host)? {
+        let late = host.now() >= self.deadline;
+        if self.far(host)? || late {
             return self.cross(host);
         }
         let facts = Facts::read(host);
-        if !facts.options.is_empty() {
-            // Why: a list nothing matches can't move, so waiting on it only
-            // burns the budget.
-            let Some(pick) = pick_preferred(&facts.options, &self.door.prefer) else {
-                self.far(host)?;
-                return self.cross(host);
-            };
-            host.emit(InteractReq::Answer {
-                option: (pick + 1) as i32,
-            });
-            return Ok(self.sent(&facts, CHOICE_TICKS, host));
-        }
-        if facts.can_continue {
-            host.emit(InteractReq::ContinueDialog { component_id: None });
-            return Ok(self.sent(&facts, CONTINUE_TICKS, host));
+        if let Some(flowed) = self.answer_page(host, &facts) {
+            return flowed;
         }
         if facts.main_open {
-            // Why: a modal root with no close button returns without changing
-            // anything, so a bare retry would spin without yielding a tick.
-            return Ok(match kids.start_close(host) {
-                Ok(()) => {
-                    self.phase = Phase::DriveBox;
-                    Flow::Out(Tick::Wait)
-                }
-                Err(true) => Flow::Next,
-                Err(false) => self.wait(1, Then::Pass),
-            });
+            return Ok(self.close_box(host, kids));
         }
         if host.has(SUSTAIN) {
             self.phase = Phase::Sustained;
@@ -463,112 +484,206 @@ impl CrossTeleportDoor {
         Ok(self.wait(1, Then::Pass))
     }
 
+    /// Answer a posted choice list or a continue prompt. A list nothing matches
+    /// ends the crossing; `None` when no dialogue is posted.
+    fn answer_page<H: Host>(&mut self, host: &mut H, facts: &Facts) -> Option<Flowed<H>> {
+        if !facts.options.is_empty() {
+            // Why: a list nothing matches can't move, so waiting on it only
+            // burns the budget.
+            let Some(pick) = pick_preferred(&facts.options, &self.door.prefer) else {
+                return Some(self.far_then_cross(host));
+            };
+            host.emit(InteractReq::Answer {
+                option: (pick + 1) as i32,
+            });
+            return Some(Ok(self.sent(facts, CHOICE_TICKS, host)));
+        }
+        if facts.can_continue {
+            host.emit(InteractReq::ContinueDialog { component_id: None });
+            return Some(Ok(self.sent(facts, CONTINUE_TICKS, host)));
+        }
+        None
+    }
+
+    /// Ask `isFar()` once more and cross from here.
+    fn far_then_cross<H: Host>(&mut self, host: &mut H) -> Flowed<H> {
+        self.far(host)?;
+        self.cross(host)
+    }
+
+    /// Close a leftover main box inside the drive loop. A modal root with no
+    /// close button returns without changing anything, so a bare retry would
+    /// spin without yielding a tick.
+    fn close_box<H: Host, C: Children<H>>(
+        &mut self,
+        host: &mut H,
+        kids: &mut C,
+    ) -> Flow<H::Thrown> {
+        // Why: a modal root with no close button returns without changing
+        // anything, so a bare retry would spin without yielding a tick.
+        match kids.start_close(host) {
+            Ok(()) => {
+                self.phase = Phase::DriveBox;
+                Flow::Out(Tick::Wait)
+            }
+            Err(true) => Flow::Next,
+            Err(false) => self.wait(1, Then::Pass),
+        }
+    }
+
     /// One decision. A change that needs no new tick returns [`Flow::Next`].
     fn advance<H: Host, C: Children<H>>(&mut self, host: &mut H, kids: &mut C) -> Flowed<H> {
-        match &mut self.phase {
-            Phase::Start => {
-                if self.far(host)? {
-                    return Ok(Flow::Out(Tick::Done(true)));
-                }
-                // Why: a leftover `~mesbox` from the door's own challenge
-                // swallows the next Open click silently.
-                if Facts::read(host).main_open && kids.start_close(host).is_ok() {
-                    self.phase = Phase::StrayBox;
-                    return Ok(Flow::Out(Tick::Wait));
-                }
-                self.walk(host, kids)
-            }
-            Phase::StrayBox => {
-                if kids.step_close(host).is_none() {
-                    return Ok(Flow::Out(Tick::Wait));
-                }
-                self.walk(host, kids)
-            }
-            Phase::Walk { pumped } => {
-                if !*pumped && host.has(SUSTAIN) {
-                    *pumped = true;
-                    return Ok(Flow::Out(Tick::call(SUSTAIN, Vec::new())));
-                }
-                let done = kids.step_walk(host);
-                while let Some(line) = kids.walk_log() {
-                    Self::say(host, &line)?;
-                }
-                match done {
-                    None => {
-                        self.phase = Phase::Walk { pumped: false };
-                        Ok(Flow::Out(Tick::Wait))
-                    }
-                    Some(false) => Ok(Flow::Out(Tick::Done(false))),
-                    Some(true) => self.click(host),
-                }
-            }
-            Phase::Talk => {
-                if !(self.far(host)?
-                    || Facts::read(host).talked()
-                    || self.said_since(host)?
-                    || host.bound_reached())
-                {
-                    return Ok(Flow::Out(Tick::Wait));
-                }
-                if !self.far(host)? && Facts::read(host).talked() {
-                    self.deadline = host.now() + Duration::from_millis(DIALOG_MS);
-                    self.phase = Phase::Pass;
-                    return Ok(Flow::Next);
-                }
-                self.cross(host)
-            }
+        match self.phase {
+            Phase::Start => self.advance_start(host, kids),
+            Phase::StrayBox => self.advance_stray_box(host, kids),
+            Phase::Walk { pumped } => self.advance_walk(host, kids, pumped),
+            Phase::Talk => self.advance_talk(host),
             Phase::Pass => self.pass(host, kids),
-            Phase::Page { page, fallback } => {
-                let (page, fallback) = (*page, *fallback);
-                let now = Facts::read(host);
-                if page.acknowledged(now.chat_modal, now.can_continue, now.fingerprint) {
-                    // `afterDialogueAction(true, n)`: a page that offers more
-                    // needs no pause (`primitives.ts:190-193`).
-                    if now.can_continue || !now.options.is_empty() {
-                        self.phase = Phase::Pass;
-                        return Ok(Flow::Next);
-                    }
-                    return Ok(self.wait(fallback, Then::Pass));
-                }
-                if host.bound_reached() {
-                    return Ok(self.wait(fallback, Then::Pass));
-                }
+            Phase::Page { page, fallback } => self.advance_page(host, page, fallback),
+            Phase::DriveBox => self.advance_drive_box(host, kids),
+            Phase::Sustained => Ok(self.wait(1, Then::Pass)),
+            Phase::Cross => self.advance_cross(host),
+            Phase::Ticks { left, then } => self.advance_ticks(host, left, then),
+        }
+    }
+
+    /// The leftover main box is closing: once it is gone, walk to the stand.
+    fn advance_stray_box<H: Host, C: Children<H>>(
+        &mut self,
+        host: &mut H,
+        kids: &mut C,
+    ) -> Flowed<H> {
+        if kids.step_close(host).is_none() {
+            return Ok(Flow::Out(Tick::Wait));
+        }
+        self.walk(host, kids)
+    }
+
+    /// `await Modals.close()` inside `driveBoxes`: a closed box starts the next pass.
+    fn advance_drive_box<H: Host, C: Children<H>>(
+        &mut self,
+        host: &mut H,
+        kids: &mut C,
+    ) -> Flowed<H> {
+        match kids.step_close(host) {
+            Some(true) => {
+                self.phase = Phase::Pass;
+                Ok(Flow::Next)
+            }
+            Some(false) => Ok(self.wait(1, Then::Pass)),
+            None => Ok(Flow::Out(Tick::Wait)),
+        }
+    }
+
+    /// The caller's turn: the far-side check, then a leftover main box, then the stand walk.
+    fn advance_start<H: Host, C: Children<H>>(&mut self, host: &mut H, kids: &mut C) -> Flowed<H> {
+        if self.far(host)? {
+            return Ok(Flow::Out(Tick::Done(true)));
+        }
+        // Why: a leftover `~mesbox` from the door's own challenge
+        // swallows the next Open click silently.
+        if Facts::read(host).main_open && kids.start_close(host).is_ok() {
+            self.phase = Phase::StrayBox;
+            return Ok(Flow::Out(Tick::Wait));
+        }
+        self.walk(host, kids)
+    }
+
+    /// `await Sustain.run()` once per ladder pass, then the walk's own steps
+    /// and the click when the walk reports arrival.
+    fn advance_walk<H: Host, C: Children<H>>(
+        &mut self,
+        host: &mut H,
+        kids: &mut C,
+        pumped: bool,
+    ) -> Flowed<H> {
+        if !pumped && host.has(SUSTAIN) {
+            self.phase = Phase::Walk { pumped: true };
+            return Ok(Flow::Out(Tick::call(SUSTAIN, Vec::new())));
+        }
+        let done = kids.step_walk(host);
+        while let Some(line) = kids.walk_log() {
+            Self::say(host, &line)?;
+        }
+        match done {
+            None => {
+                self.phase = Phase::Walk { pumped: false };
                 Ok(Flow::Out(Tick::Wait))
             }
-            Phase::DriveBox => match kids.step_close(host) {
-                Some(true) => {
-                    self.phase = Phase::Pass;
-                    Ok(Flow::Next)
-                }
-                Some(false) => Ok(self.wait(1, Then::Pass)),
-                None => Ok(Flow::Out(Tick::Wait)),
-            },
-            Phase::Sustained => Ok(self.wait(1, Then::Pass)),
-            Phase::Cross => {
-                if !(self.far(host)? || self.said_since(host)? || host.bound_reached()) {
-                    return Ok(Flow::Out(Tick::Wait));
-                }
-                // Why: a door that narrates its own crossing would otherwise
-                // be abandoned a tick early, and that costs a retry.
-                if !self.far(host)? && self.said_since(host)? {
-                    return Ok(self.wait(NARRATED_TICKS, Then::Verdict));
-                }
-                self.verdict(host)
+            Some(false) => Ok(Flow::Out(Tick::Done(false))),
+            Some(true) => self.click(host),
+        }
+    }
+
+    /// The talk wait: it ends at the far side, a talked-to page, or the bound.
+    fn advance_talk<H: Host>(&mut self, host: &mut H) -> Flowed<H> {
+        if !(self.far(host)?
+            || Facts::read(host).talked()
+            || self.said_since(host)?
+            || host.bound_reached())
+        {
+            return Ok(Flow::Out(Tick::Wait));
+        }
+        if !self.far(host)? && Facts::read(host).talked() {
+            self.deadline = host.now() + Duration::from_millis(DIALOG_MS);
+            self.phase = Phase::Pass;
+            return Ok(Flow::Next);
+        }
+        self.cross(host)
+    }
+
+    /// The page wait after a click: the page moved, or the bound ran out.
+    fn advance_page<H: Host>(
+        &mut self,
+        host: &mut H,
+        page: PageAcknowledgement,
+        fallback: u64,
+    ) -> Flowed<H> {
+        let now = Facts::read(host);
+        if page.acknowledged(now.chat_modal, now.can_continue, now.fingerprint) {
+            // `afterDialogueAction(true, n)`: a page that offers more
+            // needs no pause (`primitives.ts:190-193`).
+            if now.can_continue || !now.options.is_empty() {
+                self.phase = Phase::Pass;
+                return Ok(Flow::Next);
             }
-            Phase::Ticks { left, then } => {
-                if *left > 1 {
-                    *left -= 1;
-                    return Ok(Flow::Out(Tick::Wait));
-                }
-                match *then {
-                    Then::Pass => {
-                        self.phase = Phase::Pass;
-                        Ok(Flow::Next)
-                    }
-                    Then::Verdict => self.verdict(host),
-                    Then::Arrived => Ok(Flow::Out(Tick::Done(true))),
-                }
+            return Ok(self.wait(fallback, Then::Pass));
+        }
+        if host.bound_reached() {
+            return Ok(self.wait(fallback, Then::Pass));
+        }
+        Ok(Flow::Out(Tick::Wait))
+    }
+
+    /// The crossing wait: the far side, a narrated crossing, or the bound.
+    fn advance_cross<H: Host>(&mut self, host: &mut H) -> Flowed<H> {
+        if !(self.far(host)? || self.said_since(host)? || host.bound_reached()) {
+            return Ok(Flow::Out(Tick::Wait));
+        }
+        // Why: a door that narrates its own crossing would otherwise
+        // be abandoned a tick early, and that costs a retry.
+        if !self.far(host)? && self.said_since(host)? {
+            return Ok(self.wait(NARRATED_TICKS, Then::Verdict));
+        }
+        self.verdict(host)
+    }
+
+    /// `delayTicks(left)`: count down, then take the wait's `then` step.
+    fn advance_ticks<H: Host>(&mut self, host: &mut H, left: u64, then: Then) -> Flowed<H> {
+        if left > 1 {
+            self.phase = Phase::Ticks {
+                left: left - 1,
+                then,
+            };
+            return Ok(Flow::Out(Tick::Wait));
+        }
+        match then {
+            Then::Pass => {
+                self.phase = Phase::Pass;
+                Ok(Flow::Next)
             }
+            Then::Verdict => self.verdict(host),
+            Then::Arrived => Ok(Flow::Out(Tick::Done(true))),
         }
     }
 }
