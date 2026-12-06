@@ -8,6 +8,7 @@ use api::local_state::{LoadoutEdit, LoadoutKey};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use super::decision::decide;
 use super::sql::{self, Commit, Db, Loaded, SqlFailure, Staging, WaitCause};
 use super::*;
 

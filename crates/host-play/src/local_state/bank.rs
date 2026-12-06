@@ -1,9 +1,10 @@
+use super::decision::decide;
 use super::files::{ContentDigest, Rewrite, StoreKey};
 use super::sql::{
     be, closed, decode_u64, refused_by, wait_of, Commit, Db, Loaded, SqlFailure, Staging,
     WaitCause, BANK_ROWS_MAX, MAX_BANK_HINTS,
 };
-use super::{decide, files, Cached, FileState, Rejection, Shared, Staged, State};
+use super::{files, Cached, FileState, Rejection, Shared, Staged, State};
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::identity::{DurableTimestamp, RequestId};
