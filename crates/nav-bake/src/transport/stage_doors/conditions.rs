@@ -200,7 +200,7 @@ impl Eval<'_> {
         let Some(values) = comparison_window(op, value, c, min, max) else {
             return Cond::unknown();
         };
-        let quest = &self.src.quest_complete[w].0;
+        let quest = &self.src.quest_complete[&w[1..]].0;
         let gate = if facts.colour_authoritative
             && max == complete
             && values.min == Some(complete)
