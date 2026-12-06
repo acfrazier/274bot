@@ -1,3 +1,4 @@
+use super::script_nav::CompatWalkBot;
 use super::NavBot;
 use api::bank_memory::BankMemory;
 use api::snapshot::{GameSnapshot, WorldTile};

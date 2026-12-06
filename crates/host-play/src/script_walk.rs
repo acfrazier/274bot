@@ -1,3 +1,4 @@
+use super::script_nav::CompatWalkBot;
 use super::{NavBot, SlotStatus};
 use api::bank_memory::BankMemory;
 use api::condition::BotCondition;

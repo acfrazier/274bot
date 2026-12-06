@@ -456,24 +456,101 @@ pub(super) fn harvest_route_terminal(
     name: &str,
     ledger: &OwnerResultLedger,
 ) {
-    let (ticket, identity, revision, generation, request_id, kind) = {
-        let all = navs.lock().expect("navigation state mutex is not poisoned");
-        let Some(owner) = all.get(name).and_then(|bot| bot.route_ticket.as_ref()) else {
-            return;
-        };
-        (
-            owner.ticket(),
-            owner.identity,
-            owner.revision,
-            owner.generation,
-            owner.request_id,
-            owner.kind.clone(),
-        )
+    let Some((ticket, meta, reservation)) = ready_route_terminal(shared, navs, name, ledger) else {
+        return;
     };
+    let consumed = shared.lock().consume(&ticket);
+    let settlement = match consumed {
+        Ok(settlement) => settlement,
+        Err(error) => {
+            let owner = take_route_ticket_owner(navs, name, meta.identity, meta.revision);
+            drop(owner);
+            publish_accepted_route_failure(
+                navs,
+                name,
+                meta.generation,
+                meta.request_id,
+                meta.kind,
+                &error.to_string(),
+            );
+            return;
+        }
+    };
+    let Some(mut owner) = take_route_ticket_owner(navs, name, meta.identity, meta.revision) else {
+        return;
+    };
+    owner.settled();
+    drop(owner);
+    if let RouteReservation::Refused(error) = reservation {
+        drop(settlement);
+        publish_route_owner_refusal(navs, name, meta.generation, meta.request_id, meta.kind, error);
+        return;
+    }
+    match settlement {
+        Settlement::Completed(stage) => settle_completed_route(navs, name, meta, stage, reservation),
+        Settlement::Failed(error) => {
+            settle_failed_route(navs, name, meta, reservation, &error.to_string());
+        }
+        Settlement::Cancelled(_) => settle_cancelled_route(navs, name, meta, reservation),
+    }
+}
+
+/// The slot's accepted terminal once it is settled, reserved and still owned by
+/// the ticket. `None` means nothing is ready to harvest yet.
+fn ready_route_terminal(
+    shared: &Arc<parking_lot::Mutex<WorkService>>,
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    ledger: &OwnerResultLedger,
+) -> Option<(
+    WorkTicket<RouteWorkSpec>,
+    RouteTicketMeta,
+    RouteReservation,
+)> {
+    let (ticket, meta) = route_ticket_snapshot(navs, name)?;
+    let reservation = borrow_route_reservation(shared, ledger, &ticket)?;
+    route_ticket_is_current(navs, name, meta.identity, meta.revision)
+        .then_some((ticket, meta, reservation))
+}
+
+/// The accepted ticket the slot owns, with the demand identity it answers.
+struct RouteTicketMeta {
+    identity: WorkIdentity,
+    revision: InputRevision,
+    generation: u64,
+    request_id: u64,
+    kind: RouteDemandKind,
+}
+
+fn route_ticket_snapshot(
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+) -> Option<(WorkTicket<RouteWorkSpec>, RouteTicketMeta)> {
+    let all = navs.lock().expect("navigation state mutex is not poisoned");
+    let owner = all.get(name).and_then(|bot| bot.route_ticket.as_ref())?;
+    Some((
+        owner.ticket(),
+        RouteTicketMeta {
+            identity: owner.identity,
+            revision: owner.revision,
+            generation: owner.generation,
+            request_id: owner.request_id,
+            kind: owner.kind.clone(),
+        },
+    ))
+}
+
+/// Borrow the settled terminal's retained bytes into the ledger. `None` means
+/// the terminal is not settled yet, or the ledger is full and keeps it.
+fn borrow_route_reservation(
+    shared: &Arc<parking_lot::Mutex<WorkService>>,
+    ledger: &OwnerResultLedger,
+    ticket: &WorkTicket<RouteWorkSpec>,
+) -> Option<RouteReservation> {
     let reservation = {
         let service = shared.lock();
-        match service.borrow_terminal(&ticket) {
-            Ok(None) => return,
+        match service.borrow_terminal(ticket) {
+            Ok(None) => return None,
             Err(error) => RouteReservation::Failed(error.to_string()),
             Ok(Some(Settlement::Completed(output))) => match route_stage_retained_bytes(output) {
                 Err(error) => RouteReservation::Refused(error),
@@ -491,59 +568,39 @@ pub(super) fn harvest_route_terminal(
             }
         }
     };
-    if matches!(&reservation, RouteReservation::Full) {
-        return;
-    }
-    if !route_ticket_is_current(navs, name, identity, revision) {
-        return;
-    }
-    let consumed = shared.lock().consume(&ticket);
-    let settlement = match consumed {
-        Ok(settlement) => settlement,
-        Err(error) => {
-            let owner = take_route_ticket_owner(navs, name, identity, revision);
-            drop(owner);
-            publish_accepted_route_failure(
-                navs,
-                name,
-                generation,
-                request_id,
-                kind,
-                &error.to_string(),
-            );
-            return;
+    (!matches!(reservation, RouteReservation::Full)).then_some(reservation)
+}
+
+fn settle_completed_route(
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    meta: RouteTicketMeta,
+    stage: RouteStageResult,
+    reservation: RouteReservation,
+) {
+    let RouteTicketMeta {
+        identity,
+        revision,
+        generation,
+        request_id,
+        kind,
+    } = meta;
+    match (stage, reservation) {
+        (RouteStageResult::Complete(output), RouteReservation::Reserved(reservation)) => {
+            apply_route_output(navs, name, output, reservation);
         }
-    };
-    let Some(mut owner) = take_route_ticket_owner(navs, name, identity, revision) else {
-        return;
-    };
-    owner.settled();
-    drop(owner);
-    match (settlement, reservation) {
-        (
-            Settlement::Completed(RouteStageResult::Complete(output)),
-            RouteReservation::Reserved(reservation),
-        ) => apply_route_output(navs, name, output, reservation),
-        (
-            Settlement::Completed(RouteStageResult::Complete(output)),
-            RouteReservation::NotNeeded,
-        ) => apply_route_output(navs, name, output, None),
-        (
-            Settlement::Completed(RouteStageResult::Continue(job)),
-            RouteReservation::Reserved(Some(reservation)),
-        ) => {
+        (RouteStageResult::Complete(output), RouteReservation::NotNeeded) => {
+            apply_route_output(navs, name, output, None);
+        }
+        (RouteStageResult::Continue(job), RouteReservation::Reserved(Some(reservation))) => {
             retain_route_continuation(navs, name, job, identity, revision, reservation);
         }
-        (Settlement::Completed(output), RouteReservation::Failed(detail)) => {
-            drop(output);
+        (stage, RouteReservation::Failed(detail)) => {
+            drop(stage);
             publish_accepted_route_failure(navs, name, generation, request_id, kind, &detail);
         }
-        (settlement, RouteReservation::Refused(error)) => {
-            drop(settlement);
-            publish_route_owner_refusal(navs, name, generation, request_id, kind, error);
-        }
         (
-            Settlement::Completed(RouteStageResult::Continue(_)),
+            RouteStageResult::Continue(_),
             RouteReservation::NotNeeded | RouteReservation::Reserved(None),
         ) => {
             publish_accepted_route_failure(
@@ -555,50 +612,62 @@ pub(super) fn harvest_route_terminal(
                 "route continuation has no retained-input custody",
             );
         }
-        (Settlement::Failed(error), RouteReservation::NotNeeded) => {
-            publish_accepted_route_failure(
-                navs,
-                name,
-                generation,
-                request_id,
-                kind,
-                &error.to_string(),
-            );
+        (_, RouteReservation::Full | RouteReservation::Refused(_)) => {
+            unreachable!("full and refused reservations settle before completion")
         }
-        (Settlement::Failed(error), RouteReservation::Failed(detail)) => {
-            publish_accepted_route_failure(
-                navs,
-                name,
-                generation,
-                request_id,
-                kind,
-                &format!("{error}; {detail}"),
-            );
+    }
+}
+
+fn settle_failed_route(
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    meta: RouteTicketMeta,
+    reservation: RouteReservation,
+    error: &str,
+) {
+    let detail = match reservation {
+        RouteReservation::Failed(detail) => format!("{error}; {detail}"),
+        RouteReservation::NotNeeded | RouteReservation::Reserved(_) => error.to_string(),
+        RouteReservation::Full | RouteReservation::Refused(_) => {
+            unreachable!("full and refused reservations settle before failure")
         }
-        (Settlement::Cancelled(_), RouteReservation::NotNeeded) => {}
-        (Settlement::Cancelled(_), RouteReservation::Failed(detail)) => {
-            publish_accepted_route_failure(navs, name, generation, request_id, kind, &detail);
+    };
+    publish_accepted_route_failure(
+        navs,
+        name,
+        meta.generation,
+        meta.request_id,
+        meta.kind,
+        &detail,
+    );
+}
+
+fn settle_cancelled_route(
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    meta: RouteTicketMeta,
+    reservation: RouteReservation,
+) {
+    match reservation {
+        RouteReservation::NotNeeded => {}
+        RouteReservation::Failed(detail) => publish_accepted_route_failure(
+            navs,
+            name,
+            meta.generation,
+            meta.request_id,
+            meta.kind,
+            &detail,
+        ),
+        RouteReservation::Reserved(_) => publish_accepted_route_failure(
+            navs,
+            name,
+            meta.generation,
+            meta.request_id,
+            meta.kind,
+            "route work was cancelled",
+        ),
+        RouteReservation::Full | RouteReservation::Refused(_) => {
+            unreachable!("full and refused reservations settle before cancellation")
         }
-        (Settlement::Failed(error), RouteReservation::Reserved(_)) => {
-            publish_accepted_route_failure(
-                navs,
-                name,
-                generation,
-                request_id,
-                kind,
-                &error.to_string(),
-            );
-        }
-        (Settlement::Cancelled(_), RouteReservation::Reserved(_)) => {
-            publish_accepted_route_failure(
-                navs,
-                name,
-                generation,
-                request_id,
-                kind,
-                "route work was cancelled",
-            );
-        }
-        (_, RouteReservation::Full) => unreachable!("full owner results keep the terminal"),
     }
 }

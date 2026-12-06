@@ -108,8 +108,33 @@ pub(crate) fn route_prereq_content(
     if gates.is_empty() {
         return None;
     }
-    // Proved crossings need no repair row. They must not discard refusal
-    // metadata for later registered crossings on the same accepted route.
+    let gates = registered_gates(catalog, gates)?;
+    let gate_groups = group_gates(&gates)?;
+    let mut scan = RouteGateScan::with_capacity(gates.len())?;
+    for group in &gate_groups {
+        for gate in group.gates.iter() {
+            scan_route_gate(catalog, gate, &mut scan)?;
+        }
+    }
+    scan.retain_accepted();
+    let (refusal_texts, refusal_candidates) = split_refusal_entries(scan.refusal_entries)?;
+    Some(Arc::new(RoutePrereqContent {
+        run,
+        gates,
+        gate_groups: gate_groups.into(),
+        crossing_passes: scan.crossing_passes.into(),
+        refusal_texts: refusal_texts.into(),
+        refusal_candidates: refusal_candidates.into(),
+    }))
+}
+
+/// The gates a route's content keeps. Proved crossings need no repair row. They
+/// must not discard refusal metadata for later registered crossings on the same
+/// accepted route.
+fn registered_gates(
+    catalog: &api::prereq_steps::PrereqCatalog,
+    gates: Arc<[api::prereq_steps::ActionableGate]>,
+) -> Option<Arc<[api::prereq_steps::ActionableGate]>> {
     let mut registered: Option<Vec<api::prereq_steps::ActionableGate>> = None;
     for (index, gate) in gates.iter().enumerate() {
         if catalog.for_journal(&gate.gate).is_some()
@@ -134,7 +159,11 @@ pub(crate) fn route_prereq_content(
     if gates.is_empty() {
         return None;
     }
+    Some(gates)
+}
 
+/// The route's gates grouped by consecutive leg and crossing.
+fn group_gates(gates: &[api::prereq_steps::ActionableGate]) -> Option<Vec<RouteGateGroup>> {
     let mut grouped = Vec::<(
         u16,
         api::prereq_steps::CrossingId,
@@ -163,119 +192,154 @@ pub(crate) fn route_prereq_content(
             gates: group.into(),
         });
     }
+    Some(gate_groups)
+}
 
-    let mut crossing_passes = Vec::<nav_executor::CrossingPass>::new();
-    crossing_passes.try_reserve_exact(gates.len()).ok()?;
-    let mut ambiguous_passes = Vec::<api::prereq_steps::CrossingId>::new();
-    ambiguous_passes.try_reserve_exact(gates.len()).ok()?;
-    let mut refusal_entries = Vec::<(
+/// The accumulators one route's prereq content fills gate by gate.
+struct RouteGateScan {
+    crossing_passes: Vec<nav_executor::CrossingPass>,
+    ambiguous_passes: Vec<api::prereq_steps::CrossingId>,
+    refusal_entries: Vec<(
         api::prereq_steps::CrossingId,
         Arc<str>,
         RouteRefusalCandidate,
-    )>::new();
-    let mut refusal_conflicts = Vec::<api::prereq_steps::CrossingId>::new();
-    refusal_conflicts.try_reserve_exact(gates.len()).ok()?;
+    )>,
+    refusal_conflicts: Vec<api::prereq_steps::CrossingId>,
+}
 
-    for group in &gate_groups {
-        for gate in group.gates.iter() {
-            // Journal evidence is acquired before route acceptance. It does
-            // not invent a server crossing message or refusal classifier.
-            if catalog.for_journal(&gate.gate).is_some() {
-                continue;
-            }
-            let (row_index, row) = catalog.for_gate(&gate.gate, &gate.crossing)?;
-            let (crossing_entry, entry) = row.crossing(&gate.crossing)?;
-            let pass = nav_executor::CrossingPass {
-                crossing: entry.crossing,
-                message: Arc::clone(&entry.pass.message),
-                landing: entry.pass.landing,
-                delay_ticks: entry.delay.ticks,
-            };
-            if !ambiguous_passes.contains(&gate.crossing) {
-                if let Some(existing) = crossing_passes
-                    .iter()
-                    .find(|existing| existing.crossing == gate.crossing)
-                {
-                    if existing != &pass {
-                        ambiguous_passes.push(gate.crossing);
-                    }
-                } else {
-                    crossing_passes.try_reserve(1).ok()?;
-                    crossing_passes.push(pass);
-                }
-            }
+impl RouteGateScan {
+    fn with_capacity(gate_count: usize) -> Option<Self> {
+        let mut crossing_passes = Vec::<nav_executor::CrossingPass>::new();
+        crossing_passes.try_reserve_exact(gate_count).ok()?;
+        let mut ambiguous_passes = Vec::<api::prereq_steps::CrossingId>::new();
+        ambiguous_passes.try_reserve_exact(gate_count).ok()?;
+        let mut refusal_conflicts = Vec::<api::prereq_steps::CrossingId>::new();
+        refusal_conflicts.try_reserve_exact(gate_count).ok()?;
+        Some(Self {
+            crossing_passes,
+            ambiguous_passes,
+            refusal_entries: Vec::new(),
+            refusal_conflicts,
+        })
+    }
 
-            if refusal_conflicts.contains(&gate.crossing) {
-                continue;
+    /// Drop the passes and refusal entries of every crossing that conflicts.
+    fn retain_accepted(&mut self) {
+        let ambiguous = &self.ambiguous_passes;
+        self.crossing_passes
+            .retain(|pass| !ambiguous.contains(&pass.crossing));
+        let conflicts = &self.refusal_conflicts;
+        self.refusal_entries
+            .retain(|(crossing, _, _)| !conflicts.contains(crossing));
+    }
+}
+
+/// Record one gate's crossing pass and refusal candidates. Journal evidence
+/// needs neither: it is acquired before route acceptance.
+fn scan_route_gate(
+    catalog: &api::prereq_steps::PrereqCatalog,
+    gate: &api::prereq_steps::ActionableGate,
+    scan: &mut RouteGateScan,
+) -> Option<()> {
+    // Journal evidence is acquired before route acceptance. It does
+    // not invent a server crossing message or refusal classifier.
+    if catalog.for_journal(&gate.gate).is_some() {
+        return Some(());
+    }
+    let (row_index, row) = catalog.for_gate(&gate.gate, &gate.crossing)?;
+    let (crossing_entry, entry) = row.crossing(&gate.crossing)?;
+    let pass = nav_executor::CrossingPass {
+        crossing: entry.crossing,
+        message: Arc::clone(&entry.pass.message),
+        landing: entry.pass.landing,
+        delay_ticks: entry.delay.ticks,
+    };
+    if !scan.ambiguous_passes.contains(&gate.crossing) {
+        if let Some(existing) = scan
+            .crossing_passes
+            .iter()
+            .find(|existing| existing.crossing == gate.crossing)
+        {
+            if existing != &pass {
+                scan.ambiguous_passes.push(gate.crossing);
             }
-            for (page_index, page) in row.probe.refuse.iter().enumerate() {
-                let Some(page_entry) = u8::try_from(page_index).ok() else {
-                    refusal_conflicts.push(gate.crossing);
-                    break;
-                };
-                let Some(after) = row.after_for(page.proves) else {
-                    continue;
-                };
-                let candidate = RouteRefusalCandidate {
-                    leg: gate.leg,
-                    gate: gate.gate.clone(),
-                    row: row_index,
-                    crossing_entry,
-                    page_entry,
-                    quest: row.establishes.quest.clone(),
-                    signal: row.establishes.signal.clone(),
-                    possible: page.proves,
-                    after,
-                    refused: row.establishes.values,
-                };
-                if let Some((_, _, existing)) =
-                    refusal_entries.iter().find(|(crossing, text, _)| {
-                        *crossing == gate.crossing && text.as_ref() == page.page.as_ref()
-                    })
-                {
-                    if existing != &candidate {
-                        refusal_conflicts.push(gate.crossing);
-                        break;
-                    }
-                    continue;
-                }
-                let text_count = refusal_entries
-                    .iter()
-                    .filter(|(crossing, _, _)| *crossing == gate.crossing)
-                    .count();
-                if text_count > usize::from(u8::MAX) {
-                    refusal_conflicts.push(gate.crossing);
-                    break;
-                }
-                refusal_entries.try_reserve(1).ok()?;
-                refusal_entries.push((gate.crossing, Arc::clone(&page.page), candidate));
-            }
+        } else {
+            scan.crossing_passes.try_reserve(1).ok()?;
+            scan.crossing_passes.push(pass);
         }
     }
 
-    crossing_passes.retain(|pass| !ambiguous_passes.contains(&pass.crossing));
-    refusal_entries.retain(|(crossing, _, _)| !refusal_conflicts.contains(crossing));
+    if scan.refusal_conflicts.contains(&gate.crossing) {
+        return Some(());
+    }
+    for (page_index, page) in row.probe.refuse.iter().enumerate() {
+        let Some(page_entry) = u8::try_from(page_index).ok() else {
+            scan.refusal_conflicts.push(gate.crossing);
+            break;
+        };
+        let Some(after) = row.after_for(page.proves) else {
+            continue;
+        };
+        let candidate = RouteRefusalCandidate {
+            leg: gate.leg,
+            gate: gate.gate.clone(),
+            row: row_index,
+            crossing_entry,
+            page_entry,
+            quest: row.establishes.quest.clone(),
+            signal: row.establishes.signal.clone(),
+            possible: page.proves,
+            after,
+            refused: row.establishes.values,
+        };
+        if let Some((_, _, existing)) = scan.refusal_entries.iter().find(|(crossing, text, _)| {
+            *crossing == gate.crossing && text.as_ref() == page.page.as_ref()
+        }) {
+            if existing != &candidate {
+                scan.refusal_conflicts.push(gate.crossing);
+                break;
+            }
+            continue;
+        }
+        let text_count = scan
+            .refusal_entries
+            .iter()
+            .filter(|(crossing, _, _)| *crossing == gate.crossing)
+            .count();
+        if text_count > usize::from(u8::MAX) {
+            scan.refusal_conflicts.push(gate.crossing);
+            break;
+        }
+        scan.refusal_entries.try_reserve(1).ok()?;
+        scan.refusal_entries
+            .push((gate.crossing, Arc::clone(&page.page), candidate));
+    }
+    Some(())
+}
+
+/// The refusal texts and candidates the accepted route keeps, as parallel tables.
+type RefusalTables = (
+    Vec<(api::prereq_steps::CrossingId, Arc<str>)>,
+    Vec<RouteRefusalCandidate>,
+);
+
+/// The refusal texts and candidates of the accepted entries, in entry order.
+fn split_refusal_entries(
+    entries: Vec<(
+        api::prereq_steps::CrossingId,
+        Arc<str>,
+        RouteRefusalCandidate,
+    )>,
+) -> Option<RefusalTables> {
     let mut refusal_texts = Vec::new();
     let mut refusal_candidates = Vec::new();
-    refusal_texts
-        .try_reserve_exact(refusal_entries.len())
-        .ok()?;
-    refusal_candidates
-        .try_reserve_exact(refusal_entries.len())
-        .ok()?;
-    for (crossing, text, candidate) in refusal_entries {
+    refusal_texts.try_reserve_exact(entries.len()).ok()?;
+    refusal_candidates.try_reserve_exact(entries.len()).ok()?;
+    for (crossing, text, candidate) in entries {
         refusal_texts.push((crossing, text));
         refusal_candidates.push(candidate);
     }
-
-    Some(Arc::new(RoutePrereqContent {
-        run,
-        gates,
-        gate_groups: gate_groups.into(),
-        crossing_passes: crossing_passes.into(),
-        refusal_texts: refusal_texts.into(),
-        refusal_candidates: refusal_candidates.into(),
-    }))
+    Some((refusal_texts, refusal_candidates))
 }
 
 pub(in super::super) fn route_assessment_future_layout_bytes(

@@ -1,3 +1,4 @@
+use super::super::script_nav::CompatWalkBot;
 use super::super::{NavBot, ScriptRouteExclusions};
 use api::snapshot::{GameSnapshot, WorldTile};
 use std::collections::HashMap;

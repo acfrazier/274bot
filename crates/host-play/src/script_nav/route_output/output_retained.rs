@@ -6,6 +6,30 @@ pub(super) fn route_output_retained_bytes(
     if !matches!(&output.kind, RouteDemandKind::Walk { .. }) {
         return Ok(None);
     }
+    let shared = shared_route_bytes(output)?;
+    let retained = match &output.outcome {
+        RouteJobOutcome::NoPath => return Ok(None),
+        RouteJobOutcome::Route(route) => route_outcome_bytes(route, &shared)?,
+        RouteJobOutcome::Bank {
+            steps,
+            route,
+            final_route,
+        } => bank_outcome_bytes(output, steps, route.as_ref(), final_route, &shared)?,
+    };
+    Ok(Some(retained))
+}
+
+/// The retained-byte terms every walk output carries, whatever its outcome.
+struct SharedRouteBytes {
+    custody_bytes: usize,
+    basis_bytes: usize,
+    route_basis_layout: usize,
+    sidecar_bytes: usize,
+}
+
+fn shared_route_bytes(
+    output: &RouteJobOutput,
+) -> Result<SharedRouteBytes, nav_planner::producer::OwnerResultRefusal> {
     let custody_bytes = OwnerResultLedger::owner_result_bytes::<RoutePlanLease>(0)
         .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
     let basis_bytes = arc_slice_heap_bytes::<AvoidRect>(output.basis_avoid.len())
@@ -32,59 +56,71 @@ pub(super) fn route_output_retained_bytes(
             current.checked_add(final_bytes)
         })
         .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
-    let retained = match &output.outcome {
-        RouteJobOutcome::NoPath => return Ok(None),
-        RouteJobOutcome::Route(route) => nav_planner::producer::compact_route_storage_bytes(route)
-            .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?
-            .checked_add(std::mem::size_of::<RoutePath>())
-            .and_then(|bytes| bytes.checked_add(custody_bytes))
-            .and_then(|bytes| bytes.checked_add(basis_bytes))
-            .and_then(|bytes| bytes.checked_add(route_basis_layout))
-            .and_then(|bytes| bytes.checked_add(sidecar_bytes))
+    Ok(SharedRouteBytes {
+        custody_bytes,
+        basis_bytes,
+        route_basis_layout,
+        sidecar_bytes,
+    })
+}
+
+fn route_outcome_bytes(
+    route: &CompactRoute,
+    shared: &SharedRouteBytes,
+) -> Result<usize, nav_planner::producer::OwnerResultRefusal> {
+    nav_planner::producer::compact_route_storage_bytes(route)
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?
+        .checked_add(std::mem::size_of::<RoutePath>())
+        .and_then(|bytes| bytes.checked_add(shared.custody_bytes))
+        .and_then(|bytes| bytes.checked_add(shared.basis_bytes))
+        .and_then(|bytes| bytes.checked_add(shared.route_basis_layout))
+        .and_then(|bytes| bytes.checked_add(shared.sidecar_bytes))
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)
+}
+
+fn bank_outcome_bytes(
+    output: &RouteJobOutput,
+    steps: &VecDeque<BankStep>,
+    route: Option<&CompactRoute>,
+    final_route: &CompactRoute,
+    shared: &SharedRouteBytes,
+) -> Result<usize, nav_planner::producer::OwnerResultRefusal> {
+    let current = match route {
+        Some(route) => nav_planner::producer::compact_route_storage_bytes(route)
             .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?,
-        RouteJobOutcome::Bank {
-            steps,
-            route,
-            final_route,
-        } => {
-            let current = match route {
-                Some(route) => nav_planner::producer::compact_route_storage_bytes(route)
-                    .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?,
-                None => 0,
-            };
-            let final_route = nav_planner::producer::compact_route_storage_bytes(final_route)
-                .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
-            let shared_custody = if route.is_some() {
-                custody_bytes
-                    .checked_mul(2)
-                    .and_then(|bytes| bytes.checked_sub(OwnerResultReservation::storage_bytes()))
-                    .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?
-            } else {
-                custody_bytes
-            };
-            let step_bytes = steps
-                .capacity()
-                .checked_mul(std::mem::size_of::<BankStep>())
-                .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
-            let avoid_bytes = output
-                .bank_avoid_copy
-                .capacity()
-                .checked_mul(std::mem::size_of::<AvoidRect>())
-                .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
-            current
-                .checked_add(final_route)
-                .and_then(|bytes| bytes.checked_add(std::mem::size_of::<RoutePath>()))
-                .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PendingBankFetch>()))
-                .and_then(|bytes| bytes.checked_add(step_bytes))
-                .and_then(|bytes| bytes.checked_add(avoid_bytes))
-                .and_then(|bytes| bytes.checked_add(shared_custody))
-                .and_then(|bytes| bytes.checked_add(basis_bytes))
-                .and_then(|bytes| bytes.checked_add(route_basis_layout))
-                .and_then(|bytes| bytes.checked_add(sidecar_bytes))
-                .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?
-        }
+        None => 0,
     };
-    Ok(Some(retained))
+    let final_route = nav_planner::producer::compact_route_storage_bytes(final_route)
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
+    let shared_custody = if route.is_some() {
+        shared
+            .custody_bytes
+            .checked_mul(2)
+            .and_then(|bytes| bytes.checked_sub(OwnerResultReservation::storage_bytes()))
+            .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?
+    } else {
+        shared.custody_bytes
+    };
+    let step_bytes = steps
+        .capacity()
+        .checked_mul(std::mem::size_of::<BankStep>())
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
+    let avoid_bytes = output
+        .bank_avoid_copy
+        .capacity()
+        .checked_mul(std::mem::size_of::<AvoidRect>())
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)?;
+    current
+        .checked_add(final_route)
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<RoutePath>()))
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PendingBankFetch>()))
+        .and_then(|bytes| bytes.checked_add(step_bytes))
+        .and_then(|bytes| bytes.checked_add(avoid_bytes))
+        .and_then(|bytes| bytes.checked_add(shared_custody))
+        .and_then(|bytes| bytes.checked_add(shared.basis_bytes))
+        .and_then(|bytes| bytes.checked_add(shared.route_basis_layout))
+        .and_then(|bytes| bytes.checked_add(shared.sidecar_bytes))
+        .ok_or(nav_planner::producer::OwnerResultRefusal::SizeOverflow)
 }
 
 pub(super) fn route_ticket_is_current(

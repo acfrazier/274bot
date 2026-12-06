@@ -41,147 +41,180 @@ pub(super) fn pump_route_work_on_service(
             .worker_available()
             .then(|| service.publications().capacity().sequence())
     };
-    if let Some((demand, scope)) = take_route_demand(navs, name, capacity) {
-        let generation = demand.generation();
-        let request_id = demand.request_id();
-        let Some(scope) = scope else {
-            if let Some(kind) = demand.kind() {
-                publish_unsubmitted_route_failure(
-                    navs,
-                    name,
-                    generation,
-                    request_id,
-                    kind,
-                    "compiled slot scope is unavailable",
-                );
-            }
-            demand.signal_completion();
-            return;
-        };
-        let (mut job, kind) = match demand {
-            RouteDemand::Pending { request, kind } => {
-                let failure_kind = kind.clone();
-                match RouteJob::prepare(name, request, kind) {
-                    Ok(job) => {
-                        let kind = job
-                            .kind
-                            .as_ref()
-                            .expect("prepared route has a demand kind")
-                            .clone();
-                        (Box::new(job), kind)
-                    }
-                    Err(error) => {
-                        publish_unsubmitted_route_failure(
-                            navs,
-                            name,
-                            generation,
-                            request_id,
-                            failure_kind,
-                            &error.to_string(),
-                        );
-                        return;
-                    }
-                }
-            }
-            RouteDemand::Prepared(job) => {
-                let kind = job
-                    .kind
-                    .as_ref()
-                    .expect("prepared route has a demand kind")
-                    .clone();
-                (job, kind)
-            }
-            RouteDemand::Preparing { .. } => return,
-        };
+    let Some((demand, scope)) = take_route_demand(navs, name, capacity) else {
+        return;
+    };
+    let generation = demand.generation();
+    let request_id = demand.request_id();
+    let Some(scope) = scope else {
+        if let Some(kind) = demand.kind() {
+            publish_unsubmitted_route_failure(
+                navs,
+                name,
+                generation,
+                request_id,
+                kind,
+                "compiled slot scope is unavailable",
+            );
+        }
+        demand.signal_completion();
+        return;
+    };
+    let Some((job, kind)) = prepare_route_demand(navs, name, generation, request_id, demand) else {
+        return;
+    };
+    if !route_demand_placeholder_is_current(navs, name, generation, request_id) {
+        drop(job);
+        return;
+    }
+    let revision = job.revision;
+    match submit_route_job(shared, scope, &kind, job) {
+        RouteSubmission::Accepted(ticket, cancellation) => {
+            let owner = Box::new(RouteTicketOwner {
+                identity: ticket.identity(),
+                revision,
+                generation,
+                request_id,
+                kind,
+                cancellation,
+                active: true,
+            });
+            install_route_ticket(navs, name, generation, request_id, owner);
+        }
+        RouteSubmission::Full(job) => {
+            restore_prepared_route_demand(navs, name, generation, request_id, job);
+        }
+        RouteSubmission::Refused(detail) => {
+            publish_unsubmitted_route_failure(navs, name, generation, request_id, kind, &detail);
+        }
+    }
+}
 
-        if !route_demand_placeholder_is_current(navs, name, generation, request_id) {
-            drop(job);
-            return;
-        }
-        let revision = job.revision;
-        let input = *job.submission();
-        enum Submission {
-            Accepted(WorkTicket<RouteWorkSpec>, WorkCancellation<RouteWorkSpec>),
-            Full(Box<RouteJob>),
-            Refused(String),
-        }
-        let submission = {
-            let mut service = shared.lock();
-            let before = service.publications().capacity().sequence();
-            let conditions = ProcessConditions::new(service.incarnation());
-            match service.mint_identity(scope, kind.origin()) {
-                Err(error) => Submission::Refused(error.to_string()),
-                Ok(identity) => {
-                    job.identity = Some(identity);
-                    let job = RouteWorkJob::new(job);
-                    match service.try_submit::<RouteWorkSpec, _>(identity, &input, job, &conditions)
-                    {
-                        Ok(ticket) => match service.cancellation_handle(ticket) {
-                            Ok(cancellation) => Submission::Accepted(ticket, cancellation),
-                            Err(error) => {
-                                let _ = service.abandon(ticket, Cancellation::ScopeInvalidated);
-                                Submission::Refused(error.to_string())
-                            }
-                        },
-                        Err(refused) => {
-                            let (reason, job) = refused.into_parts();
-                            if reason == SubmissionRefusal::Full {
-                                let mut job = job.into_job();
-                                // A release racing admission must permit another attempt.
-                                job.admission_capacity = Some(before);
-                                Submission::Full(job)
-                            } else {
-                                Submission::Refused(reason.to_string())
-                            }
-                        }
-                    }
+/// The job a demand runs: a pending request is prepared now and a prepared job
+/// is reused. A failed preparation publishes its refusal and yields nothing.
+fn prepare_route_demand(
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    generation: u64,
+    request_id: u64,
+    demand: RouteDemand,
+) -> Option<(Box<RouteJob>, RouteDemandKind)> {
+    match demand {
+        RouteDemand::Pending { request, kind } => {
+            let failure_kind = kind.clone();
+            match RouteJob::prepare(name, request, kind) {
+                Ok(job) => {
+                    let kind = job
+                        .kind
+                        .as_ref()
+                        .expect("prepared route has a demand kind")
+                        .clone();
+                    Some((Box::new(job), kind))
+                }
+                Err(error) => {
+                    publish_unsubmitted_route_failure(
+                        navs,
+                        name,
+                        generation,
+                        request_id,
+                        failure_kind,
+                        &error.to_string(),
+                    );
+                    None
                 }
             }
-        };
-        match submission {
-            Submission::Accepted(ticket, cancellation) => {
-                let identity = ticket.identity();
-                let mut owner = Some(Box::new(RouteTicketOwner {
-                    identity,
-                    revision,
-                    generation,
-                    request_id,
-                    kind,
-                    cancellation,
-                    active: true,
-                }));
-                let installed = {
-                    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-                    all.get_mut(name).is_some_and(|bot| {
-                        if bot.route_ticket.is_some()
-                            || !bot
-                                .pending_route
-                                .as_ref()
-                                .is_some_and(|demand| demand.matches(generation, request_id))
-                        {
-                            return false;
-                        }
-                        bot.pending_route = None;
-                        bot.route_ticket = owner.take();
-                        true
-                    })
-                };
-                if !installed {
-                    if let Some(mut owner) = owner {
-                        owner.abandon(Cancellation::Superseded);
+        }
+        RouteDemand::Prepared(job) => {
+            let kind = job
+                .kind
+                .as_ref()
+                .expect("prepared route has a demand kind")
+                .clone();
+            Some((job, kind))
+        }
+        RouteDemand::Preparing { .. } => None,
+    }
+}
+
+/// What a route job's submission to the work service produced.
+enum RouteSubmission {
+    Accepted(WorkTicket<RouteWorkSpec>, WorkCancellation<RouteWorkSpec>),
+    Full(Box<RouteJob>),
+    Refused(String),
+}
+
+fn submit_route_job(
+    shared: &Arc<parking_lot::Mutex<WorkService>>,
+    scope: Scope,
+    kind: &RouteDemandKind,
+    mut job: Box<RouteJob>,
+) -> RouteSubmission {
+    let input = *job.submission();
+    let mut service = shared.lock();
+    let before = service.publications().capacity().sequence();
+    let conditions = ProcessConditions::new(service.incarnation());
+    match service.mint_identity(scope, kind.origin()) {
+        Err(error) => RouteSubmission::Refused(error.to_string()),
+        Ok(identity) => {
+            job.identity = Some(identity);
+            let job = RouteWorkJob::new(job);
+            match service.try_submit::<RouteWorkSpec, _>(identity, &input, job, &conditions) {
+                Ok(ticket) => match service.cancellation_handle(ticket) {
+                    Ok(cancellation) => RouteSubmission::Accepted(ticket, cancellation),
+                    Err(error) => {
+                        let _ = service.abandon(ticket, Cancellation::ScopeInvalidated);
+                        RouteSubmission::Refused(error.to_string())
+                    }
+                },
+                Err(refused) => {
+                    let (reason, job) = refused.into_parts();
+                    if reason == SubmissionRefusal::Full {
+                        let mut job = job.into_job();
+                        // A release racing admission must permit another attempt.
+                        job.admission_capacity = Some(before);
+                        RouteSubmission::Full(job)
+                    } else {
+                        RouteSubmission::Refused(reason.to_string())
                     }
                 }
-            }
-            Submission::Full(job) => {
-                restore_prepared_route_demand(navs, name, generation, request_id, job);
-            }
-            Submission::Refused(detail) => {
-                publish_unsubmitted_route_failure(
-                    navs, name, generation, request_id, kind, &detail,
-                );
             }
         }
     }
+}
+
+/// Install an accepted ticket as the slot's route owner, unless the demand it
+/// answers was superseded; an uninstalled ticket is abandoned.
+fn install_route_ticket(
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    generation: u64,
+    request_id: u64,
+    owner: Box<RouteTicketOwner>,
+) {
+    let mut owner = Some(owner);
+    let installed = {
+        let mut all = navs.lock().expect("navigation state mutex is not poisoned");
+        all.get_mut(name).is_some_and(|bot| {
+            if bot.route_ticket.is_some() || !pending_demand_matches(bot, generation, request_id) {
+                return false;
+            }
+            bot.pending_route = None;
+            bot.route_ticket = owner.take();
+            true
+        })
+    };
+    if !installed {
+        if let Some(mut owner) = owner {
+            owner.abandon(Cancellation::Superseded);
+        }
+    }
+}
+
+/// Whether the slot's pending demand is the one this result answers.
+fn pending_demand_matches(bot: &NavBot, generation: u64, request_id: u64) -> bool {
+    bot.pending_route
+        .as_ref()
+        .is_some_and(|demand| demand.matches(generation, request_id))
 }
 
 pub(super) fn take_route_ticket_owner(
@@ -210,7 +243,24 @@ pub(super) fn publish_accepted_route_failure(
     kind: RouteDemandKind,
     detail: &str,
 ) {
-    publish_accepted_route_refusal(navs, name, generation, request_id, kind, detail, None);
+    publish_accepted_route_refusal(
+        navs,
+        name,
+        generation,
+        request_id,
+        kind,
+        RouteRefusalReceipt {
+            detail,
+            refusal: None,
+        },
+    );
+}
+
+/// The host detail of a refused accepted route, with the typed refusal a walk
+/// carries when the refusal has one.
+pub(super) struct RouteRefusalReceipt<'a> {
+    detail: &'a str,
+    refusal: Option<script::native::WalkRefusal>,
 }
 
 pub(super) fn publish_accepted_route_refusal(
@@ -219,9 +269,9 @@ pub(super) fn publish_accepted_route_refusal(
     generation: u64,
     request_id: u64,
     kind: RouteDemandKind,
-    detail: &str,
-    refusal: Option<script::native::WalkRefusal>,
+    receipt: RouteRefusalReceipt<'_>,
 ) {
+    let RouteRefusalReceipt { detail, refusal } = receipt;
     let mut all = navs.lock().expect("navigation state mutex is not poisoned");
     let Some(bot) = all.get_mut(name) else {
         return;
@@ -288,7 +338,17 @@ pub(crate) fn publish_route_owner_refusal(
     let detail = refusal
         .as_ref()
         .map_or_else(|| error.to_string(), |refusal| refusal.to_string());
-    publish_accepted_route_refusal(navs, name, generation, request_id, kind, &detail, refusal);
+    publish_accepted_route_refusal(
+        navs,
+        name,
+        generation,
+        request_id,
+        kind,
+        RouteRefusalReceipt {
+            detail: &detail,
+            refusal,
+        },
+    );
 }
 
 pub(super) fn make_compact_route_path(

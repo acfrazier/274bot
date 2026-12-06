@@ -57,6 +57,7 @@ use route_target::*;
 use route_work::*;
 
 pub(in crate::script_runtime) use nav_lifecycle::preserve_recovery_walk_identity;
+pub(crate) use nav_bot::CompatWalkBot;
 pub(crate) use nav_lifecycle::{hold_script_nav, reset_script_nav, take_carried_walk};
 pub(crate) use route_output::{pump_route_work, route_prereq_content, RoutePrereqContent};
 
