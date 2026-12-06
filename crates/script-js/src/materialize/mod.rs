@@ -29,6 +29,7 @@ pub(crate) mod hunt_shell_v8;
 pub(crate) mod hunt_v8;
 pub(crate) mod inventory_v8;
 pub(crate) mod item_catalog_v8;
+pub(crate) mod js_values;
 pub(crate) mod line_of_sight;
 pub(crate) mod lineage_v8;
 pub(crate) mod loadout_v8;
