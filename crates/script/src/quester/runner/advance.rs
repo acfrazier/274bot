@@ -123,9 +123,11 @@ impl Quester {
                 &mut self.trace,
                 output,
                 level,
-                self.path.id.0.as_ref(),
-                stage,
-                step,
+                RootSite {
+                    quest: self.path.id.0.as_ref(),
+                    stage,
+                    step,
+                },
                 event,
             );
         }
@@ -555,9 +557,11 @@ impl Quester {
             &mut self.trace,
             tick.output,
             api::hostlog::Level::Info,
-            self.path.id.0.as_ref(),
-            stage,
-            step,
+            RootSite {
+                quest: self.path.id.0.as_ref(),
+                stage,
+                step,
+            },
             format_args!("begin"),
         );
         if let Some(snapshot) = trace_snapshot {
@@ -780,9 +784,11 @@ impl Quester {
                         &mut self.trace,
                         tick.output,
                         api::hostlog::Level::Warn,
-                        self.path.id.0.as_ref(),
-                        stage,
-                        step,
+                        RootSite {
+                            quest: self.path.id.0.as_ref(),
+                            stage,
+                            step,
+                        },
                         format_args!(
                             "interrupted, retrying: {}",
                             self.last_error.as_deref().unwrap_or("")

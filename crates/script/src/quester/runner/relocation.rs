@@ -186,9 +186,11 @@ impl Quester {
                 &mut self.trace,
                 tick.output,
                 api::hostlog::Level::Warn,
-                self.path.id.0.as_ref(),
-                stage,
-                step,
+                RootSite {
+                    quest: self.path.id.0.as_ref(),
+                    stage,
+                    step,
+                },
                 format_args!("failed: relocated: {relocation}"),
             );
         }

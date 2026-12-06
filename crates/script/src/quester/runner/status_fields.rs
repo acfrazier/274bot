@@ -70,6 +70,15 @@ pub(super) fn append_combat_status(fields: &mut Vec<StatusField>, outcome: Optio
     else {
         return;
     };
+    combat_end_fields(fields, receipt);
+    combat_evidence_fields(fields, receipt);
+    combat_actor_fields(fields, receipt);
+    combat_totals_fields(fields, receipt);
+}
+
+/// How the step's combat ended: the end, its restarts and kills, and any
+/// melee-mode fallback.
+fn combat_end_fields(fields: &mut Vec<StatusField>, receipt: &CombatReceipt) {
     let report = receipt.report;
     fields.push(StatusField {
         key: "combat_end",
@@ -101,6 +110,11 @@ pub(super) fn append_combat_status(fields: &mut Vec<StatusField>, outcome: Optio
             value: StatusValue::Text(Arc::clone(&MODES[mode as usize])),
         });
     }
+}
+
+/// The evidence the combat was observed under.
+fn combat_evidence_fields(fields: &mut Vec<StatusField>, receipt: &CombatReceipt) {
+    let report = receipt.report;
     for (key, label, value) in [
         (
             "combat_evidence_run_slot",
@@ -134,6 +148,11 @@ pub(super) fn append_combat_status(fields: &mut Vec<StatusField>, outcome: Optio
             value: StatusValue::Integer(i64::try_from(value).unwrap_or(i64::MAX)),
         });
     }
+}
+
+/// The actor the combat engaged, when there was one.
+fn combat_actor_fields(fields: &mut Vec<StatusField>, receipt: &CombatReceipt) {
+    let report = receipt.report;
     fields.push(StatusField {
         key: "combat_engaged",
         label: "Combat actor engaged",
@@ -160,6 +179,11 @@ pub(super) fn append_combat_status(fields: &mut Vec<StatusField>, outcome: Optio
             value: StatusValue::Integer(i64::from(actor.index)),
         });
     }
+}
+
+/// The combat's counters: ticks, swings, doses, intruders and flick outcomes.
+fn combat_totals_fields(fields: &mut Vec<StatusField>, receipt: &CombatReceipt) {
+    let report = receipt.report;
     for (key, label, value) in [
         ("combat_ticks", "Combat ticks", i64::from(report.ticks)),
         ("combat_swings", "Combat swings", i64::from(report.swings)),

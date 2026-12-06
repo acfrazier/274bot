@@ -187,10 +187,11 @@ impl Quester {
     }
 
     pub(super) fn record_step_success(&mut self) {
-        if self
-            .combat_interrupts
-            .is_some_and(|held| self.current_slot().is_some_and(|slot| held.is(slot)))
-        {
+        let interrupted_here = match (self.combat_interrupts, self.current_slot()) {
+            (Some(held), Some(slot)) => held.is(slot),
+            _ => false,
+        };
+        if interrupted_here {
             self.combat_interrupts = None;
         }
         if let Some(budget) = self.current_attempt_budget() {
@@ -266,12 +267,12 @@ impl Quester {
         if tile.is_some() {
             self.anchor = tile;
         }
-        let xp = tick
-            .cx
-            .snapshot()
-            .stats()
-            .map(|stats| stats.value.iter().map(|s| s.xp).sum())
-            .unwrap_or(0);
+        let mut xp = 0;
+        if let Some(stats) = tick.cx.snapshot().stats() {
+            for row in stats.value.iter() {
+                xp += row.xp;
+            }
+        }
         if observe_watchdog
             && matches!(
                 self.watchdog.observe(
@@ -292,25 +293,25 @@ impl Quester {
     /// An explicit read request, or a quest-list colour that contradicts the
     /// held stage, rereads progress before the next selection.
     pub(super) fn request_contradicted_read(&mut self, tick: &NativeTick<'_>) {
-        let contradicted =
-            quest_colour(&self.path, &self.quests, tick.cx.snapshot()).is_some_and(|colour| {
-                match colour {
-                    QuestListStatus::Complete => {
-                        self.stage.as_ref() != Some(&self.path.colour_complete)
-                    }
-                    QuestListStatus::NotStarted => {
-                        self.stage.as_ref() != Some(&self.path.colour_not_started)
-                    }
-                    QuestListStatus::InProgress => self.stage.as_ref().is_some_and(|stage| {
-                        stage == &self.path.colour_not_started
-                            || stage == &self.path.colour_complete
-                    }),
-                    QuestListStatus::Unknown => false,
-                }
-            });
+        let colour = quest_colour(&self.path, &self.quests, tick.cx.snapshot());
+        let contradicted = colour.is_some_and(|colour| self.contradicts(colour));
         if self.read_requested || contradicted {
             self.needs_read = true;
             self.dirty = true;
+        }
+    }
+
+    /// Whether a quest-list colour disagrees with the held stage.
+    fn contradicts(&self, colour: QuestListStatus) -> bool {
+        match colour {
+            QuestListStatus::Complete => self.stage.as_ref() != Some(&self.path.colour_complete),
+            QuestListStatus::NotStarted => {
+                self.stage.as_ref() != Some(&self.path.colour_not_started)
+            }
+            QuestListStatus::InProgress => self.stage.as_ref().is_some_and(|stage| {
+                stage == &self.path.colour_not_started || stage == &self.path.colour_complete
+            }),
+            QuestListStatus::Unknown => false,
         }
     }
 }
