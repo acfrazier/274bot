@@ -193,13 +193,15 @@ impl Servers {
     pub fn available_presets(&self) -> Vec<LaunchProfile> {
         Self::shipped_presets()
             .into_iter()
-            .filter(|preset| {
-                !self
-                    .servers
-                    .iter()
-                    .any(|existing| existing.name.eq_ignore_ascii_case(&preset.name))
-            })
+            .filter(|preset| !self.has_server_named(&preset.name))
             .collect()
+    }
+
+    /// Whether the saved roster already holds a server named `name`.
+    fn has_server_named(&self, name: &str) -> bool {
+        self.servers
+            .iter()
+            .any(|existing| existing.name.eq_ignore_ascii_case(name))
     }
 
     pub fn builtins() -> Self {
@@ -242,58 +244,79 @@ impl Servers {
         let mut names = HashSet::new();
         let mut vaults = HashSet::new();
         for profile in &self.servers {
-            let name = profile.name.to_ascii_lowercase();
-            if name == "public-289" {
-                return Err("server name \"public-289\" is reserved as the rs2b2t alias".into());
-            }
-            if !valid_component(&profile.name) || !names.insert(name) {
-                return Err(format!(
-                    "invalid or duplicate server name {:?}",
-                    profile.name
-                ));
-            }
-            if !valid_component(&profile.vault)
-                || !vaults.insert(profile.vault.to_ascii_lowercase())
-            {
-                return Err(format!(
-                    "invalid or duplicate vault component {:?}",
-                    profile.vault
-                ));
-            }
-            if !matches!(profile.revision, 274 | 289 | 377) || profile.worlds.is_empty() {
-                return Err(format!(
-                    "profile {:?} has an invalid revision or empty roster",
-                    profile.name
-                ));
-            }
-            if profile.transport == LaunchTransport::Wss && profile.allow_plaintext_offhost {
-                return Err(format!(
-                    "profile {:?}: allow_plaintext_offhost is valid only for tcp",
-                    profile.name
-                ));
-            }
-            if matches!(&profile.login_key, LoginKey::Named(name) if name != "served") {
-                return Err(format!(
-                    "profile {:?}: login_key string must be \"served\"",
-                    profile.name
-                ));
-            }
-            let mut numbers = HashSet::new();
-            for world in &profile.worlds {
-                if world.number == 0
-                    || world.port == 0
-                    || world.asset_port == 0
-                    || world.node_id <= 0
-                    || !valid_host(&world.host)
-                    || !valid_host(&world.asset_host)
-                    || !numbers.insert(world.number)
-                {
-                    return Err(format!("profile {:?} has an invalid world", profile.name));
-                }
-            }
+            validate_identity(profile, &mut names, &mut vaults)?;
+            validate_settings(profile)?;
+            validate_worlds(profile)?;
         }
         Ok(())
     }
+}
+
+/// The profile's name and vault: valid, unique case-insensitively, and the name
+/// is not the reserved rs2b2t alias.
+fn validate_identity(
+    profile: &LaunchProfile,
+    names: &mut HashSet<String>,
+    vaults: &mut HashSet<String>,
+) -> Result<(), String> {
+    let name = profile.name.to_ascii_lowercase();
+    if name == "public-289" {
+        return Err("server name \"public-289\" is reserved as the rs2b2t alias".into());
+    }
+    if !valid_component(&profile.name) || !names.insert(name) {
+        return Err(format!(
+            "invalid or duplicate server name {:?}",
+            profile.name
+        ));
+    }
+    if !valid_component(&profile.vault) || !vaults.insert(profile.vault.to_ascii_lowercase()) {
+        return Err(format!(
+            "invalid or duplicate vault component {:?}",
+            profile.vault
+        ));
+    }
+    Ok(())
+}
+
+/// The profile's revision, roster, transport and login key.
+fn validate_settings(profile: &LaunchProfile) -> Result<(), String> {
+    if !matches!(profile.revision, 274 | 289 | 377) || profile.worlds.is_empty() {
+        return Err(format!(
+            "profile {:?} has an invalid revision or empty roster",
+            profile.name
+        ));
+    }
+    if profile.transport == LaunchTransport::Wss && profile.allow_plaintext_offhost {
+        return Err(format!(
+            "profile {:?}: allow_plaintext_offhost is valid only for tcp",
+            profile.name
+        ));
+    }
+    if matches!(&profile.login_key, LoginKey::Named(name) if name != "served") {
+        return Err(format!(
+            "profile {:?}: login_key string must be \"served\"",
+            profile.name
+        ));
+    }
+    Ok(())
+}
+
+/// Each world has valid ports, node and hosts, and a number unique in its profile.
+fn validate_worlds(profile: &LaunchProfile) -> Result<(), String> {
+    let mut numbers = HashSet::new();
+    for world in &profile.worlds {
+        if world.number == 0
+            || world.port == 0
+            || world.asset_port == 0
+            || world.node_id <= 0
+            || !valid_host(&world.host)
+            || !valid_host(&world.asset_host)
+            || !numbers.insert(world.number)
+        {
+            return Err(format!("profile {:?} has an invalid world", profile.name));
+        }
+    }
+    Ok(())
 }
 
 fn valid_host(host: &str) -> bool {

@@ -102,7 +102,7 @@ pub fn resource_root_for_build(
     let build_dir = out_dir
         .parent()
         .and_then(Path::parent)
-        .filter(|build| build.file_name().is_some_and(|name| name == "build"))
+        .filter(|build| matches!(build.file_name(), Some(name) if name == "build"))
         .ok_or_else(|| {
             format!(
                 "unexpected build script output layout {}",

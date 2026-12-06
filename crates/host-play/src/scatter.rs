@@ -34,16 +34,20 @@ fn walkable_seeds(world: &NavWorld) -> Vec<WorldTile> {
     let c = &world.collision;
     let bits = bake_reach(c, &world.graph);
     let o = c.origin;
-    (0..c.height)
-        .flat_map(|z| {
-            (0..c.width).map(move |x| WorldTile {
+    let mut seeds = Vec::new();
+    for z in 0..c.height {
+        for x in 0..c.width {
+            let t = WorldTile {
                 x: o.x + x as i32,
                 z: o.z + z as i32,
                 level: o.level,
-            })
-        })
-        .filter(|t| c.standable(*t) && reached(&bits, c, *t) && can_step_off(c, *t))
-        .collect()
+            };
+            if c.standable(t) && reached(&bits, c, t) && can_step_off(c, t) {
+                seeds.push(t);
+            }
+        }
+    }
+    seeds
 }
 
 pub(crate) fn shuffled_for_world(world: Option<&NavWorld>) -> Vec<WorldTile> {

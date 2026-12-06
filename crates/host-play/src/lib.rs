@@ -225,20 +225,16 @@ impl Play {
 
     /// Return the cached worker-built walk preferences, or fail closed if cold or refused.
     pub fn walk_globals(&self) -> WalkGlobals {
-        self.nav.walk_globals_store.as_ref().map_or_else(
-            || {
-                *self
-                    .nav
-                    .walk_globals
-                    .lock()
-                    .expect("walk_globals mutex poisoned")
-            },
-            |preferences| {
-                preferences
-                    .walk_globals()
-                    .unwrap_or_else(|_| WalkGlobals::fail_closed())
-            },
-        )
+        match self.nav.walk_globals_store.as_ref() {
+            Some(preferences) => preferences
+                .walk_globals()
+                .unwrap_or_else(|_| WalkGlobals::fail_closed()),
+            None => *self
+                .nav
+                .walk_globals
+                .lock()
+                .expect("walk_globals mutex poisoned"),
+        }
     }
 
     /// Use the process local-state service the composition root opened
@@ -428,12 +424,17 @@ impl Play {
     /// Reads the rows in place: nothing is copied or allocated, so a
     /// caller may ask every frame.
     pub fn holds_arm(&self, arm: &Arc<SlotArm>) -> bool {
-        lock_statuses(&self.statuses).iter().any(|status| {
-            self.slots
-                .arms
-                .get(&status.username)
-                .is_some_and(|live| Arc::ptr_eq(live, arm))
-        })
+        lock_statuses(&self.statuses)
+            .iter()
+            .any(|status| self.slot_holds_arm(&status.username, arm))
+    }
+
+    /// Whether the live arm of slot `name` is `arm`.
+    fn slot_holds_arm(&self, name: &str, arm: &Arc<SlotArm>) -> bool {
+        self.slots
+            .arms
+            .get(name)
+            .is_some_and(|live| Arc::ptr_eq(live, arm))
     }
 
     /// Keep vault credentials for a later [`Play::spawn_slot`] / reconnect,

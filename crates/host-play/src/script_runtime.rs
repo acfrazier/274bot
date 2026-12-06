@@ -121,15 +121,7 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
         .expect("wall mutex poisoned")
         .entry(name.to_string())
         .or_insert_with(|| {
-            static NEXT_INCARNATION: std::sync::atomic::AtomicU64 =
-                std::sync::atomic::AtomicU64::new(1);
-            let incarnation = NEXT_INCARNATION
-                .try_update(
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                    |next| next.checked_add(1),
-                )
-                .expect("slot incarnation exhausted");
+            let incarnation = allocate_slot_incarnation();
             let mut slot = SlotScript::new();
             slot.bind_incarnation(incarnation);
             #[cfg(feature = "js")]
@@ -139,6 +131,18 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
             Arc::new(Mutex::new(slot))
         })
         .clone()
+}
+
+/// The next slot incarnation: process-unique and never reused.
+fn allocate_slot_incarnation() -> u64 {
+    static NEXT_INCARNATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT_INCARNATION
+        .try_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |next| next.checked_add(1),
+        )
+        .expect("slot incarnation exhausted")
 }
 
 #[cfg(feature = "js")]
@@ -291,16 +295,18 @@ pub(super) struct ScriptFrame {
 /// and capacity gates. Script observation re-checks the state under its own
 /// dispatch fence.
 pub(super) fn script_frame(scripts: &ScriptWall, name: &str) -> ScriptFrame {
-    script_slot(scripts, name)
-        .and_then(|slot| {
-            slot.lock().ok().map(|slot| ScriptFrame {
-                state: Some(slot.state()),
-                frozen: slot.watchdog().frozen(),
-                no_game_packets: slot.watchdog().no_game_packets(),
-                runtime_generation: slot.runtime_generation(),
-            })
-        })
-        .unwrap_or_default()
+    let Some(cell) = script_slot(scripts, name) else {
+        return ScriptFrame::default();
+    };
+    let Ok(slot) = cell.lock() else {
+        return ScriptFrame::default();
+    };
+    ScriptFrame {
+        state: Some(slot.state()),
+        frozen: slot.watchdog().frozen(),
+        no_game_packets: slot.watchdog().no_game_packets(),
+        runtime_generation: slot.runtime_generation(),
+    }
 }
 
 pub(super) fn script_movement_owned(state: Option<script::RunState>) -> bool {
@@ -319,12 +325,14 @@ pub(super) fn script_movement_owned(state: Option<script::RunState>) -> bool {
 /// `AutoRelogin.ts:138-141`): started and not stopping. An offline slot's
 /// started script reads Paused.
 pub(super) fn script_active(scripts: &ScriptWall, name: &str) -> bool {
-    script_slot(scripts, name)
-        .and_then(|slot| slot.lock().ok().map(|slot| slot.state()))
-        .is_some_and(|state| {
-            matches!(
-                state,
-                script::RunState::Starting | script::RunState::Running | script::RunState::Paused
-            )
-        })
+    let Some(cell) = script_slot(scripts, name) else {
+        return false;
+    };
+    let Ok(slot) = cell.lock() else {
+        return false;
+    };
+    matches!(
+        slot.state(),
+        script::RunState::Starting | script::RunState::Running | script::RunState::Paused
+    )
 }
