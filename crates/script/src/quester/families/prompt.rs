@@ -9,6 +9,7 @@
 use super::super::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
+use super::common::{cancel_held_action, poll_held_action};
 use crate::cast::{CastSource, Readiness};
 use crate::interact::InteractReq;
 use crate::native::{
@@ -164,22 +165,11 @@ struct PromptRun {
 
 impl StepRun for PromptRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        let Some(handle) = &self.action else {
-            return Poll::Ready(Err(ActionError::Cancelled));
-        };
-        cx.tick.actions.poll(handle, &mut cx.tick.cx).map(|result| {
-            result.map(|evidence| StepOutcome {
-                progress: None,
-                evidence,
-                receipt: None,
-            })
-        })
+        poll_held_action(self.action.as_ref(), cx)
     }
 
     fn cancel(&mut self, actions: &mut NativeActions) {
-        if let Some(handle) = self.action.take() {
-            actions.cancel(handle);
-        }
+        cancel_held_action(&mut self.action, actions);
     }
 }
 
@@ -273,20 +263,7 @@ impl Prompt {
             None => self.shown_request(cx),
         };
         let Some(request) = request else {
-            if tick >= self.deadline_tick {
-                return Poll::Ready(Err(match &self.cast {
-                    Some(cast) => ActionError::Failed(Arc::from(format!(
-                        "cast {}: the magic tab does not show the spell, or the stats, pack or worn items are not observed",
-                        cast.name()
-                    ))),
-                    None => failure(
-                        "no prompt appeared for the",
-                        self.op,
-                        "within the authored ticks",
-                    ),
-                }));
-            }
-            return Poll::Pending;
+            return self.wait_for_prompt(tick);
         };
         match defer_budget(cx.emit(request)) {
             Poll::Pending => Poll::Pending,
@@ -296,6 +273,24 @@ impl Prompt {
                 Poll::Pending
             }
         }
+    }
+
+    /// Ends the wait for the prompt with its authored failure once the deadline tick has passed.
+    fn wait_for_prompt(&self, tick: u64) -> Poll<Result<EvidenceStamp, ActionError>> {
+        if tick < self.deadline_tick {
+            return Poll::Pending;
+        }
+        Poll::Ready(Err(match &self.cast {
+            Some(cast) => ActionError::Failed(Arc::from(format!(
+                "cast {}: the magic tab does not show the spell, or the stats, pack or worn items are not observed",
+                cast.name()
+            ))),
+            None => failure(
+                "no prompt appeared for the",
+                self.op,
+                "within the authored ticks",
+            ),
+        }))
     }
 
     /// The request to send now, or `None` while the prompt is not shown.

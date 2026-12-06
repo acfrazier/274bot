@@ -1,5 +1,5 @@
 //! One logical walk, with bounded prerequisite resolution between native walks.
-use super::run::{JournalRefresh, PrereqBudget, PrereqRun, RepairWalk, RunEntry};
+use super::run::{FreshJournal, JournalRefresh, PrereqBudget, PrereqRun, RepairWalk, RunEntry};
 use crate::local_state::SlotState;
 use crate::native::walk::Walk;
 use crate::native::{
@@ -304,7 +304,11 @@ impl PrereqWalk {
         if self.revocation.as_ref().is_some_and(ActionLink::revoked) {
             self.cancel();
         }
-        let result = self.poll_inner(actions, cx, state);
+        let result = if cx.eligible() {
+            self.poll_inner(actions, cx, state)
+        } else {
+            Poll::Pending
+        };
         if let Some(link) = &self.revocation {
             link.replace(self.current_revoker());
         }
@@ -317,175 +321,255 @@ impl PrereqWalk {
         cx: &mut ActionContext<'_>,
         state: Option<&SlotState>,
     ) -> Poll<Result<WalkReceipt, ActionError>> {
-        if !cx.eligible() {
-            return Poll::Pending;
-        }
         loop {
-            match &mut self.phase {
+            let turn = match &mut self.phase {
                 Phase::Walking(handle) => {
-                    let mut receipt = std::task::ready!(actions.poll(handle, cx))?;
-                    // The original admission fixes consent for the whole logical walk.
-                    if self.budget.re_issues == 0
-                        && matches!(&self.original, OriginalWalk::Native(_))
-                    {
-                        self.allow = receipt.prereq_allow.unwrap_or_default();
-                    }
-                    receipt.prereq_allow = Some(self.allow);
-                    if let WalkEnd::NeedsEvidence(gates) = &receipt.end {
-                        let refresh = match &self.original {
-                            OriginalWalk::Native(request) => {
-                                request.evidence.as_ref().and_then(|evidence| {
-                                    JournalRefresh::for_stale(gates, evidence, cx)
-                                })
-                            }
-                            OriginalWalk::Handover(_) => None,
-                        };
-                        if let Some(refresh) = refresh {
-                            if !self.budget.journal_refresh() {
-                                receipt.detail = Some(Arc::from(
-                                    "quest evidence remains unknown after the walk's bounded journal refresh",
-                                ));
-                                self.phase = Phase::Complete;
-                                return Poll::Ready(Ok(receipt));
-                            }
-                            if let Some(retained) = self.last_receipt.as_mut() {
-                                **retained = receipt;
-                            } else {
-                                self.last_receipt = Some(Box::new(receipt));
-                            }
-                            self.phase = Phase::Refreshing(Box::new(refresh));
-                            continue;
-                        }
-                    }
-                    let entry = match &receipt.end {
-                        WalkEnd::NeedsStep(gates) => {
-                            Some(HandoverEntry::NeedsStep(Arc::clone(gates)))
-                        }
-                        WalkEnd::GateRefused(observation) => {
-                            Some(HandoverEntry::GateRefused(Arc::clone(observation)))
-                        }
-                        _ => None,
-                    };
-                    if let Some(entry) = entry {
-                        if let Some(retained) = self.last_receipt.as_mut() {
-                            **retained = receipt;
-                        } else {
-                            self.last_receipt = Some(Box::new(receipt));
-                        }
-                        self.phase = Phase::Entry(entry);
-                    } else {
-                        self.phase = Phase::Complete;
-                        return Poll::Ready(Ok(receipt));
-                    }
+                    let receipt = std::task::ready!(actions.poll(handle, cx))?;
+                    self.after_walk(receipt, cx)
                 }
                 Phase::Entry(entry) => {
-                    let (gates, run_entry) = match entry {
-                        HandoverEntry::NeedsStep(gates) => (Arc::clone(gates), RunEntry::NeedsStep),
-                        HandoverEntry::GateRefused(observation) => (
-                            Arc::clone(&observation.gates),
-                            RunEntry::GateRefused(Arc::clone(observation)),
-                        ),
-                    };
-                    let Some(gate) = PrereqRun::first_supported(&gates, &run_entry, cx) else {
-                        let receipt = self.unresolved(cx, &gates);
-                        self.phase = Phase::Complete;
-                        return Poll::Ready(Ok(receipt));
-                    };
-                    if self.budget.re_issues >= PrereqBudget::MAX_RE_ISSUES {
-                        let refusal = match run_entry {
-                            RunEntry::GateRefused(observation) => PrereqRefusal::RefusedAfterStep {
-                                step: PrereqRun::identity(&gate, cx)?,
-                                observation,
-                            },
-                            RunEntry::NeedsStep => PrereqRefusal::StepRepeated { gate: gate.gate },
-                        };
-                        let receipt = self.refused(cx, refusal);
-                        self.phase = Phase::Complete;
-                        return Poll::Ready(Ok(receipt));
-                    }
-                    let evidence = match &self.original {
-                        OriginalWalk::Native(request) => request.evidence.clone(),
-                        OriginalWalk::Handover(_) => None,
-                    };
-                    self.phase = Phase::Resolving(Box::new(
-                        PrereqRun::begin(gate, run_entry, self.allow).with_evidence(evidence),
-                    ));
+                    let (gates, run_entry) = entry_gates(entry);
+                    self.enter(gates, run_entry, cx)?
                 }
                 Phase::Resolving(run) => {
-                    let repair = match &self.original {
-                        OriginalWalk::Native(request) => request.repair(),
-                        OriginalWalk::Handover(outer) => RepairWalk::from_outer(outer),
-                    };
-                    match std::task::ready!(run.poll_with_walk(
+                    let repair = repair_of(&self.original);
+                    let outcome = std::task::ready!(run.poll_with_walk(
                         actions,
                         cx,
                         state,
                         &mut self.budget,
                         repair
-                    )) {
-                        Ok(_) => self.phase = Phase::Reissue,
-                        Err(refusal) => {
-                            let receipt = self.refused(cx, refusal);
-                            self.phase = Phase::Complete;
-                            return Poll::Ready(Ok(receipt));
-                        }
-                    }
+                    ));
+                    self.after_resolve(outcome, cx)
                 }
                 Phase::Refreshing(refresh) => {
-                    let fresh = match std::task::ready!(refresh.poll(actions, cx)) {
-                        Ok(fresh) => fresh,
-                        Err(reason) => {
-                            let end = self
-                                .last_receipt
-                                .as_ref()
-                                .expect("journal refresh retains the unknown gate")
-                                .end
-                                .clone();
-                            let mut receipt = self.receipt(cx, end);
-                            receipt.detail = Some(reason);
-                            self.phase = Phase::Complete;
-                            return Poll::Ready(Ok(receipt));
-                        }
-                    };
-                    if !cx.may_begin_this_tick() {
-                        return Poll::Pending;
-                    }
-                    let mut request = self.request(cx);
-                    request.required_after = fresh.observed;
-                    request.evidence = Some(Arc::clone(&fresh.evidence));
-                    let handle = std::task::ready!(crate::native::defer_budget(
-                        actions.begin::<Walk>(request, cx)
-                    ))?;
-                    if let OriginalWalk::Native(request) = &mut self.original {
-                        request.evidence = Some(fresh.evidence);
-                    }
-                    self.phase = Phase::Walking(handle);
-                    return Poll::Pending;
+                    let fresh = std::task::ready!(refresh.poll(actions, cx));
+                    std::task::ready!(self.resume_refresh(actions, cx, fresh))?
                 }
                 Phase::Reissue | Phase::Replan => {
-                    if !cx.may_begin_this_tick() {
-                        return Poll::Pending;
-                    }
                     let counted = matches!(self.phase, Phase::Reissue);
-                    let request = self.request(cx);
-                    let handle = std::task::ready!(crate::native::defer_budget(
-                        actions.begin::<Walk>(request, cx)
-                    ))?;
-                    // A replan after a relocation is the owner's own bounded
-                    // retry; it does not spend the prerequisite re-issue budget.
-                    if counted {
-                        self.budget.re_issues += 1;
-                    }
-                    self.phase = Phase::Walking(handle);
-                    return Poll::Pending;
+                    std::task::ready!(self.reissue(actions, cx, counted))?;
+                    Some(Poll::Pending)
                 }
                 Phase::Cancelled => {
                     let receipt = self.receipt(cx, WalkEnd::Cancelled);
-                    self.phase = Phase::Complete;
-                    return Poll::Ready(Ok(receipt));
+                    self.finish(receipt)
                 }
-                Phase::Complete => return Poll::Ready(Err(ActionError::Stale)),
+                Phase::Complete => Some(Poll::Ready(Err(ActionError::Stale))),
+            };
+            if let Some(settled) = turn {
+                return settled;
             }
         }
+    }
+
+    /// Walking phase: a native walk's receipt either settles the logical walk
+    /// or hands it to the prerequisite run (`None` turns the loop again).
+    fn after_walk(&mut self, mut receipt: WalkReceipt, cx: &ActionContext<'_>) -> Turn {
+        // The original admission fixes consent for the whole logical walk.
+        if self.budget.re_issues == 0 && matches!(&self.original, OriginalWalk::Native(_)) {
+            self.allow = receipt.prereq_allow.unwrap_or_default();
+        }
+        receipt.prereq_allow = Some(self.allow);
+        if let Some(refresh) = self.stale_refresh(&receipt.end, cx) {
+            if !self.budget.journal_refresh() {
+                receipt.detail = Some(Arc::from(
+                    "quest evidence remains unknown after the walk's bounded journal refresh",
+                ));
+                return self.finish(receipt);
+            }
+            self.retain(receipt);
+            self.phase = Phase::Refreshing(Box::new(refresh));
+            return None;
+        }
+        match handover_entry(&receipt.end) {
+            Some(entry) => {
+                self.retain(receipt);
+                self.phase = Phase::Entry(entry);
+                None
+            }
+            None => self.finish(receipt),
+        }
+    }
+
+    /// The journal refresh a stale evidence gate asks for, when the original
+    /// walk carries evidence to refresh.
+    fn stale_refresh(&self, end: &WalkEnd, cx: &ActionContext<'_>) -> Option<JournalRefresh> {
+        let WalkEnd::NeedsEvidence(gates) = end else {
+            return None;
+        };
+        match &self.original {
+            OriginalWalk::Native(request) => request
+                .evidence
+                .as_ref()
+                .and_then(|evidence| JournalRefresh::for_stale(gates, evidence, cx)),
+            OriginalWalk::Handover(_) => None,
+        }
+    }
+
+    /// Entry phase: picks the first supported gate and starts resolving it,
+    /// or settles when no gate can be resolved or the re-issue budget is spent.
+    fn enter(
+        &mut self,
+        gates: Arc<[ActionableGate]>,
+        run_entry: RunEntry,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<Turn, ActionError> {
+        let Some(gate) = PrereqRun::first_supported(&gates, &run_entry, cx) else {
+            let receipt = self.unresolved(cx, &gates);
+            return Ok(self.finish(receipt));
+        };
+        if self.budget.re_issues >= PrereqBudget::MAX_RE_ISSUES {
+            let refusal = match run_entry {
+                RunEntry::GateRefused(observation) => PrereqRefusal::RefusedAfterStep {
+                    step: PrereqRun::identity(&gate, cx)?,
+                    observation,
+                },
+                RunEntry::NeedsStep => PrereqRefusal::StepRepeated { gate: gate.gate },
+            };
+            let receipt = self.refused(cx, refusal);
+            return Ok(self.finish(receipt));
+        }
+        let evidence = match &self.original {
+            OriginalWalk::Native(request) => request.evidence.clone(),
+            OriginalWalk::Handover(_) => None,
+        };
+        self.phase = Phase::Resolving(Box::new(
+            PrereqRun::begin(gate, run_entry, self.allow).with_evidence(evidence),
+        ));
+        Ok(None)
+    }
+
+    /// Retains the latest native receipt for the settled end of the walk.
+    fn retain(&mut self, receipt: WalkReceipt) {
+        if let Some(retained) = self.last_receipt.as_mut() {
+            **retained = receipt;
+        } else {
+            self.last_receipt = Some(Box::new(receipt));
+        }
+    }
+
+    /// Settles the walk on the gate it retained when the journal refresh fails.
+    fn refresh_failed(&mut self, cx: &ActionContext<'_>, reason: Arc<str>) -> WalkReceipt {
+        let end = self
+            .last_receipt
+            .as_ref()
+            .expect("journal refresh retains the unknown gate")
+            .end
+            .clone();
+        let mut receipt = self.receipt(cx, end);
+        receipt.detail = Some(reason);
+        self.phase = Phase::Complete;
+        receipt
+    }
+
+    fn finish(&mut self, receipt: WalkReceipt) -> Turn {
+        self.phase = Phase::Complete;
+        Some(Poll::Ready(Ok(receipt)))
+    }
+
+    /// Starts the next native walk after a re-issue or a replan.
+    fn reissue(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        counted: bool,
+    ) -> Poll<Result<(), ActionError>> {
+        let request = self.request(cx);
+        let handle = std::task::ready!(begin_walk(actions, cx, request))?;
+        // A replan after a relocation is the owner's own bounded
+        // retry; it does not spend the prerequisite re-issue budget.
+        if counted {
+            self.budget.re_issues += 1;
+        }
+        self.phase = Phase::Walking(handle);
+        Poll::Ready(Ok(()))
+    }
+
+    /// A settled prerequisite run re-issues the walk, or refuses it.
+    fn after_resolve<T>(
+        &mut self,
+        outcome: Result<T, PrereqRefusal>,
+        cx: &ActionContext<'_>,
+    ) -> Turn {
+        match outcome {
+            Ok(_) => {
+                self.phase = Phase::Reissue;
+                None
+            }
+            Err(refusal) => {
+                let receipt = self.refused(cx, refusal);
+                self.finish(receipt)
+            }
+        }
+    }
+
+    /// A journal refresh that finished re-issues the walk at the fresh stamp;
+    /// one that failed settles it on the gate it retained.
+    fn resume_refresh(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        fresh: Result<FreshJournal, Arc<str>>,
+    ) -> Poll<Result<Turn, ActionError>> {
+        let fresh = match fresh {
+            Ok(fresh) => fresh,
+            Err(reason) => {
+                let receipt = self.refresh_failed(cx, reason);
+                return Poll::Ready(Ok(self.finish(receipt)));
+            }
+        };
+        let mut request = self.request(cx);
+        request.required_after = fresh.observed;
+        request.evidence = Some(Arc::clone(&fresh.evidence));
+        let handle = std::task::ready!(begin_walk(actions, cx, request))?;
+        if let OriginalWalk::Native(request) = &mut self.original {
+            request.evidence = Some(fresh.evidence);
+        }
+        self.phase = Phase::Walking(handle);
+        Poll::Ready(Ok(Some(Poll::Pending)))
+    }
+}
+
+/// The repair choice of the original request, for a prerequisite run.
+fn repair_of(original: &OriginalWalk) -> RepairWalk<'_> {
+    match original {
+        OriginalWalk::Native(request) => request.repair(),
+        OriginalWalk::Handover(outer) => RepairWalk::from_outer(outer),
+    }
+}
+
+/// What one phase-machine turn produced: `None` loops again, `Some` returns.
+type Turn = Option<Poll<Result<WalkReceipt, ActionError>>>;
+
+/// Starts the next native walk; pending until the tick may begin one.
+fn begin_walk(
+    actions: &mut NativeActions,
+    cx: &mut ActionContext<'_>,
+    request: WalkRequest,
+) -> Poll<Result<ActionHandle<Walk>, ActionError>> {
+    if !cx.may_begin_this_tick() {
+        return Poll::Pending;
+    }
+    crate::native::defer_budget(actions.begin::<Walk>(request, cx))
+}
+
+fn entry_gates(entry: &HandoverEntry) -> (Arc<[ActionableGate]>, RunEntry) {
+    match entry {
+        HandoverEntry::NeedsStep(gates) => (Arc::clone(gates), RunEntry::NeedsStep),
+        HandoverEntry::GateRefused(observation) => (
+            Arc::clone(&observation.gates),
+            RunEntry::GateRefused(Arc::clone(observation)),
+        ),
+    }
+}
+
+fn handover_entry(end: &WalkEnd) -> Option<HandoverEntry> {
+    match end {
+        WalkEnd::NeedsStep(gates) => Some(HandoverEntry::NeedsStep(Arc::clone(gates))),
+        WalkEnd::GateRefused(observation) => {
+            Some(HandoverEntry::GateRefused(Arc::clone(observation)))
+        }
+        _ => None,
     }
 }

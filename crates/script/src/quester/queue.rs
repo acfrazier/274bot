@@ -231,108 +231,19 @@ impl Queue {
             .enumerate()
             .map(|(position, path)| (path.id.as_str(), position))
             .collect::<std::collections::HashMap<_, _>>();
-        let picked_ids = unique_setting_ids("quests", &settings.quests, &positions)?;
-        let skipped_ids = unique_setting_ids("skip", &settings.skip, &positions)?;
-        let order_ids = unique_setting_ids("order_override", &settings.order_override, &positions)?;
-        let pick_all = settings.quests.is_empty();
-        for id in &settings.order_override {
-            if !pick_all && !picked_ids.contains(id.as_str()) {
-                return Err(QueueConfigError::new(
-                    "order_override",
-                    format!("quest {id:?} is not in the selected quests"),
-                ));
-            }
-        }
-
+        let ids = SettingIds {
+            picked: unique_setting_ids("quests", &settings.quests, &positions)?,
+            skipped: unique_setting_ids("skip", &settings.skip, &positions)?,
+            order: unique_setting_ids("order_override", &settings.order_override, &positions)?,
+            pick_all: settings.quests.is_empty(),
+        };
+        refuse_unpicked_overrides(&settings.order_override, &ids)?;
         if !allow_unqualified {
-            let mut field = None;
-            let mut refused: Vec<&str> = Vec::new();
-            for (name, ids) in [
-                ("quests", settings.quests.as_slice()),
-                ("order_override", settings.order_override.as_slice()),
-            ] {
-                for id in ids {
-                    let path = &index.paths[positions[id.as_str()]];
-                    if path.unavailable.is_none()
-                        && path.status != Some(ReleasePathStatus::Qualified)
-                    {
-                        field.get_or_insert(name);
-                        if !refused.contains(&id.as_str()) {
-                            refused.push(id);
-                        }
-                    }
-                }
-            }
-            if let Some(field) = field {
-                return Err(QueueConfigError::unqualified_path(field, &refused));
-            }
+            refuse_unqualified_settings(index, &settings, &positions)?;
         }
-
-        let mut rows = Vec::with_capacity(index.paths.len());
-        let mut reasons = Vec::with_capacity(index.paths.len());
-        for (ordinal, path) in index.paths.iter().enumerate() {
-            let explicit = picked_ids.contains(path.id.as_str());
-            let skipped = skipped_ids.contains(path.id.as_str());
-            let qualified = path.status == Some(ReleasePathStatus::Qualified);
-            let admit_unqualified = allow_unqualified
-                && (settings.include_draft_guides || order_ids.contains(path.id.as_str()));
-            let picked = explicit
-                || (pick_all && path.unavailable.is_none() && (qualified || admit_unqualified));
-            let status = if path.unavailable.is_some() {
-                QueueStatus::Blocked
-            } else if !picked || skipped {
-                QueueStatus::Parked
-            } else {
-                QueueStatus::Unknown
-            };
-            rows.push(QueueRow {
-                index: u8::try_from(ordinal).map_err(|_| {
-                    QueueConfigError::new("", "release index contains more than 256 paths")
-                })?,
-                picked,
-                skipped,
-                status,
-                parked: None,
-            });
-            reasons.push(path.unavailable.as_deref().map(Arc::from));
-        }
-
-        if !pick_all
-            && rows
-                .iter()
-                .all(|row| !row.picked || row.skipped || row.status == QueueStatus::Blocked)
-        {
-            let refused = index
-                .paths
-                .iter()
-                .zip(&rows)
-                .filter(|(_, row)| row.picked && !row.skipped)
-                .filter_map(|(path, _)| {
-                    Some(format!(
-                        "{}: {}",
-                        path.name.as_deref().unwrap_or(&path.id),
-                        path.unavailable.as_deref()?
-                    ))
-                })
-                .collect::<Vec<_>>();
-            if !refused.is_empty() {
-                return Err(QueueConfigError::new("quests", refused.join("; ")));
-            }
-        }
-
-        let mut order = Vec::with_capacity(rows.len());
-        for id in &settings.order_override {
-            if let Some(&position) = positions.get(id.as_str()) {
-                order.push(u8::try_from(position).map_err(|_| {
-                    QueueConfigError::new("", "release index contains more than 256 paths")
-                })?);
-            }
-        }
-        for row in &rows {
-            if row.picked && !row.skipped && !order.contains(&row.index) {
-                order.push(row.index);
-            }
-        }
+        let (rows, reasons) = build_rows(index, &settings, &ids, allow_unqualified)?;
+        refuse_when_nothing_runnable(index, &rows, ids.pick_all)?;
+        let order = build_order(&settings, &positions, &rows)?;
 
         Ok(Self {
             index: source,
@@ -514,20 +425,7 @@ pub(super) fn validate_index(index: &ReleaseIndex) -> Result<(), QueueConfigErro
     let mut ids = std::collections::HashSet::with_capacity(index.paths.len());
     let mut files = std::collections::HashSet::with_capacity(index.paths.len());
     for path in &index.paths {
-        let shape_ok = match (&path.unavailable, &path.name) {
-            (None, None) => path.file.is_some(),
-            (Some(reason), Some(name)) => !reason.is_empty() && !name.is_empty(),
-            _ => false,
-        };
-        if path.id.is_empty() || path.file.as_deref() == Some("") || !shape_ok {
-            return Err(QueueConfigError::new(
-                "",
-                format!(
-                    "release index row {:?} needs a file, or a name and an unavailable reason",
-                    path.id
-                ),
-            ));
-        }
+        validate_path_row(path)?;
         if !ids.insert(path.id.as_str()) {
             return Err(QueueConfigError::new(
                 "",
@@ -544,6 +442,175 @@ pub(super) fn validate_index(index: &ReleaseIndex) -> Result<(), QueueConfigErro
         }
     }
     Ok(())
+}
+
+fn validate_path_row(path: &ReleasePath) -> Result<(), QueueConfigError> {
+    let shape_ok = match (&path.unavailable, &path.name) {
+        (None, None) => path.file.is_some(),
+        (Some(reason), Some(name)) => !reason.is_empty() && !name.is_empty(),
+        _ => false,
+    };
+    if path.id.is_empty() || path.file.as_deref() == Some("") || !shape_ok {
+        return Err(QueueConfigError::new(
+            "",
+            format!(
+                "release index row {:?} needs a file, or a name and an unavailable reason",
+                path.id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The operator's id lists, each checked against the release index.
+struct SettingIds<'a> {
+    picked: std::collections::HashSet<&'a str>,
+    skipped: std::collections::HashSet<&'a str>,
+    order: std::collections::HashSet<&'a str>,
+    pick_all: bool,
+}
+
+fn refuse_unpicked_overrides(
+    order_override: &[String],
+    ids: &SettingIds<'_>,
+) -> Result<(), QueueConfigError> {
+    for id in order_override {
+        if !ids.pick_all && !ids.picked.contains(id.as_str()) {
+            return Err(QueueConfigError::new(
+                "order_override",
+                format!("quest {id:?} is not in the selected quests"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn refuse_unqualified_settings(
+    index: &ReleaseIndex,
+    settings: &QueueSettings,
+    positions: &std::collections::HashMap<&str, usize>,
+) -> Result<(), QueueConfigError> {
+    let mut field = None;
+    let mut refused: Vec<&str> = Vec::new();
+    for (name, ids) in [
+        ("quests", settings.quests.as_slice()),
+        ("order_override", settings.order_override.as_slice()),
+    ] {
+        for id in ids {
+            let path = &index.paths[positions[id.as_str()]];
+            if path.unavailable.is_none() && path.status != Some(ReleasePathStatus::Qualified) {
+                field.get_or_insert(name);
+                if !refused.contains(&id.as_str()) {
+                    refused.push(id);
+                }
+            }
+        }
+    }
+    if let Some(field) = field {
+        return Err(QueueConfigError::unqualified_path(field, &refused));
+    }
+    Ok(())
+}
+
+fn queue_row(
+    ordinal: usize,
+    path: &ReleasePath,
+    settings: &QueueSettings,
+    ids: &SettingIds<'_>,
+    allow_unqualified: bool,
+) -> Result<QueueRow, QueueConfigError> {
+    let explicit = ids.picked.contains(path.id.as_str());
+    let skipped = ids.skipped.contains(path.id.as_str());
+    let qualified = path.status == Some(ReleasePathStatus::Qualified);
+    let admit_unqualified = allow_unqualified
+        && (settings.include_draft_guides || ids.order.contains(path.id.as_str()));
+    let picked = explicit
+        || (ids.pick_all && path.unavailable.is_none() && (qualified || admit_unqualified));
+    let status = if path.unavailable.is_some() {
+        QueueStatus::Blocked
+    } else if !picked || skipped {
+        QueueStatus::Parked
+    } else {
+        QueueStatus::Unknown
+    };
+    Ok(QueueRow {
+        index: u8::try_from(ordinal)
+            .map_err(|_| QueueConfigError::new("", "release index contains more than 256 paths"))?,
+        picked,
+        skipped,
+        status,
+        parked: None,
+    })
+}
+
+/// The built queue rows, each with its unavailable reason when it has one.
+type BuiltRows = (Vec<QueueRow>, Vec<Option<Arc<str>>>);
+
+fn build_rows(
+    index: &ReleaseIndex,
+    settings: &QueueSettings,
+    ids: &SettingIds<'_>,
+    allow_unqualified: bool,
+) -> Result<BuiltRows, QueueConfigError> {
+    let mut rows = Vec::with_capacity(index.paths.len());
+    let mut reasons = Vec::with_capacity(index.paths.len());
+    for (ordinal, path) in index.paths.iter().enumerate() {
+        rows.push(queue_row(ordinal, path, settings, ids, allow_unqualified)?);
+        reasons.push(path.unavailable.as_deref().map(Arc::from));
+    }
+    Ok((rows, reasons))
+}
+
+fn refuse_when_nothing_runnable(
+    index: &ReleaseIndex,
+    rows: &[QueueRow],
+    pick_all: bool,
+) -> Result<(), QueueConfigError> {
+    if pick_all
+        || !rows
+            .iter()
+            .all(|row| !row.picked || row.skipped || row.status == QueueStatus::Blocked)
+    {
+        return Ok(());
+    }
+    let refused = index
+        .paths
+        .iter()
+        .zip(rows)
+        .filter(|(_, row)| row.picked && !row.skipped)
+        .filter_map(|(path, _)| {
+            Some(format!(
+                "{}: {}",
+                path.name.as_deref().unwrap_or(&path.id),
+                path.unavailable.as_deref()?
+            ))
+        })
+        .collect::<Vec<_>>();
+    if !refused.is_empty() {
+        return Err(QueueConfigError::new("quests", refused.join("; ")));
+    }
+    Ok(())
+}
+
+fn build_order(
+    settings: &QueueSettings,
+    positions: &std::collections::HashMap<&str, usize>,
+    rows: &[QueueRow],
+) -> Result<Vec<u8>, QueueConfigError> {
+    let mut order = Vec::with_capacity(rows.len());
+    for id in &settings.order_override {
+        if let Some(&position) = positions.get(id.as_str()) {
+            order.push(u8::try_from(position).map_err(|_| {
+                QueueConfigError::new("", "release index contains more than 256 paths")
+            })?);
+        }
+    }
+    for row in rows {
+        if row.picked && !row.skipped && !order.contains(&row.index) {
+            order.push(row.index);
+        }
+    }
+    Ok(order)
 }
 
 fn unique_setting_ids<'a>(

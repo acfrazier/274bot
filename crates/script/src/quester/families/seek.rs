@@ -3,6 +3,7 @@
 use super::super::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
+use super::common::completed_step;
 use super::reach::{self, Reach, ReachArgs, ReachKind};
 use crate::native::{
     ActionContext, ActionError, ActionHandle, NativeActions, WalkEnd, WalkGoals, WalkReceipt,
@@ -30,17 +31,7 @@ pub(super) fn compile(
     let facts = cx.selected.direction_seek(&args.held).ok_or_else(|| {
         CompileError::code("seek-content-unavailable").with_detail(args.held.as_str())
     })?;
-    if !(2..=32).contains(&facts.reveal_distance)
-        || facts.placement_radius == 0
-        || facts.spawn_centres.is_empty()
-        || facts.directions.len() != 8
-        || facts.lifetime_ticks == 0
-        || facts.directions.iter().any(|direction| {
-            !(-1..=1).contains(&direction.dx)
-                || !(-1..=1).contains(&direction.dz)
-                || (direction.dx == 0 && direction.dz == 0)
-        })
-    {
+    if !valid_seek_facts(facts) {
         return Err(CompileError::code("invalid-seek-content"));
     }
     let item = cx
@@ -60,6 +51,20 @@ pub(super) fn compile(
             obj: Arc::from(item.name.as_deref().unwrap_or(&args.held)),
         },
     }))
+}
+
+/// The content facts a seek needs: a bounded reveal, eight unit directions and a spawn centre.
+fn valid_seek_facts(facts: &DirectionSeekFacts) -> bool {
+    (2..=32).contains(&facts.reveal_distance)
+        && facts.placement_radius != 0
+        && !facts.spawn_centres.is_empty()
+        && facts.directions.len() == 8
+        && facts.lifetime_ticks != 0
+        && facts.directions.iter().all(|direction| {
+            (-1..=1).contains(&direction.dx)
+                && (-1..=1).contains(&direction.dz)
+                && (direction.dx != 0 || direction.dz != 0)
+        })
 }
 
 struct Plan {
@@ -153,19 +158,25 @@ fn signal<'a>(
     lines
         .into_iter()
         .filter(|line| line.sequence > since && line.type_ == 0 && line.username.is_none())
-        .filter_map(|line| {
-            if line.text.eq_ignore_ascii_case(&facts.found_message) {
-                Some((line.sequence, None))
-            } else {
-                facts
-                    .directions
-                    .iter()
-                    .find(|direction| line.text.eq_ignore_ascii_case(&direction.message))
-                    .map(|direction| (line.sequence, Some((direction.dx, direction.dz))))
-            }
-        })
+        .filter_map(|line| line_signal(facts, line))
         .max_by_key(|(sequence, _)| *sequence)
         .map(|(_, value)| value)
+}
+
+/// The signal one chat line carries: the found message, or the message of a direction.
+fn line_signal(
+    facts: &DirectionSeekFacts,
+    line: &api::snapshot::ChatLineView,
+) -> Option<(i32, Option<(i32, i32)>)> {
+    if line.text.eq_ignore_ascii_case(&facts.found_message) {
+        Some((line.sequence, None))
+    } else {
+        facts
+            .directions
+            .iter()
+            .find(|direction| line.text.eq_ignore_ascii_case(&direction.message))
+            .map(|direction| (line.sequence, Some((direction.dx, direction.dz))))
+    }
 }
 
 /// `viking_sigil.rs2:221-236` defines strict quadrants and cardinal axes.
@@ -283,102 +294,79 @@ impl Run {
     }
 }
 
-impl StepRun for Run {
-    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        let tick = cx.tick.cx.evidence().tick;
-        if cx.tick.cx.snapshot().npcs().is_some_and(|npcs| {
-            npcs.value
-                .iter()
-                .any(|npc| npc.r#type == Some(self.npc_type))
-        }) {
-            api::host_log!(
-                api::hostlog::Category::ScriptLifecycle,
-                api::hostlog::Level::Info,
-                "seek target {} is in view at tick={tick}; normal combat owns the fight",
-                self.facts.npc
-            );
-            self.cancel(cx.tick.actions);
-            return Poll::Ready(Ok(StepOutcome {
-                progress: None,
-                evidence: cx.tick.cx.evidence(),
-                receipt: None,
-            }));
+impl Run {
+    /// Waits for the held operation's response, then records what the host accepted.
+    fn await_response(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        tick: u64,
+    ) -> Poll<Result<(), ActionError>> {
+        if self.response_since.is_some() {
+            return Poll::Ready(Ok(()));
         }
-        if self
-            .bound
-            .expired(tick.saturating_sub(self.started), self.legs)
-        {
-            self.cancel(cx.tick.actions);
-            let detail = match &self.last_failure {
-                Some(last) => Arc::from(format!(
-                    "seek exceeded its content-derived leg or game-tick bound; last failed leg: {last}"
-                )),
-                None => Arc::from("seek exceeded its content-derived leg or game-tick bound"),
-            };
-            return Poll::Ready(Err(ActionError::Blocked(detail)));
+        if self.reach.is_none() {
+            self.reach = Some(std::task::ready!(crate::native::defer_budget(
+                cx.tick.actions.begin::<Reach>(
+                    ReachArgs {
+                        kind: self.held.clone(),
+                        op: Arc::from(self.facts.op.as_str()),
+                        anchor: None,
+                        radius: 1,
+                        wait_if_missing: false,
+                        target_tile: None,
+                        reachable_only: false,
+                        approach: Default::default(),
+                    },
+                    &mut cx.tick.cx
+                )
+            ))?);
         }
-        if self.direction.is_some() {
-            if self.walk.is_none() {
-                std::task::ready!(self.begin_walk(cx))?;
+        let handle = self.reach.as_ref().ok_or(ActionError::Stale)?;
+        let receipt = handle.inspect_in(&mut cx.tick.cx, held_response).flatten();
+        if let Some((accepted, chat_since)) = receipt {
+            if !accepted {
+                return Poll::Ready(Err(ActionError::Failed(Arc::from(
+                    "seek held operation was rejected",
+                ))));
             }
-            let receipt = std::task::ready!(self.walk.as_mut().ok_or(ActionError::Stale)?.poll(
-                cx.tick.actions,
-                &mut cx.tick.cx,
-                cx.tick.state
-            ))?;
-            self.walk = None;
-            if !self.settle_leg(receipt, &cx.tick.cx)? {
-                return Poll::Pending;
-            }
+            self.response_since = Some((chat_since, tick));
+            return Poll::Ready(Ok(()));
+        }
+        match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(false)) => Poll::Ready(Err(ActionError::Failed(Arc::from(
+                "seek held item is missing",
+            )))),
+            _ => Poll::Pending,
+        }
+    }
+
+    /// Runs one leg of the walk toward the revealed direction and settles it.
+    fn poll_leg(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        if self.walk.is_none() {
+            std::task::ready!(self.begin_walk(cx))?;
+        }
+        let receipt = std::task::ready!(self.walk.as_mut().ok_or(ActionError::Stale)?.poll(
+            cx.tick.actions,
+            &mut cx.tick.cx,
+            cx.tick.state
+        ))?;
+        self.walk = None;
+        if self.settle_leg(receipt, &cx.tick.cx)? {
             self.legs += 1;
             self.direction = None;
             self.recovery.reset();
-            return Poll::Pending;
         }
-        if self.response_since.is_none() {
-            if self.reach.is_none() {
-                self.reach = Some(std::task::ready!(crate::native::defer_budget(
-                    cx.tick.actions.begin::<Reach>(
-                        ReachArgs {
-                            kind: self.held.clone(),
-                            op: Arc::from(self.facts.op.as_str()),
-                            anchor: None,
-                            radius: 1,
-                            wait_if_missing: false,
-                            target_tile: None,
-                            reachable_only: false,
-                            approach: Default::default(),
-                        },
-                        &mut cx.tick.cx
-                    )
-                ))?);
-            }
-            let handle = self.reach.as_ref().ok_or(ActionError::Stale)?;
-            let receipt = handle
-                .inspect_in(&mut cx.tick.cx, |reach, cx| {
-                    cx.interaction_receipt(reach.request_id())
-                        .map(|receipt| (receipt.accepted, receipt.chat_since))
-                })
-                .flatten();
-            if let Some((accepted, chat_since)) = receipt {
-                if !accepted {
-                    return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                        "seek held operation was rejected",
-                    ))));
-                }
-                self.response_since = Some((chat_since, tick));
-            } else {
-                match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
-                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                    Poll::Ready(Ok(false)) => {
-                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                            "seek held item is missing",
-                        ))))
-                    }
-                    _ => return Poll::Pending,
-                }
-            }
-        }
+        Poll::Pending
+    }
+
+    /// Settles the held operation's chat response: a direction starts the next leg, the found
+    /// message ends the step, and a silent response re-locates within the same bound.
+    fn settle_signal(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        tick: u64,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
         let Some((since, observed)) = self.response_since else {
             return Poll::Pending;
         };
@@ -394,11 +382,7 @@ impl StepRun for Run {
                     self.facts.npc
                 );
                 self.reach = None;
-                Poll::Ready(Ok(StepOutcome {
-                    progress: None,
-                    evidence: cx.tick.cx.evidence(),
-                    receipt: None,
-                }))
+                Poll::Ready(Ok(completed_step(&cx.tick.cx)))
             }
             Some(Some(vector)) => {
                 self.reach = None;
@@ -426,6 +410,44 @@ impl StepRun for Run {
             None => Poll::Pending,
         }
     }
+
+    fn bound_exceeded(&self) -> ActionError {
+        let detail = match &self.last_failure {
+            Some(last) => Arc::from(format!(
+                "seek exceeded its content-derived leg or game-tick bound; last failed leg: {last}"
+            )),
+            None => Arc::from("seek exceeded its content-derived leg or game-tick bound"),
+        };
+        ActionError::Blocked(detail)
+    }
+}
+
+impl StepRun for Run {
+    fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        let tick = cx.tick.cx.evidence().tick;
+        if target_in_view(self.npc_type, &cx.tick.cx) {
+            api::host_log!(
+                api::hostlog::Category::ScriptLifecycle,
+                api::hostlog::Level::Info,
+                "seek target {} is in view at tick={tick}; normal combat owns the fight",
+                self.facts.npc
+            );
+            self.cancel(cx.tick.actions);
+            return Poll::Ready(Ok(completed_step(&cx.tick.cx)));
+        }
+        if self
+            .bound
+            .expired(tick.saturating_sub(self.started), self.legs)
+        {
+            self.cancel(cx.tick.actions);
+            return Poll::Ready(Err(self.bound_exceeded()));
+        }
+        if self.direction.is_some() {
+            return self.poll_leg(cx);
+        }
+        std::task::ready!(self.await_response(cx, tick))?;
+        self.settle_signal(cx, tick)
+    }
     fn cancel(&mut self, _: &mut NativeActions) {
         self.reach = None;
         if let Some(walk) = self.walk.as_mut() {
@@ -433,4 +455,18 @@ impl StepRun for Run {
         }
         self.walk = None;
     }
+}
+
+/// Whether the target NPC type is in view.
+fn target_in_view(npc_type: usize, cx: &ActionContext<'_>) -> bool {
+    let Some(npcs) = cx.snapshot().npcs() else {
+        return false;
+    };
+    npcs.value.iter().any(|npc| npc.r#type == Some(npc_type))
+}
+
+/// The host's accepted flag and chat position for the held operation's request.
+fn held_response(reach: &Reach, cx: &ActionContext<'_>) -> Option<(bool, i32)> {
+    cx.interaction_receipt(reach.request_id())
+        .map(|receipt| (receipt.accepted, receipt.chat_since))
 }

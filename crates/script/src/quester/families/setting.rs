@@ -4,6 +4,7 @@ use super::super::compile::{
     CompileContext, CompileError, PredicateContext, PredicatePlan, StepContext, StepOutcome,
     StepPlan, StepRun,
 };
+use super::common::{cancel_held_action, poll_held_action};
 use crate::interact::InteractReq;
 use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, NativeMachine};
 use api::quest_progress::EvidenceStamp;
@@ -87,21 +88,10 @@ struct SettingRun {
 }
 impl StepRun for SettingRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        let Some(handle) = &self.action else {
-            return Poll::Ready(Err(ActionError::Cancelled));
-        };
-        cx.tick.actions.poll(handle, &mut cx.tick.cx).map(|result| {
-            result.map(|evidence| StepOutcome {
-                progress: None,
-                evidence,
-                receipt: None,
-            })
-        })
+        poll_held_action(self.action.as_ref(), cx)
     }
     fn cancel(&mut self, actions: &mut NativeActions) {
-        if let Some(handle) = self.action.take() {
-            actions.cancel(handle);
-        }
+        cancel_held_action(&mut self.action, actions);
     }
 }
 

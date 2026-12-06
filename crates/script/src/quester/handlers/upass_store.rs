@@ -54,6 +54,9 @@ use api::process_condition::Recoverability;
 use std::sync::Arc;
 use std::task::Poll;
 
+/// A load step: still pending, or the load's final result.
+type LoadStep = Poll<Result<(GridMemory, Loaded), ActionError>>;
+
 /// The fact's key in the account's knowledge scope.
 pub(super) const KEY: &str = "upass.grid_route";
 
@@ -259,26 +262,18 @@ impl RouteStore {
         let identity = state.identity(LocalStateDomain::Knowledge);
         let ticket = match self.ticket {
             Some(ticket) => ticket,
-            None => match state.port().start_knowledge_read(&identity) {
+            None => match self.started(state.port().start_knowledge_read(&identity), tick) {
                 Ok(ticket) => *self.ticket.insert(ticket),
-                Err(code) if waits(code) => return self.wait(tick),
-                Err(code) => return self.refused(code),
+                Err(poll) => return poll,
             },
         };
-        let stored = match state.port().poll_knowledge_read(
-            &identity,
-            ticket,
-            &KnowledgeKey::upass_grid_route(),
-        ) {
-            None => return self.wait(tick),
-            Some(Err(code)) if waits(code) => {
-                // The read ended without a result (an evicted cache entry, a
-                // stopping service): queue another within the same wait.
-                self.ticket = None;
-                return self.wait(tick);
-            }
-            Some(Err(code)) => return self.refused(code),
-            Some(Ok(stored)) => stored,
+        let read =
+            state
+                .port()
+                .poll_knowledge_read(&identity, ticket, &KnowledgeKey::upass_grid_route());
+        let stored = match self.read_outcome(read, tick) {
+            Ok(stored) => stored,
+            Err(poll) => return poll,
         };
         self.mode = Mode::Saving;
         self.ticket = None;
@@ -287,11 +282,7 @@ impl RouteStore {
             .map_or(StoreVersion::INITIAL, |stored| stored.version());
         Poll::Ready(Ok(match stored {
             None => (GridMemory::default(), Loaded::Absent),
-            Some(stored) => match decode(stored.record()) {
-                Decoded::Route(memory) => (memory, Loaded::Saved(memory.confirmed())),
-                Decoded::Invalidated => (GridMemory::default(), Loaded::Invalidated),
-                Decoded::Corrupt => (GridMemory::default(), Loaded::Corrupt),
-            },
+            Some(stored) => loaded_route(decode(stored.record())),
         }))
     }
 
@@ -312,6 +303,36 @@ impl RouteStore {
         Poll::Ready(Ok((GridMemory::default(), Loaded::Refused(code))))
     }
 
+    /// Unwraps a read start that was accepted; a refused start waits for the
+    /// next tick or ends the load.
+    fn started<T>(&mut self, started: Result<T, ErrorCode>, tick: u64) -> Result<T, LoadStep> {
+        match started {
+            Ok(ticket) => Ok(ticket),
+            Err(code) if waits(code) => Err(self.wait(tick)),
+            Err(code) => Err(self.refused(code)),
+        }
+    }
+
+    /// Unwraps a knowledge read that settled; any other outcome is the load's
+    /// own result for this tick.
+    fn read_outcome<T>(
+        &mut self,
+        read: Option<Result<T, ErrorCode>>,
+        tick: u64,
+    ) -> Result<T, LoadStep> {
+        match read {
+            None => Err(self.wait(tick)),
+            Some(Err(code)) if waits(code) => {
+                // The read ended without a result (an evicted cache entry, a
+                // stopping service): queue another within the same wait.
+                self.ticket = None;
+                Err(self.wait(tick))
+            }
+            Some(Err(code)) => Err(self.refused(code)),
+            Some(Ok(stored)) => Ok(stored),
+        }
+    }
+
     /// One tick of writing: observe the write in flight, then send the memory
     /// again if it changed. Never blocks, never sends while a write is in
     /// flight, and sends a failed or refused write again once per observed
@@ -320,36 +341,53 @@ impl RouteStore {
         let (Mode::Saving, Some(state)) = (self.mode, state) else {
             return;
         };
-        if let Some(request) = self.pending {
-            match state.port().observe(request) {
-                Some(Settlement::Completed(receipt)) => {
-                    self.pending = None;
-                    self.failures = 0;
-                    self.gave_up = false;
-                    self.expected = receipt.version();
-                }
-                Some(Settlement::Failed(ErrorCode::Conflict { expected, found })) => {
-                    self.pending = None;
-                    self.conflict(state, expected, found);
-                    return;
-                }
-                Some(Settlement::Failed(code)) => {
-                    self.pending = None;
-                    self.dirty = true;
-                    self.fail(state, tick, format_args!("{code}"));
-                }
-                Some(Settlement::Cancelled(reason)) => {
-                    self.pending = None;
-                    self.dirty = true;
-                    self.fail(state, tick, format_args!("cancelled ({reason:?})"));
-                }
-                // Not settled yet: the same request is followed on.
-                None => return,
-            }
+        if self.pending.is_some() && !self.settle_pending(state, tick) {
+            return;
         }
         if self.mode != Mode::Saving || !self.dirty || tick < self.retry_at {
             return;
         }
+        self.submit_memory(state, tick, memory);
+    }
+
+    /// Observes the write in flight. `false` stops the pump for this tick: the
+    /// write is still unsettled, or it conflicted.
+    fn settle_pending(&mut self, state: &SlotState, tick: u64) -> bool {
+        let Some(request) = self.pending else {
+            return true;
+        };
+        match state.port().observe(request) {
+            Some(Settlement::Completed(receipt)) => {
+                self.pending = None;
+                self.failures = 0;
+                self.gave_up = false;
+                self.expected = receipt.version();
+                true
+            }
+            Some(Settlement::Failed(ErrorCode::Conflict { expected, found })) => {
+                self.pending = None;
+                self.conflict(state, expected, found);
+                false
+            }
+            Some(Settlement::Failed(code)) => {
+                self.pending = None;
+                self.dirty = true;
+                self.fail(state, tick, format_args!("{code}"));
+                true
+            }
+            Some(Settlement::Cancelled(reason)) => {
+                self.pending = None;
+                self.dirty = true;
+                self.fail(state, tick, format_args!("cancelled ({reason:?})"));
+                true
+            }
+            // Not settled yet: the same request is followed on.
+            None => false,
+        }
+    }
+
+    /// Sends the memory when it differs from what the store holds.
+    fn submit_memory(&mut self, state: &SlotState, tick: u64, memory: &GridMemory) {
         let record = match record_of(state, memory, self.expected, self.observed) {
             Ok(record) => record,
             Err(code) => {
@@ -467,6 +505,15 @@ fn record_of(
     } else {
         record
     })
+}
+
+/// The memory and load outcome of a decoded stored route.
+fn loaded_route(decoded: Decoded) -> (GridMemory, Loaded) {
+    match decoded {
+        Decoded::Route(memory) => (memory, Loaded::Saved(memory.confirmed())),
+        Decoded::Invalidated => (GridMemory::default(), Loaded::Invalidated),
+        Decoded::Corrupt => (GridMemory::default(), Loaded::Corrupt),
+    }
 }
 
 /// What a stored fact holds for the step.

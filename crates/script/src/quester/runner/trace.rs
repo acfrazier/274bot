@@ -202,22 +202,29 @@ impl RunTrace {
         }
     }
 }
+/// Where a root trace line belongs: its quest, its stage and the step in flight.
+pub(super) struct RootSite<'a> {
+    pub(super) quest: &'a str,
+    pub(super) stage: &'a str,
+    pub(super) step: &'a CompiledStep,
+}
+
 pub(super) fn trace_root_event(
     trace: &mut RunTrace,
     output: &mut dyn NativeOutput,
     level: api::hostlog::Level,
-    quest: &str,
-    stage: &str,
-    step: &CompiledStep,
+    site: RootSite<'_>,
     event: fmt::Arguments<'_>,
 ) {
     trace.record(
         output,
         level,
         format_args!(
-            "quester {quest}: stage {stage} step {} ({}) {event}",
-            step.id.0.as_ref(),
-            step.kind.as_ref()
+            "quester {}: stage {} step {} ({}) {event}",
+            site.quest,
+            site.stage,
+            site.step.id.0.as_ref(),
+            site.step.kind.as_ref()
         ),
     );
 }
