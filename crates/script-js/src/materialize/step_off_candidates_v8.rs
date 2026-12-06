@@ -69,49 +69,71 @@ fn step_off_candidates<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let x = int_arg(scope, &args, 0, "origin x")?;
-        let z = int_arg(scope, &args, 1, "origin z")?;
-        let level = int_arg(scope, &args, 2, "origin level")?;
-        let away_x = int_arg(scope, &args, 3, "threat x")?;
-        let away_z = int_arg(scope, &args, 4, "threat z")?;
-        let factory = v8::Local::<v8::Function>::try_from(args.data())
-            .map_err(|_| callback_v8::type_error(scope, "stepOffCandidates: invalid row shape"))?;
-        let candidates =
-            script::native::walk::step_off_candidates(WorldTile { x, z, level }, (away_x, away_z));
-        let rows = v8::Array::new(scope, candidates.len() as i32);
-        for (index, tile) in candidates.into_iter().enumerate() {
-            let row = factory.new_instance(scope, &[]).ok_or_else(|| {
-                callback_v8::type_error(scope, "stepOffCandidates: row allocation")
-            })?;
-            for (field, value) in FIELDS.into_iter().zip([tile.x, tile.z, tile.level]) {
-                let key = v8::String::new(scope, field).ok_or_else(|| {
-                    callback_v8::type_error(scope, "stepOffCandidates: key allocation")
-                })?;
-                let value = v8::Integer::new(scope, value).into();
-                if !row
-                    .create_data_property(scope, key.into(), value)
-                    .ok_or_else(|| {
-                        callback_v8::type_error(scope, "stepOffCandidates: row property")
-                    })?
-                {
-                    return Err(callback_v8::type_error(
-                        scope,
-                        "stepOffCandidates: row property",
-                    ));
-                }
-            }
-            if !rows
-                .set_index(scope, index as u32, row.into())
-                .ok_or_else(|| callback_v8::type_error(scope, "stepOffCandidates: array row"))?
-            {
-                return Err(callback_v8::type_error(
-                    scope,
-                    "stepOffCandidates: array row",
-                ));
-            }
-        }
-        Ok(rows.into())
-    })();
+    let result = step_off_rows(scope, &args);
     callback_v8::finish(scope, rv, result);
+}
+
+fn step_off_rows<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let x = int_arg(scope, args, 0, "origin x")?;
+    let z = int_arg(scope, args, 1, "origin z")?;
+    let level = int_arg(scope, args, 2, "origin level")?;
+    let away_x = int_arg(scope, args, 3, "threat x")?;
+    let away_z = int_arg(scope, args, 4, "threat z")?;
+    let factory = v8::Local::<v8::Function>::try_from(args.data())
+        .map_err(|_| callback_v8::type_error(scope, "stepOffCandidates: invalid row shape"))?;
+    let candidates =
+        script::native::walk::step_off_candidates(WorldTile { x, z, level }, (away_x, away_z));
+    let rows = v8::Array::new(scope, candidates.len() as i32);
+    for (index, tile) in candidates.into_iter().enumerate() {
+        let row = candidate_row(scope, &factory, tile)?;
+        if !rows
+            .set_index(scope, index as u32, row.into())
+            .ok_or_else(|| callback_v8::type_error(scope, "stepOffCandidates: array row"))?
+        {
+            return Err(callback_v8::type_error(
+                scope,
+                "stepOffCandidates: array row",
+            ));
+        }
+    }
+    Ok(rows.into())
+}
+
+/// One candidate tile as a row object built from the shape `factory`.
+fn candidate_row<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    factory: &v8::Local<'s, v8::Function>,
+    tile: WorldTile,
+) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Object>> {
+    let row = factory
+        .new_instance(scope, &[])
+        .ok_or_else(|| callback_v8::type_error(scope, "stepOffCandidates: row allocation"))?;
+    for (field, value) in FIELDS.into_iter().zip([tile.x, tile.z, tile.level]) {
+        set_row_field(scope, &row, field, value)?;
+    }
+    Ok(row)
+}
+
+fn set_row_field<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    row: &v8::Local<'s, v8::Object>,
+    field: &str,
+    value: i32,
+) -> callback_v8::JsResult<'s, ()> {
+    let key = v8::String::new(scope, field)
+        .ok_or_else(|| callback_v8::type_error(scope, "stepOffCandidates: key allocation"))?;
+    let value = v8::Integer::new(scope, value).into();
+    if !row
+        .create_data_property(scope, key.into(), value)
+        .ok_or_else(|| callback_v8::type_error(scope, "stepOffCandidates: row property"))?
+    {
+        return Err(callback_v8::type_error(
+            scope,
+            "stepOffCandidates: row property",
+        ));
+    }
+    Ok(())
 }

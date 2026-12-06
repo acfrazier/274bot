@@ -7,6 +7,7 @@ use super::callback_v8 as cb;
 use crate::compat::flax_pocket::{self, CARVE_DROP, POCKET_CAP};
 use crate::materialize::reach_query;
 use crate::runtime::v8_runtime::Runtime;
+use api::WorldTile;
 
 const CONSTANTS: i32 = 0;
 const FLAX_AT: i32 = 1;
@@ -112,11 +113,7 @@ fn find_boundary<'s>(
     };
     let undefined: v8::Local<v8::Value> = v8::undefined(scope).into();
     let walls = flax_pocket::pocket_walls(start, &flax_pocket::can_step, |tile| {
-        let x = cb::num(scope, f64::from(tile.x));
-        let z = cb::num(scope, f64::from(tile.z));
-        let level = cb::num(scope, f64::from(tile.level));
-        let wall = cb::call(scope, lookup, undefined, &[x, z, level], "flaxAtTile")?;
-        Ok(cb::truthy(scope, wall).then_some(wall))
+        flax_wall_at(scope, lookup, undefined, tile)
     })?;
     let Some(walls) = walls else {
         return Ok(v8::null(scope).into());
@@ -127,4 +124,19 @@ fn find_boundary<'s>(
         cb::catching(scope, |s| array.set_index(s, index, wall))?;
     }
     Ok(array.into())
+}
+
+/// The caller's `flaxAtTile(x, z, level)` for one candidate tile: its truthy
+/// result, or `None` when the lookup is falsy.
+fn flax_wall_at<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    lookup: v8::Local<'s, v8::Value>,
+    undefined: v8::Local<'s, v8::Value>,
+    tile: WorldTile,
+) -> cb::JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
+    let x = cb::num(scope, f64::from(tile.x));
+    let z = cb::num(scope, f64::from(tile.z));
+    let level = cb::num(scope, f64::from(tile.level));
+    let wall = cb::call(scope, lookup, undefined, &[x, z, level], "flaxAtTile")?;
+    Ok(cb::truthy(scope, wall).then_some(wall))
 }

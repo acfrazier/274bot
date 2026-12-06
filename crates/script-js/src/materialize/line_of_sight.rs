@@ -1,5 +1,8 @@
 //! Typed V8 marshalling for `api.lineOfSight` and v1 `Reachability.lineOfSight`.
 
+use super::reach_query::js_envelope::{
+    bool_val, field, helper_err, helper_ok_bool, js_to_string, required_i32, required_i32_field,
+};
 use crate::runtime::v8_runtime::Runtime;
 use api::line_of_sight::LineOfSightError;
 use api::snapshot::WorldTile;
@@ -142,91 +145,4 @@ fn optional_size(
         return Ok(None);
     }
     required_i32(scope, v).map(Some)
-}
-
-fn required_i32_field(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-    name: &str,
-) -> Result<i32, String> {
-    let v = field(scope, value, name)?;
-    required_i32(scope, v)
-}
-
-fn required_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<i32, String> {
-    if !value.is_number() {
-        return Err(LineOfSightError::InvalidArgs.as_str().into());
-    }
-    let n = value
-        .number_value(scope)
-        .ok_or_else(|| PENDING.to_string())?;
-    if !n.is_finite() || n.fract() != 0.0 {
-        return Err(LineOfSightError::InvalidArgs.as_str().into());
-    }
-    if n < (i32::MIN as f64) || n > (i32::MAX as f64) {
-        return Err(LineOfSightError::InvalidArgs.as_str().into());
-    }
-    Ok(n as i32)
-}
-
-fn field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<v8::Value>,
-    name: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = value
-        .to_object(scope)
-        .ok_or_else(|| LineOfSightError::InvalidArgs.as_str().to_string())?;
-    let key = v8::String::new(scope, name).ok_or_else(|| "string".to_string())?;
-    obj.get(scope, key.into())
-        .ok_or_else(|| PENDING.to_string())
-}
-
-fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
-    match value.to_string(scope) {
-        Some(s) => Ok(s.to_rust_string_lossy(scope)),
-        None => Err(PENDING.into()),
-    }
-}
-
-fn helper_ok_bool<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: bool,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, true);
-    set_key(scope, obj, "ok", ok.into());
-    let value = v8::Boolean::new(scope, value);
-    set_key(scope, obj, "value", value.into());
-    Ok(obj.into())
-}
-
-fn helper_err<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    error: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, false);
-    set_key(scope, obj, "ok", ok.into());
-    let msg = v8::String::new(scope, error).ok_or_else(|| "string".to_string())?;
-    set_key(scope, obj, "error", msg.into());
-    Ok(obj.into())
-}
-
-fn bool_val<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: bool,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    Ok(v8::Boolean::new(scope, value).into())
-}
-
-fn set_key<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    obj: v8::Local<'s, v8::Object>,
-    key: &str,
-    value: v8::Local<'s, v8::Value>,
-) {
-    if let Some(k) = v8::String::new(scope, key) {
-        obj.set(scope, k.into(), value);
-    }
 }

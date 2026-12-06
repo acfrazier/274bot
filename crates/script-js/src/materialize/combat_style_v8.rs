@@ -164,14 +164,20 @@ fn clock_observe<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = clock_slot(scope, args.get(0)).and_then(|slot| {
-        let anim = js_number(scope, args.get(1));
-        let tick = js_number(scope, args.get(2));
-        crate::scene::attack_clock::clock_observe(slot, anim, tick)
-            .map(|()| v8::undefined(scope).into())
-            .ok_or_else(|| unknown_clock(scope))
-    });
+    let result = clock_observe_value(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn clock_observe_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let slot = clock_slot(scope, args.get(0))?;
+    let anim = js_number(scope, args.get(1));
+    let tick = js_number(scope, args.get(2));
+    crate::scene::attack_clock::clock_observe(slot, anim, tick)
+        .map(|()| v8::undefined(scope).into())
+        .ok_or_else(|| unknown_clock(scope))
 }
 
 /// `clock.attackedThisTick(tick)` (`eatTiming.ts:42-44`).
@@ -180,13 +186,19 @@ fn clock_attacked<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = clock_slot(scope, args.get(0)).and_then(|slot| {
-        let tick = js_number(scope, args.get(1));
-        crate::scene::attack_clock::clock_attacked(slot, tick)
-            .map(|attacked| v8::Boolean::new(scope, attacked).into())
-            .ok_or_else(|| unknown_clock(scope))
-    });
+    let result = clock_attacked_value(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn clock_attacked_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let slot = clock_slot(scope, args.get(0))?;
+    let tick = js_number(scope, args.get(1));
+    crate::scene::attack_clock::clock_attacked(slot, tick)
+        .map(|attacked| v8::Boolean::new(scope, attacked).into())
+        .ok_or_else(|| unknown_clock(scope))
 }
 
 /// `clock.reset()` (`eatTiming.ts:46-49`).
@@ -195,12 +207,18 @@ fn clock_reset<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = clock_slot(scope, args.get(0)).and_then(|slot| {
-        crate::scene::attack_clock::clock_reset(slot)
-            .map(|()| v8::undefined(scope).into())
-            .ok_or_else(|| unknown_clock(scope))
-    });
+    let result = clock_reset_value(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn clock_reset_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let slot = clock_slot(scope, args.get(0))?;
+    crate::scene::attack_clock::clock_reset(slot)
+        .map(|()| v8::undefined(scope).into())
+        .ok_or_else(|| unknown_clock(scope))
 }
 
 /// Frozen `COMBAT_STYLE` (`api/combat/CombatStyle.ts:3-13`): the melee style a
@@ -301,47 +319,52 @@ fn describe_combat_style<'s>(
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let resolution = args.get(0);
-        let effective = cb::get(scope, resolution, "effective")?;
-        let description = effective
-            .is_string()
-            .then(|| effective.to_rust_string_lossy(scope))
-            .and_then(|effective| match effective.as_str() {
-                "attack" => Some("attack (training Attack)"),
-                "strength" => Some("strength (training Strength)"),
-                "controlled" => Some("controlled (training Attack, Strength & Defence)"),
-                "defence" => Some("defence (training Defence)"),
-                "minimum" => Some("minimum"),
-                _ => None,
-            });
-        let requested = cb::get(scope, resolution, "requested")?;
-        if requested.is_string() && requested.to_rust_string_lossy(scope) == "minimum" {
-            return Ok(cb::string(
-                scope,
-                &format!("minimum → {}", description.unwrap_or("undefined")),
-            ));
-        }
-        if requested.strict_equals(effective) {
-            return Ok(match description {
-                Some(description) => cb::string(scope, description),
-                None => v8::undefined(scope).into(),
-            });
-        }
-        let Some(description) = description else {
-            return Err(cb::type_error(
-                scope,
-                "Cannot read properties of undefined (reading 'slice')",
-            ));
-        };
-        let requested = cb::to_string(scope, requested)?;
-        let open = &description[..description.len() - 1];
-        Ok(cb::string(
-            scope,
-            &format!("{open}; {requested} unavailable)"),
-        ))
-    })();
+    let result = describe_combat_style_value(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn describe_combat_style_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let resolution = args.get(0);
+    let effective = cb::get(scope, resolution, "effective")?;
+    let description = effective
+        .is_string()
+        .then(|| effective.to_rust_string_lossy(scope))
+        .and_then(|effective| match effective.as_str() {
+            "attack" => Some("attack (training Attack)"),
+            "strength" => Some("strength (training Strength)"),
+            "controlled" => Some("controlled (training Attack, Strength & Defence)"),
+            "defence" => Some("defence (training Defence)"),
+            "minimum" => Some("minimum"),
+            _ => None,
+        });
+    let requested = cb::get(scope, resolution, "requested")?;
+    if requested.is_string() && requested.to_rust_string_lossy(scope) == "minimum" {
+        return Ok(cb::string(
+            scope,
+            &format!("minimum → {}", description.unwrap_or("undefined")),
+        ));
+    }
+    if requested.strict_equals(effective) {
+        return Ok(match description {
+            Some(description) => cb::string(scope, description),
+            None => v8::undefined(scope).into(),
+        });
+    }
+    let Some(description) = description else {
+        return Err(cb::type_error(
+            scope,
+            "Cannot read properties of undefined (reading 'slice')",
+        ));
+    };
+    let requested = cb::to_string(scope, requested)?;
+    let open = &description[..description.len() - 1];
+    Ok(cb::string(
+        scope,
+        &format!("{open}; {requested} unavailable)"),
+    ))
 }
 
 fn combat_style<'s>(

@@ -268,81 +268,103 @@ fn plain_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> cb::Throw
 
 /// `catalog`, `byName(name)` and `byId(id)` over the selected object table.
 fn sources<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
-    let result = (|| {
-        let operation = cb::to_string(scope, args.get(0))?;
-        let Some(data) = selected_data::selected_data() else {
-            // The module still loads without selected facts, as `item-db` does; every lookup
-            // fails closed.
-            if operation == "catalog" {
-                return materialize(
-                    scope,
-                    &serde_json::json!({ "dragonfireShield": null, "secondarySources": [] }),
-                );
-            }
-            return Err(cb::not_impl(scope, GAME_DATA_UNAVAILABLE));
-        };
-        match operation.as_str() {
-            "catalog" => {
-                let mut rows = Vec::with_capacity(POLICIES.len());
-                for policy in &POLICIES {
-                    rows.push(
-                        Source::selected(&data, policy)
-                            .map_err(|message| cb::not_impl(scope, &message))?,
-                    );
-                }
-                let shield =
-                    name(&data, SHIELD).map_err(|message| cb::not_impl(scope, &message))?;
-                materialize(
-                    scope,
-                    &Catalog {
-                        dragonfire_shield: shield,
-                        secondary_sources: rows,
-                    },
-                )
-            }
-            "byName" => {
-                // `name.trim().toLowerCase()`; `s.name.toLowerCase() === want || s.id === want`.
-                let given = args.get(1);
-                if given.is_null_or_undefined() {
-                    let which = if given.is_null() { "null" } else { "undefined" };
-                    return Err(cb::type_error(
-                        scope,
-                        &format!("Cannot read properties of {which} (reading 'trim')"),
-                    ));
-                }
-                if !given.is_string() {
-                    return Err(cb::type_error(scope, "name.trim is not a function"));
-                }
-                let want = cb::to_string(scope, given)?.trim().to_lowercase();
-                for policy in &POLICIES {
-                    let display = name(&data, policy.item)
-                        .map_err(|message| cb::not_impl(scope, &message))?;
-                    if display.to_lowercase() == want || policy.id == want {
-                        let row = Source::selected(&data, policy)
-                            .map_err(|message| cb::not_impl(scope, &message))?;
-                        return materialize(scope, &row);
-                    }
-                }
-                Ok(v8::null(scope).into())
-            }
-            "byId" => {
-                let given = args.get(1);
-                let found = if given.is_string() {
-                    let id = cb::to_string(scope, given)?;
-                    POLICIES.iter().find(|policy| policy.id == id)
-                } else {
-                    None
-                };
-                let Some(policy) = found else {
-                    let id = cb::to_string(scope, given)?;
-                    return Err(plain_error(scope, &format!("unknown secondary {id}")));
-                };
-                let row = Source::selected(&data, policy)
-                    .map_err(|message| cb::not_impl(scope, &message))?;
-                materialize(scope, &row)
-            }
-            _ => Err(cb::not_impl(scope, "herblore secondary-source operation")),
-        }
-    })();
+    let result = sources_result(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+fn sources_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let operation = cb::to_string(scope, args.get(0))?;
+    let Some(data) = selected_data::selected_data() else {
+        return unselected_sources(scope, &operation);
+    };
+    match operation.as_str() {
+        "catalog" => catalog_value(scope, &data),
+        "byName" => by_name(scope, &data, args.get(1)),
+        "byId" => by_id(scope, &data, args.get(1)),
+        _ => Err(cb::not_impl(scope, "herblore secondary-source operation")),
+    }
+}
+
+/// The module still loads without selected facts, as `item-db` does: `catalog`
+/// answers an empty shape and every lookup fails closed.
+fn unselected_sources<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    operation: &str,
+) -> cb::JsResult<'s, Value<'s>> {
+    if operation == "catalog" {
+        return materialize(
+            scope,
+            &serde_json::json!({ "dragonfireShield": null, "secondarySources": [] }),
+        );
+    }
+    Err(cb::not_impl(scope, GAME_DATA_UNAVAILABLE))
+}
+
+fn catalog_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    data: &SelectedGameData,
+) -> cb::JsResult<'s, Value<'s>> {
+    let mut rows = Vec::with_capacity(POLICIES.len());
+    for policy in &POLICIES {
+        rows.push(Source::selected(data, policy).map_err(|message| cb::not_impl(scope, &message))?);
+    }
+    let shield = name(data, SHIELD).map_err(|message| cb::not_impl(scope, &message))?;
+    materialize(
+        scope,
+        &Catalog {
+            dragonfire_shield: shield,
+            secondary_sources: rows,
+        },
+    )
+}
+
+/// `name.trim().toLowerCase()` matched against each policy's display name or id.
+fn by_name<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    data: &SelectedGameData,
+    given: Value<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    // `name.trim().toLowerCase()`; `s.name.toLowerCase() === want || s.id === want`.
+    if given.is_null_or_undefined() {
+        let which = if given.is_null() { "null" } else { "undefined" };
+        return Err(cb::type_error(
+            scope,
+            &format!("Cannot read properties of {which} (reading 'trim')"),
+        ));
+    }
+    if !given.is_string() {
+        return Err(cb::type_error(scope, "name.trim is not a function"));
+    }
+    let want = cb::to_string(scope, given)?.trim().to_lowercase();
+    for policy in &POLICIES {
+        let display = name(data, policy.item).map_err(|message| cb::not_impl(scope, &message))?;
+        if display.to_lowercase() == want || policy.id == want {
+            let row =
+                Source::selected(data, policy).map_err(|message| cb::not_impl(scope, &message))?;
+            return materialize(scope, &row);
+        }
+    }
+    Ok(v8::null(scope).into())
+}
+
+fn by_id<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    data: &SelectedGameData,
+    given: Value<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let found = if given.is_string() {
+        let id = cb::to_string(scope, given)?;
+        POLICIES.iter().find(|policy| policy.id == id)
+    } else {
+        None
+    };
+    let Some(policy) = found else {
+        let id = cb::to_string(scope, given)?;
+        return Err(plain_error(scope, &format!("unknown secondary {id}")));
+    };
+    let row = Source::selected(data, policy).map_err(|message| cb::not_impl(scope, &message))?;
+    materialize(scope, &row)
 }

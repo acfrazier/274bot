@@ -102,68 +102,64 @@ fn bank_items<'s>(
     _args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| -> JsResult<'s, v8::Local<'s, v8::Value>> {
-        let cache = scope
-            .get_slot::<Rc<RefCell<BankItemsCache>>>()
-            .cloned()
-            .ok_or_else(|| cb::type_error(scope, "Bank item cache is not installed"))?;
-        crate::scene::observed::with(|scene| {
-            let latest = scene.latest();
-            let open = latest.bank_open().unwrap_or(false);
-            let key = BankItemsKey {
-                open,
-                bank_generation: latest.bank_generation(),
-                snapshot_generation: latest.bank_snapshot_generation().unwrap_or(-1),
-            };
-            let cacheable =
-                !open || (key.bank_generation.is_some() && key.snapshot_generation >= 0);
-            if cacheable {
-                let cached = cache.borrow();
-                if cached.key == Some(key) {
-                    if let Some(rows) = cached.rows.as_ref() {
-                        return Ok(v8::Local::new(scope, rows).into());
-                    }
+    let result = bank_items_result(scope);
+    cb::finish(scope, rv, result);
+}
+
+fn bank_items_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let cache = scope
+        .get_slot::<Rc<RefCell<BankItemsCache>>>()
+        .cloned()
+        .ok_or_else(|| cb::type_error(scope, "Bank item cache is not installed"))?;
+    crate::scene::observed::with(|scene| -> JsResult<'s, v8::Local<'s, v8::Value>> {
+        let latest = scene.latest();
+        let open = latest.bank_open().unwrap_or(false);
+        let key = BankItemsKey {
+            open,
+            bank_generation: latest.bank_generation(),
+            snapshot_generation: latest.bank_snapshot_generation().unwrap_or(-1),
+        };
+        let cacheable = !open || (key.bank_generation.is_some() && key.snapshot_generation >= 0);
+        if cacheable {
+            let cached = cache.borrow();
+            if cached.key == Some(key) {
+                if let Some(rows) = cached.rows.as_ref() {
+                    return Ok(v8::Local::new(scope, rows).into());
                 }
             }
+        }
 
-            let source = if open {
-                latest.bank().map_or(&[][..], Vec::as_slice)
-            } else {
-                &[][..]
-            };
-            let rows = materialize_bank_items(scope, source)?;
-            let mut cached = cache.borrow_mut();
-            if cacheable {
-                cached.key = Some(key);
-                cached.rows = Some(v8::Global::new(scope, rows));
-            } else {
-                // An open bank without an item-generation token is never
-                // reusable: a later post may replace its rows without a key.
-                cached.key = None;
-                cached.rows = None;
-            }
-            Ok(rows.into())
-        })
-    })();
-    cb::finish(scope, rv, result);
+        let source = if open {
+            latest.bank().map_or(&[][..], Vec::as_slice)
+        } else {
+            &[][..]
+        };
+        let rows = materialize_bank_items(scope, source)?;
+        let mut cached = cache.borrow_mut();
+        if cacheable {
+            cached.key = Some(key);
+            cached.rows = Some(v8::Global::new(scope, rows));
+        } else {
+            // An open bank without an item-generation token is never
+            // reusable: a later post may replace its rows without a key.
+            cached.key = None;
+            cached.rows = None;
+        }
+        Ok(rows.into())
+    })
 }
 
 fn materialize_bank_items<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     rows: &[ItemRow],
 ) -> JsResult<'s, v8::Local<'s, v8::Array>> {
-    let listed = rows
-        .iter()
-        .filter(|row| row.slot.is_some_and(|slot| slot >= 0) && row.id >= 0)
-        .count();
+    let listed = rows.iter().filter(|row| is_listed(row)).count();
     let length = i32::try_from(listed)
         .map_err(|_| cb::type_error(scope, "bank items exceed the V8 array limit"))?;
     let out = v8::Array::new(scope, length);
-    for (index, row) in rows
-        .iter()
-        .filter(|row| row.slot.is_some_and(|slot| slot >= 0) && row.id >= 0)
-        .enumerate()
-    {
+    for (index, row) in rows.iter().filter(|row| is_listed(row)).enumerate() {
         let index = u32::try_from(index)
             .map_err(|_| cb::type_error(scope, "bank items exceed the V8 array limit"))?;
         let item = bank_item(scope, row)?;
@@ -171,6 +167,11 @@ fn materialize_bank_items<'s>(
     }
     freeze(scope, out.into())?;
     Ok(out)
+}
+
+/// A bank row with a listed slot and a non-negative item id.
+fn is_listed(row: &ItemRow) -> bool {
+    row.slot.is_some_and(|slot| slot >= 0) && row.id >= 0
 }
 
 fn bank_item<'s>(
@@ -327,20 +328,39 @@ fn normal_backpack_snapshot<'s>(
         let rows = latest.inv().map_or(&[][..], Vec::as_slice);
         let out = v8::Array::new(scope, rows.len() as i32);
         for (index, row) in rows.iter().enumerate() {
-            let slot = cb::num(scope, f64::from(row.slot.unwrap_or(-1)));
-            let id = cb::num(scope, f64::from(row.id));
-            let name = match row.name.as_deref() {
-                Some(name) => cb::string(scope, name),
-                None => v8::null(scope).into(),
-            };
-            let count = cb::num(scope, f64::from(row.count));
-            let item = cb::object(
-                scope,
-                &[("slot", slot), ("id", id), ("name", name), ("count", count)],
-            )?;
-            cb::catching(scope, |s| out.set_index(s, index as u32, item))?;
+            let item = backpack_item(scope, row)?;
+            store_element(scope, &out, index as u32, item)?;
         }
         Ok(out.into())
     });
     cb::finish(scope, rv, result);
+}
+
+/// One inventory row as the normal backpack's `{ slot, id, name, count }`.
+fn backpack_item<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    row: &ItemRow,
+) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    let slot = cb::num(scope, f64::from(row.slot.unwrap_or(-1)));
+    let id = cb::num(scope, f64::from(row.id));
+    let name = match row.name.as_deref() {
+        Some(name) => cb::string(scope, name),
+        None => v8::null(scope).into(),
+    };
+    let count = cb::num(scope, f64::from(row.count));
+    cb::object(
+        scope,
+        &[("slot", slot), ("id", id), ("name", name), ("count", count)],
+    )
+}
+
+/// Store `item` at `index` of `out`.
+fn store_element<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    out: &v8::Local<'s, v8::Array>,
+    index: u32,
+    item: v8::Local<'s, v8::Value>,
+) -> JsResult<'s, ()> {
+    cb::catching(scope, |s| out.set_index(s, index, item))?;
+    Ok(())
 }

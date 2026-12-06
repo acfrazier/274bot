@@ -69,10 +69,7 @@ pub(super) fn planar_from_posted<'s>(
     let to = cb::catching(scope, |scope| match required_tile(scope, to, "to") {
         Ok(tile) => Some(tile),
         Err(error) => {
-            let message =
-                v8::String::new(scope, &error).unwrap_or_else(|| v8::String::empty(scope));
-            let error = v8::Exception::error(scope, message);
-            scope.throw_exception(error);
+            throw_error(scope, &error);
             None
         }
     })?;
@@ -84,26 +81,40 @@ pub(super) fn planar_from_posted<'s>(
     Ok(cb::num(scope, js_tile_distance(from, to, true)))
 }
 
+/// Throw a plain `Error` carrying `error`.
+fn throw_error<'s>(scope: &mut v8::PinScope<'s, '_>, error: &str) {
+    let message = v8::String::new(scope, error).unwrap_or_else(|| v8::String::empty(scope));
+    let error = v8::Exception::error(scope, message);
+    scope.throw_exception(error);
+}
+
 fn tiles_to_callback<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
     rv: v8::ReturnValue,
 ) {
-    let result = (|| {
-        let target = args.get(0);
-        if !cb::truthy(scope, target) {
-            return Ok(v8::null(scope).into());
-        }
-        let world_tile = Callback::plain(scope, args.get(1), "worldTile");
-        let here = world_tile.call(scope, &[])?;
-        if !cb::truthy(scope, here) {
-            return Ok(v8::null(scope).into());
-        }
-        let from = required_tile(scope, here, "here").map_err(|e| cb::type_error(scope, &e))?;
-        let to = required_tile(scope, target, "target").map_err(|e| cb::type_error(scope, &e))?;
-        Ok(v8::Number::new(scope, js_tile_distance(from, to, true)).into())
-    })();
+    let result = tiles_to_distance(scope, &args);
     cb::finish(scope, rv, result);
+}
+
+/// `Tile.tilesTo`'s distance from the posted `worldTile()` to `target`, or
+/// `null` when either side is missing.
+fn tiles_to_distance<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let target = args.get(0);
+    if !cb::truthy(scope, target) {
+        return Ok(v8::null(scope).into());
+    }
+    let world_tile = Callback::plain(scope, args.get(1), "worldTile");
+    let here = world_tile.call(scope, &[])?;
+    if !cb::truthy(scope, here) {
+        return Ok(v8::null(scope).into());
+    }
+    let from = required_tile(scope, here, "here").map_err(|e| cb::type_error(scope, &e))?;
+    let to = required_tile(scope, target, "target").map_err(|e| cb::type_error(scope, &e))?;
+    Ok(v8::Number::new(scope, js_tile_distance(from, to, true)).into())
 }
 
 fn tile_callback<'s>(
@@ -125,41 +136,59 @@ fn run_tile<'s>(
     }
     match operation.int32_value(scope) {
         Some(0) => copy_tile(scope, args.get(1), args.get(2)),
-        Some(1) => {
-            let source = args.get(2);
-            let x = cb::get(scope, source, "x")?;
-            let x = cb::add(scope, x, args.get(3))?;
-            let z = cb::get(scope, source, "z")?;
-            let z = cb::add(scope, z, args.get(4))?;
-            let level = cb::get(scope, source, "level")?;
-            cb::construct(scope, args.get(1), &[x, z, level], "Tile")
-        }
-        Some(2) => {
-            for field in ["x", "z", "level"] {
-                let left = cb::get(scope, args.get(1), field)?;
-                let right = cb::get(scope, args.get(2), field)?;
-                if !left.strict_equals(right) {
-                    return Ok(v8::Boolean::new(scope, false).into());
-                }
-            }
-            Ok(v8::Boolean::new(scope, true).into())
-        }
-        Some(3) => {
-            // Keep V8's UTF-16 strings and ToString semantics, including
-            // conversion order and Symbol/@@toPrimitive exceptions.
-            let mut text = cb::string(scope, "(");
-            for (field, suffix) in [("x", ", "), ("z", ", "), ("level", ")")] {
-                let value = cb::get(scope, args.get(1), field)?;
-                let value = cb::catching(scope, |s| value.to_string(s))?;
-                text = cb::add(scope, text, value.into())?;
-                let suffix = cb::string(scope, suffix);
-                text = cb::add(scope, text, suffix)?;
-            }
-            Ok(text)
-        }
+        Some(1) => offset_tile(scope, args),
+        Some(2) => same_tile(scope, args),
+        Some(3) => tile_text(scope, args),
         Some(4) => posted_tile(scope, args.get(1), args.get(2)),
         _ => Err(cb::type_error(scope, "invalid tile operation")),
     }
+}
+
+/// Operation 1: a new `Tile` offset from `args[2]` by `args[3]` and `args[4]`.
+fn offset_tile<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let source = args.get(2);
+    let x = cb::get(scope, source, "x")?;
+    let x = cb::add(scope, x, args.get(3))?;
+    let z = cb::get(scope, source, "z")?;
+    let z = cb::add(scope, z, args.get(4))?;
+    let level = cb::get(scope, source, "level")?;
+    cb::construct(scope, args.get(1), &[x, z, level], "Tile")
+}
+
+/// Operation 2: whether two tile-like objects agree on `x`, `z` and `level`.
+fn same_tile<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    for field in ["x", "z", "level"] {
+        let left = cb::get(scope, args.get(1), field)?;
+        let right = cb::get(scope, args.get(2), field)?;
+        if !left.strict_equals(right) {
+            return Ok(v8::Boolean::new(scope, false).into());
+        }
+    }
+    Ok(v8::Boolean::new(scope, true).into())
+}
+
+/// Operation 3: the `(x, z, level)` string of a tile-like object.
+fn tile_text<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+    // Keep V8's UTF-16 strings and ToString semantics, including
+    // conversion order and Symbol/@@toPrimitive exceptions.
+    let mut text = cb::string(scope, "(");
+    for (field, suffix) in [("x", ", "), ("z", ", "), ("level", ")")] {
+        let value = cb::get(scope, args.get(1), field)?;
+        let value = cb::catching(scope, |s| value.to_string(s))?;
+        text = cb::add(scope, text, value.into())?;
+        let suffix = cb::string(scope, suffix);
+        text = cb::add(scope, text, suffix)?;
+    }
+    Ok(text)
 }
 
 fn copy_tile<'s>(
@@ -187,23 +216,7 @@ fn posted_tile<'s>(
         return Ok(v8::null(scope).into());
     }
     for (field, maximum) in [("x", 16_383.0), ("z", 16_383.0), ("level", 3.0)] {
-        // Read each occurrence separately: script getters may change values
-        // or throw between the safe-integer and bound comparisons.
-        if field == "level" && cb::get(scope, value, field)?.is_undefined() {
-            continue;
-        }
-        let coordinate = cb::get(scope, value, field)?;
-        if !is_safe_integer(scope, coordinate) {
-            return Ok(v8::null(scope).into());
-        }
-        let coordinate = cb::get(scope, value, field)?;
-        let zero = cb::num(scope, 0.0);
-        if cb::lt(scope, coordinate, zero)? {
-            return Ok(v8::null(scope).into());
-        }
-        let coordinate = cb::get(scope, value, field)?;
-        let maximum = cb::num(scope, maximum);
-        if cb::gt(scope, coordinate, maximum)? {
+        if !posted_field_in_range(scope, value, field, maximum)? {
             return Ok(v8::null(scope).into());
         }
     }
@@ -214,6 +227,32 @@ fn posted_tile<'s>(
     } else {
         copy_tile(scope, constructor, value)
     }
+}
+
+/// Whether one coordinate of a posted tile is a safe integer in `0..=maximum`
+/// (`level` may be absent). Each check reads the property again: script getters
+/// may change values or throw between the comparisons.
+fn posted_field_in_range<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    value: v8::Local<'s, v8::Value>,
+    field: &str,
+    maximum: f64,
+) -> cb::JsResult<'s, bool> {
+    if field == "level" && cb::get(scope, value, field)?.is_undefined() {
+        return Ok(true);
+    }
+    let coordinate = cb::get(scope, value, field)?;
+    if !is_safe_integer(scope, coordinate) {
+        return Ok(false);
+    }
+    let coordinate = cb::get(scope, value, field)?;
+    let zero = cb::num(scope, 0.0);
+    if cb::lt(scope, coordinate, zero)? {
+        return Ok(false);
+    }
+    let coordinate = cb::get(scope, value, field)?;
+    let maximum = cb::num(scope, maximum);
+    Ok(!cb::gt(scope, coordinate, maximum)?)
 }
 
 fn is_safe_integer(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {

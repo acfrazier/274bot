@@ -71,20 +71,23 @@ fn destination(data: &SelectedGameData, id: i32) -> Result<Option<WorldTile>, &'
         .iter()
         .find(|row| row.id == id && row.role == "clue")
         .and_then(trail_coord_tile);
-    Ok(from_row.or_else(|| {
-        let spawn = data
-            .talk_key()?
-            .talk
-            .iter()
-            .find(|talk| talk.id == id)?
-            .spawn
-            .as_ref()?;
-        Some(WorldTile {
-            x: spawn.x,
-            z: spawn.z,
-            level: spawn.plane,
-        })
-    }))
+    Ok(from_row.or_else(|| talk_spawn_tile(data, id)))
+}
+
+/// The unique talk step's spawn tile for `id`, if the selected talk key has one.
+fn talk_spawn_tile(data: &SelectedGameData, id: i32) -> Option<WorldTile> {
+    let spawn = data
+        .talk_key()?
+        .talk
+        .iter()
+        .find(|talk| talk.id == id)?
+        .spawn
+        .as_ref()?;
+    Some(WorldTile {
+        x: spawn.x,
+        z: spawn.z,
+        level: spawn.plane,
+    })
 }
 
 /// The id as a JS number that is a whole `i32`; anything else names no clue.
@@ -108,56 +111,76 @@ pub(crate) fn requirements<'s>(
     rv: v8::ReturnValue,
     wilderness: &dyn script::surface::WildernessLevels,
 ) {
-    let result = (|| {
-        let operation = cb::to_string(scope, args.get(0))?;
-        let id = clue_id(args.get(1));
-        match operation.as_str() {
-            "requirements" => {
-                let in_wilderness = match id {
-                    Some(id) => {
-                        let data = selected_data::selected_data()
-                            .ok_or_else(|| cb::not_impl(scope, GAME_DATA_UNAVAILABLE))?;
-                        destination(&data, id)
-                            .map_err(|message| cb::not_impl(scope, message))?
-                            .is_some_and(|tile| wilderness.level(tile) > 0)
-                    }
-                    None => false,
-                };
-                materialize(
-                    scope,
-                    &Requirements {
-                        needs: needs(id),
-                        wilderness: in_wilderness,
-                    },
-                )
-            }
-            "missing" => {
-                let state = args.get(2);
-                let required = needs(id);
-                let mut quests = Vec::new();
-                for quest in required.quests {
-                    let done = cb::get(scope, state, "quests")?;
-                    let done = cb::get(scope, done, quest)?;
-                    if !cb::truthy(scope, done) {
-                        quests.push(quest);
-                    }
-                }
-                let mut skills = BTreeMap::new();
-                for (skill, level) in required.skills {
-                    let levels = cb::get(scope, state, "levels")?;
-                    let mut have = cb::get(scope, levels, skill)?;
-                    if have.is_null_or_undefined() {
-                        have = cb::num(scope, 1.0);
-                    }
-                    let need = cb::num(scope, f64::from(level));
-                    if cb::lt(scope, have, need)? {
-                        skills.insert(skill, level);
-                    }
-                }
-                materialize(scope, &Needs { quests, skills })
-            }
-            _ => Err(cb::not_impl(scope, "clue requirements operation")),
-        }
-    })();
+    let result = requirements_result(scope, &args, wilderness);
     cb::finish(scope, rv, result);
+}
+
+fn requirements_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &Args<'s>,
+    wilderness: &dyn script::surface::WildernessLevels,
+) -> cb::JsResult<'s, Value<'s>> {
+    let operation = cb::to_string(scope, args.get(0))?;
+    let id = clue_id(args.get(1));
+    match operation.as_str() {
+        "requirements" => requirements_value(scope, id, wilderness),
+        "missing" => missing_value(scope, id, args.get(2)),
+        _ => Err(cb::not_impl(scope, "clue requirements operation")),
+    }
+}
+
+/// `clueRequirements(id)`: the needs and whether the destination is wilderness.
+fn requirements_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    id: Option<i32>,
+    wilderness: &dyn script::surface::WildernessLevels,
+) -> cb::JsResult<'s, Value<'s>> {
+    let in_wilderness = match id {
+        Some(id) => {
+            let data = selected_data::selected_data()
+                .ok_or_else(|| cb::not_impl(scope, GAME_DATA_UNAVAILABLE))?;
+            destination(&data, id)
+                .map_err(|message| cb::not_impl(scope, message))?
+                .is_some_and(|tile| wilderness.level(tile) > 0)
+        }
+        None => false,
+    };
+    materialize(
+        scope,
+        &Requirements {
+            needs: needs(id),
+            wilderness: in_wilderness,
+        },
+    )
+}
+
+/// `missingClueRequirements(id, state)`: the quests not done and the skill
+/// levels below their need, read from `state`.
+fn missing_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    id: Option<i32>,
+    state: Value<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    let required = needs(id);
+    let mut quests = Vec::new();
+    for quest in required.quests {
+        let done = cb::get(scope, state, "quests")?;
+        let done = cb::get(scope, done, quest)?;
+        if !cb::truthy(scope, done) {
+            quests.push(quest);
+        }
+    }
+    let mut skills = BTreeMap::new();
+    for (skill, level) in required.skills {
+        let levels = cb::get(scope, state, "levels")?;
+        let mut have = cb::get(scope, levels, skill)?;
+        if have.is_null_or_undefined() {
+            have = cb::num(scope, 1.0);
+        }
+        let need = cb::num(scope, f64::from(level));
+        if cb::lt(scope, have, need)? {
+            skills.insert(skill, level);
+        }
+    }
+    materialize(scope, &Needs { quests, skills })
 }

@@ -58,21 +58,9 @@ fn eat_at_hp_threshold<'s>(
     rv: v8::ReturnValue,
 ) {
     #[cfg(feature = "memory-profile")]
-    let capture_max_hp = {
-        let value = args.get(0);
-        value
-            .is_number()
-            .then(|| value.number_value(scope))
-            .flatten()
-    };
+    let capture_max_hp = number_or_none(scope, args.get(0));
     #[cfg(feature = "memory-profile")]
-    let capture_heal = {
-        let value = args.get(1);
-        value
-            .is_number()
-            .then(|| value.number_value(scope))
-            .flatten()
-    };
+    let capture_heal = number_or_none(scope, args.get(1));
     #[cfg(feature = "memory-profile")]
     let capture_min_hp = {
         let value = args.get(2);
@@ -84,38 +72,13 @@ fn eat_at_hp_threshold<'s>(
             None
         }
     };
-    let result = (|| {
-        let max_hp = args.get(0);
-        let heal = args.get(1);
-        let min_hp = match args.get(2) {
-            min_hp if min_hp.is_undefined() => {
-                callback_v8::num(scope, f64::from(food_policy::MIN_EAT_HP))
-            }
-            min_hp => min_hp,
-        };
-        let zero = callback_v8::num(scope, 0.0);
-        if callback_v8::le(scope, max_hp, zero)? {
-            return Ok(min_hp);
-        }
-        let heal = js_max(0.0, callback_v8::number(scope, heal)?);
-        let heal = callback_v8::num(scope, heal);
-        let full_use = callback_v8::sub(scope, max_hp, heal)?;
-        let one = callback_v8::num(scope, 1.0);
-        let below_max = callback_v8::sub(scope, max_hp, one)?;
-        let below_max = callback_v8::number(scope, below_max)?;
-        let full_use = callback_v8::number(scope, full_use)?;
-        let capped = js_min(below_max, full_use);
-        let floor = callback_v8::number(scope, min_hp)?;
-        Ok(callback_v8::num(scope, js_max(floor, capped)))
-    })();
+    let result = eat_at_hp_threshold_value(scope, &args);
     #[cfg(feature = "memory-profile")]
     {
-        let returned_hp = result.as_ref().ok().and_then(|value| {
-            value
-                .is_number()
-                .then(|| value.number_value(scope))
-                .flatten()
-        });
+        let returned_hp = result
+            .as_ref()
+            .ok()
+            .and_then(|value| number_or_none(scope, *value));
         crate::runtime::memory_profile::capture_eat_threshold(
             capture_max_hp,
             capture_heal,
@@ -124,6 +87,46 @@ fn eat_at_hp_threshold<'s>(
         );
     }
     callback_v8::finish(scope, rv, result);
+}
+
+/// The JS number a value holds, when it is a number at all.
+#[cfg(feature = "memory-profile")]
+fn number_or_none(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<f64> {
+    value
+        .is_number()
+        .then(|| value.number_value(scope))
+        .flatten()
+}
+
+/// The threshold `eatAtHpThreshold` returns for `args`: `minHp` as given when
+/// `maxHp <= 0`, else the HP a full heal fits under, kept below `maxHp` and at
+/// least `minHp`.
+fn eat_at_hp_threshold_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &v8::FunctionCallbackArguments<'s>,
+) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
+    let max_hp = args.get(0);
+    let heal = args.get(1);
+    let min_hp = match args.get(2) {
+        min_hp if min_hp.is_undefined() => {
+            callback_v8::num(scope, f64::from(food_policy::MIN_EAT_HP))
+        }
+        min_hp => min_hp,
+    };
+    let zero = callback_v8::num(scope, 0.0);
+    if callback_v8::le(scope, max_hp, zero)? {
+        return Ok(min_hp);
+    }
+    let heal = js_max(0.0, callback_v8::number(scope, heal)?);
+    let heal = callback_v8::num(scope, heal);
+    let full_use = callback_v8::sub(scope, max_hp, heal)?;
+    let one = callback_v8::num(scope, 1.0);
+    let below_max = callback_v8::sub(scope, max_hp, one)?;
+    let below_max = callback_v8::number(scope, below_max)?;
+    let full_use = callback_v8::number(scope, full_use)?;
+    let capped = js_min(below_max, full_use);
+    let floor = callback_v8::number(scope, min_hp)?;
+    Ok(callback_v8::num(scope, js_max(floor, capped)))
 }
 
 /// Frozen `shouldEatToUseFood` (`api/combat/food.ts:124-143`) with the
@@ -332,30 +335,22 @@ fn js_array_is_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> b
     if value.is_array() {
         return true;
     }
+    array_is_array_call(scope, value).unwrap_or(false)
+}
+
+/// `Array.isArray(value)` read through the global `Array`; `None` when any
+/// step of that lookup or call produces no value.
+fn array_is_array_call(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<bool> {
     let context = scope.get_current_context();
     let global = context.global(scope);
-    let Some(array_key) = v8::String::new(scope, "Array") else {
-        return false;
-    };
-    let Some(array_val) = global.get(scope, array_key.into()) else {
-        return false;
-    };
-    let Some(array_obj) = array_val.to_object(scope) else {
-        return false;
-    };
-    let Some(is_array_key) = v8::String::new(scope, "isArray") else {
-        return false;
-    };
-    let Some(fn_val) = array_obj.get(scope, is_array_key.into()) else {
-        return false;
-    };
-    let Ok(func) = v8::Local::<v8::Function>::try_from(fn_val) else {
-        return false;
-    };
-    let Some(result) = func.call(scope, array_val, &[value]) else {
-        return false;
-    };
-    result.boolean_value(scope)
+    let array_key = v8::String::new(scope, "Array")?;
+    let array_val = global.get(scope, array_key.into())?;
+    let array_obj = array_val.to_object(scope)?;
+    let is_array_key = v8::String::new(scope, "isArray")?;
+    let fn_val = array_obj.get(scope, is_array_key.into())?;
+    let func = v8::Local::<v8::Function>::try_from(fn_val).ok()?;
+    let result = func.call(scope, array_val, &[value])?;
+    Some(result.boolean_value(scope))
 }
 
 fn array_len(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>) -> Result<u32, String> {

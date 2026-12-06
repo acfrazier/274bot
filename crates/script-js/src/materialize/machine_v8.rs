@@ -25,6 +25,9 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod value_objects;
+use value_objects::{value_to_v8, ValueShapes};
+
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     // An existing cache stays; it holds shapes only, never a materialized
     // value.
@@ -148,7 +151,17 @@ fn start_callback<'s>(
             machine::kick(*handle, &mut ScopeJs { scope });
         }
     }
-    let envelope = match started {
+    let envelope = started_envelope(scope, started);
+    callback_v8::finish(scope, rv, envelope);
+}
+
+/// The envelope a start reports: running with its handle, settled with its
+/// outcome, or refused with its reason.
+fn started_envelope<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    started: Started,
+) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
+    match started {
         Started::Running(handle) => {
             let handle = callback_v8::num(scope, handle as f64);
             envelope(scope, "running", "handle", handle)
@@ -158,8 +171,7 @@ fn start_callback<'s>(
             let reason = callback_v8::string(scope, &reason);
             envelope(scope, "refused", "reason", reason)
         }
-    };
-    callback_v8::finish(scope, rv, envelope);
+    }
 }
 
 /// `hooks[name]` for each declared callback, read once now and called as
@@ -238,128 +250,6 @@ fn envelope<'s>(
 ) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
     let kind = callback_v8::string(scope, kind);
     callback_v8::object(scope, &[("kind", kind), (field, value)])
-}
-
-/// Most distinct object shapes one isolate caches for machine values.
-const MAX_VALUE_SHAPES: usize = 64;
-/// Most keys an object may have to get a cached shape.
-const MAX_SHAPE_KEYS: usize = 32;
-/// Deepest nesting built natively; a deeper value goes through `value_v8`.
-const MAX_VALUE_DEPTH: usize = 8;
-
-/// Per-isolate templates that give a machine's `Done` value objects fast
-/// properties.
-///
-/// `value_v8` builds every JSON object with a null prototype, which V8 keeps in
-/// dictionary mode. A template installs the object's complete key list once;
-/// V8 migrates the cached instantiation to fast properties and copies that
-/// layout into every instance, so writing the values afterwards updates
-/// existing fields and never adds one (the same layout rule as the entity
-/// rows). The cache holds the templates only: no materialized value, bounded
-/// by [`MAX_VALUE_SHAPES`], dropped with the isolate.
-#[derive(Default)]
-struct ValueShapes {
-    shapes: Vec<ValueShape>,
-}
-
-struct ValueShape {
-    keys: Box<[Box<str>]>,
-    template: v8::Global<v8::ObjectTemplate>,
-}
-
-impl ValueShapes {
-    fn find(&self, map: &serde_json::Map<String, Value>) -> Option<&ValueShape> {
-        self.shapes.iter().find(|shape| {
-            shape.keys.len() == map.len()
-                && shape.keys.iter().zip(map.keys()).all(|(a, b)| **a == **b)
-        })
-    }
-}
-
-/// The template for `map`'s ordered key list, built on first use. `None` when
-/// the object has no shape worth caching (empty, too many keys) or the cache
-/// is full: the caller then builds the object from `v8::Object::new`, which
-/// still has fast properties and `Object.prototype`.
-fn shape_template<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    map: &serde_json::Map<String, Value>,
-) -> Option<v8::Local<'s, v8::ObjectTemplate>> {
-    if map.is_empty() || map.len() > MAX_SHAPE_KEYS {
-        return None;
-    }
-    let shapes = scope.get_slot::<Rc<RefCell<ValueShapes>>>()?.clone();
-    if let Some(shape) = shapes.borrow().find(map) {
-        return Some(v8::Local::new(scope, &shape.template));
-    }
-    if shapes.borrow().shapes.len() >= MAX_VALUE_SHAPES {
-        return None;
-    }
-    let template = v8::ObjectTemplate::new(scope);
-    let placeholder: v8::Local<v8::Data> = v8::undefined(scope).into();
-    for key in map.keys() {
-        let name =
-            v8::String::new_from_utf8(scope, key.as_bytes(), v8::NewStringType::Internalized)?;
-        template.set(name.into(), placeholder);
-    }
-    shapes.borrow_mut().shapes.push(ValueShape {
-        keys: map.keys().map(|key| key.as_str().into()).collect(),
-        template: v8::Global::new(scope, template),
-    });
-    Some(template)
-}
-
-/// `value` as a V8 value, the same data `value_v8::to_v8` builds but with
-/// objects that carry fast properties (see [`ValueShapes`]) and
-/// `Object.prototype`, also when the shape cache is full or the object is
-/// wide. Numbers outside `i32`, and values nested deeper than
-/// [`MAX_VALUE_DEPTH`], go through `value_v8`.
-fn value_to_v8<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: &Value,
-    depth: usize,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let fallback =
-        |scope: &mut v8::PinScope<'s, '_>| value_v8::to_v8(scope, value).map_err(|e| e.to_string());
-    Ok(match value {
-        Value::Null => v8::null(scope).into(),
-        Value::Bool(on) => v8::Boolean::new(scope, *on).into(),
-        Value::Number(number) => match number.as_i64().and_then(|n| i32::try_from(n).ok()) {
-            Some(n) => v8::Integer::new(scope, n).into(),
-            None => return fallback(scope),
-        },
-        Value::String(text) => match v8::String::new(scope, text) {
-            Some(text) => text.into(),
-            None => return fallback(scope),
-        },
-        _ if depth >= MAX_VALUE_DEPTH => return fallback(scope),
-        Value::Array(items) => {
-            let mut elements = Vec::with_capacity(items.len());
-            for item in items {
-                elements.push(value_to_v8(scope, item, depth + 1)?);
-            }
-            v8::Array::new_with_elements(scope, &elements).into()
-        }
-        Value::Object(map) if map.is_empty() => v8::Object::new(scope).into(),
-        Value::Object(map) => {
-            let object = match shape_template(scope, map) {
-                Some(template) => template
-                    .new_instance(scope)
-                    .ok_or_else(|| "object instantiation failed".to_string())?,
-                None => v8::Object::new(scope),
-            };
-            for (key, item) in map {
-                let name = v8::String::new_from_utf8(
-                    scope,
-                    key.as_bytes(),
-                    v8::NewStringType::Internalized,
-                )
-                .ok_or_else(|| "key allocation failed".to_string())?;
-                let item = value_to_v8(scope, item, depth + 1)?;
-                object.create_data_property(scope, name.into(), item);
-            }
-            object.into()
-        }
-    })
 }
 
 /// Length of `__rs2b0t_host.interact`: where machine ops sit in the tick
@@ -521,32 +411,20 @@ fn call_hook_inner(
     drain_microtasks: bool,
 ) -> Called {
     let callback = hook.open(scope);
-    let mut argv = Vec::with_capacity(args.len());
-    for arg in args {
-        match value_v8::to_v8(scope, arg) {
-            Ok(value) => argv.push(value),
-            Err(e) => {
-                let failure = Thrown::new(format!("callback argument: {e}"));
-                return Called::Settled(Reply::Threw(failure));
-            }
-        }
-    }
+    let argv = match hook_arguments(scope, args) {
+        Ok(argv) => argv,
+        Err(failure) => return Called::Settled(Reply::Threw(failure)),
+    };
     let value = match callback.call(scope, &argv) {
         Ok(value) => value,
         Err(Throw::Value(exception)) => {
-            if checkpoint_terminated(scope, drain_microtasks) {
-                return Called::Terminated;
-            }
-            return Called::Settled(Reply::Threw(thrown(scope, exception)));
+            return settle_exception(scope, exception, drain_microtasks)
         }
         // Rethrown; the host stops driving and no family sees it as a throw.
         Err(Throw::Terminated) => return Called::Terminated,
     };
     let Ok(promise) = v8::Local::<v8::Promise>::try_from(value) else {
-        if checkpoint_terminated(scope, drain_microtasks) {
-            return Called::Terminated;
-        }
-        return Called::Settled(settled_value(scope, value));
+        return settle_value(scope, value, drain_microtasks);
     };
     // The host observes the rejection; it is not an unhandled one.
     if let Some(noop) = v8::Function::new(
@@ -562,6 +440,47 @@ fn call_hook_inner(
         return Called::Terminated;
     }
     Called::Pending(v8::Global::new(scope, promise))
+}
+
+/// The hook's arguments converted to V8 values, or the failure for the first
+/// one that does not convert.
+fn hook_arguments<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    args: &[Value],
+) -> Result<Vec<v8::Local<'s, v8::Value>>, Thrown> {
+    let mut argv = Vec::with_capacity(args.len());
+    for arg in args {
+        match value_v8::to_v8(scope, arg) {
+            Ok(value) => argv.push(value),
+            Err(e) => return Err(Thrown::new(format!("callback argument: {e}"))),
+        }
+    }
+    Ok(argv)
+}
+
+/// A hook call that threw: the termination checkpoint, then the thrown reply.
+fn settle_exception(
+    scope: &mut v8::PinScope,
+    exception: v8::Local<v8::Value>,
+    drain_microtasks: bool,
+) -> Called {
+    if checkpoint_terminated(scope, drain_microtasks) {
+        return Called::Terminated;
+    }
+    Called::Settled(Reply::Threw(thrown(scope, exception)))
+}
+
+/// A hook call that returned a plain value: the termination checkpoint, then
+/// the settled reply.
+fn settle_value(
+    scope: &mut v8::PinScope,
+    value: v8::Local<v8::Value>,
+    drain_microtasks: bool,
+) -> Called {
+    if checkpoint_terminated(scope, drain_microtasks) {
+        return Called::Terminated;
+    }
+    Called::Settled(settled_value(scope, value))
 }
 
 /// Optionally run the callback's microtasks, then report termination.

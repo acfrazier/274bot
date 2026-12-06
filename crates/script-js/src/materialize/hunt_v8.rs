@@ -230,7 +230,7 @@ fn read<'s>(
     let answer = match (op, family) {
         ("blocksLoot", FightKind::NAME) => {
             hunt::with_session::<FightKind, _>(token, &mut host, script::hunt::fight::blocks_loot)
-                .map(|result| result.map_err(|_| Ended))
+                .map(ended)
         }
         ("validate", FightKind::NAME) => validate::<FightKind>(token, &mut host),
         ("validate", HoldKind::NAME) => validate::<HoldKind>(token, &mut host),
@@ -252,7 +252,12 @@ fn read<'s>(
 }
 
 fn validate<K: Kind>(token: u64, host: &mut dyn Host) -> Option<Result<bool, Ended>> {
-    hunt::with_session::<K, _>(token, host, K::validate).map(|result| result.map_err(|_| Ended))
+    hunt::with_session::<K, _>(token, host, K::validate).map(ended)
+}
+
+/// A hunt step's `Err` is the session's end: the caller reads it as `Ended`.
+fn ended<T, E>(result: Result<T, E>) -> Result<T, Ended> {
+    result.map_err(|_| Ended)
 }
 
 /// The class's `hooks` object as the hunt host: each hook is read once,

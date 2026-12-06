@@ -120,6 +120,37 @@ fn materialize<'s>(
         ));
     }
 
+    let (rows, options) = destination_rows(scope, constructor)?;
+    let rows_array = v8::Array::new(scope, rows.len() as i32);
+    fill(
+        scope,
+        &rows_array,
+        rows,
+        "walk destinations: could not append a row",
+    )?;
+    let options_array = v8::Array::new(scope, options.len() as i32);
+    fill(
+        scope,
+        &options_array,
+        options,
+        "walk destinations: could not append an option",
+    )?;
+    let values = v8::Array::new(scope, 2);
+    fill(
+        scope,
+        &values,
+        vec![rows_array.into(), options_array.into()],
+        "walk destinations: could not return the catalog",
+    )?;
+    shared.borrow_mut().values = Some(v8::Global::new(scope, values));
+    Ok(values.into())
+}
+
+/// One row object and one option name per selected destination, in table order.
+fn destination_rows<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    constructor: Value<'s>,
+) -> JsResult<'s, (Vec<Value<'s>>, Vec<Value<'s>>)> {
     let destinations = script::native::walk::walk_destinations();
     let mut rows = Vec::with_capacity(destinations.len());
     let mut options = Vec::with_capacity(destinations.len());
@@ -134,37 +165,20 @@ fn materialize<'s>(
         rows.push(row(scope, name, tile)?);
         options.push(name.into());
     }
+    Ok((rows, options))
+}
 
-    let rows_array = v8::Array::new(scope, rows.len() as i32);
-    for (index, value) in rows.into_iter().enumerate() {
-        if !cb::catching(scope, |s| rows_array.set_index(s, index as u32, value))? {
-            return Err(cb::type_error(
-                scope,
-                "walk destinations: could not append a row",
-            ));
+/// Store `values` at indices `0..` of `array`, failing with `failure`.
+fn fill<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    array: &v8::Local<'s, v8::Array>,
+    values: Vec<Value<'s>>,
+    failure: &str,
+) -> JsResult<'s, ()> {
+    for (index, value) in values.into_iter().enumerate() {
+        if !cb::catching(scope, |s| array.set_index(s, index as u32, value))? {
+            return Err(cb::type_error(scope, failure));
         }
     }
-    let options_array = v8::Array::new(scope, options.len() as i32);
-    for (index, value) in options.into_iter().enumerate() {
-        if !cb::catching(scope, |s| options_array.set_index(s, index as u32, value))? {
-            return Err(cb::type_error(
-                scope,
-                "walk destinations: could not append an option",
-            ));
-        }
-    }
-    let values = v8::Array::new(scope, 2);
-    for (index, value) in [rows_array.into(), options_array.into()]
-        .into_iter()
-        .enumerate()
-    {
-        if !cb::catching(scope, |s| values.set_index(s, index as u32, value))? {
-            return Err(cb::type_error(
-                scope,
-                "walk destinations: could not return the catalog",
-            ));
-        }
-    }
-    shared.borrow_mut().values = Some(v8::Global::new(scope, values));
-    Ok(values.into())
+    Ok(())
 }
