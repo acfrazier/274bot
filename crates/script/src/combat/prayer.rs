@@ -203,7 +203,7 @@ impl PrayerSweep {
             .take(PRAYER_COUNT.saturating_sub(usize::from(self.cursor)))
             .filter(move |(index, row)| {
                 *index < PRAYER_COUNT
-                    && Self::bit(row.varp).is_some_and(|bit| self.pending & bit == 0)
+                    && matches!(Self::bit(row.varp), Some(bit) if self.pending & bit == 0)
                     && observation.is_on(row.varp)
             })
             .map(|(index, row)| SweepClick {
@@ -334,11 +334,27 @@ impl ClearPrayers {
             *slot = receipt.accepted;
         }
 
-        let mut prefix = true;
         let deadline = self
             .pending_since
             .saturating_add(Duration::from_millis(TOGGLE_MS));
-        for (offset, &was_accepted) in accepted.iter().enumerate().take(len) {
+        self.commit_accepted(&accepted[..len], deadline)?;
+
+        self.pending_first_id = None;
+        self.pending_clicks = [None; 5];
+        self.pending_len = 0;
+        self.pending_since = Duration::ZERO;
+        Ok(true)
+    }
+
+    /// Commit the accepted prefix of the pending batch. The first rejected
+    /// receipt ends the prefix; no later receipt is committed.
+    fn commit_accepted(
+        &mut self,
+        accepted: &[bool],
+        deadline: Duration,
+    ) -> Result<(), ActionError> {
+        let mut prefix = true;
+        for (offset, &was_accepted) in accepted.iter().enumerate() {
             if !was_accepted {
                 prefix = false;
                 continue;
@@ -357,12 +373,90 @@ impl ClearPrayers {
             };
             self.deadlines[bit.trailing_zeros() as usize] = deadline;
         }
+        Ok(())
+    }
 
-        self.pending_first_id = None;
-        self.pending_clicks = [None; 5];
-        self.pending_len = 0;
-        self.pending_since = Duration::ZERO;
-        Ok(true)
+    /// The observation this poll reads, or `None` while the varp family is absent
+    /// or this frame was already observed. Observation accounting commits here,
+    /// whether or not the fresh frame produces an admitted operation.
+    fn fresh_observation(
+        &mut self,
+        cx: &ActionContext<'_>,
+    ) -> Option<(EvidenceStamp, PrayerObservation)> {
+        // An absent getter is not evidence that all prayers are off.
+        let varps = cx.snapshot().varps()?;
+        let stamp = varps.stamp;
+        if self.last_observation == Some(stamp) {
+            return None;
+        }
+        self.last_observation = Some(stamp);
+
+        let mut observation = PrayerObservation::empty();
+        for varp in varps.value {
+            observation.set_varp(varp.index, varp.value);
+        }
+        Some((stamp, observation))
+    }
+
+    fn settle_observed(&mut self, observation: &PrayerObservation, now: Duration) {
+        let settled = self.sweep.observe(observation, self.timed_out(now));
+        for index in 0..PRAYER_COUNT {
+            if settled & (1_u32 << index) != 0 {
+                self.deadlines[index] = Duration::ZERO;
+            }
+        }
+    }
+
+    /// The off-clicks this poll stages: the first candidates the owned mask allows.
+    fn next_batch(&self, observation: &PrayerObservation) -> Batch {
+        let mut clicks = [None; 5];
+        let mut rows = std::array::from_fn(|_| None);
+        let mut len = 0;
+        for click in self
+            .sweep
+            .candidates(&self.data, observation)
+            .filter(|click| match self.owned {
+                None => true,
+                Some(owned) => owned.contains(click.varp),
+            })
+            .take(clicks.len())
+        {
+            clicks[len] = Some(click);
+            rows[len] = Some(InteractReq::IfButton {
+                component_id: click.button_com,
+            });
+            len += 1;
+        }
+        Batch { clicks, rows, len }
+    }
+
+    /// The verdict when nothing is staged: wait while work is pending, else the
+    /// cleanup report, which fails if any accepted prayer never turned off.
+    fn finish(
+        &self,
+        observation: &PrayerObservation,
+    ) -> Poll<Result<PrayerSweepReport, ActionError>> {
+        if self.sweep.pending_mask() != 0 {
+            return Poll::Pending;
+        }
+        if let Some(owned) = self.owned {
+            if self
+                .data
+                .prayers()
+                .iter()
+                .any(|row| owned.contains(row.varp) && !observation.varp_observed(row.varp))
+            {
+                return Poll::Pending;
+            }
+        }
+        let report = self.sweep.report();
+        if report.timed_out == 0 {
+            Poll::Ready(Ok(report))
+        } else {
+            Poll::Ready(Err(ActionError::Failed(
+                "prayer cleanup did not settle".into(),
+            )))
+        }
     }
 
     fn timed_out(&self, now: Duration) -> u32 {
@@ -376,6 +470,13 @@ impl ClearPrayers {
         }
         timed_out
     }
+}
+
+/// The off-clicks one poll stages: up to five requests, in selected order.
+struct Batch {
+    clicks: [Option<SweepClick>; 5],
+    rows: [Option<InteractReq>; 5],
+    len: usize,
 }
 
 impl NativeMachine for ClearPrayers {
@@ -398,73 +499,22 @@ impl NativeMachine for ClearPrayers {
     }
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
-        let Some(varps) = cx.snapshot().varps() else {
-            // An absent getter is not evidence that all prayers are off.
+        let Some((stamp, observation)) = self.fresh_observation(cx) else {
             return Poll::Pending;
         };
-        let stamp = varps.stamp;
-        if self.last_observation == Some(stamp) {
-            return Poll::Pending;
-        }
-        // Observation accounting commits independently of whether this fresh
-        // frame produces an admitted operation.
-        self.last_observation = Some(stamp);
-
-        let mut observation = PrayerObservation::empty();
-        for varp in varps.value {
-            observation.set_varp(varp.index, varp.value);
-        }
-
         let receipts_ready = match self.commit_receipts(cx) {
             Ok(ready) => ready,
             Err(error) => return Poll::Ready(Err(error)),
         };
         let now = cx.active_now();
-        let settled = self.sweep.observe(&observation, self.timed_out(now));
-        for index in 0..PRAYER_COUNT {
-            if settled & (1_u32 << index) != 0 {
-                self.deadlines[index] = Duration::ZERO;
-            }
-        }
+        self.settle_observed(&observation, now);
         if !receipts_ready {
             return Poll::Pending;
         }
 
-        let mut clicks = [None; 5];
-        let mut rows = std::array::from_fn(|_| None);
-        let mut len = 0;
-        for click in self
-            .sweep
-            .candidates(&self.data, &observation)
-            .filter(|click| self.owned.is_none_or(|owned| owned.contains(click.varp)))
-            .take(clicks.len())
-        {
-            clicks[len] = Some(click);
-            rows[len] = Some(InteractReq::IfButton {
-                component_id: click.button_com,
-            });
-            len += 1;
-        }
-        if len == 0 {
-            if self.sweep.pending_mask() != 0 {
-                return Poll::Pending;
-            }
-            if self.owned.is_some_and(|owned| {
-                self.data
-                    .prayers()
-                    .iter()
-                    .any(|row| owned.contains(row.varp) && !observation.varp_observed(row.varp))
-            }) {
-                return Poll::Pending;
-            }
-            let report = self.sweep.report();
-            return if report.timed_out == 0 {
-                Poll::Ready(Ok(report))
-            } else {
-                Poll::Ready(Err(ActionError::Failed(
-                    "prayer cleanup did not settle".into(),
-                )))
-            };
+        let batch = self.next_batch(&observation);
+        if batch.len == 0 {
+            return self.finish(&observation);
         }
         if self
             .last_emit
@@ -473,11 +523,11 @@ impl NativeMachine for ClearPrayers {
             return Poll::Pending;
         }
 
-        match cx.emit_batch(rows) {
+        match cx.emit_batch(batch.rows) {
             Ok(first_id) => {
                 self.pending_first_id = Some(first_id);
-                self.pending_clicks = clicks;
-                self.pending_len = len as u8;
+                self.pending_clicks = batch.clicks;
+                self.pending_len = batch.len as u8;
                 self.pending_since = now;
                 self.last_emit = Some(stamp);
                 Poll::Pending

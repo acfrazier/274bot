@@ -9,10 +9,12 @@
 //! event and never lifts the hold: it only emits gameplay rows while the
 //! Guardian's current token names it, and it reports results through
 //! [`GuardianChild::read`].
+mod escape;
+mod outcome;
 use super::frame::Frame;
 use super::request::{
-    AbortReason, Allowances, CombatEnd, CombatRequest, EscapeReserve, Fallback, IntruderPolicy,
-    IntruderRule, PrepItem, PrepReadiness, Style, Tactic, Target, Unprotected,
+    Allowances, CombatRequest, EscapeReserve, Fallback, IntruderPolicy, IntruderRule, Style,
+    Tactic, Target,
 };
 use super::schedule::Schedule;
 use super::tables::CombatTables;
@@ -20,17 +22,16 @@ use super::threats::StyleObs;
 use super::{select, Combat, FoodReserve, WalkGuard};
 use crate::native::ledger::Runtime;
 use crate::native::{
-    ActionContext, ActionError, ActionHandle, HostAction, NativeActions, PvpGlobals,
-    RetainedMemory, WalkAllow, WalkGoals, WalkRequest,
+    ActionContext, ActionError, ActionHandle, HostAction, NativeActions, PvpGlobals, RetainedMemory,
 };
-use crate::reach_rules::flood;
 use api::game_data::SelectedGameData;
 use api::random::{
-    FightActor, FightCancel, FightEscape, FightEvent, FightOffer, FightOutcome, FightPhase,
-    FightPrep, FightRead, FightReadiness, FightReason, FightToken,
+    FightActor, FightCancel, FightEvent, FightOffer, FightOutcome, FightPhase, FightRead,
+    FightReason, FightToken,
 };
 use api::selected::RunKey;
 use api::snapshot::SnapshotView;
+use outcome::EndContext;
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -66,7 +67,11 @@ pub fn escape_reserve(tables: &CombatTables, npc_type: i32) -> Option<EscapeRese
             // nothing about it: its two styles come from its own stats.
             let golem = FightEvent::of_npc_type(usize::try_from(npc_type).ok()?)
                 == Some(FightEvent::RockGolem);
-            golem.then(|| select::facts::golem_max_hit(row)).flatten()
+            if golem {
+                select::facts::golem_max_hit(row)
+            } else {
+                None
+            }
         })?;
     let interval = row
         .attackrate
@@ -132,193 +137,6 @@ pub fn fight_request(
     }
 }
 
-/// Map the end of the shared core to the port's outcome (design V11D 6.1).
-/// Every variant is named: a new core end needs an explicit mapping here.
-/// `actor_in_view` is whether the exact actor still shows in the scene, and
-/// `budget_left` whether the episode has time left.
-pub fn outcome_of_end(end: CombatEnd, actor_in_view: bool, budget_left: bool) -> FightOutcome {
-    match end {
-        CombatEnd::Killed => FightOutcome::Killed,
-        CombatEnd::TargetGone => FightOutcome::TargetGone,
-        CombatEnd::NoTarget if !actor_in_view => FightOutcome::TargetGone,
-        CombatEnd::NoTarget => FightOutcome::FleeRequired(FightReason::NoTarget),
-        CombatEnd::Budget if budget_left => FightOutcome::FleeRequired(FightReason::CombatBudget),
-        CombatEnd::Budget => FightOutcome::Failed(FightReason::EpisodeBudget),
-        CombatEnd::Died => FightOutcome::Died,
-        CombatEnd::Aborted(reason) => match reason {
-            // An Open, Abort fight raises the no-food abort when the escape
-            // reserve is crossed, so it is the reserve in this context.
-            AbortReason::Unprotected(Unprotected::NoFood) => {
-                FightOutcome::FleeRequired(FightReason::EscapeReserve)
-            }
-            AbortReason::Unprotected(Unprotected::Dragonfire) => {
-                FightOutcome::FleeRequired(FightReason::Dragonfire)
-            }
-            AbortReason::Unprotected(Unprotected::NoAmmo) => {
-                FightOutcome::FleeRequired(FightReason::NoAmmo)
-            }
-            AbortReason::Unprotected(Unprotected::NoRunes) => {
-                FightOutcome::FleeRequired(FightReason::NoRunes)
-            }
-            AbortReason::Unattackable => FightOutcome::FleeRequired(FightReason::Unattackable),
-            AbortReason::SingleWayBlocked => {
-                FightOutcome::FleeRequired(FightReason::SingleWayBlocked)
-            }
-            AbortReason::Unresponsive => FightOutcome::FleeRequired(FightReason::Unresponsive),
-            AbortReason::PrepFailed(item) => {
-                FightOutcome::FleeRequired(FightReason::Preparation(match item {
-                    PrepItem::Weapon => FightPrep::Weapon,
-                    PrepItem::Shield => FightPrep::Shield,
-                    PrepItem::Ammo => FightPrep::Ammo,
-                    PrepItem::Staff => FightPrep::Staff,
-                    PrepItem::Arm => FightPrep::Arm,
-                }))
-            }
-            AbortReason::PrepReadiness(readiness) => {
-                FightOutcome::FleeRequired(FightReason::Readiness(match readiness {
-                    PrepReadiness::CombatRootMissing => FightReadiness::CombatRootMissing,
-                    PrepReadiness::CombatRootWrong => FightReadiness::CombatRootWrong,
-                    PrepReadiness::StyleEchoMissing => FightReadiness::StyleEchoMissing,
-                }))
-            }
-            // Open and Abort never raise these; if they appear they still
-            // never imply success.
-            AbortReason::SafespotBroken | AbortReason::Retreated | AbortReason::RetreatFailed => {
-                FightOutcome::FleeRequired(FightReason::UnexpectedEnd)
-            }
-            AbortReason::PvpRefused(_) => FightOutcome::Failed(FightReason::InvalidEventTarget),
-        },
-    }
-}
-
-/// The reason an action error from the core ends the child.
-fn outcome_of_error(error: &ActionError) -> FightOutcome {
-    match error {
-        ActionError::Cancelled | ActionError::Stale => {
-            FightOutcome::FleeRequired(FightReason::AdmissionFailed)
-        }
-        ActionError::Unavailable(_) | ActionError::PvpRefused(_) => {
-            FightOutcome::FleeRequired(FightReason::UnknownFacts)
-        }
-        ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted => {
-            FightOutcome::FleeRequired(FightReason::AdmissionFailed)
-        }
-        _ => FightOutcome::Failed(FightReason::Internal),
-    }
-}
-
-/// The walk the Guardian's escape takes from the observed player tile, priced
-/// from the live scene (design V11D 5.3). It is a walk that goes out in one
-/// movement packet, so it ends on its target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct EscapeWalk {
-    /// The tile the Guardian's first escape click goes to.
-    pub(crate) target: api::WorldTile,
-    /// The client's own route to it over the live scene, in steps.
-    pub(crate) steps: u32,
-    /// The conservative walking bound of those steps, in ticks
-    /// (`(3 * steps + 1) / 2`, the bound the risk model prices a route by).
-    pub(crate) ticks: u16,
-}
-
-/// The walking bound of the client's `route` to `target`. It covers the one
-/// walk a single movement packet sends: the client writes the first 25
-/// waypoints of its route (its corners, then its end) and the engine walks
-/// only those ([`flood::MOVE_PACKET_WAYPOINTS`]). A route with more
-/// stops at its 25th corner, still inside the chase area, and the Guardian
-/// then picks a new tile and a new route from there: the walk out is several
-/// routes, and no bound of the first one covers it. The posted flood starts
-/// only on the player and knows no second route, so such a route has no
-/// bound: `None`, and the fight is Flee.
-fn price(target: api::WorldTile, route: flood::Route) -> Option<EscapeWalk> {
-    if route.steps == 0 || !route.in_one_packet() {
-        return None;
-    }
-    let ticks = super::risk::walk_ticks(usize::try_from(route.steps).ok()?).ok()?;
-    Some(EscapeWalk {
-        target,
-        steps: route.steps,
-        ticks: u16::try_from(ticks).ok()?,
-    })
-}
-
-/// The walk the Guardian's escape sends its first click to from this frame,
-/// and what it costs. The tile is the first outward candidate the client
-/// accepts, chosen by the very function the Guardian's walk uses
-/// ([`api::random::first_escape_target`]); the cost is the length of the
-/// client's own route to it over the live scene's collision, so a closed
-/// door is a wall and a candidate that another wall closes off is skipped.
-/// That tile is the click's target even when its route is too long to price:
-/// the child never prices another tile than the one the Guardian clicks. The
-/// posted flood must start on the player. `None` when it does not, when no
-/// candidate can be walked to, and when the route to the first one needs more
-/// than one movement packet ([`price`]): an unknown walk is never an instant
-/// escape.
-pub(crate) fn escape_walk(escape: &FightEscape, frame: &Frame<'_>) -> Option<EscapeWalk> {
-    let here = frame.here;
-    let view = flood::live(frame.reach, Some(here))?;
-    let player = (here.x, here.z);
-    let distance = api::random::escape_distance(escape.anchor, escape.radius, player);
-    let mut route = None;
-    let (x, z) = api::random::first_escape_target(escape.anchor, player, distance, |(x, z)| {
-        route = flood::route_to(
-            view,
-            api::WorldTile {
-                x,
-                z,
-                level: here.level,
-            },
-        );
-        route.is_some()
-    })?;
-    price(
-        api::WorldTile {
-            x,
-            z,
-            level: here.level,
-        },
-        route?,
-    )
-}
-
-/// The walk the upkeep guard serves: the Guardian's own walk out, described as
-/// a walk to its outward candidates. The guard reads only whether food is
-/// allowed.
-fn escape_request(
-    escape: &FightEscape,
-    here: api::WorldTile,
-    cx: &ActionContext<'_>,
-) -> Result<WalkRequest, FightReason> {
-    let player = (here.x, here.z);
-    let distance = api::random::escape_distance(escape.anchor, escape.radius, player);
-    let goals = api::random::escape_candidates(escape.anchor, player, distance)
-        .map(|(x, z)| api::WorldTile {
-            x,
-            z,
-            level: here.level,
-        })
-        .collect::<Vec<_>>();
-    let goals = WalkGoals::new(goals).map_err(|_| FightReason::UnknownFacts)?;
-    let target = goals.as_slice()[0];
-    Ok(WalkRequest {
-        dialogue_prefer: None,
-        target,
-        candidate_goals: Some(goals),
-        loc_id: None,
-        radius: 0,
-        arrival: nav_planner::contract::ArrivalKind::Area,
-        options: Default::default(),
-        required_after: cx.evidence(),
-        evidence: None,
-        cross: Box::default(),
-        avoid: Box::default(),
-        protect: false,
-        food_guard: false,
-        cure_guard: false,
-        allow: WalkAllow::default(),
-    })
-}
-
 /// Where the child stands.
 enum State {
     /// Offered: pricing the walk out and admission are due by the next fresh
@@ -333,24 +151,6 @@ enum State {
     Done,
 }
 
-/// The lock-wait ticks the walk out may spend after its first click (design
-/// V11D 6.2): the priced bound `W` less the movement ticks of the route (its
-/// steps), saturating at zero. An exact-step bound has none.
-pub(crate) fn escape_allowance(route_ticks: u32, route_moves: u32) -> u16 {
-    u16::try_from(route_ticks.saturating_sub(route_moves)).unwrap_or(u16::MAX)
-}
-
-/// Whether the walk out admits no lock-producing upkeep ahead of its next
-/// click (design V11D 6.2). Before the first click it admits one, the prefix
-/// the reserve priced; after it, upkeep waits once the allowance is spent.
-fn defers_locks(clicked: bool, allowance: u16, lock_ops: u8) -> bool {
-    if clicked {
-        allowance == 0
-    } else {
-        lock_ops > 0
-    }
-}
-
 /// The child's state, apart from the ledger it steps against.
 pub(crate) struct Inner {
     offer: FightOffer,
@@ -362,7 +162,7 @@ pub(crate) struct Inner {
     first_tick: Option<u64>,
     /// The walk out as priced at the last observation of the fight, `None`
     /// while it could not be priced: the hold allowance the hand over keeps.
-    walk: Option<EscapeWalk>,
+    walk: Option<escape::EscapeWalk>,
     observed_tick: u32,
     /// Fresh observations the fight used, for the combat-budget mapping.
     ticks: u16,
@@ -623,7 +423,7 @@ impl Inner {
             return None;
         }
         let lock_ops = self.guard.as_ref().map_or(0, WalkGuard::lock_ops);
-        let defer = defers_locks(self.clicked, self.allowance, lock_ops);
+        let defer = escape::defers_locks(self.clicked, self.allowance, lock_ops);
         if let Some(guard) = self.guard.as_mut() {
             guard.defer_lock_upkeep(defer);
         }
@@ -717,7 +517,7 @@ impl Inner {
             }
             return;
         };
-        let Some(walk) = escape_walk(&self.offer.escape, &frame) else {
+        let Some(walk) = escape::escape_walk(&self.offer.escape, &frame) else {
             return self.finish(FightOutcome::FleeRequired(FightReason::UnknownFacts));
         };
         let npc_type = i32::from(self.offer.actor.npc_type);
@@ -734,7 +534,7 @@ impl Inner {
         ) {
             Ok(handle) => handle,
             Err(ActionError::BudgetExhausted) => return,
-            Err(error) => return self.finish(outcome_of_error(&error)),
+            Err(error) => return self.finish(outcome::outcome_of_error(&error)),
         };
         api::host_log!(
             api::hostlog::Category::RandomEvent,
@@ -763,7 +563,7 @@ impl Inner {
         // candidate once the player moved, is priced before the next attack. A
         // walk that cannot be priced prices zero, and the core hands over
         // before any attack goes out.
-        self.walk = escape_walk(&self.offer.escape, &frame);
+        self.walk = escape::escape_walk(&self.offer.escape, &frame);
         handle.set_escape_walk(self.walk.map_or(0, |walk| walk.ticks));
         let in_view = frame.npcs.iter().any(|npc| {
             npc.index == usize::from(self.offer.actor.index)
@@ -778,12 +578,15 @@ impl Inner {
                 self.bite = handle.inspect(Combat::pending_bite).flatten();
             }
             Poll::Ready(Ok(report)) => {
-                let budget_left = self.ticks < self.offer.budget_ticks;
-                let outcome = outcome_of_end(report.end, in_view, budget_left);
+                let context = EndContext {
+                    actor_in_view: in_view,
+                    budget_left: self.ticks < self.offer.budget_ticks,
+                };
+                let outcome = outcome::outcome_of_end(report.end, context);
                 self.ended(cx, outcome);
             }
             Poll::Ready(Err(error)) => {
-                let outcome = outcome_of_error(&error);
+                let outcome = outcome::outcome_of_error(&error);
                 self.ended(cx, outcome);
             }
         }
@@ -800,7 +603,7 @@ impl Inner {
             if self.start_guard(cx) {
                 self.state = State::Escaping;
                 self.allowance = self.walk.map_or(0, |walk| {
-                    escape_allowance(u32::from(walk.ticks), walk.steps)
+                    escape::escape_allowance(u32::from(walk.ticks), walk.steps)
                 });
                 return;
             }
@@ -810,7 +613,7 @@ impl Inner {
 
     fn start_guard(&mut self, cx: &mut ActionContext<'_>) -> bool {
         let view: SnapshotView<'_> = cx.snapshot();
-        let Ok(request) = escape_request(
+        let Ok(request) = escape::escape_request(
             &self.offer.escape,
             Frame::borrow(view).map_or(
                 api::WorldTile {

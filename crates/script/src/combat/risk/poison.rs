@@ -197,48 +197,83 @@ impl<'a> Exposure<'a> {
             return Ok(exposure);
         }
         let immune = immune_through(input);
+        exposure
+            .collect_poisoned_intervals(plan, immune, checkpoint_fn)
+            .await?;
+        exposure
+            .collect_live_threats(input, tables, immune, checkpoint_fn)
+            .await?;
+        exposure
+            .collect_unpoisoned_tail(plan, checkpoint_fn)
+            .await?;
+        exposure.hits.sort_unstable_by_key(|hit| hit.tick);
+        exposure.receipt.first_hit = exposure.hits.first().map(|hit| hit.tick);
+        Ok(exposure)
+    }
+
+    async fn collect_poisoned_intervals<F, U>(
+        &mut self,
+        plan: &RoutePlan,
+        immune: i32,
+        checkpoint_fn: &mut F,
+    ) -> Result<(), UnknownWhy>
+    where
+        F: FnMut() -> U,
+        U: Future<Output = ()>,
+    {
         let shown = &plan.crossings[..plan.crossings.len().min(MAX_DISPLAY_ROWS)];
         for (index, row) in plan.intervals.iter().enumerate() {
             if row.poison() != 0 {
-                let (start, end) = super::replay::exposure(path, row)?;
-                exposure.timeline_end = exposure.timeline_end.max(end);
+                let (start, end) = super::replay::exposure(self.path, row)?;
+                self.timeline_end = self.timeline_end.max(end);
                 let run = HitRun {
                     ticks: start..end,
                     rate: row.rate,
                     pulse: row.poison(),
                     ident: row.ident(),
                 };
-                if run
-                    .collect(&mut exposure.hits, immune, checkpoint_fn)
-                    .await?
-                {
+                if run.collect(&mut self.hits, immune, checkpoint_fn).await? {
                     let c = shown.partition_point(|c| usize::from(c.intervals.1) <= index);
                     if shown
                         .get(c)
                         .is_some_and(|c| index >= usize::from(c.intervals.0))
                     {
-                        exposure.crossing_pulses[c] = exposure.crossing_pulses[c].max(row.poison());
+                        self.crossing_pulses[c] = self.crossing_pulses[c].max(row.poison());
                     }
-                    exposure.receipt.pulse = exposure.receipt.pulse.max(row.poison());
+                    self.receipt.pulse = self.receipt.pulse.max(row.poison());
                 }
             }
             checkpoint(checkpoint_fn).await;
         }
+        Ok(())
+    }
+
+    async fn collect_live_threats<F, U>(
+        &mut self,
+        input: &RiskInput,
+        tables: &CombatTables,
+        immune: i32,
+        checkpoint_fn: &mut F,
+    ) -> Result<(), UnknownWhy>
+    where
+        F: FnMut() -> U,
+        U: Future<Output = ()>,
+    {
         for live in input.live_iter() {
             let npc = super::facts::effective_npc_row(live.ident, tables)
                 .ok_or(UnknownWhy::AlreadyEngaged)?;
             let kind = KindRisk::from_npc(npc, tables);
             let end = super::timeline::attack_duration(&kind)?;
-            exposure.timeline_end = exposure.timeline_end.max(end);
+            self.timeline_end = self.timeline_end.max(end);
             let due = live.due().map(|tick| tick.wrapping_sub(input.tick));
             if let Some(tick) = due {
-                exposure.timeline_end = exposure.timeline_end.max(i32::from(tick) + 1);
+                self.timeline_end = self.timeline_end.max(i32::from(tick) + 1);
             }
             if kind.poison != 0 {
                 let queued_hit = due.filter(|&tick| i32::from(tick) > immune);
                 if let Some(tick) = queued_hit {
                     push(
-                        &mut exposure.hits,
+                        &mut self.hits,
                         Application::hit(tick, kind.poison, live.ident),
                     )?;
                 }
@@ -248,27 +283,34 @@ impl<'a> Exposure<'a> {
                     pulse: kind.poison,
                     ident: live.ident,
                 };
-                if run
-                    .collect(&mut exposure.hits, immune, checkpoint_fn)
-                    .await?
-                    || queued_hit.is_some()
+                if run.collect(&mut self.hits, immune, checkpoint_fn).await? || queued_hit.is_some()
                 {
-                    exposure.receipt.pulse = exposure.receipt.pulse.max(kind.poison);
+                    self.receipt.pulse = self.receipt.pulse.max(kind.poison);
                 }
             }
             checkpoint(checkpoint_fn).await;
         }
-        if !exposure.hits.is_empty() {
+        Ok(())
+    }
+
+    async fn collect_unpoisoned_tail<F, U>(
+        &mut self,
+        plan: &RoutePlan,
+        checkpoint_fn: &mut F,
+    ) -> Result<(), UnknownWhy>
+    where
+        F: FnMut() -> U,
+        U: Future<Output = ()>,
+    {
+        if !self.hits.is_empty() {
             // A non-poisonous attack can still extend the interval over which
             // the account and content share their poison timer.
             for row in plan.intervals.iter().filter(|row| row.poison() == 0) {
-                exposure.timeline_end = exposure.timeline_end.max(path.interval_end_tick(row)?);
+                self.timeline_end = self.timeline_end.max(self.path.interval_end_tick(row)?);
                 checkpoint(checkpoint_fn).await;
             }
         }
-        exposure.hits.sort_unstable_by_key(|hit| hit.tick);
-        exposure.receipt.first_hit = exposure.hits.first().map(|hit| hit.tick);
-        Ok(exposure)
+        Ok(())
     }
 
     pub(super) async fn charge<F, U>(
@@ -381,11 +423,6 @@ impl Leg<'_> {
             emit(mark)?;
         }
         let mut hits = self.hits.iter().peekable();
-        let mut apply_through = |state: &mut State, tick| {
-            while let Some(hit) = hits.next_if(|hit| hit.tick <= tick) {
-                state.apply(hit);
-            }
-        };
         let arrival = if self.last { arrival } else { self.end };
         let mut at_arrival = None;
         let first_fire = i32::from(self.start) + i32::from(phase) - 1;
@@ -394,10 +431,10 @@ impl Leg<'_> {
             // Capture the arrival value before firing in that tick. Attacks
             // in the tail still share this leg's phase and contribute damage.
             if fire >= arrival && at_arrival.is_none() {
-                apply_through(&mut state, arrival);
+                apply_hits_through(&mut state, &mut hits, arrival);
                 at_arrival = Some((state.value, state.source));
             }
-            apply_through(&mut state, fire);
+            apply_hits_through(&mut state, &mut hits, fire);
             let amount = account.max(pulse(state.value));
             state.value = state.value.saturating_sub(1);
             let mark = fire + 1;
@@ -410,34 +447,63 @@ impl Leg<'_> {
             }
         }
         let at_arrival = at_arrival.unwrap_or_else(|| {
-            apply_through(&mut state, arrival);
+            apply_hits_through(&mut state, &mut hits, arrival);
             (state.value, state.source)
         });
         Ok((state, at_arrival))
     }
 }
 
-fn legs<'a>(hits: &'a [Application], ends: &'a [u16]) -> impl Iterator<Item = Leg<'a>> {
-    let mut remaining = hits;
-    let mut start = 0;
-    ends.iter().enumerate().map(move |(index, &end)| {
-        let last = index + 1 == ends.len();
+/// Apply every hit at or before `tick`, in order, to the running state.
+fn apply_hits_through(
+    state: &mut State,
+    hits: &mut std::iter::Peekable<std::slice::Iter<'_, Application>>,
+    tick: u16,
+) {
+    while let Some(hit) = hits.next_if(|hit| hit.tick <= tick) {
+        state.apply(hit);
+    }
+}
+
+struct Legs<'a> {
+    remaining: &'a [Application],
+    ends: &'a [u16],
+    start: u16,
+    index: usize,
+}
+
+fn legs<'a>(hits: &'a [Application], ends: &'a [u16]) -> Legs<'a> {
+    Legs {
+        remaining: hits,
+        ends,
+        start: 0,
+        index: 0,
+    }
+}
+
+impl<'a> Iterator for Legs<'a> {
+    type Item = Leg<'a>;
+
+    fn next(&mut self) -> Option<Leg<'a>> {
+        let &end = self.ends.get(self.index)?;
+        let last = self.index + 1 == self.ends.len();
         let count = if last {
-            remaining.len()
+            self.remaining.len()
         } else {
-            remaining.partition_point(|hit| hit.tick < end)
+            self.remaining.partition_point(|hit| hit.tick < end)
         };
-        let (current, later) = remaining.split_at(count);
-        remaining = later;
+        let (current, later) = self.remaining.split_at(count);
+        self.remaining = later;
         let leg = Leg {
-            start,
+            start: self.start,
             end,
             hits: current,
             last,
         };
-        start = end;
-        leg
-    })
+        self.start = end;
+        self.index += 1;
+        Some(leg)
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -482,8 +548,13 @@ where
     let mut next = Vec::new();
     let mut trace = Vec::new();
     let mut offsets = [0; MAX_PHASE_LEGS];
-    let mut winner: Option<Label> = None;
-    let mut residual = (0, 0);
+    let mut search = Compose {
+        arrival,
+        account,
+        queued_account,
+        winner: None,
+        residual: (0, 0),
+    };
     for (index, leg) in legs(hits, ends).enumerate() {
         let incoming = if index == 0 { &root[..] } else { &current };
         if !leg.last {
@@ -491,28 +562,76 @@ where
             next.resize(stride, None);
             next.fill(None);
         }
-        for (key, label) in incoming
-            .iter()
-            .enumerate()
-            .filter_map(|(i, label)| label.map(|label| (i, label)))
-        {
+        search
+            .relax(leg, index == 0, incoming, &mut next, checkpoint_fn)
+            .await?;
+        if !leg.last {
+            record_layer(&mut trace, &next)?;
+            offsets[index + 1] = trace.len();
+            std::mem::swap(&mut current, &mut next);
+        }
+    }
+    let winner = search.winner.ok_or(UnknownWhy::Overflow)?;
+    let phases = backtrack_phases(&trace, &offsets, winner.via, ends.len());
+    let marks = search
+        .replay_marks(hits, ends, &phases, checkpoint_fn)
+        .await?;
+    Ok(Charge {
+        marks,
+        residual: (search.residual.0 != 0).then_some(search.residual),
+        account,
+        first_periodic: None,
+    })
+}
+
+/// The forward search's running state: the best final-leg label and the
+/// residual, plus the boundary inputs every leg replays with.
+struct Compose {
+    arrival: u16,
+    account: u8,
+    queued_account: bool,
+    winner: Option<Label>,
+    residual: (u16, i32),
+}
+
+impl Compose {
+    /// Advance every incoming phase state through one leg. An interior leg
+    /// keeps the best label per outgoing key in `next`; the final leg keeps
+    /// the single winner and the residual.
+    async fn relax<F, U>(
+        &mut self,
+        leg: Leg<'_>,
+        first: bool,
+        incoming: &[Option<Label>],
+        next: &mut [Option<Label>],
+        checkpoint_fn: &mut F,
+    ) -> Result<(), UnknownWhy>
+    where
+        F: FnMut() -> U,
+        U: Future<Output = ()>,
+    {
+        for (key, label) in incoming.iter().enumerate() {
+            let Some(label) = label else {
+                continue;
+            };
             for phase in 1..=POISON_PERIOD as u8 {
                 let mut state = label.state;
                 // An account mark already due at capture came from a
                 // preceding fire whose residue is the last one.
-                if queued_account && index == 0 && i32::from(phase) == POISON_PERIOD {
-                    state.queued = account;
+                if self.queued_account && first && i32::from(phase) == POISON_PERIOD {
+                    state.queued = self.account;
                 }
-                let (state, at_arrival) = leg.replay(state, arrival, phase, account, |_| Ok(()))?;
+                let (state, at_arrival) =
+                    leg.replay(state, self.arrival, phase, self.account, |_| Ok(()))?;
                 let via = Via {
                     parent: key as u16,
                     phase,
                 };
                 let best = if leg.last {
-                    if at_arrival.0 > residual.0 {
-                        residual = at_arrival;
+                    if at_arrival.0 > self.residual.0 {
+                        self.residual = at_arrival;
                     }
-                    &mut winner
+                    &mut self.winner
                 } else {
                     &mut next[usize::from(state.key())]
                 };
@@ -522,25 +641,65 @@ where
                 checkpoint(checkpoint_fn).await;
             }
         }
-        if !leg.last {
-            for (key, label) in next.iter().enumerate() {
-                if let Some(label) = label {
-                    push(
-                        &mut trace,
-                        Trace {
-                            key: key as u16,
-                            via: label.via,
-                        },
-                    )?;
-                }
-            }
-            offsets[index + 1] = trace.len();
-            std::mem::swap(&mut current, &mut next);
+        Ok(())
+    }
+
+    /// Replay the winning phases leg by leg and collect the marks they emit.
+    async fn replay_marks<F, U>(
+        &self,
+        hits: &[Application],
+        ends: &[u16],
+        phases: &[u8; MAX_PHASE_LEGS],
+        checkpoint_fn: &mut F,
+    ) -> Result<Vec<Mark>, UnknownWhy>
+    where
+        F: FnMut() -> U,
+        U: Future<Output = ()>,
+    {
+        let mut state = State::default();
+        if self.queued_account && i32::from(phases[0]) == POISON_PERIOD {
+            state.queued = self.account;
+        }
+        let mut marks = Vec::new();
+        for (leg, phase) in legs(hits, ends).zip(phases.iter().copied()) {
+            state = leg
+                .replay(state, self.arrival, phase, self.account, |mark| {
+                    push(&mut marks, mark)
+                })?
+                .0;
+            checkpoint(checkpoint_fn).await;
+        }
+        Ok(marks)
+    }
+}
+
+/// Append one interior layer's live rows to the backtracking trace.
+fn record_layer(trace: &mut Vec<Trace>, layer: &[Option<Label>]) -> Result<(), UnknownWhy> {
+    for (key, label) in layer.iter().enumerate() {
+        if let Some(label) = label {
+            push(
+                trace,
+                Trace {
+                    key: key as u16,
+                    via: label.via,
+                },
+            )?;
         }
     }
-    let mut via = winner.ok_or(UnknownWhy::Overflow)?.via;
+    Ok(())
+}
+
+/// Walk the winning predecessor chain back through every leg and return each
+/// leg's phase.
+fn backtrack_phases(
+    trace: &[Trace],
+    offsets: &[usize; MAX_PHASE_LEGS],
+    winner: Via,
+    leg_count: usize,
+) -> [u8; MAX_PHASE_LEGS] {
+    let mut via = winner;
     let mut phases = [0; MAX_PHASE_LEGS];
-    for index in (0..ends.len()).rev() {
+    for index in (0..leg_count).rev() {
         phases[index] = via.phase;
         if index > 0 {
             let layer = &trace[offsets[index - 1]..offsets[index]];
@@ -550,23 +709,5 @@ where
             .via;
         }
     }
-    let mut state = State::default();
-    if queued_account && i32::from(phases[0]) == POISON_PERIOD {
-        state.queued = account;
-    }
-    let mut marks = Vec::new();
-    for (leg, phase) in legs(hits, ends).zip(phases) {
-        state = leg
-            .replay(state, arrival, phase, account, |mark| {
-                push(&mut marks, mark)
-            })?
-            .0;
-        checkpoint(checkpoint_fn).await;
-    }
-    Ok(Charge {
-        marks,
-        residual: (residual.0 != 0).then_some(residual),
-        account,
-        first_periodic: None,
-    })
+    phases
 }

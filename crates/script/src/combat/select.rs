@@ -1,12 +1,17 @@
 //! Borrowed combat selection, danger lines and fact-derived combat formulas.
 use super::frame::Frame;
-use super::request::{ActorKind, ActorRef, CombatRequest, Pick, PvpRefusal, Style, Target};
-use super::tables::{CombatTables, PrayerRole, StyleMask};
-use super::threats::{StyleObs, Threat, ThreatSet};
+use super::request::{ActorKind, ActorRef, CombatRequest, PvpRefusal, Target};
+use super::tables::CombatTables;
+use super::threats::{StyleObs, ThreatSet};
 use crate::native::{PvpGlobals, WildernessLevels};
-use api::game_data::{DragonfireKind, NpcAttackKind, NpcNameRow, PrayerFact};
-use api::gather_methods::SceneRegionInput;
+use api::game_data::{DragonfireKind, NpcAttackKind, NpcNameRow};
 use api::snapshot::{NpcView, PlayerView, WorldTile};
+
+mod pick;
+mod protection;
+use pick::actor_in_search_bounds;
+pub use pick::{evidence_age, pick_target, single_way_attacker, single_way_blocker};
+pub(crate) use protection::{active_protect, prayer_on, protect_fact, residual, style_from_mask};
 
 /// Which source authorised STARTING a fight with a player. Reported on the
 /// combat report, never re-derived (PVP-DESIGN-1026 §2.8).
@@ -109,7 +114,10 @@ pub fn zone_gate(
             }
         }
     }
-    let level = |tile: WorldTile| wilderness.map_or(0, |levels| levels.level(tile));
+    let level = |tile: WorldTile| match wilderness {
+        Some(levels) => levels.level(tile),
+        None => 0,
+    };
     let ours = level(here);
     if ours < 1 {
         return Err(PvpRefusal::OutsideWilderness);
@@ -194,11 +202,16 @@ const KILL_LINES: [(&str, &str); 11] = [
 
 /// Whether `line` is a server kill statement naming `name`.
 pub fn is_kill_line(line: &str, name: &str) -> bool {
-    KILL_LINES.iter().any(|(head, tail)| {
-        line.strip_prefix(head)
-            .and_then(|rest| rest.strip_suffix(tail))
-            .is_some_and(|middle| middle == name)
-    })
+    KILL_LINES
+        .iter()
+        .any(|(head, tail)| kill_line_matches(line, head, tail, name))
+}
+
+/// Whether `line` is `head`, then `name`, then `tail`.
+fn kill_line_matches(line: &str, head: &str, tail: &str, name: &str) -> bool {
+    line.strip_prefix(head)
+        .and_then(|rest| rest.strip_suffix(tail))
+        == Some(name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,61 +347,83 @@ pub mod facts {
         }
     }
 
+    /// The defences that reduce dragon breath.
+    #[derive(Clone, Copy)]
+    pub struct BreathDefence {
+        pub shield: bool,
+        pub antifire: bool,
+        pub protect_magic: bool,
+    }
+
     /// Dragon breath after the shield, antifire and Protect from Magic branches
     /// of the three observed scripts. The King Black Dragon stays Unknown.
-    pub fn dragonfire_residual(
-        kind: DragonfireKind,
-        shield: bool,
-        antifire: bool,
-        protect_magic: bool,
-    ) -> Option<i32> {
+    pub fn dragonfire_residual(kind: DragonfireKind, defence: BreathDefence) -> Option<i32> {
         let value = match kind {
-            DragonfireKind::Elvarg => {
-                (if shield { 10 } else { 70 })
-                    - if shield {
-                        3 * i32::from(antifire)
-                    } else {
-                        15 * i32::from(antifire)
-                    }
-                    - if shield {
-                        3 * i32::from(protect_magic)
-                    } else {
-                        15 * i32::from(protect_magic)
-                    }
-            }
-            DragonfireKind::Chromatic => {
-                if shield {
-                    if antifire {
-                        0
-                    } else {
-                        5
-                    }
-                } else if antifire && protect_magic {
-                    0
-                } else if antifire {
-                    35
-                } else if protect_magic {
-                    10
-                } else {
-                    50
-                }
-            }
-            DragonfireKind::Metal => {
-                if shield {
-                    if antifire {
-                        0
-                    } else {
-                        5
-                    }
-                } else if antifire {
-                    35
-                } else {
-                    50
-                }
-            }
+            DragonfireKind::Elvarg => elvarg_breath(defence),
+            DragonfireKind::Chromatic => chromatic_breath(defence),
+            DragonfireKind::Metal => metal_breath(defence),
             DragonfireKind::Other => return None,
         };
         Some(value.max(0))
+    }
+
+    fn elvarg_breath(defence: BreathDefence) -> i32 {
+        let BreathDefence {
+            shield,
+            antifire,
+            protect_magic,
+        } = defence;
+        (if shield { 10 } else { 70 })
+            - if shield {
+                3 * i32::from(antifire)
+            } else {
+                15 * i32::from(antifire)
+            }
+            - if shield {
+                3 * i32::from(protect_magic)
+            } else {
+                15 * i32::from(protect_magic)
+            }
+    }
+
+    fn chromatic_breath(defence: BreathDefence) -> i32 {
+        let BreathDefence {
+            shield,
+            antifire,
+            protect_magic,
+        } = defence;
+        if shield {
+            if antifire {
+                0
+            } else {
+                5
+            }
+        } else if antifire && protect_magic {
+            0
+        } else if antifire {
+            35
+        } else if protect_magic {
+            10
+        } else {
+            50
+        }
+    }
+
+    fn metal_breath(defence: BreathDefence) -> i32 {
+        let BreathDefence {
+            shield, antifire, ..
+        } = defence;
+        if shield {
+            if antifire {
+                0
+            } else {
+                5
+            }
+        } else if antifire {
+            35
+        } else {
+            50
+        }
     }
 
     /// Player hit 9 under a matching protect implies at least max hit 15.
@@ -510,355 +545,6 @@ pub fn stand_pending(request: &CombatRequest, frame: &Frame<'_>) -> bool {
         .is_some_and(|stand| !stand_reached(stand, frame.local))
 }
 
-/// Pick an attackable target without allocating or weakening actor identity.
-/// The parent machine retains a selected actor/type while it remains valid.
-/// Reach filtering follows the executable style, not the authored opening style.
-pub fn pick_target(
-    request: &CombatRequest,
-    executable_style: Style,
-    frame: &Frame<'_>,
-    threats: &ThreatSet,
-    _tables: &CombatTables,
-    seed: u64,
-) -> Option<ActorRef> {
-    match &request.target {
-        Target::Npc {
-            types,
-            pick,
-            not_targeting_others,
-        } => pick_npc(
-            request,
-            executable_style,
-            frame,
-            seed,
-            NpcPick {
-                types,
-                pick,
-                not_targeting_others: *not_targeting_others,
-                attackers_only: false,
-                unlisted: false,
-                evidence: None,
-                except: None,
-            },
-        ),
-        Target::Attacker { npcs, players } => threats
-            .iter(frame.tick)
-            .filter(|threat| match threat.actor.kind {
-                ActorKind::Npc => *npcs,
-                ActorKind::Player => *players,
-            })
-            .filter(|threat| {
-                actor_in_search_bounds(frame, threat.actor, request.search_bounds.as_deref())
-            })
-            .filter(|threat| actor_attackable(frame, threat.actor))
-            .max_by_key(|threat| {
-                let magnitude = threat.max_hit_est().unwrap_or(u8::MAX);
-                (
-                    magnitude,
-                    u16::MAX.wrapping_sub(frame.tick.wrapping_sub(threat.last_seen)),
-                )
-            })
-            .map(|threat| threat.actor),
-        Target::ExactNpc { index, npc_type } => frame
-            .npcs
-            .iter()
-            .find(|npc| {
-                npc.index == usize::from(*index) && npc.r#type == usize::try_from(*npc_type).ok()
-            })
-            .filter(|npc| !corpse(npc))
-            .and_then(npc_actor)
-            .filter(|actor| actor_attackable(frame, *actor)),
-        Target::Player { name } => frame
-            .players
-            .iter()
-            .find(|player| {
-                player.actor.name.as_deref() == Some(name.as_ref())
-                    && within_search_bounds(player.network, request.search_bounds.as_deref())
-                    && player_actor(player).is_some_and(|actor| actor_attackable(frame, actor))
-            })
-            .and_then(player_actor),
-    }
-}
-
-/// What [`pick_npc`] chooses among.
-#[derive(Clone, Copy)]
-struct NpcPick<'a> {
-    types: &'a [i32],
-    pick: &'a Pick,
-    not_targeting_others: bool,
-    /// Keep only the rows whose target is the local player: the single-way
-    /// retarget ([`single_way_attacker`]) chooses among the NPCs that are
-    /// hitting the bot.
-    attackers_only: bool,
-    /// With `attackers_only`: the pick of [`single_way_blocker`]. The NPC is
-    /// not the target, so the request's engage radius does not apply, and it
-    /// is not listed: a type in `types` is skipped, because a listed NPC is
-    /// never a blocker ([`single_way_attacker`] takes it). A posted reach flood
-    /// rooted at the bot drops an NPC that has no route to it (it only faces
-    /// the bot, as a skeleton behind a closed gate does, and cannot be the one
-    /// that hits it).
-    unlisted: bool,
-    /// With `attackers_only`: the NPCs with attack evidence. The one that
-    /// attacked last comes first, because it holds the single-way lock.
-    evidence: Option<&'a ThreatSet>,
-    /// With `attackers_only`: the actor the server just refused, which the
-    /// retarget never picks again.
-    except: Option<ActorRef>,
-}
-
-/// The authored-NPC pick of [`pick_target`].
-fn pick_npc(
-    request: &CombatRequest,
-    executable_style: Style,
-    frame: &Frame<'_>,
-    seed: u64,
-    filter: NpcPick<'_>,
-) -> Option<ActorRef> {
-    let NpcPick {
-        types,
-        pick,
-        not_targeting_others,
-        attackers_only,
-        unlisted,
-        evidence,
-        except,
-    } = filter;
-    // Walk to the stand first: a target near the stand is not
-    // engageable from wherever the player happens to be, and a
-    // melee click from outside its walls or fence never lands. The stand
-    // gates starting an engagement: an NPC that already hits the bot needs
-    // neither the stand nor a route, because it reached the bot.
-    if !attackers_only && stand_pending(request, frame) {
-        return None;
-    }
-    let origin = request.stand.unwrap_or(frame.here);
-    // Melee uses the posted reach flood when it starts at the
-    // network tile. A stale posted flood gives no pick this poll.
-    // Only a missing flood keeps straight-line picks.
-    let reach = if unlisted {
-        crate::reach_rules::flood::live(frame.reach, Some(frame.local.player.network))
-    } else if executable_style == Style::Melee && !attackers_only {
-        match frame.reach {
-            Some(view) => Some(crate::reach_rules::flood::live(
-                Some(view),
-                Some(frame.local.player.network),
-            )?),
-            None => None,
-        }
-    } else {
-        None
-    };
-    // In single-way combat an attack on any NPC but the one that last hit the
-    // bot is refused for 8 ticks (`player_combat.rs2:115`), so the nearest
-    // pick takes an NPC that is already in combat with the bot first. Another
-    // pick order is the request's own, and a multiway map has no such rule.
-    let attacker_first =
-        !attackers_only && matches!(pick, Pick::Nearest) && !frame.world.multi_combat;
-    let mut best: Option<(ActorRef, u64, u64)> = None;
-    let mut random_state = seed | 1;
-    let mut seen = 0u64;
-    let candidates = frame.npcs.iter().filter_map(|npc| {
-        if corpse(npc)
-            || npc.r#type.is_some_and(|id| {
-                types
-                    .iter()
-                    .any(|wanted| usize::try_from(*wanted).ok() == Some(id))
-            }) == unlisted
-            || !within_search_bounds(npc.network, request.search_bounds.as_deref())
-            || (!unlisted && tile_distance(npc.network, origin) > u32::from(request.engage_radius))
-        {
-            return None;
-        }
-        if attackers_only
-            && (!targets_player(npc, frame.me())
-                || except.is_some_and(|skip| npc_actor(npc) == Some(skip)))
-        {
-            return None;
-        }
-        let route_steps =
-            reach.and_then(|view| crate::reach_rules::Target::npc(npc).steps_in(view));
-        if reach.is_some() && route_steps.is_none() {
-            return None;
-        }
-        if not_targeting_others && taken_by_another(npc, None, frame.me()) {
-            return None;
-        }
-        let actor = npc_actor(npc)?;
-        actor_attackable(frame, actor).then_some((npc, actor, route_steps))
-    });
-    for (npc, actor, route_steps) in candidates {
-        seen = seen.saturating_add(1);
-        let distance = if attackers_only {
-            // The NPC that attacked last comes first: it holds the single-way
-            // lock, because every other NPC is refused while it attacks. Then
-            // the NPC in combat with the bot, then the nearest to the bot.
-            let age = evidence.map_or(0, |set| evidence_age(set, frame.tick, actor));
-            (u64::from(age) << 40)
-                | (u64::from(!npc.in_combat) << 32)
-                | u64::from(tile_distance(npc.network, frame.here))
-        } else {
-            let near = route_steps
-                .map_or_else(|| u64::from(tile_distance(npc.network, origin)), u64::from);
-            if attacker_first {
-                (u64::from(!(npc.in_combat && targets_player(npc, frame.me()))) << 32) | near
-            } else {
-                near
-            }
-        };
-        let health = health_rank(npc);
-        let replace = match (pick, best) {
-            (Pick::Nearest, Some((_, best_distance, _))) => distance < best_distance,
-            (Pick::LowestHealth, Some((_, _, best_health))) => health < best_health,
-            (Pick::Random, _) => {
-                random_state ^= random_state << 13;
-                random_state ^= random_state >> 7;
-                random_state ^= random_state << 17;
-                random_state.is_multiple_of(seen)
-            }
-            (_, None) => true,
-        };
-        if replace || best.is_none() {
-            best = Some((actor, distance, health));
-        }
-    }
-    best.map(|(actor, _, _)| actor)
-}
-
-/// Ticks since `actor` last showed attack evidence in `threats`; `u16::MAX`
-/// when it shows none.
-pub fn evidence_age(threats: &ThreatSet, tick: u16, actor: ActorRef) -> u16 {
-    threats
-        .iter(tick)
-        .find(|threat| threat.actor == actor)
-        .map_or(u16::MAX, |threat| tick.wrapping_sub(threat.last_seen))
-}
-
-/// True when the NPC row's target is the local player.
-fn targets_player(npc: &NpcView, local_slot: usize) -> bool {
-    npc.target
-        .is_some_and(|target| target.kind == ActorKind::Player && target.index == local_slot)
-}
-
-/// The NPC that holds the bot in single-way combat: an attackable NPC the
-/// request may fight whose target is the local player, other than `refused`
-/// (the engaged actor whose attack the server just refused). In single-way
-/// combat the attack is refused unless its target is the NPC that last
-/// attacked the player (`player_combat.rs2:115`, `npc_combat.rs2:367-370`),
-/// so after a refusal this is the target the content allows. The pick keeps
-/// the authored NPC filters (types, search bounds, engage radius) and takes
-/// the NPC that attacked last first (it holds the lock, listed or not), then
-/// the NPC in combat with the bot, then the nearest. `None` when no such NPC
-/// is observed.
-pub fn single_way_attacker(
-    request: &CombatRequest,
-    executable_style: Style,
-    frame: &Frame<'_>,
-    threats: &ThreatSet,
-    refused: Option<ActorRef>,
-) -> Option<ActorRef> {
-    match &request.target {
-        Target::Npc { types, .. } => pick_npc(
-            request,
-            executable_style,
-            frame,
-            0,
-            NpcPick {
-                types,
-                pick: &Pick::Nearest,
-                not_targeting_others: false,
-                attackers_only: true,
-                unlisted: false,
-                evidence: Some(threats),
-                except: refused,
-            },
-        ),
-        Target::Attacker { npcs: true, .. } => threats
-            .iter(frame.tick)
-            .filter(|threat| threat.actor.kind == ActorKind::Npc)
-            .filter(|threat| Some(threat.actor) != refused)
-            .filter(|threat| {
-                frame
-                    .npcs
-                    .iter()
-                    .find(|row| row.index == usize::from(threat.actor.index))
-                    .is_some_and(|row| targets_player(row, frame.me()))
-            })
-            .filter(|threat| {
-                actor_in_search_bounds(frame, threat.actor, request.search_bounds.as_deref())
-            })
-            .filter(|threat| actor_attackable(frame, threat.actor))
-            .max_by_key(|threat| {
-                (
-                    threat.max_hit_est().unwrap_or(u8::MAX),
-                    u16::MAX.wrapping_sub(frame.tick.wrapping_sub(threat.last_seen)),
-                )
-            })
-            .map(|threat| threat.actor),
-        // The exact actor is the only legal target: a refusal never retargets.
-        Target::Attacker { npcs: false, .. } | Target::Player { .. } | Target::ExactNpc { .. } => {
-            None
-        }
-    }
-}
-
-/// The NPC that holds the bot in single-way combat although the request does
-/// not list it: an attackable NPC whose target is the local player, other than
-/// `refused`. An NPC the request lists is never a blocker; it is a target, and
-/// [`single_way_attacker`] takes it. Only an authored NPC request has such a blocker (an attacker
-/// request fights every NPC that hits it). While this NPC hits the bot, the
-/// content refuses every attack on the listed target
-/// (`player_combat.rs2:115`) and the listed target cannot attack the bot
-/// either (`npc_combat.rs2:63`, `372-381`), so the fight can go on only by fighting
-/// this NPC or leaving. The NPC that attacked last (the newest attack
-/// evidence in `threats`) comes first,
-/// then the NPC in combat with the bot, then the nearest, like
-/// [`single_way_attacker`]. An NPC with no route to the bot in the posted
-/// reach flood is never taken: it faces the bot but cannot hit it.
-pub fn single_way_blocker(
-    request: &CombatRequest,
-    executable_style: Style,
-    frame: &Frame<'_>,
-    threats: &ThreatSet,
-    refused: Option<ActorRef>,
-) -> Option<ActorRef> {
-    let Target::Npc { types, .. } = &request.target else {
-        return None;
-    };
-    pick_npc(
-        request,
-        executable_style,
-        frame,
-        0,
-        NpcPick {
-            types,
-            pick: &Pick::Nearest,
-            not_targeting_others: false,
-            attackers_only: true,
-            unlisted: true,
-            evidence: Some(threats),
-            except: refused,
-        },
-    )
-}
-#[inline]
-fn actor_in_search_bounds(
-    frame: &Frame<'_>,
-    actor: ActorRef,
-    bounds: Option<&[SceneRegionInput]>,
-) -> bool {
-    match actor.kind {
-        ActorKind::Npc => frame
-            .npcs
-            .iter()
-            .find(|row| row.index == usize::from(actor.index))
-            .is_some_and(|row| within_search_bounds(row.network, bounds)),
-        ActorKind::Player => frame
-            .players
-            .iter()
-            .find(|row| row.index == usize::from(actor.index))
-            .is_some_and(|row| within_search_bounds(row.network, bounds)),
-    }
-}
 #[inline]
 fn npc_actor(npc: &NpcView) -> Option<ActorRef> {
     Some(ActorRef {
@@ -896,82 +582,6 @@ pub fn has_unattackable_allowed(
     })
 }
 
-/// Candidate protect prayer for an attack style. Prayer tiers are generated
-/// in level order: Magic, Missiles, Melee.
-pub(crate) fn protect_fact(tables: &CombatTables, style: StyleObs) -> Option<&PrayerFact> {
-    let tier = match style {
-        StyleObs::Magic | StyleObs::Dragonfire => 0,
-        StyleObs::Ranged => 1,
-        StyleObs::Melee | StyleObs::Unknown => 2,
-    };
-    tables.prayer(PrayerRole::Protect, tier)
-}
-#[inline]
-pub(crate) fn style_from_mask(mask: StyleMask) -> StyleObs {
-    match mask.bits() {
-        1 => StyleObs::Melee,
-        2 => StyleObs::Ranged,
-        4 => StyleObs::Magic,
-        8 => StyleObs::Dragonfire,
-        _ => StyleObs::Unknown,
-    }
-}
-
-pub(crate) fn active_protect(frame: &Frame<'_>, tables: &CombatTables) -> Option<StyleObs> {
-    [StyleObs::Melee, StyleObs::Ranged, StyleObs::Magic]
-        .into_iter()
-        .find(|style| protect_fact(tables, *style).is_some_and(|row| prayer_on(frame, row.varp)))
-}
-
-#[inline]
-pub(crate) fn prayer_on(frame: &Frame<'_>, varp: i32) -> bool {
-    varp.checked_sub(83)
-        .and_then(|index| usize::try_from(index).ok())
-        .and_then(|index| frame.prayers.get(index))
-        .copied()
-        .unwrap_or(false)
-}
-
-/// Maximum incoming damage of one threat under its current/selected style.
-pub(crate) fn residual(
-    threat: &Threat,
-    style: StyleObs,
-    protect: Option<StyleObs>,
-    tables: &CombatTables,
-    shield: bool,
-    antifire: bool,
-) -> Option<i32> {
-    match threat.actor.kind {
-        ActorKind::Player => {
-            let maximum = i32::from(threat.max_hit_est()?);
-            if protect == Some(style) {
-                Some(maximum.saturating_mul(6) / 10)
-            } else {
-                Some(maximum)
-            }
-        }
-        ActorKind::Npc => {
-            let row = tables.npc(threat.ident)?;
-            if style == StyleObs::Dragonfire {
-                return row.dragonfire.and_then(|kind| {
-                    facts::dragonfire_residual(
-                        kind,
-                        shield,
-                        antifire,
-                        protect == Some(StyleObs::Magic),
-                    )
-                });
-            }
-            let maximum = facts::npc_style_max_hit(row, style)?;
-            if protect == Some(style) {
-                Some(0)
-            } else {
-                Some(maximum)
-            }
-        }
-    }
-}
-
 fn corpse(npc: &NpcView) -> bool {
     npc.total_health > 0 && npc.health == 0
 }
@@ -981,16 +591,6 @@ fn tile_distance(a: api::WorldTile, b: api::WorldTile) -> u32 {
         return u32::MAX;
     }
     a.x.abs_diff(b.x).max(a.z.abs_diff(b.z))
-}
-#[inline]
-fn within_search_bounds(tile: api::WorldTile, bounds: Option<&[SceneRegionInput]>) -> bool {
-    bounds.is_none_or(|regions| {
-        regions.iter().any(|region| {
-            region.level == tile.level
-                && (region.min_x..=region.max_x).contains(&tile.x)
-                && (region.min_z..=region.max_z).contains(&tile.z)
-        })
-    })
 }
 
 fn health_rank(npc: &NpcView) -> u64 {

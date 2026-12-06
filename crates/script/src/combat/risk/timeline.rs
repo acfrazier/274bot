@@ -1,7 +1,9 @@
 use super::consts::{LAG, MAX_EVENTS, POISON_PERIOD, SINGLE_WAY_LULL};
 use super::odds::{hit_chance, Event, EventBuf, EventKind, HitChance};
 use super::poison::Charge;
-use super::{KindRisk, RiskInput, RiskTables, RoutePath, RoutePlan, UnknownWhy, ZoneInterval};
+use super::{
+    KindRisk, LiveRow, RiskInput, RiskTables, RoutePath, RoutePlan, UnknownWhy, ZoneInterval,
+};
 use crate::combat::tables::CombatTables;
 use api::condition::PoisonState;
 use nav_planner::contract::MultiwayView;
@@ -185,9 +187,7 @@ pub(super) fn kind_attack(
 fn add_row_events(
     events: &mut TimelineEvents<'_>,
     row: &ZoneInterval,
-    kind: EventKind,
-    hit: HitChance,
-    rate: u8,
+    (kind, hit, rate): (EventKind, HitChance, u8),
     start: i32,
     end: i32,
 ) -> Result<(), UnknownWhy> {
@@ -210,19 +210,11 @@ fn add_row_events(
 
 /// Build the complete, summed, own-rate event schedule for one route.
 pub(crate) fn build_timeline(
-    path: RoutePath<'_>,
-    plan: &RoutePlan,
-    input: &RiskInput,
-    tables: &CombatTables,
-    risks: &RiskTables,
+    schedule: TimelineInputs<'_>,
     poison: &Charge,
     out: &mut EventBuf,
 ) -> Result<TimelineSummary, UnknownWhy> {
-    build(
-        TimelineInputs::new(path, plan, input, tables, risks, MultiwayView::none()),
-        poison,
-        out,
-    )
+    build(schedule, poison, out)
 }
 
 /// The schedule with single-way combat counted: in a non-multiway area the
@@ -374,7 +366,7 @@ fn emit_merged(
             .ok_or(UnknownWhy::Overflow)?
             .tick;
         let end = schedule.path.interval_end_tick(row)?;
-        return add_row_events(events, row, kind, hit, rate, start, end);
+        return add_row_events(events, row, (kind, hit, rate), start, end);
     }
     // At most one attack per interval over the union; a member that records
     // combat only on a hit makes every one of those slots a damage roll.
@@ -441,7 +433,7 @@ fn flush(
         if cluster.rows >= 2
             && !row_is_single_way(schedule.path, row, schedule.risks, schedule.multiway)?
         {
-            add_row_events(events, row, event, hit, rate, start, end)?;
+            add_row_events(events, row, (event, hit, rate), start, end)?;
             continue;
         }
         let on_hit_only = schedule
@@ -499,104 +491,9 @@ fn build(
         },
     };
     let mut last_tick = schedule.path.ticks();
-
-    let mut open: Option<Cluster> = None;
-    for (index, row) in schedule.plan.intervals.iter().enumerate() {
-        let start = schedule
-            .path
-            .point(row.attack_first())
-            .ok_or(UnknownWhy::Overflow)?
-            .tick;
-        let end = schedule.path.interval_end_tick(row)?;
-        last_tick = last_tick.max(end);
-        if row.hazard() {
-            add_event(
-                events.out,
-                &mut events.summary,
-                start,
-                EventKind::Certain,
-                row.max_hit,
-                HitChance::ceil_from(0.0),
-            )?;
-            continue;
-        }
-        let (kind, hit, rate) = kind_attack(row, schedule.input, schedule.risks, schedule.tables)?;
-        if !schedule.multiway.known() || !candidate(row, schedule.risks, kind, rate) {
-            add_row_events(&mut events, row, kind, hit, rate, start, end)?;
-            continue;
-        }
-        match open.as_mut() {
-            Some(cluster) if start < cluster.end => {
-                cluster.end = cluster.end.max(end);
-                cluster.last = index;
-                cluster.rows += 1;
-            }
-            _ => {
-                if let Some(done) = open.take() {
-                    flush(&schedule, &done, &mut events)?;
-                }
-                open = Some(Cluster {
-                    first: index,
-                    last: index,
-                    end,
-                    rows: 1,
-                });
-            }
-        }
-    }
-    if let Some(done) = open {
-        flush(&schedule, &done, &mut events)?;
-    }
-
+    add_row_schedules(&schedule, &mut events, &mut last_tick)?;
     for live in schedule.input.live_iter() {
-        let kind = schedule
-            .risks
-            .npc(live.ident)
-            .ok_or(UnknownWhy::AlreadyEngaged)?;
-        if kind.unknown_for().is_some() || live.rate == 0 {
-            return Err(UnknownWhy::AlreadyEngaged);
-        }
-        let duration = attack_duration(kind)?;
-        last_tick = last_tick.max(duration);
-        let (event_kind, hit) = if kind.shared_attack() {
-            (
-                EventKind::Attack,
-                npc_hit(
-                    live.ident,
-                    kind.attack_roll,
-                    schedule.input,
-                    schedule.tables,
-                )?,
-            )
-        } else {
-            (EventKind::Certain, HitChance::ceil_from(0.0))
-        };
-        let mut tick = 0;
-        while tick < duration {
-            add_event(
-                events.out,
-                &mut events.summary,
-                tick,
-                event_kind,
-                live.max_hit,
-                hit,
-            )?;
-            tick = tick
-                .checked_add(i32::from(live.rate))
-                .ok_or(UnknownWhy::Overflow)?;
-        }
-        if let Some(due) = live.due() {
-            let due = i32::from(due.wrapping_sub(schedule.input.tick));
-            last_tick = last_tick.max(due.saturating_add(1));
-            add_event(
-                events.out,
-                &mut events.summary,
-                due,
-                event_kind,
-                live.max_hit,
-                hit,
-            )?;
-        }
+        last_tick = last_tick.max(add_live_schedule(&schedule, &mut events, live)?);
     }
 
     let last_tick = u16::try_from(last_tick).map_err(|_| UnknownWhy::Overflow)?;
@@ -613,6 +510,121 @@ fn build(
     }
 
     Ok(events.summary)
+}
+
+/// Add every row's own or merged schedule and raise `last_tick` to the latest
+/// interval end.
+fn add_row_schedules(
+    schedule: &TimelineInputs<'_>,
+    events: &mut TimelineEvents<'_>,
+    last_tick: &mut i32,
+) -> Result<(), UnknownWhy> {
+    let mut open: Option<Cluster> = None;
+    for (index, row) in schedule.plan.intervals.iter().enumerate() {
+        let start = schedule
+            .path
+            .point(row.attack_first())
+            .ok_or(UnknownWhy::Overflow)?
+            .tick;
+        let end = schedule.path.interval_end_tick(row)?;
+        *last_tick = (*last_tick).max(end);
+        if row.hazard() {
+            add_event(
+                events.out,
+                &mut events.summary,
+                start,
+                EventKind::Certain,
+                row.max_hit,
+                HitChance::ceil_from(0.0),
+            )?;
+            continue;
+        }
+        let (kind, hit, rate) = kind_attack(row, schedule.input, schedule.risks, schedule.tables)?;
+        if !schedule.multiway.known() || !candidate(row, schedule.risks, kind, rate) {
+            add_row_events(events, row, (kind, hit, rate), start, end)?;
+            continue;
+        }
+        match open.as_mut() {
+            Some(cluster) if start < cluster.end => {
+                cluster.end = cluster.end.max(end);
+                cluster.last = index;
+                cluster.rows += 1;
+            }
+            _ => {
+                if let Some(done) = open.take() {
+                    flush(schedule, &done, events)?;
+                }
+                open = Some(Cluster {
+                    first: index,
+                    last: index,
+                    end,
+                    rows: 1,
+                });
+            }
+        }
+    }
+    if let Some(done) = open {
+        flush(schedule, &done, events)?;
+    }
+    Ok(())
+}
+
+/// Add one live NPC's remaining attacks and its due hit. Returns the tick its
+/// schedule reaches.
+fn add_live_schedule(
+    schedule: &TimelineInputs<'_>,
+    events: &mut TimelineEvents<'_>,
+    live: &LiveRow,
+) -> Result<i32, UnknownWhy> {
+    let kind = schedule
+        .risks
+        .npc(live.ident)
+        .ok_or(UnknownWhy::AlreadyEngaged)?;
+    if kind.unknown_for().is_some() || live.rate == 0 {
+        return Err(UnknownWhy::AlreadyEngaged);
+    }
+    let duration = attack_duration(kind)?;
+    let mut reach = duration;
+    let (event_kind, hit) = if kind.shared_attack() {
+        (
+            EventKind::Attack,
+            npc_hit(
+                live.ident,
+                kind.attack_roll,
+                schedule.input,
+                schedule.tables,
+            )?,
+        )
+    } else {
+        (EventKind::Certain, HitChance::ceil_from(0.0))
+    };
+    let mut tick = 0;
+    while tick < duration {
+        add_event(
+            events.out,
+            &mut events.summary,
+            tick,
+            event_kind,
+            live.max_hit,
+            hit,
+        )?;
+        tick = tick
+            .checked_add(i32::from(live.rate))
+            .ok_or(UnknownWhy::Overflow)?;
+    }
+    if let Some(due) = live.due() {
+        let due = i32::from(due.wrapping_sub(schedule.input.tick));
+        reach = reach.max(due.saturating_add(1));
+        add_event(
+            events.out,
+            &mut events.summary,
+            due,
+            event_kind,
+            live.max_hit,
+            hit,
+        )?;
+    }
+    Ok(reach)
 }
 
 pub(crate) fn known_poison_charge(

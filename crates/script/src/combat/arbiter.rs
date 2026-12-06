@@ -97,13 +97,16 @@ pub(crate) fn food_by_excluding(
     eligible: impl Fn(&super::tables::FoodFact) -> bool,
 ) -> Option<i32> {
     let (hp, hp_max) = stat(frame, 3);
-    policy::food_by_excluding(
+    let pick = policy::FoodPick {
         hp,
         hp_max,
-        frame.inventory.iter().map(|row| (row.def.id, row.count)),
         tables,
         gate,
         protected_items,
+    };
+    policy::food_by_excluding(
+        &pick,
+        frame.inventory.iter().map(|row| (row.def.id, row.count)),
         eligible,
     )
 }
@@ -129,13 +132,14 @@ pub(crate) fn potion_id(frame: &Frame<'_>, tables: &CombatTables, kind: PotionKi
         .map(|dose| dose.id)
 }
 pub(crate) fn doses(frame: &Frame<'_>, tables: &CombatTables, kind: PotionKind) -> i16 {
-    tables.potion(kind).map_or(0, |family| {
-        family
-            .doses
-            .iter()
-            .flatten()
-            .map(|dose| count(frame, dose.id).saturating_mul(i32::from(dose.doses)))
-            .sum::<i32>()
-            .min(i32::from(i16::MAX)) as i16
-    })
+    let Some(family) = tables.potion(kind) else {
+        return 0;
+    };
+    family
+        .doses
+        .iter()
+        .flatten()
+        .map(|dose| count(frame, dose.id).saturating_mul(i32::from(dose.doses)))
+        .sum::<i32>()
+        .min(i32::from(i16::MAX)) as i16
 }

@@ -42,8 +42,7 @@ pub fn wanted_protect<'a>(
     frame: &Frame<'_>,
     tables: &'a CombatTables,
     tick: u16,
-    shield: bool,
-    antifire: bool,
+    defences: Defences,
 ) -> Option<&'a PrayerFact> {
     wanted_protect_with(
         threats,
@@ -57,9 +56,15 @@ pub fn wanted_protect<'a>(
         },
         tables,
         tick,
-        shield,
-        antifire,
+        defences,
     )
+}
+
+/// The worn shield and active antifire the protect picker reads.
+#[derive(Clone, Copy)]
+pub struct Defences {
+    pub shield: bool,
+    pub antifire: bool,
 }
 
 /// Hunt's isolate keeps just the fields the protect picker uses. This adapter
@@ -79,21 +84,28 @@ pub fn wanted_protect_hunt<'a>(
         threats,
         local_player_index,
         &mut |emit: &mut dyn FnMut((i32, Option<ActorTargetView>)) -> ControlFlow<()>| {
-            projectiles(&mut |(spotanim, target)| {
-                emit((
-                    spotanim,
-                    target.map(|index| ActorTargetView {
-                        kind: ActorKind::Player,
-                        index,
-                    }),
-                ))
-            })
+            hunt_volleys(&mut *projectiles, emit)
         },
         tables,
         tick,
-        shield,
-        antifire,
+        Defences { shield, antifire },
     )
+}
+
+/// Feed the hunt's `(spotanim, player index)` scan to the protect picker as
+/// `(spotanim, actor target)` pairs.
+fn hunt_volleys(
+    projectiles: HuntProjectileScan<'_>,
+    emit: &mut dyn FnMut((i32, Option<ActorTargetView>)) -> ControlFlow<()>,
+) {
+    projectiles(&mut |(spotanim, target)| emit((spotanim, hunt_target(target))))
+}
+
+fn hunt_target(target: Option<usize>) -> Option<ActorTargetView> {
+    target.map(|index| ActorTargetView {
+        kind: ActorKind::Player,
+        index,
+    })
 }
 
 fn wanted_protect_with<'a>(
@@ -102,26 +114,51 @@ fn wanted_protect_with<'a>(
     projectiles: VolleyScan<'_>,
     tables: &'a CombatTables,
     tick: u16,
-    shield: bool,
-    antifire: bool,
+    defences: Defences,
 ) -> Option<&'a PrayerFact> {
-    let mut incoming: Option<&PrayerFact> = None;
+    let (incoming, disagreement) = incoming_volley(local_player_index, projectiles, tables);
+    if !disagreement && incoming.is_some() {
+        return incoming;
+    }
+    let protect_styles = [StyleObs::Melee, StyleObs::Ranged, StyleObs::Magic];
+    let inputs = ScoreInputs {
+        tick,
+        tables,
+        shield: defences.shield,
+        antifire: defences.antifire,
+        protect_styles: &protect_styles,
+    };
+    let mut acc = StyleScores {
+        scores: [0i64; 3],
+        unknown: [0u8; 3],
+        newest: [u16::MAX; 3],
+        largest_known: 0i64,
+    };
+    let mut any_threat = false;
+    for threat in threats.iter(tick) {
+        any_threat = true;
+        score_threat(threat, &inputs, &mut acc);
+    }
+    if !any_threat {
+        return None;
+    }
+    best_protect(acc, &protect_styles, tables)
+}
+
+/// The unanimous incoming volley aimed at the local player: its protection,
+/// and whether two of its projectiles asked for different protections.
+fn incoming_volley<'a>(
+    local_player_index: usize,
+    projectiles: VolleyScan<'_>,
+    tables: &'a CombatTables,
+) -> (Option<&'a PrayerFact>, bool) {
+    let mut incoming: Option<&'a PrayerFact> = None;
     let mut disagreement = false;
     projectiles(&mut |(spotanim, target)| {
-        if !target.is_some_and(|target| {
-            target.kind == ActorKind::Player && target.index == local_player_index
-        }) {
+        if !targets_local_player(target, local_player_index) {
             return ControlFlow::Continue(());
         }
-        let Some(style) = tables
-            .style_spotanim(spotanim)
-            .filter(|row| row.where_ == StyleWhere::Projectile)
-            .map(|row| select::style_from_mask(row.style))
-            .filter(|style| *style != StyleObs::Unknown)
-        else {
-            return ControlFlow::Continue(());
-        };
-        let Some(fact) = select::protect_fact(tables, style) else {
+        let Some(fact) = volley_protection(tables, spotanim) else {
             return ControlFlow::Continue(());
         };
         match incoming {
@@ -134,83 +171,97 @@ fn wanted_protect_with<'a>(
         }
         ControlFlow::Continue(())
     });
-    if !disagreement && incoming.is_some() {
-        return incoming;
-    }
-    let protect_styles = [StyleObs::Melee, StyleObs::Ranged, StyleObs::Magic];
-    let mut acc = StyleScores {
-        scores: [0i64; 3],
-        unknown: [0u8; 3],
-        newest: [u16::MAX; 3],
-        largest_known: 0i64,
-    };
-    let inputs = ScoreInputs {
-        tick,
-        tables,
-        shield,
-        antifire,
-        protect_styles: &protect_styles,
-    };
-    let mut any_threat = false;
+    (incoming, disagreement)
+}
 
-    for threat in threats.iter(tick) {
-        any_threat = true;
-        let npc_row = (threat.actor.kind == super::request::ActorKind::Npc)
-            .then(|| tables.npc(threat.ident))
-            .flatten();
-        if npc_row.is_some_and(|row| row.counter_protect) {
-            let mut best_style = StyleObs::Magic;
-            let mut best_mag = i32::MIN;
-            for style in [StyleObs::Magic, StyleObs::Ranged, StyleObs::Melee] {
-                let Some(magnitude) =
-                    select::residual(threat, style, None, tables, shield, antifire)
-                else {
-                    continue;
-                };
-                if magnitude > best_mag {
-                    best_mag = magnitude;
-                    best_style = style;
-                }
-            }
-            if best_mag > i32::MIN {
-                score_style(threat, best_style, 1, &inputs, &mut acc);
-            }
+fn targets_local_player(target: Option<ActorTargetView>, local_player_index: usize) -> bool {
+    target.is_some_and(|target| {
+        target.kind == ActorKind::Player && target.index == local_player_index
+    })
+}
+
+/// The protection a projectile of `spotanim` asks for, when its style is known.
+fn volley_protection(tables: &CombatTables, spotanim: i32) -> Option<&PrayerFact> {
+    let style = tables
+        .style_spotanim(spotanim)
+        .filter(|row| row.where_ == StyleWhere::Projectile)
+        .map(|row| select::style_from_mask(row.style))
+        .filter(|style| *style != StyleObs::Unknown)?;
+    select::protect_fact(tables, style)
+}
+
+/// Score one live threat's protection value into the accumulators.
+fn score_threat(threat: &Threat, inputs: &ScoreInputs<'_>, acc: &mut StyleScores) {
+    let tables = inputs.tables;
+    let npc_row = (threat.actor.kind == super::request::ActorKind::Npc)
+        .then(|| tables.npc(threat.ident))
+        .flatten();
+    if npc_row.is_some_and(|row| row.counter_protect) {
+        if let Some(style) = counter_style(threat, inputs) {
+            score_style(threat, style, 1, inputs, acc);
+        }
+        return;
+    }
+    let mixed = npc_row.is_some_and(|row| {
+        row.dragonfire.is_some() || row.attack_kind == Some(api::game_data::NpcAttackKind::Mixed)
+    });
+    for style in [
+        StyleObs::Melee,
+        StyleObs::Ranged,
+        StyleObs::Magic,
+        StyleObs::Dragonfire,
+    ] {
+        let count = style_count(threat, style, mixed);
+        if count == 0 {
             continue;
         }
-        let mixed = npc_row.is_some_and(|row| {
-            row.dragonfire.is_some()
-                || row.attack_kind == Some(api::game_data::NpcAttackKind::Mixed)
-        });
-        for style in [
-            StyleObs::Melee,
-            StyleObs::Ranged,
-            StyleObs::Magic,
-            StyleObs::Dragonfire,
-        ] {
-            let count = if mixed {
-                let events = threat.recent_count(style);
-                if events > 0 {
-                    events
-                } else if threat.history_len() == 0 && style == threat.style {
-                    1
-                } else {
-                    0
-                }
-            } else if style == effective_style(threat) {
-                1
-            } else {
-                0
-            };
-            if count == 0 {
-                continue;
-            }
-            score_style(threat, style, count, &inputs, &mut acc);
+        score_style(threat, style, count, inputs, acc);
+    }
+}
+
+/// The style a counter-protect threat is scored as: the one with the largest
+/// known residual, or `None` when no style has one.
+fn counter_style(threat: &Threat, inputs: &ScoreInputs<'_>) -> Option<StyleObs> {
+    let mut best_style = StyleObs::Magic;
+    let mut best_mag = i32::MIN;
+    for style in [StyleObs::Magic, StyleObs::Ranged, StyleObs::Melee] {
+        let Some(magnitude) =
+            select::residual(threat, style, None, inputs.tables, inputs.defences())
+        else {
+            continue;
+        };
+        if magnitude > best_mag {
+            best_mag = magnitude;
+            best_style = style;
         }
     }
-    if !any_threat {
-        return None;
-    }
+    (best_mag > i32::MIN).then_some(best_style)
+}
 
+/// How many attacks of `style` the threat counts as landed.
+fn style_count(threat: &Threat, style: StyleObs, mixed: bool) -> u8 {
+    if mixed {
+        let events = threat.recent_count(style);
+        if events > 0 {
+            events
+        } else if threat.history_len() == 0 && style == threat.style {
+            1
+        } else {
+            0
+        }
+    } else if style == effective_style(threat) {
+        1
+    } else {
+        0
+    }
+}
+
+/// The protection with the largest score, when that score has any evidence.
+fn best_protect<'a>(
+    acc: StyleScores,
+    protect_styles: &[StyleObs; 3],
+    tables: &'a CombatTables,
+) -> Option<&'a PrayerFact> {
     let StyleScores {
         scores,
         unknown,
@@ -245,6 +296,15 @@ struct ScoreInputs<'a> {
     protect_styles: &'a [StyleObs; 3],
 }
 
+impl ScoreInputs<'_> {
+    fn defences(&self) -> Defences {
+        Defences {
+            shield: self.shield,
+            antifire: self.antifire,
+        }
+    }
+}
+
 fn score_style(
     threat: &Threat,
     style: StyleObs,
@@ -255,9 +315,8 @@ fn score_style(
     let ScoreInputs {
         tick,
         tables,
-        shield,
-        antifire,
         protect_styles,
+        ..
     } = *inputs;
     let StyleScores {
         scores,
@@ -275,9 +334,14 @@ fn score_style(
         if !can_protect_style(style, protect_style) {
             continue;
         }
-        let no_protect = select::residual(threat, style, None, tables, shield, antifire);
-        let with_protect =
-            select::residual(threat, style, Some(protect_style), tables, shield, antifire);
+        let no_protect = select::residual(threat, style, None, tables, inputs.defences());
+        let with_protect = select::residual(
+            threat,
+            style,
+            Some(protect_style),
+            tables,
+            inputs.defences(),
+        );
         match (no_protect, with_protect) {
             (Some(no), Some(with)) => {
                 let saving = i64::from(no.saturating_sub(with).max(0)) * i64::from(count);
@@ -314,26 +378,11 @@ fn can_protect_style(attack: StyleObs, protect: StyleObs) -> bool {
 /// Largest held heal fitting the HP deficit, otherwise the smallest eligible
 /// heal. Recovery applies the cap, not the nominal heal.
 pub(crate) fn food_by_excluding(
-    hp: i32,
-    hp_max: i32,
+    pick: &FoodPick<'_>,
     inventory: impl Iterator<Item = (i32, i32)> + Clone,
-    tables: &CombatTables,
-    gate: Option<i32>,
-    protected_items: &[FoodReserve],
     eligible: impl Fn(&FoodFact) -> bool,
 ) -> Option<i32> {
-    food_choice(
-        &FoodPick {
-            hp,
-            hp_max,
-            tables,
-            gate,
-            protected_items,
-        },
-        inventory,
-        false,
-        eligible,
-    )
+    food_choice(pick, inventory, false, eligible)
 }
 
 /// What one food choice reads besides the held rows and the eligibility
@@ -653,12 +702,14 @@ pub(crate) fn eat_choice_excluding(
         ..
     } = inputs;
     let lines = select::lines(danger, hp_max).with_poison(poison_fire);
-    let critical = critical_floor(danger, burst, hp_max, poison_fire);
     let tier = inputs.tier();
     if tier == BiteTier::None {
         return None;
     }
-    let basis = crate::survival::eat::Basis::new(critical, danger);
+    let basis = crate::survival::eat::Basis::new(
+        critical_floor(danger, burst, hp_max, poison_fire),
+        danger,
+    );
     let pick = FoodPick {
         hp,
         hp_max,
@@ -667,29 +718,14 @@ pub(crate) fn eat_choice_excluding(
         protected_items,
     };
     let inventory = frame.inventory.iter().map(|row| (row.def.id, row.count));
-    let combo_fits_lock = |food: &FoodFact, scheduled_heal: i32| {
-        let Some(delay) = food.message_delay else {
-            return false;
-        };
-        let gate = danger.map_or((hp_max + 1) / 2, |danger| {
-            danger.saturating_mul(delay + 2).saturating_add(1)
-        });
-        let after = hp.saturating_add(scheduled_heal).saturating_add(food.heal);
-        food.eat_delay_arg.is_none()
-            && after.min(hp_max) > gate
-            && (tier == BiteTier::Critical || after <= hp_max)
+    let lock = ComboLock {
+        hp,
+        hp_max,
+        danger,
+        tier,
     };
     if top_up && tier == BiteTier::Caution {
-        let id = food_for_tier(tier, &pick, inventory, |food| {
-            (food.eat_delay_arg.is_some() && schedule.food_ready(food, tick))
-                || combo_fits_lock(food, 0)
-        })?;
-        let ordinary = tables.food(id)?.eat_delay_arg.is_some();
-        return Some(EatChoice {
-            ordinary: ordinary.then_some(id),
-            combo: (!ordinary).then_some(id),
-            basis,
-        });
+        return top_up_choice(schedule, &pick, inventory, tick, lock, basis);
     }
     let ordinary = food_for_tier(tier, &pick, inventory.clone(), |food| {
         food.eat_delay_arg.is_some() && schedule.food_ready(food, tick)
@@ -704,18 +740,59 @@ pub(crate) fn eat_choice_excluding(
             basis,
         });
     }
-    let combo = food_by_excluding(
-        hp,
-        hp_max,
-        inventory,
-        tables,
-        None,
-        protected_items,
-        |food| combo_fits_lock(food, heal),
-    );
+    let combo = food_by_excluding(&pick, inventory, |food| lock.fits(food, heal));
     (ordinary.is_some() || combo.is_some()).then_some(EatChoice {
         ordinary,
         combo,
         basis,
     })
+}
+
+/// The pre-entry top-up: one fitting bite from the caution tier, ordinary or combo.
+fn top_up_choice(
+    schedule: &Schedule,
+    pick: &FoodPick<'_>,
+    inventory: impl Iterator<Item = (i32, i32)> + Clone,
+    tick: u16,
+    lock: ComboLock,
+    basis: crate::survival::eat::Basis,
+) -> Option<EatChoice> {
+    let id = food_for_tier(BiteTier::Caution, pick, inventory, |food| {
+        (food.eat_delay_arg.is_some() && schedule.food_ready(food, tick)) || lock.fits(food, 0)
+    })?;
+    let ordinary = pick.tables.food(id)?.eat_delay_arg.is_some();
+    Some(EatChoice {
+        ordinary: ordinary.then_some(id),
+        combo: (!ordinary).then_some(id),
+        basis,
+    })
+}
+
+/// The lock-survival test a combo food must pass at one observation.
+#[derive(Clone, Copy)]
+struct ComboLock {
+    hp: i32,
+    hp_max: i32,
+    danger: Option<i32>,
+    tier: BiteTier,
+}
+
+impl ComboLock {
+    /// Whether a combo `food` is eaten after `scheduled_heal` lands: it crosses
+    /// its message-delay gate, and outside the critical tier it still fits.
+    fn fits(self, food: &FoodFact, scheduled_heal: i32) -> bool {
+        let Some(delay) = food.message_delay else {
+            return false;
+        };
+        let gate = self.danger.map_or((self.hp_max + 1) / 2, |danger| {
+            danger.saturating_mul(delay + 2).saturating_add(1)
+        });
+        let after = self
+            .hp
+            .saturating_add(scheduled_heal)
+            .saturating_add(food.heal);
+        food.eat_delay_arg.is_none()
+            && after.min(self.hp_max) > gate
+            && (self.tier == BiteTier::Critical || after <= self.hp_max)
+    }
 }
