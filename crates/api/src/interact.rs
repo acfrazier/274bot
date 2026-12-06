@@ -4,7 +4,7 @@
 //! never injects a raw opcode that skips ISAAC. A `true` return means the
 //! driver accepted the send, not that the server applied it.
 
-use client::client::{Client, MiniMenuAction};
+use client::client::Client;
 use client::io::ClientRevision;
 
 use crate::prot::Send;

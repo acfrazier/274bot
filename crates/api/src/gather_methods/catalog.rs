@@ -375,13 +375,9 @@ impl GatherCatalog {
         key: &'a str,
     ) -> impl Iterator<Item = &'a GatherMethod> + 'a {
         let wanted = key.trim();
-        self.methods.iter().filter(move |method| {
-            !wanted.is_empty()
-                && method
-                    .resources
-                    .iter()
-                    .any(|resource| resource.0.eq_ignore_ascii_case(wanted))
-        })
+        self.methods
+            .iter()
+            .filter(move |method| resource_names_method(wanted, method))
     }
 
     fn index_of(&self, method: &GatherMethod) -> Result<usize, FactError> {
@@ -458,7 +454,7 @@ impl GatherCatalog {
         }
         let mut remaining = self
             .spots(method, region)?
-            .filter(|spot| after.is_none_or(|cursor| spot.id > cursor));
+            .filter(|spot| spot_after_cursor(after, spot));
         let mut spots: Vec<&GatherSpot> = Vec::with_capacity(limit.min(64));
         for spot in remaining.by_ref() {
             if spots.len() == limit {
@@ -635,4 +631,18 @@ impl GatherCatalog {
         locs.sort_unstable();
         locs.into_iter().filter_map(|loc| self.rock(loc)).collect()
     }
+}
+
+/// Whether `method` names the trimmed resource `wanted` (ASCII case-insensitive).
+fn resource_names_method(wanted: &str, method: &GatherMethod) -> bool {
+    !wanted.is_empty()
+        && method
+            .resources
+            .iter()
+            .any(|resource| resource.0.eq_ignore_ascii_case(wanted))
+}
+
+/// Whether `spot` sits after the `SpotId` resume cursor.
+fn spot_after_cursor(after: Option<SpotId>, spot: &GatherSpot) -> bool {
+    after.is_none_or(|cursor| spot.id > cursor)
 }
