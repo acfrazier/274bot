@@ -17,6 +17,12 @@ use api::snapshot::ItemView;
 use api::stock::Stock;
 use std::task::Poll;
 
+mod steps;
+use steps::Flow;
+mod counts;
+mod settle;
+use counts::LiveCounts;
+
 pub(crate) const MAX_OPEN_ATTEMPTS: u8 = 3;
 pub(crate) const MAX_CLOSE_ATTEMPTS: u8 = 3;
 const BANK_RETURN_POSITION_UNAVAILABLE: &str =
@@ -131,21 +137,16 @@ impl AcquireRun {
         banks: &Arc<NamedBankFacts>,
         cx: &ActionContext<'_>,
     ) -> Self {
-        let explicit = request.bank.explicit.clone().or_else(|| {
-            request
-                .bank
-                .required
-                .then(|| {
-                    request.bank.bank.and_then(|wanted| {
-                        banks
-                            .banks()
-                            .iter()
-                            .find(|bank| bank.tile == wanted.tile)
-                            .map(|bank| Arc::from(bank.name))
-                    })
-                })
-                .flatten()
-        });
+        let wanted_tile = request.bank.bank.map(|wanted| wanted.tile);
+        let explicit = match request.bank.explicit.clone() {
+            Some(explicit) => Some(explicit),
+            None if request.bank.required => banks
+                .banks()
+                .iter()
+                .find(|bank| Some(bank.tile) == wanted_tile)
+                .map(|bank| Arc::from(bank.name)),
+            None => None,
+        };
         let required_bank_missing = request.bank.required && explicit.is_none();
         let block = if let BankStage::Authored(actions) = &request.stage {
             plan::session_shortage(actions, request.partial_ok, &cx.snapshot().stock()).map(
@@ -235,6 +236,23 @@ impl AcquireRun {
         tick: &mut NativeTick<'_>,
         gate: OpenGate,
     ) -> Poll<Result<AcquireOutcome, ActionError>> {
+        self.run_guard(tick)?;
+        self.block_guard()?;
+        loop {
+            match std::task::ready!(self.step(tick, gate))? {
+                Flow::Again => {}
+                Flow::Fall => {
+                    if !tick.cx.may_continue_this_tick() && !matches!(self.active, Active::None) {
+                        return Poll::Pending;
+                    }
+                }
+                Flow::Done(outcome) => return Poll::Ready(Ok(outcome)),
+            }
+        }
+    }
+
+    /// The run and cancellation gates of one poll.
+    fn run_guard(&mut self, tick: &mut NativeTick<'_>) -> Result<(), ActionError> {
         if tick.cx.run() != self.run {
             let current = tick.cx.run();
             if current.slot == self.run.slot
@@ -247,463 +265,112 @@ impl AcquireRun {
                 self.run = current;
             } else {
                 self.cancel(tick.actions);
-                return Poll::Ready(Err(ActionError::Stale));
+                return Err(ActionError::Stale);
             }
         }
         if self.cancelled {
-            return Poll::Ready(Err(ActionError::Cancelled));
+            return Err(ActionError::Cancelled);
         }
+        Ok(())
+    }
+
+    /// The bank and block refusals that end a run before any step.
+    fn block_guard(&mut self) -> Result<(), ActionError> {
         if self.required_bank_missing {
-            return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
+            return Err(ActionError::Unavailable(Arc::from(
                 "required bank is not in the bank catalog",
-            ))));
+            )));
         }
         if matches!(self.bank_return_to, BankReturnTarget::Unavailable) {
-            return Poll::Ready(Err(
-                self.no_bank_candidate(Some(Arc::from(BANK_RETURN_POSITION_UNAVAILABLE)))
-            ));
+            return Err(self.no_bank_candidate(Some(Arc::from(BANK_RETURN_POSITION_UNAVAILABLE))));
         }
         if let Some(block) = &self.block {
-            return Poll::Ready(Err(block.action_error()));
+            return Err(block.action_error());
         }
-        loop {
-            if !matches!(self.active, Active::None) {
-                if gate == OpenGate::Hold && matches!(self.active, Active::Open(_)) {
+        Ok(())
+    }
+
+    /// One phase step, after the active operation has settled.
+    fn step(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        gate: OpenGate,
+    ) -> Poll<Result<Flow, ActionError>> {
+        if !matches!(self.active, Active::None) {
+            if gate == OpenGate::Hold && matches!(self.active, Active::Open(_)) {
+                return Poll::Pending;
+            }
+            match self.poll_active(tick) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Ready(Ok(())) if self.interrupted && matches!(self.active, Active::None) => {
+                    self.interrupted = false;
+                    self.interrupt_settled = true;
                     return Poll::Pending;
                 }
-                match self.poll_active(tick) {
-                    Poll::Pending => return Poll::Pending,
-                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                    Poll::Ready(Ok(()))
-                        if self.interrupted && matches!(self.active, Active::None) =>
-                    {
-                        self.interrupted = false;
-                        self.interrupt_settled = true;
-                        return Poll::Pending;
-                    }
-                    Poll::Ready(Ok(())) => {}
-                }
+                Poll::Ready(Ok(())) => {}
             }
-            match self.phase {
-                Phase::Select => {
-                    if !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    let Some(from) = tick.cx.snapshot().here() else {
-                        let error = if matches!(self.bank_return_to, BankReturnTarget::NotRequired)
-                        {
-                            self.attach_last_access_reason(ActionError::Unavailable(Arc::from(
-                                "player position unavailable for bank selection",
-                            )))
-                        } else {
-                            self.no_bank_candidate(Some(Arc::from(
-                                BANK_RETURN_POSITION_UNAVAILABLE,
-                            )))
-                        };
-                        return Poll::Ready(Err(error));
-                    };
-                    let args = bank::SelectArgs {
-                        facts: Arc::clone(&self.banks),
-                        from: from.value,
-                        preferences: self.bank_preferences,
-                        options: self.request.walk,
-                        explicit: self.explicit.clone(),
-                        allow_air_fallback: false,
-                        return_to: match self.bank_return_to {
-                            BankReturnTarget::Required(target) => Some(target),
-                            BankReturnTarget::NotRequired | BankReturnTarget::Unavailable => None,
-                        },
-                    };
-                    if let Some(avoid) = self.access_recovery.as_ref().and_then(|state| state.avoid)
-                    {
-                        self.active = Active::SelectOther(PrereqSelectOther::begin(
-                            bank::SelectOtherArgs {
-                                select: args,
-                                avoid,
-                            },
-                            tick.actions,
-                            &mut tick.cx,
-                        )?);
-                    } else {
-                        self.active =
-                            Active::Select(PrereqSelect::begin(args, tick.actions, &mut tick.cx)?);
-                    }
-                }
-                Phase::Walk => {
-                    let target = self.target.ok_or(ActionError::Stale)?;
-                    let alternatives =
-                        usize::from(self.access_recovery.is_some() && self.explicit.is_none());
-                    let retry = self
-                        .walk_retry
-                        .get_or_insert_with(|| Box::new(WalkRecovery::new(alternatives)));
-                    let attempt = std::task::ready!(retry.next(WalkRecoveryFrame::new(&tick.cx)))
-                        .map_err(WalkRecoveryFailure::into_action_error)?;
-                    if let WalkAttempt::Alternative(_) = attempt {
-                        let state = self
-                            .access_recovery
-                            .as_mut()
-                            .expect("alternate bank requires selection");
-                        if !state.alternative_selected {
-                            state.avoid = self.bank.and_then(|bank| {
-                                self.banks
-                                    .banks()
-                                    .iter()
-                                    .position(|candidate| candidate.tile == bank.tile)
-                                    .and_then(|index| u16::try_from(index).ok())
-                            });
-                            if state.avoid.is_some() {
-                                self.phase = Phase::Select;
-                            } else {
-                                retry.alternatives_exhausted();
-                            }
-                            continue;
-                        }
-                    }
-                    if matches!(attempt, WalkAttempt::Initial | WalkAttempt::Alternative(_))
-                        && tick
-                            .cx
-                            .snapshot()
-                            .here()
-                            .is_some_and(|here| here.value == target)
-                    {
-                        self.finish_walk_arrival();
-                        self.phase = Phase::Open;
-                        continue;
-                    }
-                    if !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    let required_after = if attempt != WalkAttempt::Initial {
-                        tick.cx.evidence()
-                    } else {
-                        self.request.required_after
-                    };
-                    let handle = match PrereqWalk::begin(
-                        WalkRequest {
-                            dialogue_prefer: None,
-                            target,
-                            candidate_goals: None,
-                            loc_id: None,
-                            radius: 0,
-                            arrival: nav_planner::contract::ArrivalKind::Reach,
-                            options: self.request.walk,
-                            required_after,
-                            evidence: None,
-                            cross: Box::default(),
-                            avoid: Box::new([]),
-                            protect: false,
-                            food_guard: false,
-                            cure_guard: false,
-                            allow: Default::default(),
-                        },
-                        tick.actions,
-                        &mut tick.cx,
-                    ) {
-                        Ok(handle) => handle,
-                        Err(ActionError::BudgetExhausted) => return Poll::Pending,
-                        Err(error) => {
-                            return Poll::Ready(Err(self.attach_last_access_reason(error)));
-                        }
-                    };
-                    retry.submitted(attempt, WalkRecoveryFrame::new(&tick.cx), None);
-                    self.active = Active::Walk(handle);
-                }
-                Phase::Open => {
-                    if gate == OpenGate::Hold || !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    if self.open_attempts == MAX_OPEN_ATTEMPTS {
-                        // The owner with its own recovery (the Gatherer) keeps the
-                        // last reason a retried step recorded.
-                        let message = match self
-                            .access_recovery
-                            .as_ref()
-                            .and_then(|state| state.last_reason.as_deref())
-                        {
-                            Some(reason) => Arc::from(format!(
-                                "bank-unavailable: bank did not open after {MAX_OPEN_ATTEMPTS} attempts; last reason: {reason}"
-                            )),
-                            None => Arc::from(format!(
-                                "bank-unavailable: bank did not open after {MAX_OPEN_ATTEMPTS} attempts"
-                            )),
-                        };
-                        return Poll::Ready(Err(ActionError::Failed(message)));
-                    }
-                    let Some(access) = &self.access else {
-                        return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
-                            "selected bank has no access stand",
-                        ))));
-                    };
-                    let handle = tick.actions.begin::<bank::Open>(
-                        bank::OpenArgs {
-                            access: Arc::clone(access),
-                        },
-                        &mut tick.cx,
-                    )?;
-                    self.open_attempts += 1;
-                    self.active = Active::Open(handle);
-                }
-                Phase::Deposit => {
-                    if self.deposit_done || self.request.deposit.is_none() {
-                        self.phase = self.after_deposit();
-                        continue;
-                    }
-                    if !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    let selected = api::game_data::for_revision(tick.cx.revision())
-                        .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?;
-                    match self.request.deposit.as_ref().expect("checked deposit") {
-                        DepositSpec::Ids { products, keep } => {
-                            if let Some(rows) = tick.cx.snapshot().inventory() {
-                                self.kept_unbankable |= rows.value.iter().any(|row| {
-                                    row.count > 0
-                                        && keep.iter().any(|rule| rule.id() == row.def.id)
-                                        && super::unbankable_index(&selected, row).is_some()
-                                });
-                            }
-                            let handle = tick.actions.begin::<bank::Deposit>(
-                                bank::DepositArgs {
-                                    products: Arc::clone(products),
-                                    keep: Arc::clone(keep),
-                                    access: self.access.clone(),
-                                },
-                                &mut tick.cx,
-                            )?;
-                            self.active = Active::Deposit(handle);
-                        }
-                        DepositSpec::Capacity { keep, slots } => {
-                            let handle = tick.actions.begin::<BankMachine>(
-                                BankRequest {
-                                    bank: self.bank,
-                                    action: BankAction::DepositCapacity {
-                                        keep: Arc::clone(keep),
-                                        extra_keep: None,
-                                        slots: *slots,
-                                    },
-                                    partial_ok: false,
-                                    access: self.access.clone(),
-                                },
-                                &mut tick.cx,
-                            )?;
-                            self.active = Active::Machine(handle);
-                        }
-                    }
-                }
-                Phase::Replan => {
-                    match self.replan(tick, true)? {
-                        AcquireVerdict::Satisfied => {
-                            self.clear_work();
-                        }
-                        AcquireVerdict::Plan(plan) => {
-                            self.install(plan);
-                        }
-                        AcquireVerdict::Blocked(block) => return self.refuse(block),
-                    }
-                    self.phase = Phase::Actions;
-                }
-                Phase::Actions => {
-                    let Some(action) = self.action() else {
-                        self.phase = Phase::Close;
-                        continue;
-                    };
-                    if !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    let before = withdrawn_count(&action, &tick.cx.snapshot().stock());
-                    let handle = tick.actions.begin::<BankMachine>(
-                        BankRequest {
-                            bank: self.bank,
-                            action,
-                            partial_ok: self.request.partial_ok,
-                            access: self.access.clone(),
-                        },
-                        &mut tick.cx,
-                    )?;
-                    self.withdrawal_before = before;
-                    self.active = Active::Machine(handle);
-                }
-                Phase::Close => {
-                    if (self.request.close == CloseBank::LeaveOpen && self.purchases.is_none())
-                        || !bank_open(&tick.cx)
-                    {
-                        self.phase = Phase::Shop;
-                        continue;
-                    }
-                    if !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    if self.close_attempts == MAX_CLOSE_ATTEMPTS {
-                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                            "bank-close-failed: bank did not close after 3 attempts",
-                        ))));
-                    }
-                    let handle = tick.actions.begin::<bank::Close>((), &mut tick.cx)?;
-                    self.close_attempts += 1;
-                    self.active = Active::Close(handle);
-                }
-                Phase::Shop => {
-                    let Some(purchase) = self
-                        .purchases
-                        .as_deref()
-                        .and_then(|purchases| purchases.get(usize::from(self.purchase_index)))
-                        .copied()
-                    else {
-                        self.shop = None;
-                        self.phase = Phase::Wear;
-                        continue;
-                    };
-                    if self.shop.is_none() {
-                        if !plan::tiered_shop_need(&self.request.needs[usize::from(purchase.need)])
-                            && tick
-                                .cx
-                                .snapshot()
-                                .stock()
-                                .held(purchase.item)
-                                .is_some_and(|held| held >= purchase.target)
-                        {
-                            self.purchase_index += 1;
-                            continue;
-                        }
-                        self.shop = Some(Box::new(super::shop_run::ShopRun::new(
-                            &self.request,
-                            purchase,
-                            &tick.cx,
-                        )?));
-                    }
-                    match self.shop.as_mut().expect("active purchase").poll(
-                        &self.request,
-                        tick,
-                        gate,
-                    ) {
-                        Poll::Pending => return Poll::Pending,
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                        Poll::Ready(Ok(super::shop_run::Outcome::Complete {
-                            bought,
-                            short,
-                            wear,
-                        })) => {
-                            self.bought = self.bought.checked_add(bought).ok_or_else(|| {
-                                ActionError::Failed(Arc::from(
-                                    "observed purchase count exceeds u32",
-                                ))
-                            })?;
-                            self.complete &= !short;
-                            self.short_of_target += u8::from(short);
-                            self.settle_shop_wear(purchase.need, wear);
-                            self.shop = None;
-                            self.purchase_index += 1;
-                        }
-                        Poll::Ready(Ok(super::shop_run::Outcome::Blocked(mut block))) => {
-                            block.looked.short_of_target += self.short_of_target;
-                            return self.refuse(block);
-                        }
-                    }
-                }
-                Phase::Wear => {
-                    let step = self
-                        .wears
-                        .as_deref()
-                        .and_then(|steps| steps.get(usize::from(self.wear_index)))
-                        .copied();
-                    let id = match step {
-                        Some(WearStep::Ready(id)) => id,
-                        Some(WearStep::Skip) => {
-                            self.wear_index += 1;
-                            continue;
-                        }
-                        Some(WearStep::PendingPurchase(_)) => {
-                            return Poll::Ready(Err(ActionError::Stale));
-                        }
-                        None => {
-                            self.phase = Phase::Child;
-                            continue;
-                        }
-                    };
-                    if tick
-                        .cx
-                        .snapshot()
-                        .stock()
-                        .worn(id)
-                        .is_some_and(|count| count > 0)
-                    {
-                        self.wear_index += 1;
-                        continue;
-                    }
-                    if !tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                    let snapshot = tick.cx.snapshot();
-                    let Some(rows) = snapshot.inventory() else {
-                        return Poll::Pending;
-                    };
-                    let row = rows
-                        .value
-                        .iter()
-                        .find(|row| row.def.id == id && row.count > 0)
-                        .ok_or_else(|| {
-                            ActionError::Failed(Arc::from(
-                                "tool-missing: the selected tool left the inventory",
-                            ))
-                        })?;
-                    let name = row.def.name.as_deref().ok_or_else(|| {
-                        ActionError::Failed(Arc::from(
-                            "tool-missing: the selected tool has no observed name",
-                        ))
-                    })?;
-                    let action = row
-                        .actions
-                        .iter()
-                        .flatten()
-                        .find(|action| {
-                            action.eq_ignore_ascii_case("Wield")
-                                || action.eq_ignore_ascii_case("Wear")
-                        })
-                        .ok_or_else(|| {
-                            ActionError::Failed(Arc::from(
-                                "tool-unusable: the selected tool has no observed equip action",
-                            ))
-                        })?;
-                    let handle = tick.actions.begin::<OneOp>(
-                        OneOpArgs::wear(Arc::from(name), id, row.slot, action),
-                        &mut tick.cx,
-                    )?;
-                    self.active = Active::Wear(handle);
-                }
-                Phase::Child => {
-                    if let Some(need) = self.child {
-                        return Poll::Ready(Ok(AcquireOutcome::ChildDue { need }));
-                    }
-                    self.phase = Phase::Done;
-                }
-                Phase::Resume => {
-                    let live = bank_open(&tick.cx);
-                    match self.replan(tick, live)? {
-                        AcquireVerdict::Satisfied => {
-                            self.clear_work();
-                            self.phase = Phase::Close;
-                        }
-                        AcquireVerdict::Plan(plan) => {
-                            let bank_work = self.install(plan);
-                            self.start_stage(bank_work, &tick.cx);
-                        }
-                        AcquireVerdict::Blocked(block) => return self.refuse(block),
-                    }
-                }
-                Phase::Done => {
-                    return Poll::Ready(Ok(AcquireOutcome::Done(AcquireReceipt {
-                        complete: self.complete,
-                        withdrew_any: self.withdrew_any,
-                        deposited: self.deposited,
-                        kept_unbankable: self.kept_unbankable,
-                        bank_open: bank_open(&tick.cx),
-                        bought: self.bought,
-                        last_bank: self.last_bank.take(),
-                    })));
-                }
+        }
+        match self.phase {
+            Phase::Select
+            | Phase::Walk
+            | Phase::Open
+            | Phase::Deposit
+            | Phase::Replan
+            | Phase::Actions => self.step_bank_phase(tick, gate),
+            Phase::Close
+            | Phase::Shop
+            | Phase::Wear
+            | Phase::Child
+            | Phase::Resume
+            | Phase::Done => self.step_settle_phase(tick, gate),
+        }
+    }
+
+    /// The phases that select, walk, open, deposit, replan and act on the bank.
+    fn step_bank_phase(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        gate: OpenGate,
+    ) -> Poll<Result<Flow, ActionError>> {
+        match self.phase {
+            Phase::Select => self.step_select(tick),
+            Phase::Walk => self.step_walk(tick),
+            Phase::Open => self.step_open(tick, gate),
+            Phase::Deposit => self.step_deposit(tick),
+            Phase::Replan => self.step_replan(tick),
+            Phase::Actions => self.step_actions(tick),
+            Phase::Close
+            | Phase::Shop
+            | Phase::Wear
+            | Phase::Child
+            | Phase::Resume
+            | Phase::Done => {
+                unreachable!("dispatched to the settle phases")
             }
-            if !tick.cx.may_continue_this_tick() && !matches!(self.active, Active::None) {
-                return Poll::Pending;
+        }
+    }
+
+    /// The phases that close, shop, wear, await the child run, resume and finish.
+    fn step_settle_phase(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        gate: OpenGate,
+    ) -> Poll<Result<Flow, ActionError>> {
+        match self.phase {
+            Phase::Close => self.step_close(tick),
+            Phase::Shop => self.step_shop(tick, gate),
+            Phase::Wear => self.step_wear(tick),
+            Phase::Child => self.step_child(),
+            Phase::Resume => self.step_resume(tick),
+            Phase::Done => self.step_done(tick),
+            Phase::Select
+            | Phase::Walk
+            | Phase::Open
+            | Phase::Deposit
+            | Phase::Replan
+            | Phase::Actions => {
+                unreachable!("dispatched to the bank phases")
             }
         }
     }
@@ -739,11 +406,9 @@ impl AcquireRun {
             Phase::Deposit => "Deposit",
             Phase::Replan | Phase::Resume => "Replan",
             Phase::Actions => "Withdraw",
-            Phase::Close => "Close",
-            Phase::Shop => "Shop",
-            Phase::Wear => "Wear",
-            Phase::Child => "Child",
-            Phase::Done => "Done",
+            Phase::Close | Phase::Shop | Phase::Wear | Phase::Child | Phase::Done => {
+                steps::tail_stage(self.phase)
+            }
         };
         (
             self.bank.as_ref(),
@@ -812,17 +477,15 @@ impl AcquireRun {
                 .collect::<Vec<_>>()
                 .into()
         });
-        let pending_wears = || {
-            plan.purchases[..plan.purchase_count]
-                .iter()
-                .flatten()
-                .filter(|purchase| {
-                    let need = &self.request.needs[usize::from(purchase.need)];
-                    plan::tiered_shop_need(need) && need.presence == Presence::Wielded
-                })
-        };
-        let wear_count = plan.wear_count + pending_wears().count();
-        self.wears = (wear_count > 0).then(|| {
+        let pending_wears = plan.purchases[..plan.purchase_count]
+            .iter()
+            .flatten()
+            .filter(|purchase| {
+                let need = &self.request.needs[usize::from(purchase.need)];
+                plan::tiered_shop_need(need) && need.presence == Presence::Wielded
+            });
+        let wear_count = plan.wear_count + pending_wears.clone().count();
+        self.wears = if wear_count > 0 {
             let mut steps = Vec::with_capacity(wear_count);
             steps.extend(
                 plan.wears[..plan.wear_count]
@@ -831,14 +494,20 @@ impl AcquireRun {
                     .copied()
                     .map(WearStep::Ready),
             );
-            steps.extend(pending_wears().map(|purchase| WearStep::PendingPurchase(purchase.need)));
-            steps.into_boxed_slice()
-        });
-        self.purchases = (plan.purchase_count > 0).then(|| {
-            (0..plan.purchase_count)
-                .map(|index| plan.purchases[index].expect("counted purchase"))
-                .collect()
-        });
+            steps.extend(pending_wears.map(|purchase| WearStep::PendingPurchase(purchase.need)));
+            Some(steps.into_boxed_slice())
+        } else {
+            None
+        };
+        self.purchases = if plan.purchase_count > 0 {
+            Some(
+                (0..plan.purchase_count)
+                    .map(|index| plan.purchases[index].expect("counted purchase"))
+                    .collect(),
+            )
+        } else {
+            None
+        };
         self.purchase_index = 0;
         self.shop = None;
         self.short_of_target = plan.looked.short_of_target;
@@ -1026,146 +695,6 @@ impl AcquireRun {
             other => other,
         }
     }
-
-    fn poll_active(&mut self, tick: &mut NativeTick<'_>) -> Poll<Result<(), ActionError>> {
-        match std::mem::take(&mut self.active) {
-            Active::None => {}
-            Active::Select(mut select) => {
-                let no_candidate = select
-                    .inspect_in(&mut tick.cx, |select, cx| select.no_candidate(cx))
-                    .unwrap_or(false);
-                match select.poll(tick.actions, &mut tick.cx, tick.state) {
-                    Poll::Pending => self.active = Active::Select(select),
-                    Poll::Ready(Err(ActionError::Failed(detail))) if no_candidate => {
-                        // Only the typed NoCandidate receipt keeps Acquire's
-                        // stable terminal contract; unrelated failures propagate.
-                        return Poll::Ready(Err(self.no_bank_candidate(Some(detail))));
-                    }
-                    Poll::Ready(Err(error)) => {
-                        return Poll::Ready(Err(self.attach_last_access_reason(error)));
-                    }
-                    Poll::Ready(Ok(selected)) => self.settle_pick(selected)?,
-                }
-            }
-            Active::SelectOther(mut select) => {
-                match select.poll(tick.actions, &mut tick.cx, tick.state) {
-                    Poll::Pending => self.active = Active::SelectOther(select),
-                    Poll::Ready(Err(ActionError::Failed(_))) => {
-                        self.no_alternate_bank();
-                    }
-                    Poll::Ready(Err(error)) => {
-                        return Poll::Ready(Err(self.attach_last_access_reason(error)));
-                    }
-                    Poll::Ready(Ok(selected)) => self.settle_pick(selected)?,
-                }
-            }
-            Active::Walk(mut walk) => match walk.poll(tick.actions, &mut tick.cx, tick.state) {
-                Poll::Pending => self.active = Active::Walk(walk),
-                Poll::Ready(Err(error)) => {
-                    return Poll::Ready(Err(self.attach_last_access_reason(error)));
-                }
-                Poll::Ready(Ok(receipt)) => {
-                    if let Some(state) = self.access_recovery.as_mut() {
-                        if receipt.end != WalkEnd::Arrived {
-                            state.last_reason = Some(receipt.failure_detail_or_fallback());
-                        }
-                    }
-                    let retry = self
-                        .walk_retry
-                        .as_mut()
-                        .expect("walk registered at submission");
-                    match retry.observe(receipt, WalkRecoveryFrame::new(&tick.cx), false) {
-                        None => {}
-                        Some(Err(error)) => return Poll::Ready(Err(error.into_action_error())),
-                        Some(Ok(_)) => {
-                            self.finish_walk_arrival();
-                            self.phase = Phase::Open;
-                        }
-                    }
-                }
-            },
-            Active::Open(handle) => match tick.actions.poll(&handle, &mut tick.cx) {
-                Poll::Pending => self.active = Active::Open(handle),
-                Poll::Ready(Ok(())) => self.phase = Phase::Deposit,
-                Poll::Ready(Err(ActionError::Failed(message)))
-                    if matches!(self.request.stage, BankStage::Planned)
-                        && matches!(
-                            message.as_ref(),
-                            "bank did not open" | "bank item table unavailable"
-                        ) =>
-                {
-                    if let Some(state) = self.access_recovery.as_mut() {
-                        state.last_reason = Some(message);
-                    }
-                    self.phase = Phase::Open
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-            },
-            Active::Deposit(handle) => match tick.actions.poll(&handle, &mut tick.cx) {
-                Poll::Pending => self.active = Active::Deposit(handle),
-                Poll::Ready(_) if self.interrupted => {}
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(deposited)) => {
-                    self.deposited = self.deposited.saturating_add(deposited);
-                    self.deposit_done = true;
-                    self.phase = self.after_deposit();
-                }
-            },
-            Active::Machine(handle) => match tick.actions.poll(&handle, &mut tick.cx) {
-                Poll::Pending => self.active = Active::Machine(handle),
-                Poll::Ready(_) if self.interrupted => {}
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(receipt)) => {
-                    self.complete &= receipt.complete;
-                    self.deposited = self.deposited.saturating_add(receipt.deposited);
-                    if self.phase == Phase::Deposit {
-                        self.deposit_done = true;
-                        self.phase = self.after_deposit();
-                    } else {
-                        if let Some(action) = self.action() {
-                            self.withdrew_any |=
-                                withdrawn_count(&action, &tick.cx.snapshot().stock())
-                                    > self.withdrawal_before;
-                            if !matches!(action, BankAction::Close) {
-                                self.last_bank = Some(receipt);
-                            }
-                        }
-                        self.index += 1;
-                    }
-                }
-            },
-            Active::Close(handle) => match tick.actions.poll(&handle, &mut tick.cx) {
-                Poll::Pending => self.active = Active::Close(handle),
-                Poll::Ready(Ok(())) => self.phase = Phase::Shop,
-                Poll::Ready(Err(ActionError::Failed(message)))
-                    if message.as_ref() == "bank did not close" =>
-                {
-                    if !bank_open(&tick.cx) {
-                        return Poll::Ready(Err(ActionError::Failed(Arc::from(format!(
-                            "bank-close-failed: {message}"
-                        )))));
-                    }
-                    self.phase = Phase::Close;
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-            },
-            Active::Wear(handle) => match tick.actions.poll(&handle, &mut tick.cx) {
-                Poll::Pending => self.active = Active::Wear(handle),
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(false)) => {
-                    return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                        "the selected item was not equipped",
-                    ))))
-                }
-                Poll::Ready(Ok(true)) => self.wear_index += 1,
-            },
-        }
-        if matches!(self.active, Active::None) {
-            Poll::Ready(Ok(()))
-        } else {
-            Poll::Pending
-        }
-    }
 }
 
 /// An open bank is fresher than remembered rows when a consumer chains requests.
@@ -1250,54 +779,5 @@ fn withdrawn_count(action: &BankAction, stock: &Stock<'_>) -> i64 {
             .map(|item| i64::from(stock.held(item.id).unwrap_or(0)))
             .sum(),
         _ => 0,
-    }
-}
-
-struct LiveCounts<'a> {
-    stock: Stock<'a>,
-    rows: &'a [ItemView],
-}
-
-impl Counts for LiveCounts<'_> {
-    fn held(&self, id: i32) -> Option<i32> {
-        self.stock.held(id)
-    }
-    fn worn(&self, id: i32) -> Option<i32> {
-        self.stock.worn(id)
-    }
-    fn banked(&self, id: i32) -> Option<i32> {
-        Some(
-            self.rows
-                .iter()
-                .filter(|row| row.def.id == id)
-                .fold(0_i32, |count, row| count.saturating_add(row.count.max(0))),
-        )
-    }
-    fn banked_origin(&self) -> Origin {
-        Origin::Session
-    }
-    fn bank_seen(&self) -> Option<BankSeen> {
-        let observed_at_unix = self
-            .stock
-            .bank
-            .and_then(|bank| bank.observed_at())
-            .map_or_else(
-                || {
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |time| time.as_secs())
-                },
-                |at| at.unix_secs,
-            );
-        Some(BankSeen {
-            origin: Origin::Session,
-            observed_at_unix,
-            rows: u16::try_from(self.rows.iter().filter(|row| row.count > 0).count())
-                .unwrap_or(u16::MAX),
-            count: 0,
-        })
-    }
-    fn free_slots(&self) -> Option<i32> {
-        self.stock.free_slots()
     }
 }
