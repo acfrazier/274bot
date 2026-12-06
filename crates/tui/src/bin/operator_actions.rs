@@ -111,7 +111,6 @@ impl TuiSession {
                 frontend_core::OperatorNotice::BackgroundBots,
             ))
         {
-            // The write settled: read the durable acknowledgement now.
             self.ack_checked_at = None;
         }
         self.refresh_ack_cache(now);
@@ -122,9 +121,6 @@ impl TuiSession {
             app.background_notice = None;
             return;
         }
-        // The notice leaves only when the durable acknowledgement is held:
-        // while the write is pending, and after it failed, the notice stays
-        // and says so beside "Got it".
         let generation = self.core.resource_generation();
         let setting = Setting::Notice(frontend_core::OperatorNotice::BackgroundBots);
         if self.notice_sig != Some((background, generation))
@@ -164,6 +160,10 @@ impl TuiSession {
         if self.copied_meter.replace(meter) != Some(meter) {
             app.resources.copy_from(self.core.resources());
         }
+        self.copy_capacity_notice(app);
+    }
+
+    fn copy_capacity_notice(&mut self, app: &mut TuiApp) {
         let capacity = self.core.capacity_generation();
         if self.copied_capacity.replace(capacity) != Some(capacity) {
             match self.core.capacity_notice() {
@@ -218,23 +218,12 @@ impl TuiSession {
     /// moved, and the line is cleared only when it still holds text this
     /// put there, so a save-log status is never taken away.
     pub(super) fn refresh_session_log_status(&mut self, app: &mut TuiApp) {
-        use frontend_core::log_file::SessionFilePhase;
-        let (key, failure) = match app.setting_feedback(Setting::SessionLog) {
-            Some(SettingFeedback::Pending) => (SessionFileKey::Saving, None),
-            Some(SettingFeedback::Failed(failure)) => {
-                (SessionFileKey::Failure, Some(failure.as_str()))
-            }
-            None => match frontend_core::log_file::session_file_phase() {
-                SessionFilePhase::Off => (SessionFileKey::Off, None),
-                SessionFilePhase::Opening => (SessionFileKey::Opening, None),
-                SessionFilePhase::Writing => (SessionFileKey::Writing, None),
-                // The failure left with its timeout: nothing more to say.
-                SessionFilePhase::Failed => (SessionFileKey::Quiet, None),
-            },
-        };
+        let (key, failure) = session_log_status_key(app.setting_feedback(Setting::SessionLog));
         let shown = &self.session_file_shown;
         let unchanged = key == shown.key
-            && failure.is_none_or(|failure| shown.text.as_deref() == Some(failure));
+            && failure
+                .as_ref()
+                .is_none_or(|failure| shown.text.as_deref() == Some(failure.as_str()));
         if unchanged {
             return;
         }
@@ -243,23 +232,7 @@ impl TuiSession {
             SessionFileKey::Off => false,
             _ => shown.was_open,
         };
-        let text = match key {
-            SessionFileKey::Saving => Some("session file: saving…".to_owned()),
-            SessionFileKey::Failure => failure.map(str::to_owned),
-            SessionFileKey::Opening | SessionFileKey::Writing => {
-                let status = frontend_core::log_file::session_file_status();
-                let path = status
-                    .path()
-                    .map_or_else(String::new, |path| path.display().to_string());
-                Some(if key == SessionFileKey::Opening {
-                    format!("session file opening {path}")
-                } else {
-                    format!("session file {path}")
-                })
-            }
-            SessionFileKey::Off => shown.was_open.then(|| "session file off".to_owned()),
-            SessionFileKey::Quiet => None,
-        };
+        let text = session_log_status_text(key, failure, shown);
         match &text {
             Some(text) => app.log.status = Some(text.clone()),
             None => {
@@ -316,5 +289,43 @@ impl TuiSession {
             Err(error) => app.error = Some(error.to_string()),
         }
         app.quit = true;
+    }
+}
+
+fn session_log_status_key(feedback: Option<&SettingFeedback>) -> (SessionFileKey, Option<String>) {
+    use frontend_core::log_file::SessionFilePhase;
+    match feedback {
+        Some(SettingFeedback::Pending) => (SessionFileKey::Saving, None),
+        Some(SettingFeedback::Failed(failure)) => (SessionFileKey::Failure, Some(failure.clone())),
+        None => match frontend_core::log_file::session_file_phase() {
+            SessionFilePhase::Off => (SessionFileKey::Off, None),
+            SessionFilePhase::Opening => (SessionFileKey::Opening, None),
+            SessionFilePhase::Writing => (SessionFileKey::Writing, None),
+            SessionFilePhase::Failed => (SessionFileKey::Quiet, None),
+        },
+    }
+}
+
+fn session_log_status_text(
+    key: SessionFileKey,
+    failure: Option<String>,
+    shown: &SessionFileShown,
+) -> Option<String> {
+    match key {
+        SessionFileKey::Saving => Some("session file: saving…".to_owned()),
+        SessionFileKey::Failure => failure,
+        SessionFileKey::Opening | SessionFileKey::Writing => {
+            let status = frontend_core::log_file::session_file_status();
+            let path = status
+                .path()
+                .map_or_else(String::new, |path| path.display().to_string());
+            Some(if key == SessionFileKey::Opening {
+                format!("session file opening {path}")
+            } else {
+                format!("session file {path}")
+            })
+        }
+        SessionFileKey::Off => shown.was_open.then(|| "session file off".to_owned()),
+        SessionFileKey::Quiet => None,
     }
 }

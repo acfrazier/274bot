@@ -130,21 +130,7 @@ impl WorldPicker {
     /// Draw the picker over `area`; the clickable rows (their rectangle and
     /// row index) are pushed onto `hits`. Returns the picker's rectangle.
     pub fn render(&mut self, area: Rect, buf: &mut Buffer, hits: &mut Vec<(Rect, usize)>) -> Rect {
-        let width = u16::try_from(self.wanted + 2)
-            .unwrap_or(u16::MAX)
-            .max(40)
-            .min(area.width.saturating_sub(4).max(20))
-            .min(area.width);
-        let height = u16::try_from(self.entries.len() + 3)
-            .unwrap_or(u16::MAX)
-            .min(area.height.saturating_sub(2).max(5))
-            .min(area.height);
-        let popup = Rect::new(
-            area.x + (area.width - width) / 2,
-            area.y + (area.height - height) / 2,
-            width,
-            height,
-        );
+        let popup = picker_rect(area, self.wanted, self.entries.len());
         Clear.render(popup, buf);
         let block = Block::default().borders(Borders::ALL);
         let inner = block.inner(popup);
@@ -172,39 +158,67 @@ impl WorldPicker {
         } else if self.cursor >= self.scroll + rows_h {
             self.scroll = self.cursor + 1 - rows_h;
         }
-        for (line, (index, entry)) in self
-            .entries
-            .iter()
-            .enumerate()
-            .skip(self.scroll)
-            .take(rows_h)
-            .enumerate()
-        {
-            let y = inner.y + 1 + line as u16;
-            let at = index == self.cursor;
-            let style = if at {
-                Style::default().add_modifier(Modifier::REVERSED)
-            } else {
-                Style::default()
+        for line in 0..rows_h {
+            let index = self.scroll + line;
+            let Some(entry) = self.entries.get(index) else {
+                break;
             };
-            let row = Rect::new(inner.x, y, inner.width, 1);
-            buf.set_style(row, style);
-            let (x, _) = buf.set_stringn(
-                inner.x,
-                y,
-                if at { "> " } else { "  " },
-                usize::from(inner.width),
-                style,
-            );
-            buf.set_stringn(
-                x,
-                y,
-                &entry.label,
-                usize::from(inner.x + inner.width - x),
-                style,
-            );
-            hits.push((row, index));
+            self.draw_row(buf, inner, inner.y + 1 + line as u16, index, entry, hits);
         }
         popup
     }
+
+    /// Draw one picker row: the cursor marker, the label and its hit rect.
+    fn draw_row(
+        &self,
+        buf: &mut Buffer,
+        inner: Rect,
+        y: u16,
+        index: usize,
+        entry: &Entry,
+        hits: &mut Vec<(Rect, usize)>,
+    ) {
+        let at = index == self.cursor;
+        let style = if at {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+        };
+        let row = Rect::new(inner.x, y, inner.width, 1);
+        buf.set_style(row, style);
+        let (x, _) = buf.set_stringn(
+            inner.x,
+            y,
+            if at { "> " } else { "  " },
+            usize::from(inner.width),
+            style,
+        );
+        buf.set_stringn(
+            x,
+            y,
+            &entry.label,
+            usize::from(inner.x + inner.width - x),
+            style,
+        );
+        hits.push((row, index));
+    }
+}
+
+/// The picker's rectangle: the wanted size clamped to `area`.
+fn picker_rect(area: Rect, wanted: usize, entry_rows: usize) -> Rect {
+    let width = u16::try_from(wanted + 2)
+        .unwrap_or(u16::MAX)
+        .max(40)
+        .min(area.width.saturating_sub(4).max(20))
+        .min(area.width);
+    let height = u16::try_from(entry_rows + 3)
+        .unwrap_or(u16::MAX)
+        .min(area.height.saturating_sub(2).max(5))
+        .min(area.height);
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
 }

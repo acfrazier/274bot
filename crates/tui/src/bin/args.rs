@@ -63,7 +63,6 @@ pub(super) fn exit_after_work_shutdown(code: i32) -> ! {
             1
         }
     };
-    // `exit` skips the guard of `main`: drain the stderr queue first.
     api::hostlog::exit_process(code)
 }
 
@@ -120,22 +119,7 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
     let (file, rest) = frontend_core::launch::parse_file_options(rest)
         .map_err(|error| format!("tui-play: {error}"))?;
     #[cfg(not(feature = "scenario-luau"))]
-    let rest = {
-        if rest.iter().any(|arg| {
-            matches!(
-                arg.as_str(),
-                "--live-file"
-                    | "--case"
-                    | "--evidence"
-                    | "--expect"
-                    | "--seed-pack"
-                    | "--seed-pack-grant"
-            )
-        }) {
-            return Err("tui-play: --live-file requires scenario-luau support".into());
-        }
-        rest
-    };
+    let rest = reject_file_flags(rest)?;
     let (catalog_core, pair_core) = live_core_from_env(env::var("BOT_LIVE_CORE").ok().as_deref())?;
     let mut parsed = Args {
         pass_stdin: false,
@@ -160,45 +144,130 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
                 "tui-play",
             ));
         }
-        match arg.as_ref() {
-            "--vault-pass-stdin" => parsed.pass_stdin = true,
-            "--user" => parsed.users.push(need_value(&mut it, "--user")?),
-            "--world" => {
-                let value = need_value(&mut it, "--world")?;
-                parsed.world = Some(value.parse::<u16>().ok().filter(|n| *n != 0).ok_or_else(
-                    || "tui-play: --world needs a positive world number".to_string(),
-                )?);
-            }
-            "--live" => parsed.live = Some(need_value(&mut it, "--live")?),
-            "--map-bundle" => {
-                parsed.map_bundle = Some(PathBuf::from(need_value(&mut it, "--map-bundle")?))
-            }
-            "--vector-demo" => parsed.vector_demo = true,
-            "--vector-models" => {
-                parsed.vector_models = true;
-                parsed.vector_demo = true;
-            }
-            "--vector-scene" => {
-                let value = need_value(&mut it, "--vector-scene")?;
-                parsed.vector_scene = Some(
-                    value
-                        .parse::<u8>()
-                        .ok()
-                        .filter(|n| (1..=4).contains(n))
-                        .ok_or_else(|| "tui-play: --vector-scene needs 1, 2, 3 or 4".to_string())?,
-                );
-            }
-            "--catalog-core" => core_flags.get_or_insert((false, false)).0 = true,
-            "--pair-core" => core_flags.get_or_insert((false, false)).1 = true,
-            "--help" | "-h" => return Err("usage".into()),
-            other => return Err(format!("tui-play: unknown {other}")),
-        }
+        apply_flag(&mut it, &mut parsed, &mut core_flags, arg.as_ref())?;
     }
     if let Some((catalog_core, pair_core)) = core_flags {
         parsed.catalog_core = catalog_core;
         parsed.pair_core = pair_core;
     }
+    validate_args(&parsed)?;
+    Ok(parsed)
+}
+
+#[cfg(not(feature = "scenario-luau"))]
+fn reject_file_flags(rest: Vec<String>) -> Result<Vec<String>, String> {
+    if rest.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--live-file"
+                | "--case"
+                | "--evidence"
+                | "--expect"
+                | "--seed-pack"
+                | "--seed-pack-grant"
+        )
+    }) {
+        return Err("tui-play: --live-file requires scenario-luau support".into());
+    }
+    Ok(rest)
+}
+
+fn parse_world(value: String) -> Result<u16, String> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|n| *n != 0)
+        .ok_or_else(|| "tui-play: --world needs a positive world number".to_string())
+}
+
+fn parse_vector_scene(value: String) -> Result<u8, String> {
+    value
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=4).contains(n))
+        .ok_or_else(|| "tui-play: --vector-scene needs 1, 2, 3 or 4".to_string())
+}
+
+fn apply_flag(
+    it: &mut impl Iterator<Item = impl AsRef<str>>,
+    parsed: &mut Args,
+    core_flags: &mut Option<(bool, bool)>,
+    arg: &str,
+) -> Result<(), String> {
+    match arg {
+        "--vault-pass-stdin" => parsed.pass_stdin = true,
+        "--user" | "--world" | "--live" | "--map-bundle" => apply_value_flag(arg, parsed, it)?,
+        "--vector-demo" | "--vector-models" | "--vector-scene" => {
+            apply_vector_flag(arg, parsed, it)?
+        }
+        "--catalog-core" | "--pair-core" => apply_core_flag(arg, core_flags),
+        "--help" | "-h" => return Err("usage".into()),
+        other => return Err(format!("tui-play: unknown {other}")),
+    }
+    Ok(())
+}
+
+fn apply_value_flag(
+    arg: &str,
+    parsed: &mut Args,
+    it: &mut impl Iterator<Item = impl AsRef<str>>,
+) -> Result<(), String> {
+    match arg {
+        "--user" => parsed.users.push(need_value(it, "--user")?),
+        "--world" => parsed.world = Some(parse_world(need_value(it, "--world")?)?),
+        "--live" => parsed.live = Some(need_value(it, "--live")?),
+        _ => parsed.map_bundle = Some(PathBuf::from(need_value(it, "--map-bundle")?)),
+    }
+    Ok(())
+}
+
+fn apply_vector_flag(
+    arg: &str,
+    parsed: &mut Args,
+    it: &mut impl Iterator<Item = impl AsRef<str>>,
+) -> Result<(), String> {
+    match arg {
+        "--vector-demo" => parsed.vector_demo = true,
+        "--vector-models" => {
+            parsed.vector_models = true;
+            parsed.vector_demo = true;
+        }
+        _ => parsed.vector_scene = Some(parse_vector_scene(need_value(it, "--vector-scene")?)?),
+    }
+    Ok(())
+}
+
+fn apply_core_flag(arg: &str, core_flags: &mut Option<(bool, bool)>) {
+    match arg {
+        "--catalog-core" => core_flags.get_or_insert((false, false)).0 = true,
+        _ => core_flags.get_or_insert((false, false)).1 = true,
+    }
+}
+
+fn validate_args(parsed: &Args) -> Result<(), String> {
     #[cfg(feature = "scenario-luau")]
+    validate_luau_conflicts(parsed)?;
+    if (parsed.catalog_core || parsed.pair_core) && parsed.live.is_none() {
+        return Err(
+            "tui-play: --catalog-core/--pair-core qualify a --live script_<name> run".into(),
+        );
+    }
+    validate_vector_conflicts(parsed)?;
+    if parsed.map_bundle.is_some()
+        && (!parsed.profile.has_revision()
+            || !parsed.profile.has_cache_dir()
+            || !parsed.profile.has_unpack_dir()
+            || parsed.live.is_some())
+    {
+        return Err(
+            "tui-play: --map-bundle needs --revision, --cache and --unpack (and no --live)".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "scenario-luau")]
+fn validate_luau_conflicts(parsed: &Args) -> Result<(), String> {
     if parsed.file.is_some()
         && (parsed.live.is_some()
             || parsed.catalog_core
@@ -212,28 +281,17 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
             "tui-play: --live-file cannot combine with --live, --catalog-core, --pair-core, --map-bundle, --vault-pass-stdin, --vector-demo, --vector-models or --user".into(),
         );
     }
-    if (parsed.catalog_core || parsed.pair_core) && parsed.live.is_none() {
-        return Err(
-            "tui-play: --catalog-core/--pair-core qualify a --live script_<name> run".into(),
-        );
-    }
+    Ok(())
+}
+
+fn validate_vector_conflicts(parsed: &Args) -> Result<(), String> {
     if parsed.vector_demo && parsed.live.is_some() {
         return Err("tui-play: --vector-demo / --vector-models cannot run with --live".into());
     }
     if parsed.vector_models && parsed.vector_scene.is_some() {
         return Err("tui-play: --vector-scene picks a demo scene, not a model".into());
     }
-    if parsed.map_bundle.is_some()
-        && (!parsed.profile.has_revision()
-            || !parsed.profile.has_cache_dir()
-            || !parsed.profile.has_unpack_dir()
-            || parsed.live.is_some())
-    {
-        return Err(
-            "tui-play: --map-bundle needs --revision, --cache and --unpack (and no --live)".into(),
-        );
-    }
-    Ok(parsed)
+    Ok(())
 }
 
 /// The `--live` scenario, `Err` when the name is not a `script_<name>`; a

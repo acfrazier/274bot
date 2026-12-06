@@ -1,0 +1,362 @@
+use frontend_core::{MarkOp, ReorderOp};
+
+use crate::app::{AppAction, TuiApp};
+use crate::commands::Command;
+use crate::fleet::next_order;
+use crate::fleet_card::CardPicker;
+use crate::help::HelpState;
+use crate::layout::{Pane, Screen};
+use crate::log_pane::LogPaneState;
+use crate::new_profile::NewProfileView;
+use crate::overlay::{ConfirmKind, Modal};
+use crate::palette::PaletteState;
+#[cfg(feature = "js")]
+use crate::profile_import::ImportView;
+
+impl TuiApp {
+    /// Run `command` if it is available now; otherwise say why on the
+    /// message line. A fleet action goes to core as a plan; the dispatcher
+    /// asks for confirmation only when the plan says so.
+    pub fn run_command(&mut self, command: Command) -> AppAction {
+        if let Err(reason) = command.availability(self) {
+            return self.unavailable(command, reason);
+        }
+        dispatch_command(self, command)
+    }
+}
+
+fn dispatch_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::Help
+        | Command::Palette
+        | Command::ShowMessage
+        | Command::ShowReason
+        | Command::ManualWalk
+        | Command::NewProfile => modal_command(app, command),
+        Command::ShowFleet
+        | Command::Show(_)
+        | Command::FocusNext
+        | Command::FocusPrev
+        | Command::SelectNextBot
+        | Command::SelectPrevBot
+        | Command::ToggleMouse => view_command(app, command),
+        Command::PickFleetCard
+        | Command::CycleFleetSort
+        | Command::FilterFleet
+        | Command::PickWorld
+        | Command::PickWorldMarked
+        | Command::MarkAllShown
+        | Command::UnmarkShown
+        | Command::InvertShown
+        | Command::MarkWhere(_)
+        | Command::ClearMarks
+        | Command::MoveProfileUp
+        | Command::MoveProfileDown
+        | Command::MoveMarkedToTop
+        | Command::Login
+        | Command::Logout
+        | Command::Remove
+        | Command::Fleet(_) => fleet_command(app, command),
+        Command::Settings | Command::Loadouts | Command::Servers => popup_command(app, command),
+        #[cfg(feature = "js")]
+        Command::ImportProfiles => modal_command(app, command),
+        _ => dispatch_rest(app, command),
+    }
+}
+
+fn dispatch_rest(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::ScriptBrowse
+        | Command::ScriptStart
+        | Command::ScriptPause
+        | Command::ScriptStop
+        | Command::ScriptParams => script_command(app, command),
+        Command::MapSearch
+        | Command::MapRecenter
+        | Command::MapGroup
+        | Command::MapWalk
+        | Command::MapTeleport
+        | Command::MapWilderness => map_command(app, command),
+        Command::Quit
+        | Command::DismissNotice
+        | Command::SkipTutorial
+        | Command::ToggleGameChat
+        | Command::LogSave
+        | Command::LogSessionFile => misc_command(app, command),
+        #[cfg(any(feature = "js", feature = "luau"))]
+        Command::ScriptLoad => script_command(app, command),
+        #[cfg(feature = "js")]
+        Command::ImportCatalog
+        | Command::ScriptFailures
+        | Command::ScriptReload
+        | Command::ScriptReloadCancel => script_command(app, command),
+        _ => AppAction::None,
+    }
+}
+
+fn modal_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::Help => {
+            app.open_modal(Modal::Help(HelpState::default()));
+            AppAction::None
+        }
+        Command::Palette => {
+            app.open_modal(Modal::Palette(PaletteState::default()));
+            AppAction::None
+        }
+        Command::ShowMessage => {
+            let text = app.error.clone().unwrap_or_default();
+            app.open_modal(Modal::Message {
+                scroll: 0,
+                title: "Message".into(),
+                text,
+            });
+            AppAction::None
+        }
+        Command::ShowReason => {
+            let text = app
+                .focused_reason()
+                .map(|reason| reason.full().to_owned())
+                .unwrap_or_default();
+            app.open_modal(Modal::Message {
+                scroll: 0,
+                title: "Reason".into(),
+                text,
+            });
+            AppAction::None
+        }
+        Command::ManualWalk => {
+            app.open_modal(Modal::Manual);
+            AppAction::None
+        }
+        Command::NewProfile => {
+            app.open_modal(Modal::NewProfile(NewProfileView::default()));
+            AppAction::OpenNewProfile
+        }
+        #[cfg(feature = "js")]
+        Command::ImportProfiles => {
+            app.open_modal(Modal::ProfileImport(ImportView::default()));
+            AppAction::None
+        }
+        _ => AppAction::None,
+    }
+}
+
+fn view_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::ShowFleet => {
+            app.focus_pane(Pane::Fleet);
+            AppAction::None
+        }
+        Command::Show(screen) => app.show_screen(screen),
+        Command::FocusNext => {
+            app.cycle_focus(true);
+            AppAction::None
+        }
+        Command::FocusPrev => {
+            app.cycle_focus(false);
+            AppAction::None
+        }
+        Command::SelectNextBot => app.select_step(1),
+        Command::SelectPrevBot => app.select_step(-1),
+        Command::ToggleMouse => {
+            app.mouse_capture = !app.mouse_capture;
+            AppAction::MouseCapture(app.mouse_capture)
+        }
+        _ => AppAction::None,
+    }
+}
+
+fn fleet_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::PickFleetCard
+        | Command::CycleFleetSort
+        | Command::FilterFleet
+        | Command::PickWorld
+        | Command::PickWorldMarked => fleet_sort_command(app, command),
+        Command::MarkAllShown
+        | Command::UnmarkShown
+        | Command::InvertShown
+        | Command::MarkWhere(_)
+        | Command::ClearMarks => fleet_mark_command(command),
+        _ => fleet_action_command(app, command),
+    }
+}
+
+fn fleet_sort_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::PickFleetCard => {
+            app.open_modal(Modal::FleetCard(CardPicker::open(app)));
+            AppAction::None
+        }
+        Command::CycleFleetSort => AppAction::SetFleetSort(next_order(app.fleet_model.order())),
+        Command::FilterFleet => {
+            app.focus_pane(Pane::Fleet);
+            app.table.editing = true;
+            AppAction::None
+        }
+        Command::PickWorld => {
+            let Some(name) = app.cursor_profile() else {
+                return AppAction::None;
+            };
+            AppAction::PickWorld(Some(name.to_owned()))
+        }
+        Command::PickWorldMarked => AppAction::PickWorld(None),
+        _ => AppAction::None,
+    }
+}
+
+fn fleet_mark_command(command: Command) -> AppAction {
+    match command {
+        Command::MarkAllShown => AppAction::MarkFleet(MarkOp::Shown),
+        Command::UnmarkShown => AppAction::MarkFleet(MarkOp::UnmarkShown),
+        Command::InvertShown => AppAction::MarkFleet(MarkOp::InvertShown),
+        Command::MarkWhere(predicate) => AppAction::MarkFleet(MarkOp::Where(predicate)),
+        Command::ClearMarks => AppAction::ClearMarks,
+        _ => AppAction::None,
+    }
+}
+
+fn fleet_action_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::MoveProfileUp | Command::MoveProfileDown => fleet_reorder_profiles(app, &command),
+        Command::MoveMarkedToTop => AppAction::ReorderProfiles(ReorderOp::MarkedToTop),
+        Command::Login => AppAction::Login,
+        Command::Logout => AppAction::Logout,
+        Command::Remove => {
+            if let Some(name) = app.focused_name() {
+                app.confirm(ConfirmKind::Remove(name));
+            }
+            AppAction::None
+        }
+        Command::Fleet(action) => AppAction::PlanFleet(action),
+        _ => AppAction::None,
+    }
+}
+
+fn fleet_reorder_profiles(app: &mut TuiApp, command: &Command) -> AppAction {
+    let delta = if *command == Command::MoveProfileUp {
+        -1
+    } else {
+        1
+    };
+    if let Some(op) = app.table.reorder_step(&app.fleet_model, delta) {
+        return AppAction::ReorderProfiles(op);
+    }
+    AppAction::None
+}
+
+fn popup_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::Settings => {
+            app.modal = None;
+            app.loadouts_state.open = false;
+            app.params_state.open = false;
+            if !app.settings_state.open {
+                app.settings_state.open = true;
+                app.settings_profile = None;
+                app.settings_title.clear();
+                app.settings_title.push_str(crate::settings::TITLE);
+            }
+            AppAction::None
+        }
+        Command::Loadouts => {
+            app.modal = None;
+            app.settings_state.open = false;
+            app.params_state.open = false;
+            app.loadouts_state.reopen();
+            AppAction::None
+        }
+        Command::Servers => {
+            app.modal = None;
+            app.settings_state.open = false;
+            app.loadouts_state.open = false;
+            app.params_state.open = false;
+            app.servers_state.reopen();
+            AppAction::None
+        }
+        _ => AppAction::None,
+    }
+}
+
+fn script_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::ScriptStart => {
+            let quester_selected = app
+                .script_sel
+                .as_ref()
+                .and_then(|selection| selection.compiled_id())
+                == Some(frontend_core::scripts::CompiledCardId::QUESTER);
+            if quester_selected && app.screen != Screen::Script {
+                return app.show_screen(Screen::Script);
+            }
+            app.script_run(command)
+        }
+        Command::ScriptBrowse => script_show_run(app, command),
+        #[cfg(any(feature = "js", feature = "luau"))]
+        Command::ScriptLoad => script_show_run(app, command),
+        #[cfg(feature = "js")]
+        Command::ImportCatalog | Command::ScriptFailures => script_show_run(app, command),
+        Command::ScriptPause | Command::ScriptStop | Command::ScriptParams => {
+            app.script_run(command)
+        }
+        #[cfg(feature = "js")]
+        Command::ScriptReload | Command::ScriptReloadCancel => app.script_run(command),
+        _ => AppAction::None,
+    }
+}
+
+fn script_show_run(app: &mut TuiApp, command: Command) -> AppAction {
+    let show = if app.screen == Screen::Script {
+        AppAction::None
+    } else {
+        app.show_screen(Screen::Script)
+    };
+    let run = app.script_run(command);
+    AppAction::batch(show, run)
+}
+
+fn map_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::MapSearch => {
+            app.open_map_search();
+            AppAction::None
+        }
+        Command::MapRecenter => {
+            app.recenter_map();
+            AppAction::None
+        }
+        Command::MapGroup => app.toggle_walk_send_mode(),
+        Command::MapWilderness => app.toggle_map_wilderness(),
+        Command::MapWalk => app.map_enter(),
+        Command::MapTeleport => {
+            if let Some(pending) = app.map_model.pending() {
+                return AppAction::MapTeleport(pending.requested());
+            }
+            AppAction::None
+        }
+        _ => AppAction::None,
+    }
+}
+
+fn misc_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::Quit if app.names.is_empty() => {
+            app.quit = true;
+            AppAction::Quit
+        }
+        Command::Quit => {
+            app.confirm(ConfirmKind::Quit);
+            AppAction::None
+        }
+        Command::DismissNotice => AppAction::AckBackground,
+        Command::SkipTutorial => AppAction::SkipTutorial,
+        Command::ToggleGameChat => {
+            app.chat_data.show_game_chat = !app.chat_data.show_game_chat;
+            AppAction::None
+        }
+        Command::LogSave => AppAction::SaveLog,
+        Command::LogSessionFile => AppAction::SetSessionLog(LogPaneState::session_file_toggled()),
+        _ => AppAction::None,
+    }
+}

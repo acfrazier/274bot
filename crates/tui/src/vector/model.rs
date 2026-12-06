@@ -268,7 +268,14 @@ pub fn draw_wireframe(model: &mut Wireframe, yaw: f32, pitch: f32, beam: &mut im
     if n == 0 {
         return;
     }
+    project_vertices(model, yaw, pitch);
+    mark_front_faces(model);
+    stroke_edges(model, beam);
+}
 
+/// Rotate every vertex by `yaw` then `pitch` and project it into
+/// `model.projected`.
+fn project_vertices(model: &mut Wireframe, yaw: f32, pitch: f32) {
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
     for (src, dst) in model.vertices.iter().zip(model.projected.iter_mut()) {
@@ -283,7 +290,11 @@ pub fn draw_wireframe(model: &mut Wireframe, yaw: f32, pitch: f32, beam: &mut im
         let s = FOCAL / pz;
         *dst = [x1 * s, y2 * s];
     }
+}
 
+/// Mark each face front-facing when its projected winding is counter-
+/// clockwise.
+fn mark_front_faces(model: &mut Wireframe) {
     for (face, flag) in model.faces.iter().zip(model.face_front.iter_mut()) {
         let a = model.projected[face[0] as usize];
         let b = model.projected[face[1] as usize];
@@ -291,7 +302,11 @@ pub fn draw_wireframe(model: &mut Wireframe, yaw: f32, pitch: f32, beam: &mut im
         let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
         *flag = u8::from(cross > 0.0);
     }
+}
 
+/// Stroke the edges whose faces are visible or that sit on the
+/// silhouette.
+fn stroke_edges(model: &Wireframe, beam: &mut impl Beam) {
     for edge in &model.edges {
         let front =
             |f: u32| f != NO_FACE && model.face_front.get(f as usize).copied().unwrap_or(0) != 0;

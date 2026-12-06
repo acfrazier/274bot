@@ -93,15 +93,20 @@ const DUEL_ARENA_LOBBY: DuelArea = DuelArea {
     max_z: 3279,
 };
 
-pub(super) const DUEL_TRAPDOOR_ID: i32 = 3203; // `content/pack/loc.pack:3204` names `arena_trapdoor`.
+/// `content/pack/loc.pack:3204` names `arena_trapdoor`.
+pub(super) const DUEL_TRAPDOOR_ID: i32 = 3203;
 
-pub(super) const DUEL_FORFEIT_PROMPT: &str = "Do you wish to forfeit?"; // `content/scripts/minigames/game_duelarena/scripts/duel_forfeit.rs2:11`.
+/// `content/scripts/minigames/game_duelarena/scripts/duel_forfeit.rs2:11`.
+pub(super) const DUEL_FORFEIT_PROMPT: &str = "Do you wish to forfeit?";
 
-pub(super) const DUEL_NO_FORFEIT_MESSAGE: &str = "This duel cannot be forfeited."; // `content/scripts/minigames/game_duelarena/scripts/duel_arena_settings.rs2:176-184`.
+/// `content/scripts/minigames/game_duelarena/scripts/duel_arena_settings.rs2:176-184`.
+pub(super) const DUEL_NO_FORFEIT_MESSAGE: &str = "This duel cannot be forfeited.";
 
-pub(super) const DUEL_NATURAL_WINNER_TEXT: &str = "You are victorious!"; // `content/scripts/minigames/game_duelarena/scripts/duel_arena_finish.rs2:30`.
+/// `content/scripts/minigames/game_duelarena/scripts/duel_arena_finish.rs2:30`.
+pub(super) const DUEL_NATURAL_WINNER_TEXT: &str = "You are victorious!";
 
-pub(super) const DUEL_FORFEIT_WINNER_TEXT: &str = "You are victorious! Your opponent resigned!"; // `content/scripts/minigames/game_duelarena/scripts/duel_arena_finish.rs2:38`.
+/// `content/scripts/minigames/game_duelarena/scripts/duel_arena_finish.rs2:38`.
+pub(super) const DUEL_FORFEIT_WINNER_TEXT: &str = "You are victorious! Your opponent resigned!";
 
 /// Largest configured pen: 25 × 15 cells (`content/scripts/minigames/game_duelarena/configs/duelarena.dbrow:1-11`).
 pub(super) const MAX_DUEL_PEN_CELLS: usize = 375;
@@ -164,22 +169,20 @@ impl DuelPairObservation {
     }
 
     pub(super) fn candidate_pen(self) -> Option<DuelArea> {
-        self.primary
-            .connected
-            .then_some(self.primary.tile)
-            .flatten()
-            .filter(|_| self.primary.loaded)
-            .and_then(duel_arena_pen)
-            .or_else(|| {
-                self.peer
-                    .connected
-                    .then_some(self.peer.tile)
-                    .flatten()
-                    .filter(|_| self.peer.loaded)
-                    .and_then(duel_arena_pen)
-            })
+        account_candidate_pen(&self.primary).or_else(|| account_candidate_pen(&self.peer))
     }
+}
 
+fn account_candidate_pen(account: &DuelAccountObservation) -> Option<DuelArea> {
+    account
+        .connected
+        .then_some(account.tile)
+        .flatten()
+        .filter(|_| account.loaded)
+        .and_then(duel_arena_pen)
+}
+
+impl DuelPairObservation {
     pub(super) fn initially_outside_pens(self) -> bool {
         self.connected_slots_known()
             && (!self.primary.connected

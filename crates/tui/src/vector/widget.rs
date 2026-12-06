@@ -88,14 +88,15 @@ impl Palette {
 }
 
 fn nearest_green(r: u8, g: u8, b: u8) -> u8 {
-    let dist = |c: (u8, u8, u8)| {
-        let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).pow(2);
-        d(r, c.0) + d(g, c.1) + d(b, c.2)
-    };
     ANSI_GREENS
         .iter()
-        .min_by_key(|(_, rgb)| dist(*rgb))
+        .min_by_key(|(_, rgb)| chan_dist(r, rgb.0) + chan_dist(g, rgb.1) + chan_dist(b, rgb.2))
         .map_or(46, |(index, _)| *index)
+}
+
+/// The squared channel difference between two colour components.
+fn chan_dist(a: u8, b: u8) -> i32 {
+    (i32::from(a) - i32::from(b)).pow(2)
 }
 
 /// Borrowed view of a [`Phosphor`] buffer.
@@ -141,29 +142,7 @@ impl Widget for VectorWidget<'_> {
 
         for cy in 0..rows {
             for cx in 0..cols {
-                let mut dots = [0.0_f32; 8];
-                let mut cell_peak = 0.0_f32;
-                for ly in 0..4 {
-                    for lx in 0..2 {
-                        let i = p.intensity_at_dot(cx * 2 + lx, cy * 4 + ly);
-                        dots[ly * 2 + lx] = i;
-                        cell_peak = cell_peak.max(i);
-                    }
-                }
-                let keep = (CELL_RELATIVE * cell_peak.min(CELL_RELATIVE_CAP)).max(DOT_FLOOR);
-                let mut bits: u8 = 0;
-                for (k, &i) in dots.iter().enumerate() {
-                    if i >= keep {
-                        bits |= braille_bit(k % 2, k / 2);
-                    }
-                }
-                let lit_tone = tone_map(cell_peak);
-
-                let bloom_t = if has_bloom {
-                    tone_map(bloom[cy * pcols + cx] * BLOOM_GAIN)
-                } else {
-                    0.0
-                };
+                let (bits, lit_tone, bloom_t) = cell_paint(p, bloom, pcols, cx, cy, has_bloom);
                 if bits == 0 && bloom_t < BLOOM_BG_FLOOR {
                     continue;
                 }
@@ -184,4 +163,39 @@ impl Widget for VectorWidget<'_> {
             }
         }
     }
+}
+
+/// One cell's braille bits, lit tone and bloom tone: the dots' peaks
+/// kept above the cell's floor, and the bloom cell's tone when blooming.
+fn cell_paint(
+    p: &Phosphor,
+    bloom: &[f32],
+    pcols: usize,
+    cx: usize,
+    cy: usize,
+    has_bloom: bool,
+) -> (u8, f32, f32) {
+    let mut dots = [0.0_f32; 8];
+    let mut cell_peak = 0.0_f32;
+    for ly in 0..4 {
+        for lx in 0..2 {
+            let i = p.intensity_at_dot(cx * 2 + lx, cy * 4 + ly);
+            dots[ly * 2 + lx] = i;
+            cell_peak = cell_peak.max(i);
+        }
+    }
+    let keep = (CELL_RELATIVE * cell_peak.min(CELL_RELATIVE_CAP)).max(DOT_FLOOR);
+    let mut bits: u8 = 0;
+    for (k, &i) in dots.iter().enumerate() {
+        if i >= keep {
+            bits |= braille_bit(k % 2, k / 2);
+        }
+    }
+    let lit_tone = tone_map(cell_peak);
+    let bloom_t = if has_bloom {
+        tone_map(bloom[cy * pcols + cx] * BLOOM_GAIN)
+    } else {
+        0.0
+    };
+    (bits, lit_tone, bloom_t)
 }

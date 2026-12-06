@@ -17,7 +17,6 @@ impl TuiSession {
         }
         #[cfg(feature = "js")]
         if action.freezes_catalog_root() {
-            // The plan freezes the catalog root for the row that runs it.
             match self.start_catalog_root() {
                 Ok(root) => self.scripts.stage_start_catalog_root(root),
                 Err(error) => {
@@ -62,13 +61,22 @@ impl TuiSession {
         };
         let current = profile
             .as_deref()
-            .and_then(|name| app.fleet_model.rows().iter().find(|row| row.name() == name))
-            .and_then(|row| row.world());
+            .and_then(|name| fleet_row_world(app, name));
         app.open_modal(Modal::WorldPicker(crate::world_picker::WorldPicker::open(
             profile, current, worlds,
         )));
     }
+}
 
+fn fleet_row_world(app: &TuiApp, name: &str) -> Option<u16> {
+    app.fleet_model
+        .rows()
+        .iter()
+        .find(|row| row.name() == name)
+        .and_then(|row| row.world())
+}
+
+impl TuiSession {
     /// Run the waiting fleet plan (`Targets::Plan`): its frozen targets and
     /// card decide everything, later marks do not join. An Assign re-reads
     /// the focused bot's heading in the Script pane; with no plan waiting
@@ -90,12 +98,9 @@ impl TuiSession {
         let assigns = plan.action().assigns();
         match self.submit_raw_with(app, command, Targets::Plan) {
             Ok(_) => {
-                // The core may select the first member during Fleet Log in.
                 if selects && self.core.selected().is_some() {
                     self.cancel_startup_focus();
                 }
-                // A new result replaces the last one, even with the same
-                // text and no command record (two emptied plans).
                 self.shown_result = None;
                 self.project_fleet_result(app);
                 if assigns {
@@ -172,7 +177,6 @@ impl TuiSession {
         {
             app.error = Some(error);
         }
-        // Show the new card now, not on the next pump.
         app.fleet_model.sync_card_label(&self.scripts, &self.core);
     }
 
@@ -215,7 +219,6 @@ impl TuiSession {
         {
             app.error = Some(error);
         }
-        // Follow the new order now, so a repeated key sees it.
         app.fleet_model.refresh(&self.core);
         app.table.sync(&app.fleet_model);
     }

@@ -29,14 +29,14 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
         if frame.session_boundary() {
             frame.mark_walk_clear();
         }
-        if seed_mainland_on_ready(
-            c,
-            mainland_sent,
+        let seed = MainlandSeed {
+            sent: mainland_sent,
             name,
-            *mainland,
-            c.ingame && c.scene_state == 2 && c.local_player.is_some(),
-            c.last_login_reconnect,
-        ) {
+            enabled: *mainland,
+            ready: c.ingame && c.scene_state == 2 && c.local_player.is_some(),
+            last_login_reconnect: c.last_login_reconnect,
+        };
+        if seed_mainland_on_ready(c, &seed) {
             api::host_log!(
                 api::hostlog::Category::Lifecycle,
                 api::hostlog::Level::Info,
@@ -45,25 +45,34 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
             );
         }
         if let Some(logouts) = live_logout {
-            let mut logouts = logouts.lock().expect("live logout mutex");
-            if let Some(account) = logouts
-                .accounts
-                .iter_mut()
-                .find(|account| account.name == name)
-            {
-                match account.combat.send_escape(c, Instant::now()) {
-                    Ok(true) => {
-                        eprintln!("[tui-play] live logout account-only safe tele account={name}");
-                    }
-                    Ok(false) => {}
-                    Err(error) => account.error = Some(error),
-                }
+            frame_live_logout(logouts, c, name, frame);
+        }
+    }
+}
+
+fn frame_live_logout(
+    logouts: &LiveLogoutAccounts,
+    c: &mut Client,
+    name: &str,
+    frame: &frontend_core::frames::FrameContext<'_>,
+) {
+    let mut logouts = logouts.lock().expect("live logout mutex");
+    if let Some(account) = logouts
+        .accounts
+        .iter_mut()
+        .find(|account| account.name == name)
+    {
+        match account.combat.send_escape(c, Instant::now()) {
+            Ok(true) => {
+                eprintln!("[tui-play] live logout account-only safe tele account={name}");
             }
-            if let Some(duel) = logouts.duel.as_mut() {
-                if duel.actor == name {
-                    duel.dispatch_frame(c, frame.session_boundary());
-                }
-            }
+            Ok(false) => {}
+            Err(error) => account.error = Some(error),
+        }
+    }
+    if let Some(duel) = logouts.duel.as_mut() {
+        if duel.actor == name {
+            duel.dispatch_frame(c, frame.session_boundary());
         }
     }
 }

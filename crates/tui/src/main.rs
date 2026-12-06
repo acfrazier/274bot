@@ -10,10 +10,7 @@ static ALLOCATOR: frontend_core::process::BenchmarkAllocator =
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    // Drains the stderr writer on every return path.
     let _drain = api::hostlog::stderr_drain();
-    // `state preferences …` maintenance commands run before any frontend,
-    // vault or Play startup, and exit.
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) =
         frontend_core::prefs::maintenance_command(frontend_core::prefs::StateFrontend::Tui, &argv)
@@ -24,8 +21,6 @@ fn main() -> ExitCode {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
         return ExitCode::FAILURE;
     }
-    // Before any slot starts: macOS defaults the soft limit to 256 open files.
-    // The session log records the result when it opens.
     frontend_core::process::raise_fd_limit();
     frontend_core::frame_watch::arm("tui");
     let result = tui::bin::main();

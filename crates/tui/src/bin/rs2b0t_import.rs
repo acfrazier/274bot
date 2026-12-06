@@ -114,6 +114,11 @@ impl TuiSession {
         if root.is_some() {
             return;
         }
+        self.open_catalog_prompt(app);
+    }
+
+    #[cfg(feature = "js")]
+    fn open_catalog_prompt(&mut self, app: &mut TuiApp) {
         match self.scripts.catalog_import_deferred() {
             Ok(true) => return,
             Ok(false) => {}
@@ -122,7 +127,7 @@ impl TuiSession {
         self.rs2b0t_catalog_open = true;
         self.rs2b0t_catalog_dir = Self::default_catalog_browse_dir();
         app.rs2b0t_catalog_open = true;
-        app.rs2b0t_catalog_dir = self.rs2b0t_catalog_dir.clone();
+        app.rs2b0t_catalog_dir.clone_from(&self.rs2b0t_catalog_dir);
         app.catalog_sel = 0;
     }
 
@@ -144,189 +149,159 @@ impl TuiSession {
     /// show the result in the overlay.
     #[cfg(feature = "js")]
     pub(super) fn profile_import(&mut self, app: &mut TuiApp, action: ImportAction) {
-        // Script names map through the catalog. If its first scan is still
-        // running, hold this preview until the worker publishes the catalog.
-        if let ImportAction::Preview(path) = &action {
-            self.profile_import.path_mut().clone_from(path);
-            if let Err(error) = self.submit_with(
-                app,
-                OperatorCommand::EditProfileImportPath,
-                Targets::Application,
-            ) {
-                app.error = Some(error);
-                self.show_profile_import(app);
-                return;
-            }
-            if !self.scripts.catalog_filled() {
-                match self.catalog_root() {
-                    Ok(Some(root)) => {
-                        self.scripts.stage_catalog_action(
-                            frontend_core::scripts::CatalogActionKind::Fill,
-                            Some(root),
-                        );
-                        if let Err(error) = self.submit_with(
-                            app,
-                            OperatorCommand::ImportCatalog,
-                            Targets::Application,
-                        ) {
-                            app.error = Some(error);
-                        }
-                        if self.scripts.catalog_work_pending() {
-                            self.profile_import_preview_pending = true;
-                            self.show_profile_import(app);
-                            return;
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        app.error = Some(error);
-                        self.show_profile_import(app);
-                        return;
-                    }
-                }
-            }
-            self.profile_import_preview_pending = false;
+        if self.preview_import_path(app, &action) {
+            return;
         }
         if self.profile_import_preview_pending && !matches!(&action, ImportAction::Close) {
             self.show_profile_import(app);
             return;
         }
-        match action {
-            ImportAction::Preview(_) => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::PreviewProfileImport,
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
+        if self.dispatch_import_action(app, action) {
+            return;
+        }
+        self.show_profile_import(app);
+    }
+
+    #[cfg(feature = "js")]
+    fn preview_import_path(&mut self, app: &mut TuiApp, action: &ImportAction) -> bool {
+        let ImportAction::Preview(path) = action else {
+            return false;
+        };
+        self.profile_import.path_mut().clone_from(path);
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::EditProfileImportPath,
+            Targets::Application,
+        ) {
+            app.error = Some(error);
+            self.show_profile_import(app);
+            return true;
+        }
+        if !self.scripts.catalog_filled() {
+            match self.catalog_root() {
+                Ok(Some(root)) => {
+                    self.scripts.stage_catalog_action(
+                        frontend_core::scripts::CatalogActionKind::Fill,
+                        Some(root),
+                    );
+                    if let Err(error) =
+                        self.submit_with(app, OperatorCommand::ImportCatalog, Targets::Application)
+                    {
+                        app.error = Some(error);
+                    }
+                    if self.scripts.catalog_work_pending() {
+                        self.profile_import_preview_pending = true;
+                        self.show_profile_import(app);
+                        return true;
+                    }
                 }
+                Ok(None) => {}
+                Err(error) => {
+                    app.error = Some(error);
+                    self.show_profile_import(app);
+                    return true;
+                }
+            }
+        }
+        self.profile_import_preview_pending = false;
+        false
+    }
+
+    #[cfg(feature = "js")]
+    fn dispatch_import_action(&mut self, app: &mut TuiApp, action: ImportAction) -> bool {
+        match &action {
+            ImportAction::Preview(_) => {
+                self.submit_import(app, OperatorCommand::PreviewProfileImport)
             }
             ImportAction::Policy(policy) => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::SetProfileImportPolicy(policy),
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
+                self.submit_import(app, OperatorCommand::SetProfileImportPolicy(*policy))
             }
-            ImportAction::IncludeUnusable(include) => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::SetProfileImportIncludeUnusable(include),
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
-            }
-            ImportAction::Confirm => {
-                match self
-                    .profile_import
-                    .prepare_confirmation(&self.core, &self.scripts)
-                {
-                    Ok(()) => {
-                        let planned = self
-                            .profile_import
-                            .planned_writes()
-                            .map(|(index, name, command)| (index, name.to_owned(), command))
-                            .collect::<Vec<_>>();
-                        for (index, name, planned_command) in planned {
-                            let staged = match planned_command {
-                                OperatorCommand::CreateProfile => {
-                                    self.profile_import.stage_create_account(index)
-                                }
-                                OperatorCommand::SaveProfile => {
-                                    self.profile_import.stage_save_account(index)
-                                }
-                                _ => {
-                                    self.refuse_command(
-                                        app,
-                                        planned_command,
-                                        &[&name],
-                                        None,
-                                        &format!(
-                                            "profile import account {name} has an unsupported writer"
-                                        ),
-                                    );
-                                    break;
-                                }
-                            };
-                            if let Err(error) = staged {
-                                self.refuse_command(
-                                    app,
-                                    planned_command,
-                                    &[&name],
-                                    None,
-                                    &format!("profile import: {error}"),
-                                );
-                                break;
-                            }
-                            let targets = if planned_command == OperatorCommand::CreateProfile {
-                                Targets::Application
-                            } else {
-                                Targets::Profile(&name)
-                            };
-                            if let Err(error) = self.submit(planned_command, targets) {
-                                app.error = Some(format!("profile import: {error}"));
-                            }
-                            self.profile_import.cancel_staged_account(index);
-                        }
-                    }
-                    // Import replans the preview against the current vault
-                    // before any account row exists; a refused replan is
-                    // refused as the preview it repeats.
-                    Err(error) => self.refuse_command(
-                        app,
-                        OperatorCommand::PreviewProfileImport,
-                        &[],
-                        None,
-                        &format!("profile import: {error}"),
-                    ),
-                }
-            }
+            ImportAction::IncludeUnusable(include) => self.submit_import(
+                app,
+                OperatorCommand::SetProfileImportIncludeUnusable(*include),
+            ),
             ImportAction::Back => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::ReturnToProfileImportPath,
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
+                self.submit_import(app, OperatorCommand::ReturnToProfileImportPath)
             }
-            ImportAction::AskDelete => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::SetProfileImportDeletePrompt(true),
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
-            }
-            ImportAction::CancelDelete => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::SetProfileImportDeletePrompt(false),
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
-            }
-            ImportAction::ConfirmDelete => {
-                if let Err(error) = self.submit_with(
-                    app,
-                    OperatorCommand::DeleteProfileImportExport,
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
+            ImportAction::Confirm => self.stage_import_confirmation(app),
+            ImportAction::AskDelete | ImportAction::CancelDelete | ImportAction::ConfirmDelete => {
+                self.submit_import(app, delete_prompt_command(&action))
             }
             ImportAction::Close => {
                 self.profile_import_preview_pending = false;
                 self.profile_import = frontend_core::rs2b0t_import::ProfileImport::new();
-                return;
+                return true;
             }
         }
-        self.show_profile_import(app);
+        false
+    }
+
+    fn submit_import(&mut self, app: &mut TuiApp, command: OperatorCommand) {
+        if let Err(error) = self.submit_with(app, command, Targets::Application) {
+            app.error = Some(error);
+        }
+    }
+
+    #[cfg(feature = "js")]
+    fn stage_import_confirmation(&mut self, app: &mut TuiApp) {
+        match self
+            .profile_import
+            .prepare_confirmation(&self.core, &self.scripts)
+        {
+            Ok(()) => {
+                let planned = self
+                    .profile_import
+                    .planned_writes()
+                    .map(|(index, name, command)| (index, name.to_owned(), command))
+                    .collect::<Vec<_>>();
+                for (index, name, planned_command) in planned {
+                    let staged = match planned_command {
+                        OperatorCommand::CreateProfile => {
+                            self.profile_import.stage_create_account(index)
+                        }
+                        OperatorCommand::SaveProfile => {
+                            self.profile_import.stage_save_account(index)
+                        }
+                        _ => {
+                            self.refuse_command(
+                                app,
+                                planned_command,
+                                &[&name],
+                                None,
+                                &format!("profile import account {name} has an unsupported writer"),
+                            );
+                            break;
+                        }
+                    };
+                    if let Err(error) = staged {
+                        self.refuse_command(
+                            app,
+                            planned_command,
+                            &[&name],
+                            None,
+                            &format!("profile import: {error}"),
+                        );
+                        break;
+                    }
+                    let targets = if planned_command == OperatorCommand::CreateProfile {
+                        Targets::Application
+                    } else {
+                        Targets::Profile(&name)
+                    };
+                    if let Err(error) = self.submit(planned_command, targets) {
+                        app.error = Some(format!("profile import: {error}"));
+                    }
+                    self.profile_import.cancel_staged_account(index);
+                }
+            }
+            Err(error) => self.refuse_command(
+                app,
+                OperatorCommand::PreviewProfileImport,
+                &[],
+                None,
+                &format!("profile import: {error}"),
+            ),
+        }
     }
 
     /// Copy the import flow into its open overlay; a closed overlay drops
@@ -402,5 +377,13 @@ impl TuiSession {
         } else {
             self.catalog_root()
         }
+    }
+}
+
+fn delete_prompt_command(action: &ImportAction) -> OperatorCommand {
+    match action {
+        ImportAction::AskDelete => OperatorCommand::SetProfileImportDeletePrompt(true),
+        ImportAction::CancelDelete => OperatorCommand::SetProfileImportDeletePrompt(false),
+        _ => OperatorCommand::DeleteProfileImportExport,
     }
 }

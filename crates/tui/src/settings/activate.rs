@@ -1,0 +1,190 @@
+//! The settings popup's Enter/Space handling: one row at a time, the row
+//! helper reads the selected row off the pane and returns the key the
+//! application acts on. Profile edits, the Guardian policy cycle, the durable
+//! global walk grants, the shared pause and map-bake rows, the Quester folder
+//! rows, and the optional PvP and Luau rows live here; the dispatcher in
+//! [`super`] routes a row to its helper.
+
+use frontend_core::{GuardianPolicy, GUARDIAN_EVENTS};
+
+use super::{SettingsEdit, SettingsKey, SettingsPane, LAMP_SKILLS};
+
+/// The global walk permission each of rows 5-10 toggles, in row order.
+const WALK_ROW_PERMISSIONS: [frontend_core::NavPreference; 6] = [
+    frontend_core::NavPreference::AllowTeleports,
+    frontend_core::NavPreference::AllowWilderness,
+    frontend_core::NavPreference::AllowBankFetch,
+    frontend_core::NavPreference::AllowDangerZones,
+    frontend_core::NavPreference::AllowPrereqDialogue,
+    frontend_core::NavPreference::AllowQuestStart,
+];
+
+impl SettingsPane<'_> {
+    pub(super) fn activate_profile_row(&mut self) -> SettingsKey {
+        match self.state.row {
+            0 => SettingsKey::Changed(SettingsEdit::RandomEvents(!self.settings.random_events())),
+            1 => self.cycle_lamp_skill(),
+            2 => SettingsKey::Changed(SettingsEdit::LampAuto(!self.settings.lamp_auto())),
+            _ => SettingsKey::Consumed,
+        }
+    }
+
+    pub(super) fn activate_event_row(&mut self) -> SettingsKey {
+        if self.state.row == 3 {
+            self.cycle_random_event();
+            SettingsKey::Consumed
+        } else {
+            self.activate_event_policy()
+        }
+    }
+
+    pub(super) fn activate_global_row(&mut self) -> SettingsKey {
+        self.activate_value();
+        SettingsKey::WalkGlobal(WALK_ROW_PERMISSIONS[self.state.row - 5])
+    }
+
+    pub(super) fn activate_shared_row(&mut self) -> SettingsKey {
+        if self.state.row == 11 {
+            if self.pause_script_on_manual_walk_abort.is_some() {
+                self.activate_value();
+                SettingsKey::PauseScriptOnManualWalkAbort
+            } else {
+                SettingsKey::Consumed
+            }
+        } else {
+            self.activate_value();
+            SettingsKey::MapBake
+        }
+    }
+
+    pub(super) fn activate_survival_edit(&mut self) -> SettingsKey {
+        match self.state.row {
+            13 => SettingsKey::Changed(SettingsEdit::Lowmem(!self.settings.lowmem())),
+            _ => SettingsKey::Changed(SettingsEdit::CurePoison(
+                self.settings.survival().cure_poison().next(),
+            )),
+        }
+    }
+
+    pub(super) fn activate_quester_row(&mut self) -> SettingsKey {
+        match self.state.row {
+            14 => {
+                let Some(paths) = self.quester_paths.as_deref_mut() else {
+                    return SettingsKey::Consumed;
+                };
+                paths.set_enabled(!paths.enabled());
+                SettingsKey::QuesterPathsChanged
+            }
+            15 => {
+                if self.quester_paths.is_none() {
+                    return SettingsKey::Consumed;
+                }
+                self.state.folder_editing = true;
+                self.state.folder_changed = false;
+                SettingsKey::Consumed
+            }
+            16 => SettingsKey::ReloadPaths,
+            _ => SettingsKey::Consumed,
+        }
+    }
+
+    pub(super) fn activate_optional_row(&mut self) -> SettingsKey {
+        if self.state.row == 18 {
+            self.activate_pvp_row()
+        } else {
+            self.activate_luau_row()
+        }
+    }
+
+    fn activate_pvp_row(&mut self) -> SettingsKey {
+        match self.pvp_start_fights.as_deref_mut() {
+            Some(view) => {
+                let next = !view.shown();
+                view.begin(next);
+                SettingsKey::PvpStartFights(next)
+            }
+            None => SettingsKey::Consumed,
+        }
+    }
+
+    fn activate_luau_row(&mut self) -> SettingsKey {
+        let Some(view) = self.luau_setting.as_deref_mut() else {
+            return SettingsKey::Consumed;
+        };
+        if !view.available() {
+            return SettingsKey::Consumed;
+        }
+        match view.request(!view.enabled()) {
+            Some(action) => SettingsKey::Luau(action),
+            None => view
+                .prompt()
+                .map_or(SettingsKey::Consumed, SettingsKey::LuauPrompt),
+        }
+    }
+
+    fn cycle_lamp_skill(&mut self) -> SettingsKey {
+        let next = LAMP_SKILLS
+            .iter()
+            .position(|skill| *skill == self.settings.lamp_skill())
+            .map(|index| (index + 1) % LAMP_SKILLS.len())
+            .unwrap_or(0);
+        SettingsKey::Changed(SettingsEdit::LampSkill(LAMP_SKILLS[next]))
+    }
+
+    fn cycle_random_event(&mut self) {
+        self.state.random_event_index = (self.state.random_event_index + 1) % GUARDIAN_EVENTS.len();
+    }
+
+    fn activate_event_policy(&mut self) -> SettingsKey {
+        let (event, _) = GUARDIAN_EVENTS[self.state.random_event_index % GUARDIAN_EVENTS.len()];
+        let policy = match self.settings.random_event_policy(event) {
+            GuardianPolicy::Flee => GuardianPolicy::Fight,
+            GuardianPolicy::Fight => GuardianPolicy::Flee,
+        };
+        let edit = SettingsEdit::RandomEventPolicy { event, policy };
+        if policy == GuardianPolicy::Fight && !frontend_core::guardian_fight_applies(event) {
+            return SettingsKey::ChangedWithNotice(edit, frontend_core::guardian_event_help(event));
+        }
+        SettingsKey::Changed(edit)
+    }
+
+    fn activate_value(&mut self) {
+        match self.state.row {
+            5..=7 | 9..=10 => self.flip_walk_permission(),
+            8 => {
+                let next = self.nav.danger_level().next();
+                *self.nav = self.nav.with_danger_level(next);
+            }
+            11 => {
+                if let Some(pause) = self.pause_script_on_manual_walk_abort.as_deref_mut() {
+                    *pause = !*pause;
+                }
+            }
+            12 => *self.map_bake = self.map_bake.toggled(),
+            _ => {}
+        }
+    }
+
+    fn flip_walk_permission(&mut self) {
+        let nav = *self.nav;
+        let mut next = [
+            nav.allow_teleports(),
+            nav.allow_wilderness(),
+            nav.allow_bank_fetch(),
+            nav.allow_danger_zones(),
+            nav.allow_prereq_dialogue(),
+            nav.allow_quest_start(),
+        ];
+        let index = match self.state.row {
+            5 => 0,
+            6 => 1,
+            7 => 2,
+            9 => 4,
+            10 => 5,
+            _ => return,
+        };
+        next[index] = !next[index];
+        *self.nav =
+            frontend_core::WalkGlobals::new(next[0], next[1], next[2], next[3], next[4], next[5]);
+    }
+}
