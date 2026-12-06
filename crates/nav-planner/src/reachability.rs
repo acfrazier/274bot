@@ -178,47 +178,26 @@ pub struct AtlasTables {
 impl ReachabilityAtlas {
     /// Assemble a baked atlas onto collision geometry.
     pub fn from_bake(collision: &WorldCollision, tables: AtlasTables) -> Result<Self, PackError> {
-        let AtlasTables {
-            chunks,
-            palette,
-            indexes,
-            coverage,
-            exceptional,
-            legacy_paint,
-            scatter,
-            base_to_condensed,
-            base_sizes,
-            movement_offsets,
-            movement_runs,
-            transport_offsets,
-            transport_runs,
-            conditional_offsets,
-            conditional_joins,
-            teleports,
-            sessions,
-            placements,
-            stands,
-        } = tables;
         let mut atlas = Self::unlabeled(collision)?;
-        atlas.chunks = chunks;
-        atlas.palette = palette;
-        atlas.indexes = indexes;
-        atlas.coverage = coverage;
-        atlas.exceptional = exceptional;
-        atlas.legacy_paint = legacy_paint;
-        atlas.scatter = scatter;
-        atlas.base_to_condensed = base_to_condensed;
-        atlas.base_sizes = base_sizes;
-        atlas.movement_offsets = movement_offsets;
-        atlas.movement_runs = movement_runs;
-        atlas.transport_offsets = transport_offsets;
-        atlas.transport_runs = transport_runs;
-        atlas.conditional_offsets = conditional_offsets;
-        atlas.conditional_joins = conditional_joins;
-        atlas.teleports = teleports;
-        atlas.sessions = sessions;
-        atlas.placements = placements;
-        atlas.stands = stands;
+        atlas.chunks = tables.chunks;
+        atlas.palette = tables.palette;
+        atlas.indexes = tables.indexes;
+        atlas.coverage = tables.coverage;
+        atlas.exceptional = tables.exceptional;
+        atlas.legacy_paint = tables.legacy_paint;
+        atlas.scatter = tables.scatter;
+        atlas.base_to_condensed = tables.base_to_condensed;
+        atlas.base_sizes = tables.base_sizes;
+        atlas.movement_offsets = tables.movement_offsets;
+        atlas.movement_runs = tables.movement_runs;
+        atlas.transport_offsets = tables.transport_offsets;
+        atlas.transport_runs = tables.transport_runs;
+        atlas.conditional_offsets = tables.conditional_offsets;
+        atlas.conditional_joins = tables.conditional_joins;
+        atlas.teleports = tables.teleports;
+        atlas.sessions = tables.sessions;
+        atlas.placements = tables.placements;
+        atlas.stands = tables.stands;
         Ok(atlas)
     }
 
@@ -238,17 +217,8 @@ impl ReachabilityAtlas {
             .checked_mul(chunk_rows)
             .and_then(|n| n.checked_mul(chunk_cols))
             .ok_or_else(|| PackError::BadLength("atlas chunk count overflows".into()))?;
-        let chunks = (0..n_chunks)
-            .map(|_| Chunk {
-                palette_start: 0,
-                palette_count: 1,
-                index_start: 0,
-                index_len: 0,
-                bit_width: 0,
-            })
-            .collect();
-        Ok(Self {
-            geometry: AtlasGeometry {
+        Ok(Self::blank_atlas(
+            AtlasGeometry {
                 origin_x: collision.origin.x,
                 origin_z: collision.origin.z,
                 width,
@@ -256,7 +226,30 @@ impl ReachabilityAtlas {
                 planes: KEY_LEVELS as u32,
                 chunk_side: CHUNK_SIDE,
             },
-            chunks,
+            n_chunks,
+        ))
+    }
+
+    /// One uniform chunk per plane, chunk column and row.
+    fn uniform_chunks(n_chunks: u32) -> Box<[Chunk]> {
+        (0..n_chunks)
+            .map(|_| Chunk {
+                palette_start: 0,
+                palette_count: 1,
+                index_start: 0,
+                index_len: 0,
+                bit_width: 0,
+            })
+            .collect()
+    }
+
+    /// The atlas of `geometry` with no covered tiles: one-entry palettes and
+    /// offset tables, empty run, row, teleport, session, placement and stand
+    /// tables.
+    fn blank_atlas(geometry: AtlasGeometry, n_chunks: u32) -> Self {
+        Self {
+            geometry,
+            chunks: Self::uniform_chunks(n_chunks),
             palette: Box::from([0]),
             indexes: Box::from([]),
             coverage: Box::from([]),
@@ -275,52 +268,73 @@ impl ReachabilityAtlas {
             sessions: Box::from([]),
             placements: Box::from([]),
             stands: Box::from([]),
-        })
+        }
     }
 
     /// Base component of `tile`, or `None` when the tile is uncovered.
     pub fn base_at(&self, tile: WorldTile) -> Result<Option<u32>, PackError> {
-        if tile.level < 0 || tile.level >= KEY_LEVELS {
-            return Ok(None);
-        }
-        let lx = tile.x.checked_sub(self.geometry.origin_x);
-        let lz = tile.z.checked_sub(self.geometry.origin_z);
-        let (Some(lx), Some(lz)) = (lx, lz) else {
+        let Some((lx, lz)) = self.in_atlas(tile) else {
             return Ok(None);
         };
-        if lx < 0 || lz < 0 {
-            return Ok(None);
-        }
-        let (lx, lz) = (lx as u32, lz as u32);
-        if lx >= self.geometry.width || lz >= self.geometry.height {
-            return Ok(None);
-        }
-        let chunk_cols = self.geometry.width.div_ceil(CHUNK_SIDE);
-        let chunk_rows = self.geometry.height.div_ceil(CHUNK_SIDE);
-        let cx = lx / CHUNK_SIDE;
-        let cz = lz / CHUNK_SIDE;
-        let local_x = lx % CHUNK_SIDE;
-        let local_z = lz % CHUNK_SIDE;
-        let chunk_index = (tile.level as u32)
-            .checked_mul(chunk_rows)
-            .and_then(|n| n.checked_mul(chunk_cols))
-            .and_then(|n| n.checked_add(cz.checked_mul(chunk_cols)?))
-            .and_then(|n| n.checked_add(cx))
-            .ok_or_else(|| PackError::BadLength("atlas chunk index overflows".into()))?;
+        let chunk_index = self.chunk_index(tile.level, lx, lz)?;
         let chunk = self
             .chunks
             .get(chunk_index as usize)
             .ok_or_else(|| PackError::BadLength("atlas chunk index is out of range".into()))?;
+        let pal_idx = self.palette_index(chunk, lx, lz)?;
+        self.palette_label(chunk, pal_idx)
+    }
+
+    /// The tile's in-atlas coordinates, or `None` when it lies outside the
+    /// atlas planes or extent.
+    fn in_atlas(&self, tile: WorldTile) -> Option<(u32, u32)> {
+        if tile.level < 0 || tile.level >= KEY_LEVELS {
+            return None;
+        }
+        let lx = tile.x.checked_sub(self.geometry.origin_x)?;
+        let lz = tile.z.checked_sub(self.geometry.origin_z)?;
+        if lx < 0 || lz < 0 {
+            return None;
+        }
+        let (lx, lz) = (lx as u32, lz as u32);
+        if lx >= self.geometry.width || lz >= self.geometry.height {
+            return None;
+        }
+        Some((lx, lz))
+    }
+
+    /// The chunk slot of one in-atlas tile position.
+    fn chunk_index(&self, level: i32, lx: u32, lz: u32) -> Result<u32, PackError> {
+        let chunk_cols = self.geometry.width.div_ceil(CHUNK_SIDE);
+        let chunk_rows = self.geometry.height.div_ceil(CHUNK_SIDE);
+        let cx = lx / CHUNK_SIDE;
+        let cz = lz / CHUNK_SIDE;
+        (level as u32)
+            .checked_mul(chunk_rows)
+            .and_then(|n| n.checked_mul(chunk_cols))
+            .and_then(|n| n.checked_add(cz.checked_mul(chunk_cols)?))
+            .and_then(|n| n.checked_add(cx))
+            .ok_or_else(|| PackError::BadLength("atlas chunk index overflows".into()))
+    }
+
+    /// The palette index of the cell holding one in-atlas tile position.
+    fn palette_index(&self, chunk: &Chunk, lx: u32, lz: u32) -> Result<u32, PackError> {
+        let local_x = lx % CHUNK_SIDE;
+        let local_z = lz % CHUNK_SIDE;
         let cell = local_z
             .checked_mul(CHUNK_SIDE)
             .and_then(|n| n.checked_add(local_x))
             .ok_or_else(|| PackError::BadLength("atlas cell index overflows".into()))?
             as usize;
-        let pal_idx = if chunk.bit_width == 0 {
-            0
-        } else {
-            extract_index(&self.indexes, chunk, cell)?
-        };
+        if chunk.bit_width == 0 {
+            return Ok(0);
+        }
+        extract_index(&self.indexes, chunk, cell)
+    }
+
+    /// The base component label of one palette index; the uncovered label
+    /// reads as `None`.
+    fn palette_label(&self, chunk: &Chunk, pal_idx: u32) -> Result<Option<u32>, PackError> {
         if pal_idx >= chunk.palette_count {
             return Err(PackError::BadLength(
                 "atlas palette index is out of range".into(),

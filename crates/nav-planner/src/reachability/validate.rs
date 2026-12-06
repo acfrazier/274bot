@@ -84,6 +84,11 @@ pub(crate) fn check_geometry_shape(g: &AtlasGeometry, chunks: usize) -> Result<(
 /// range in bounds and sorted unique, index range in bounds, exact index
 /// length, and no stray bits past the last cell.
 pub(crate) fn check_chunk(chunk: &Chunk, palette: &[u32], indexes: &[u8]) -> Result<(), PackError> {
+    check_chunk_palette(chunk, palette)?;
+    check_chunk_indexes(chunk, indexes)
+}
+
+fn check_chunk_palette(chunk: &Chunk, palette: &[u32]) -> Result<(), PackError> {
     let want = palette_bit_width(chunk.palette_count)?;
     if chunk.bit_width != want {
         return Err(bad(
@@ -103,6 +108,10 @@ pub(crate) fn check_chunk(chunk: &Chunk, palette: &[u32], indexes: &[u8]) -> Res
             return Err(bad("atlas chunk palette is not sorted unique"));
         }
     }
+    Ok(())
+}
+
+fn check_chunk_indexes(chunk: &Chunk, indexes: &[u8]) -> Result<(), PackError> {
     let index_end = chunk
         .index_start
         .checked_add(chunk.index_len)
@@ -366,6 +375,12 @@ impl ReachabilityAtlas {
 
     fn check_rows(&self, graph: &impl GraphCounts, base_count: usize) -> Result<(), PackError> {
         check_coverage_rows(&self.coverage)?;
+        self.check_exceptional_rows(graph)?;
+        self.check_teleport_rows(graph, base_count)?;
+        self.check_session_rows(base_count)
+    }
+
+    fn check_exceptional_rows(&self, graph: &impl GraphCounts) -> Result<(), PackError> {
         for row in self.exceptional.iter() {
             unpack_tile_key(row.source)?;
             unpack_tile_key(row.destination)?;
@@ -376,6 +391,14 @@ impl ReachabilityAtlas {
                 return Err(bad("atlas exceptional transition has an unknown reason"));
             }
         }
+        Ok(())
+    }
+
+    fn check_teleport_rows(
+        &self,
+        graph: &impl GraphCounts,
+        base_count: usize,
+    ) -> Result<(), PackError> {
         let mut previous = None;
         for row in self.teleports.iter() {
             if row.teleport as usize >= graph.teleport_count() {
@@ -391,6 +414,10 @@ impl ReachabilityAtlas {
                 _ => return Err(bad("atlas teleport template has a bad landing or reason")),
             }
         }
+        Ok(())
+    }
+
+    fn check_session_rows(&self, base_count: usize) -> Result<(), PackError> {
         for row in self.sessions.iter() {
             unpack_tile_key(row.source_tile)?;
             unpack_tile_key(row.landing_tile)?;
