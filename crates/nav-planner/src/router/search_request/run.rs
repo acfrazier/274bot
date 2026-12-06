@@ -11,7 +11,7 @@ use super::quest_gates::{
 };
 use crate::collision::WorldCollision;
 use crate::contract::{NavLease, PackId};
-use crate::router::blocking::blocking_cursor_search;
+use crate::router::blocking::{blocking_cursor_search, BlockingCursorRun};
 use crate::router::compact::CompactRoute;
 use crate::router::compact_result::transport_row;
 use crate::router::edge_relax::Relax;
@@ -522,23 +522,23 @@ async fn run_blocking_zones(
     diagnosis: BlockerDiagnosis,
     zone_filter: ZoneFilterOwned,
 ) -> Result<(SearchOutcome, usize), SearchCursorError> {
-    let (zones, settled) = blocking_cursor_search(
-        SearchEnv {
+    let (zones, settled) = blocking_cursor_search(BlockingCursorRun {
+        env: SearchEnv {
             collision: ctx.collision,
             graph: ctx.graph,
             state: ctx.state,
             avoid: inputs.avoid,
         },
-        inputs.from,
-        inputs.targets,
+        from: inputs.from,
+        targets: inputs.targets,
         diagnosis,
-        inputs.options,
-        zone_filter,
-        CursorLimits {
+        options: inputs.options,
+        filter: zone_filter,
+        limits: CursorLimits {
             budget: inputs.max_settles,
             progress: ctx.progress,
         },
-    )
+    })
     .await?;
     Ok((SearchOutcome::BlockingZones(zones), settled))
 }

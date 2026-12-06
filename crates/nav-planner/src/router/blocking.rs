@@ -675,15 +675,31 @@ async fn frontier_proof(
     ))
 }
 
+/// The inputs of one blocking-zone diagnosis: the search environment, origin
+/// and target set, the attribution rule, cost policy, the owned zone filter and
+/// the request allowance.
+pub(crate) struct BlockingCursorRun<'a, 'b, 'c, 'd> {
+    pub(crate) env: SearchEnv<'a, 'b>,
+    pub(crate) from: WorldTile,
+    pub(crate) targets: &'c [WorldTile],
+    pub(crate) diagnosis: BlockerDiagnosis,
+    pub(crate) options: FindOptions,
+    pub(crate) filter: ZoneFilterOwned,
+    pub(crate) limits: CursorLimits<'d>,
+}
+
 pub(crate) async fn blocking_cursor_search(
-    env: SearchEnv<'_, '_>,
-    from: WorldTile,
-    targets: &[WorldTile],
-    diagnosis: BlockerDiagnosis,
-    options: FindOptions,
-    mut filter: ZoneFilterOwned,
-    limits: CursorLimits<'_>,
+    run: BlockingCursorRun<'_, '_, '_, '_>,
 ) -> Result<(Option<ZoneCause>, usize), SearchCursorError> {
+    let BlockingCursorRun {
+        env,
+        from,
+        targets,
+        diagnosis,
+        options,
+        mut filter,
+        limits,
+    } = run;
     let SearchEnv { graph, .. } = env;
     let Some(table) = blocking_setup(graph, targets, diagnosis, &options, &mut filter).await?
     else {
