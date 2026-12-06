@@ -70,23 +70,28 @@ fn headed_frame<B: ratatui::backend::Backend>(
             let _profile_draw = client::profiling::UI_DRAW.start();
             app.draw(frame);
             app.draw_loadouts_overlay(frame, &session.loadouts);
-            if app.servers_state.open {
-                let available_presets = session.core.server_roster_available_presets();
-                app.draw_servers_overlay(
-                    frame,
-                    crate::app::ServersOverlay {
-                        roster: session.core.server_roster(),
-                        available_presets: &available_presets,
-                        pending: session.core.server_roster_pending(),
-                        status: session.core.server_roster_status(),
-                        error: session.core.server_roster_error(),
-                    },
-                );
-            }
+            draw_servers_overlay(frame, app, session);
             app.draw_params_overlay(frame, session.loadouts.store(), params_data.as_deref());
         })
         .map_err(|e| e.to_string())?;
     Ok(None)
+}
+
+fn draw_servers_overlay(frame: &mut ratatui::Frame<'_>, app: &mut TuiApp, session: &TuiSession) {
+    if !app.servers_state.open {
+        return;
+    }
+    let available_presets = session.core.server_roster_available_presets();
+    app.draw_servers_overlay(
+        frame,
+        crate::app::ServersOverlay {
+            roster: session.core.server_roster(),
+            available_presets: &available_presets,
+            pending: session.core.server_roster_pending(),
+            status: session.core.server_roster_status(),
+            error: session.core.server_roster_error(),
+        },
+    );
 }
 
 /// The crossterm event loop. `--live` runs headed when a controlling
@@ -96,65 +101,64 @@ fn headed_frame<B: ratatui::backend::Backend>(
 pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, String> {
     app.map_bake = session.map_desk.bake_gate().choice();
     if enable_raw_mode().is_err() {
-        // No controlling terminal: pump the runner without drawing.
-        let result = loop {
-            if let Some(code) = headless_step(&mut session, &mut app) {
-                break Ok(code);
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let result = run_headless(&mut session, &mut app);
         return session.finish_live_exit(&mut app, result);
     }
     RAW_MODE.store(true, Ordering::SeqCst);
-    let guard = TerminalGuard;
-    let mut stdout = std::io::stdout();
+    let mut terminal = guarded_terminal(std::io::stdout())?;
+    let mut deferred = Vec::new();
+    let result = run_headed_loop(&mut session, &mut app, &mut terminal, &mut deferred);
+    drop(terminal);
+    restore_terminal();
+    let result = session.finish_live_exit(&mut app, result);
+    write_proof_lines(&deferred);
+    result
+}
+
+fn run_headless(session: &mut TuiSession, app: &mut TuiApp) -> Result<i32, String> {
+    loop {
+        if let Some(code) = headless_step(session, app) {
+            return Ok(code);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn guarded_terminal(
+    mut stdout: std::io::Stdout,
+) -> Result<Terminal<CrosstermBackend<std::io::Stdout>>, String> {
+    let _guard = TerminalGuard;
     ALT_SCREEN.store(true, Ordering::SeqCst);
-    let terminal = crossterm::execute!(
+    crossterm::execute!(
         stdout,
         EnterAlternateScreen,
         crossterm::event::EnableMouseCapture
     )
-    .map_err(|e| format!("terminal setup: {e}"))
-    .and_then(|()| {
-        install_tui_panic_hook();
-        crate::stderr_capture::capture();
-        let backend = CrosstermBackend::new(stdout);
-        Terminal::new(backend).map_err(|e| e.to_string())
-    });
-    let mut terminal = match terminal {
-        Ok(terminal) => terminal,
-        Err(error) => {
-            drop(guard);
-            return session.finish_live_exit(&mut app, Err(error));
-        }
-    };
-    let mut deferred = Vec::new();
-    let result = (|| loop {
-        if let Some(code) = headed_frame(&mut session, &mut app, &mut terminal, &mut deferred)? {
+    .map_err(|e| format!("terminal setup: {e}"))?;
+    install_tui_panic_hook();
+    crate::stderr_capture::capture();
+    let backend = CrosstermBackend::new(stdout);
+    Terminal::new(backend).map_err(|e| e.to_string())
+}
+
+fn run_headed_loop<B: ratatui::backend::Backend>(
+    session: &mut TuiSession,
+    app: &mut TuiApp,
+    terminal: &mut Terminal<B>,
+    deferred: &mut Vec<ProofLine>,
+) -> Result<i32, String> {
+    loop {
+        if let Some(code) = headed_frame(session, app, terminal, deferred)? {
             return Ok(code);
         }
-        // The radar animates at the game's 50 fps client cycle; the other
-        // panes only change on pump, so they keep the cheaper 20 Hz loop.
         let poll = if app.radar_visible() {
             Duration::from_millis(20)
         } else {
             Duration::from_millis(50)
         };
         if event::poll(poll).map_err(|e| e.to_string())? {
-            // The app decides which pane, popup or overlay an event reaches
-            // (params/loadouts come back as actions that need the session).
-            // A resize invalidates the drawable radar scope now, before the
-            // next pump; the draw that follows re-records it.
-            let action = match event::read().map_err(|e| e.to_string())? {
-                Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
-                Event::Mouse(m) => app.on_mouse(m),
-                Event::Resize(_, _) => {
-                    app.radar.scope = Default::default();
-                    AppAction::None
-                }
-                _ => AppAction::None,
-            };
-            dispatch(&mut session, &mut app, action);
+            let action = read_app_event(app)?;
+            dispatch(session, app, action);
         }
         if app.quit {
             return if session.is_live_mode() {
@@ -163,13 +167,19 @@ pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, 
                 Ok(0)
             };
         }
-    })();
+    }
+}
 
-    drop(terminal);
-    restore_terminal();
-    let result = session.finish_live_exit(&mut app, result);
-    write_proof_lines(&deferred);
-    result
+fn read_app_event(app: &mut TuiApp) -> Result<AppAction, String> {
+    Ok(match event::read().map_err(|e| e.to_string())? {
+        Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
+        Event::Mouse(m) => app.on_mouse(m),
+        Event::Resize(_, _) => {
+            app.radar.scope = Default::default();
+            AppAction::None
+        }
+        _ => AppAction::None,
+    })
 }
 
 /// Apply the operator's mouse-capture choice to the live terminal. Off lets

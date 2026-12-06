@@ -2,31 +2,32 @@
 
 use super::*;
 
+/// The mainland seed state a slot's frame hands to [`seed_mainland_on_ready`].
+pub(super) struct MainlandSeed<'a> {
+    pub(super) sent: &'a Mutex<HashSet<String>>,
+    pub(super) name: &'a str,
+    pub(super) enabled: bool,
+    pub(super) ready: bool,
+    pub(super) last_login_reconnect: Option<bool>,
+}
+
 /// Claim the one mainland seed for a slot's cold login. Reconnects retain
 /// scenario-owned position, while an ordinary interactive boot stays opt-in.
-fn take_mainland_seed(
-    sent: &Mutex<HashSet<String>>,
-    name: &str,
-    enabled: bool,
-    last_login_reconnect: Option<bool>,
-) -> bool {
-    enabled
-        && last_login_reconnect != Some(true)
-        && sent
+fn take_mainland_seed(seed: &MainlandSeed<'_>) -> bool {
+    seed.enabled
+        && seed.last_login_reconnect != Some(true)
+        && seed
+            .sent
             .lock()
             .expect("mainland seed mutex")
-            .insert(name.to_string())
+            .insert(seed.name.to_string())
 }
 
 pub(super) fn seed_mainland_on_ready<D: api::interact::Driver>(
     driver: &mut D,
-    sent: &Mutex<HashSet<String>>,
-    name: &str,
-    enabled: bool,
-    ready: bool,
-    last_login_reconnect: Option<bool>,
+    seed: &MainlandSeed<'_>,
 ) -> bool {
-    if ready && take_mainland_seed(sent, name, enabled, last_login_reconnect) {
+    if seed.ready && take_mainland_seed(seed) {
         api::interact::mainland_hop(driver);
         true
     } else {

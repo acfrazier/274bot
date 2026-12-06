@@ -22,7 +22,6 @@ impl TuiSession {
     pub(super) fn new_profile_key(&mut self, app: &mut TuiApp, key: crossterm::event::KeyEvent) {
         use crate::new_profile::NewProfileField;
         use crossterm::event::{KeyCode, KeyModifiers};
-        use frontend_core::command::ProfileDraftField;
 
         let Some(Modal::NewProfile(view)) = app.modal.as_ref() else {
             return;
@@ -31,88 +30,116 @@ impl TuiSession {
         let text = !key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
-        // While the form's save is being written, keys change nothing:
-        // the write already carries its draft, and an edit now would
-        // be lost when the saved profile closes the overlay.
         if key.code != KeyCode::Esc && self.profile_editor.saving(&self.core) {
             self.show_new_profile(app);
             return;
         }
         match key.code {
             KeyCode::Esc => {
-                if self.profile_editor.saving(&self.core) {
-                    self.show_new_profile(app);
-                    return;
-                }
-                if let Err(error) = self.submit_raw_editor(
-                    app,
-                    OperatorCommand::CloseProfileForm(frontend_core::command::FormClose::Form),
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
-                self.new_profile_pending = None;
-                app.modal = None;
+                self.new_profile_esc(app);
                 return;
             }
             KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => {
-                if let Some(Modal::NewProfile(view)) = app.modal.as_mut() {
-                    view.field = field.other();
-                }
+                self.new_profile_cycle_field(app, field);
             }
             KeyCode::Enter if field == NewProfileField::Username => {
-                if let Some(Modal::NewProfile(view)) = app.modal.as_mut() {
-                    view.field = NewProfileField::Password;
-                }
+                self.new_profile_to_password(app);
             }
             KeyCode::Enter => {
                 self.new_profile_save(app);
                 return;
             }
-            KeyCode::Backspace => {
-                let (buffer, draft_field) = match field {
-                    NewProfileField::Username => (
-                        self.profile_editor.username_mut(),
-                        ProfileDraftField::Username,
-                    ),
-                    NewProfileField::Password => (
-                        self.profile_editor.password_mut(),
-                        ProfileDraftField::Password,
-                    ),
-                };
-                if buffer.pop().is_some() {
-                    if let Err(error) = self.submit_raw_editor(
-                        app,
-                        OperatorCommand::EditProfileDraft(draft_field),
-                        Targets::Application,
-                    ) {
-                        app.error = Some(error);
-                    }
-                }
-            }
-            KeyCode::Char(c) if text => {
-                let (buffer, draft_field) = match field {
-                    NewProfileField::Username => (
-                        self.profile_editor.username_mut(),
-                        ProfileDraftField::Username,
-                    ),
-                    NewProfileField::Password => (
-                        self.profile_editor.password_mut(),
-                        ProfileDraftField::Password,
-                    ),
-                };
-                buffer.push(c);
-                if let Err(error) = self.submit_raw_editor(
-                    app,
-                    OperatorCommand::EditProfileDraft(draft_field),
-                    Targets::Application,
-                ) {
-                    app.error = Some(error);
-                }
-            }
+            KeyCode::Backspace => self.new_profile_backspace(app, field),
+            KeyCode::Char(c) if text => self.new_profile_char(app, field, c),
             _ => {}
         }
         self.show_new_profile(app);
+    }
+
+    fn new_profile_esc(&mut self, app: &mut TuiApp) {
+        if self.profile_editor.saving(&self.core) {
+            self.show_new_profile(app);
+            return;
+        }
+        if let Err(error) = self.submit_raw_editor(
+            app,
+            OperatorCommand::CloseProfileForm(frontend_core::command::FormClose::Form),
+            Targets::Application,
+        ) {
+            app.error = Some(error);
+        }
+        self.new_profile_pending = None;
+        app.modal = None;
+    }
+
+    fn new_profile_cycle_field(
+        &mut self,
+        app: &mut TuiApp,
+        field: crate::new_profile::NewProfileField,
+    ) {
+        if let Some(Modal::NewProfile(view)) = app.modal.as_mut() {
+            view.field = field.other();
+        }
+    }
+
+    fn new_profile_to_password(&mut self, app: &mut TuiApp) {
+        use crate::new_profile::NewProfileField;
+        if let Some(Modal::NewProfile(view)) = app.modal.as_mut() {
+            view.field = NewProfileField::Password;
+        }
+    }
+
+    fn new_profile_backspace(
+        &mut self,
+        app: &mut TuiApp,
+        field: crate::new_profile::NewProfileField,
+    ) {
+        let (buffer, draft_field) = self.new_profile_draft(field);
+        if buffer.pop().is_some() {
+            self.submit_profile_draft_edit(app, draft_field);
+        }
+    }
+
+    fn new_profile_char(
+        &mut self,
+        app: &mut TuiApp,
+        field: crate::new_profile::NewProfileField,
+        c: char,
+    ) {
+        let (buffer, draft_field) = self.new_profile_draft(field);
+        buffer.push(c);
+        self.submit_profile_draft_edit(app, draft_field);
+    }
+
+    fn new_profile_draft(
+        &mut self,
+        field: crate::new_profile::NewProfileField,
+    ) -> (&mut String, frontend_core::command::ProfileDraftField) {
+        use frontend_core::command::ProfileDraftField;
+        match field {
+            crate::new_profile::NewProfileField::Username => (
+                self.profile_editor.username_mut(),
+                ProfileDraftField::Username,
+            ),
+            crate::new_profile::NewProfileField::Password => (
+                self.profile_editor.password_mut(),
+                ProfileDraftField::Password,
+            ),
+        }
+    }
+
+    fn submit_profile_draft_edit(
+        &mut self,
+        app: &mut TuiApp,
+        draft_field: frontend_core::command::ProfileDraftField,
+    ) {
+        if let Err(error) = self.submit_raw_editor(
+            app,
+            OperatorCommand::EditProfileDraft(draft_field),
+            Targets::Application,
+        ) {
+            app.error = Some(error);
+        }
     }
 
     /// Save the New profile form (`CreateProfile` over the editor's draft,

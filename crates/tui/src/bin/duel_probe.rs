@@ -89,44 +89,33 @@ pub(super) fn dispatch_duel_forfeit<'a>(
     )))
 }
 
-pub(super) fn duel_frame_trace(
-    frame: &str,
-    snapshot: &api::snapshot::GameSnapshot,
-    client: &client::client::Client,
-    pen: DuelArea,
-    actor_tile: api::snapshot::WorldTile,
-    target: Option<DuelLoc>,
-    approach: Option<api::snapshot::WorldTile>,
-) -> serde_json::Value {
+pub(super) struct FrameTrace<'a> {
+    pub(super) frame: &'a str,
+    pub(super) snapshot: &'a api::snapshot::GameSnapshot,
+    pub(super) client: &'a client::client::Client,
+    pub(super) pen: DuelArea,
+    pub(super) actor_tile: api::snapshot::WorldTile,
+    pub(super) target: Option<DuelLoc>,
+    pub(super) approach: Option<api::snapshot::WorldTile>,
+}
+
+pub(super) fn duel_frame_trace(trace: FrameTrace<'_>) -> serde_json::Value {
+    let FrameTrace {
+        frame,
+        snapshot,
+        client,
+        pen,
+        actor_tile,
+        target,
+        approach,
+    } = trace;
     let scene = snapshot.scene();
     let (west_tile, _) = pen.inner_approach(true);
-    let tile_json = |tile: api::snapshot::WorldTile| serde_json::json!({"x": tile.x, "z": tile.z, "level": tile.level});
     let west_loc_rows = snapshot
         .locs()
         .iter()
         .filter(|loc| loc.tile == west_tile)
-        .map(|loc| {
-            serde_json::json!({
-                "world_tile": tile_json(loc.tile),
-                "scene_local_x": loc.tile.x - scene.base_x,
-                "scene_local_z": loc.tile.z - scene.base_z,
-                "typecode": loc.typecode,
-                "typecode_hex": format!("0x{:08x}", loc.typecode as u32),
-                "info": loc.info,
-                "id": loc.id,
-                "name": loc.name.as_deref(),
-                "operations": &loc.actions,
-                "layer": duel_trace_layer(loc.layer),
-                "shape": loc.shape,
-                "angle": loc.angle,
-                "width": loc.width,
-                "length": loc.length,
-                "footprint_width": loc.footprint_width,
-                "footprint_length": loc.footprint_length,
-                "force_approach": loc.force_approach,
-                "active": loc.active,
-            })
-        })
+        .map(|loc| duel_trace_loc_row(loc, scene))
         .collect::<Vec<_>>();
     let candidate = target.and_then(|target| duel_loc_for_target(snapshot, target));
     let can_operate_from_candidate = candidate.and_then(|loc| {
@@ -135,32 +124,14 @@ pub(super) fn duel_frame_trace(
     });
     let local_x = west_tile.x - client.map_build_base_x;
     let local_z = west_tile.z - client.map_build_base_z;
-    let raw_client_layers = west_loc_rows.is_empty().then(|| {
-        (0..=1)
-            .map(|level| {
-                let in_scene = (0..104).contains(&local_x) && (0..104).contains(&local_z);
-                let layers = in_scene.then(|| {
-                    serde_json::json!({
-                        "wall_typecode": client.world.wall_type(level, local_x, local_z),
-                        "ground_typecode": client.world.scene_type(level, local_x, local_z),
-                        "wall_decoration_typecode": client.world.decor_type(level, local_x, local_z),
-                        "ground_decoration_typecode": client.world.gd_type(level, local_x, local_z),
-                    })
-                });
-                serde_json::json!({
-                    "level": level,
-                    "world_tile": tile_json(west_tile),
-                    "scene_local_x": local_x,
-                    "scene_local_z": local_z,
-                    "in_scene": in_scene,
-                    "layers": layers,
-                })
-            })
-            .collect::<Vec<_>>()
-    });
+    let raw_client_layers = if west_loc_rows.is_empty() {
+        duel_trace_client_layers(client, west_tile, local_x, local_z)
+    } else {
+        None
+    };
     serde_json::json!({
         "frame": frame,
-        "actor_tile": tile_json(actor_tile),
+        "actor_tile": duel_tile_json(actor_tile),
         "tick": snapshot.tick(),
         "scene": {
             "state": snapshot.scene_state(),
@@ -176,24 +147,83 @@ pub(super) fn duel_frame_trace(
             "z": client.map_build_base_z,
         },
         "retained_target": target.map(|target| serde_json::json!({
-            "tile": tile_json(target.tile),
+            "tile": duel_tile_json(target.tile),
             "layer": duel_trace_layer(target.layer),
             "id": DUEL_TRAPDOOR_ID,
             "name": "Trapdoor",
             "operation": "Forfeit",
         })),
-        "approach": approach.map(tile_json),
+        "approach": approach.map(duel_tile_json),
         "approach_collision_flags": approach.and_then(|tile| duel_scene_collision_flag(scene, tile)),
         "candidate": candidate.map(|loc| serde_json::json!({
-            "tile": tile_json(loc.tile),
+            "tile": duel_tile_json(loc.tile),
             "typecode": loc.typecode,
             "has_forfeit": duel_loc_has_forfeit(loc),
         })),
         "can_operate_from_candidate": can_operate_from_candidate,
-        "west_world_tile": tile_json(west_tile),
+        "west_world_tile": duel_tile_json(west_tile),
         "west_loc_rows": west_loc_rows,
         "raw_client_layers": raw_client_layers,
     })
+}
+
+fn duel_tile_json(tile: api::snapshot::WorldTile) -> serde_json::Value {
+    serde_json::json!({"x": tile.x, "z": tile.z, "level": tile.level})
+}
+
+fn duel_trace_loc_row(
+    loc: &api::snapshot::LocView,
+    scene: &api::snapshot::SceneView,
+) -> serde_json::Value {
+    serde_json::json!({
+        "world_tile": duel_tile_json(loc.tile),
+        "scene_local_x": loc.tile.x - scene.base_x,
+        "scene_local_z": loc.tile.z - scene.base_z,
+        "typecode": loc.typecode,
+        "typecode_hex": format!("0x{:08x}", loc.typecode as u32),
+        "info": loc.info,
+        "id": loc.id,
+        "name": loc.name.as_deref(),
+        "operations": &loc.actions,
+        "layer": duel_trace_layer(loc.layer),
+        "shape": loc.shape,
+        "angle": loc.angle,
+        "width": loc.width,
+        "length": loc.length,
+        "footprint_width": loc.footprint_width,
+        "footprint_length": loc.footprint_length,
+        "force_approach": loc.force_approach,
+        "active": loc.active,
+    })
+}
+
+fn duel_trace_client_layers(
+    client: &client::client::Client,
+    west_tile: api::snapshot::WorldTile,
+    local_x: i32,
+    local_z: i32,
+) -> Option<Vec<serde_json::Value>> {
+    let mut rows = Vec::new();
+    for level in 0..=1 {
+        let in_scene = (0..104).contains(&local_x) && (0..104).contains(&local_z);
+        let layers = in_scene.then(|| {
+            serde_json::json!({
+                "wall_typecode": client.world.wall_type(level, local_x, local_z),
+                "ground_typecode": client.world.scene_type(level, local_x, local_z),
+                "wall_decoration_typecode": client.world.decor_type(level, local_x, local_z),
+                "ground_decoration_typecode": client.world.gd_type(level, local_x, local_z),
+            })
+        });
+        rows.push(serde_json::json!({
+            "level": level,
+            "world_tile": duel_tile_json(west_tile),
+            "scene_local_x": local_x,
+            "scene_local_z": local_z,
+            "in_scene": in_scene,
+            "layers": layers,
+        }));
+    }
+    Some(rows)
 }
 
 fn duel_trace_layer(layer: api::snapshot::LocLayer) -> &'static str {
@@ -246,6 +276,14 @@ pub(super) fn duel_loc_operable_from(
     }
 }
 
+#[derive(Default)]
+struct TrapdoorScan {
+    saw_trapdoor: bool,
+    saw_expected_tile: bool,
+    saw_forfeit: bool,
+    best: Option<(DuelLoc, api::snapshot::WorldTile, u16, bool)>,
+}
+
 pub(super) fn select_duel_trapdoor(
     snapshot: &api::snapshot::GameSnapshot,
     world: &nav_planner::world::NavWorld,
@@ -254,33 +292,23 @@ pub(super) fn select_duel_trapdoor(
 ) -> Result<(DuelLoc, api::snapshot::WorldTile), String> {
     let (west_tile, west_approach) = pen.inner_approach(true);
     let (east_tile, east_approach) = pen.inner_approach(false);
-    let mut saw_trapdoor = false;
-    let mut saw_expected_tile = false;
-    let mut saw_forfeit = false;
-    let mut best: Option<(DuelLoc, api::snapshot::WorldTile, u16, bool)> = None;
-
-    for loc in snapshot.locs().iter().filter(|loc| {
-        loc.id == DUEL_TRAPDOOR_ID
-            && loc
-                .name
-                .as_deref()
-                .is_some_and(|name| name.eq_ignore_ascii_case("Trapdoor"))
-            && pen.contains(loc.tile)
-    }) {
-        saw_trapdoor = true;
-        let (approach, is_west) = if loc.tile == west_tile {
-            saw_expected_tile = true;
-            (west_approach, true)
-        } else if loc.tile == east_tile {
-            saw_expected_tile = true;
-            (east_approach, false)
-        } else {
+    let mut scan = TrapdoorScan::default();
+    for loc in snapshot
+        .locs()
+        .iter()
+        .filter(|loc| duel_trapdoor_candidate(loc, pen))
+    {
+        scan.saw_trapdoor = true;
+        let Some((approach, is_west)) =
+            duel_trapdoor_approach(loc.tile, west_tile, west_approach, east_tile, east_approach)
+        else {
             continue;
         };
+        scan.saw_expected_tile = true;
         if !duel_loc_has_forfeit(loc) {
             continue;
         }
-        saw_forfeit = true;
+        scan.saw_forfeit = true;
         let Some(distance) = duel_pen_distance(&world.collision, pen, from, approach) else {
             continue;
         };
@@ -288,24 +316,52 @@ pub(super) fn select_duel_trapdoor(
             tile: loc.tile,
             layer: loc.layer,
         };
-        if best.is_none_or(|(_, _, current, current_west)| {
+        if scan.best.is_none_or(|(_, _, current, current_west)| {
             distance < current || (distance == current && is_west && !current_west)
         }) {
-            best = Some((target, approach, distance, is_west));
+            scan.best = Some((target, approach, distance, is_west));
         }
     }
-
-    if let Some((target, approach, _, _)) = best {
+    if let Some((target, approach, _, _)) = scan.best {
         return Ok((target, approach));
     }
-    if saw_trapdoor && !saw_expected_tile {
-        Err("live Trapdoor is not at a configured pen endpoint".into())
-    } else if saw_expected_tile && !saw_forfeit {
-        Err("no_forfeit: live Trapdoor has no Forfeit action".into())
-    } else if saw_forfeit {
-        Err("no reachable inner approach to a live Trapdoor".into())
+    Err(duel_trapdoor_error(&scan))
+}
+
+fn duel_trapdoor_candidate(loc: &api::snapshot::LocView, pen: DuelArea) -> bool {
+    loc.id == DUEL_TRAPDOOR_ID
+        && loc
+            .name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("Trapdoor"))
+        && pen.contains(loc.tile)
+}
+
+fn duel_trapdoor_approach(
+    loc_tile: api::snapshot::WorldTile,
+    west_tile: api::snapshot::WorldTile,
+    west_approach: api::snapshot::WorldTile,
+    east_tile: api::snapshot::WorldTile,
+    east_approach: api::snapshot::WorldTile,
+) -> Option<(api::snapshot::WorldTile, bool)> {
+    if loc_tile == west_tile {
+        Some((west_approach, true))
+    } else if loc_tile == east_tile {
+        Some((east_approach, false))
     } else {
-        Err("live duel-arena Trapdoor is unavailable".into())
+        None
+    }
+}
+
+fn duel_trapdoor_error(scan: &TrapdoorScan) -> String {
+    if scan.saw_trapdoor && !scan.saw_expected_tile {
+        "live Trapdoor is not at a configured pen endpoint".into()
+    } else if scan.saw_expected_tile && !scan.saw_forfeit {
+        "no_forfeit: live Trapdoor has no Forfeit action".into()
+    } else if scan.saw_forfeit {
+        "no reachable inner approach to a live Trapdoor".into()
+    } else {
+        "live duel-arena Trapdoor is unavailable".into()
     }
 }
 
@@ -324,24 +380,33 @@ fn duel_pen_distance(
     if cells > MAX_DUEL_PEN_CELLS {
         return None;
     }
-    let index = |tile: api::snapshot::WorldTile| {
-        Some(
-            usize::try_from(tile.z - pen.min_z).ok()? * width
-                + usize::try_from(tile.x - pen.min_x).ok()?,
-        )
-    };
-    let start = index(from)?;
-    let goal = index(target)?;
+    let goal = duel_pen_index(pen, width, target)?;
+    duel_pen_bfs(collision, pen, width, from, goal)
+}
+
+fn duel_pen_index(pen: DuelArea, width: usize, tile: api::snapshot::WorldTile) -> Option<usize> {
+    let row = usize::try_from(tile.z - pen.min_z).ok()?;
+    let column = usize::try_from(tile.x - pen.min_x).ok()?;
+    Some(row * width + column)
+}
+
+fn duel_pen_bfs(
+    collision: &nav_planner::collision::WorldCollision,
+    pen: DuelArea,
+    width: usize,
+    from: api::snapshot::WorldTile,
+    goal: usize,
+) -> Option<u16> {
+    let start = duel_pen_index(pen, width, from)?;
     let mut distances = [u16::MAX; MAX_DUEL_PEN_CELLS];
     let mut queue = [from; MAX_DUEL_PEN_CELLS];
     let mut head = 0;
     let mut tail = 1;
     distances[start] = 0;
-
     while head < tail {
         let current = queue[head];
         head += 1;
-        let current_index = index(current)?;
+        let current_index = duel_pen_index(pen, width, current)?;
         let distance = distances[current_index];
         if current_index == goal {
             return Some(distance);
@@ -356,7 +421,7 @@ fn duel_pen_distance(
             {
                 continue;
             }
-            let next_index = index(next)?;
+            let next_index = duel_pen_index(pen, width, next)?;
             if distances[next_index] != u16::MAX {
                 continue;
             }
