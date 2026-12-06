@@ -1,6 +1,9 @@
 //! Seat walk ids, held-lifecycle folding and live-seat detail helpers.
 
 use super::*;
+use crate::native::seat_rows::{
+    SeatCancelDecoded, SeatDecisionInput, SeatMirrorRevoke, SeatStartInput,
+};
 
 /// Native ledger request tokens start at one and are scoped to the current
 /// run. Keep their seat release handles in the lower half of the host range;
@@ -157,31 +160,45 @@ pub(super) fn carry_waiting_controls(
     ahead(
         &mut newer.batch.starts,
         &mut waiting.batch.starts,
-        |kept, start| kept.iter().any(|kept| kept.id == start.id),
+        starts_repeat,
     );
     ahead(
         &mut newer.batch.decisions,
         &mut waiting.batch.decisions,
-        |kept, decision| {
-            kept.iter()
-                .any(|kept| kept.of == decision.of && kept.sequence == decision.sequence)
-        },
+        decisions_repeat,
     );
     ahead(
         &mut newer.batch.cancels,
         &mut waiting.batch.cancels,
-        |kept, cancel| kept.iter().any(|kept| kept.of == cancel.of),
+        cancels_repeat,
     );
     ahead(
         &mut newer.batch.mirror_revokes,
         &mut waiting.batch.mirror_revokes,
-        |kept, revoke| kept.iter().any(|kept| kept.owner == revoke.owner),
+        revokes_repeat,
     );
     ahead(
         &mut newer.machine_events,
         &mut waiting.machine_events,
         event_repeats,
     );
+}
+
+fn starts_repeat(kept: &[SeatStartInput], start: &SeatStartInput) -> bool {
+    kept.iter().any(|kept| kept.id == start.id)
+}
+
+fn decisions_repeat(kept: &[SeatDecisionInput], decision: &SeatDecisionInput) -> bool {
+    kept.iter()
+        .any(|kept| kept.of == decision.of && kept.sequence == decision.sequence)
+}
+
+fn cancels_repeat(kept: &[SeatCancelDecoded], cancel: &SeatCancelDecoded) -> bool {
+    kept.iter().any(|kept| kept.of == cancel.of)
+}
+
+fn revokes_repeat(kept: &[SeatMirrorRevoke], revoke: &SeatMirrorRevoke) -> bool {
+    kept.iter().any(|kept| kept.owner == revoke.owner)
 }
 
 pub(super) fn seat_live_details<'a>(
@@ -212,17 +229,41 @@ pub(super) fn seat_live_details<'a>(
         detail.phase = if prompt.is_some() {
             NativePhase::Waiting
         } else {
-            seat.machine_phase(entry.id)
-                .or_else(|| api.and_then(|api| api.phase_for(entry.id)))
-                .or_else(|| {
-                    (compiled_owner == Some(entry.id)).then(|| {
-                        compiled
-                            .and_then(|run| run.output.status.as_ref().map(|status| status.phase))
-                            .unwrap_or(NativePhase::Working)
-                    })
-                })
-                .unwrap_or(NativePhase::Working)
+            live_phase(seat, api, compiled, compiled_owner, entry.id)
         };
     }
     details
+}
+
+/// The status phase of a live row that no prompt holds: the machine's own
+/// phase, then the API seat's, then the compiled run's for its owner.
+fn live_phase(
+    seat: &GameplaySeat<SeatEffect>,
+    api: Option<&api_seat::ApiSeat>,
+    compiled: Option<&CompiledRun>,
+    compiled_owner: Option<RequestId>,
+    id: RequestId,
+) -> crate::native::NativePhase {
+    use crate::native::NativePhase;
+    if let Some(phase) = seat.machine_phase(id) {
+        return phase;
+    }
+    if let Some(phase) = api.and_then(|api| api.phase_for(id)) {
+        return phase;
+    }
+    if compiled_owner == Some(id) {
+        return compiled_phase(compiled);
+    }
+    NativePhase::Working
+}
+
+/// The phase the compiled run's status reports, `Working` when it reports none.
+fn compiled_phase(compiled: Option<&CompiledRun>) -> crate::native::NativePhase {
+    let Some(run) = compiled else {
+        return crate::native::NativePhase::Working;
+    };
+    let Some(status) = run.output.status.as_ref() else {
+        return crate::native::NativePhase::Working;
+    };
+    status.phase
 }

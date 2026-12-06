@@ -1,7 +1,6 @@
 //! Dirty-rect raster: tiny-skia paths/clips/linear gradients, native two-circle
 //! radial evaluation, bounded box-blur shadows, ab_glyph text.
 
-use ab_glyph::{point, Font, ScaleFont};
 use tiny_skia::{
     BlendMode, Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint,
     Pixmap, Point, PremultipliedColorU8, Rect, SpreadMode, Stroke, Transform,
@@ -11,10 +10,13 @@ use super::geom::{
     conical_t, path_bounds, sample_stops, segs_to_skia, ClipPath, DrawExtras, FillPaint,
     LineJoinKind, PathSeg, RadialCircles, Shadow, TextAlign, TextBaseline, MAX_SHADOW_BLUR,
 };
+mod text;
+
 use super::{
-    clip_to_applet, font_for, measure_with, normalize_rect, unpack_rgba, CanvasOp, DirtyRect,
-    Raster, APPLET_H, APPLET_W, MAX_CANVAS_OPS, MAX_FONT_PX, MAX_PAINT_TEXT,
+    clip_to_applet, normalize_rect, unpack_rgba, CanvasOp, DirtyRect, Raster, APPLET_H, APPLET_W,
+    MAX_CANVAS_OPS,
 };
+use text::{fill_text_op, text_dirty, TextFace};
 
 impl DirtyRect {
     pub(crate) fn union(self, other: DirtyRect) -> DirtyRect {
@@ -122,79 +124,6 @@ fn stroke_pad(width: f32, join: LineJoinKind) -> f32 {
     }
 }
 
-pub(crate) fn text_pen(
-    x: i32,
-    y: i32,
-    font_px: u16,
-    mono: bool,
-    text: &str,
-    align: TextAlign,
-    baseline: TextBaseline,
-) -> (f32, f32) {
-    let width = measure_with(font_px, mono, text) as f32;
-    let mut px = x as f32;
-    let mut py = y as f32;
-    match align {
-        TextAlign::Left => {}
-        TextAlign::Center => px -= width / 2.0,
-        TextAlign::Right => px -= width,
-    }
-    let font = font_for(mono);
-    let scale = ab_glyph::PxScale::from(font_px.max(1) as f32);
-    let scaled = font.as_scaled(scale);
-    let ascent = scaled.ascent();
-    let descent = scaled.descent();
-    match baseline {
-        TextBaseline::Alphabetic => {}
-        TextBaseline::Top => py += ascent,
-        TextBaseline::Middle => py += (ascent + descent) / 2.0,
-        TextBaseline::Bottom => py += descent,
-    }
-    (px, py)
-}
-
-/// Anchor, face and alignment of one recorded `FillText`.
-#[derive(Clone, Copy)]
-struct TextFace {
-    x: i32,
-    y: i32,
-    font_px: u16,
-    mono: bool,
-    align: TextAlign,
-    baseline: TextBaseline,
-}
-
-fn text_dirty(text: &str, face: TextFace, extras: &DrawExtras) -> Option<DirtyRect> {
-    let TextFace {
-        x,
-        y,
-        font_px,
-        mono,
-        align,
-        baseline,
-    } = face;
-    if font_px == 0 || font_px > MAX_FONT_PX {
-        return None;
-    }
-    let (pen_x, pen_y) = text_pen(x, y, font_px, mono, text, align, baseline);
-    let font = font_for(mono);
-    let scale = ab_glyph::PxScale::from(font_px as f32);
-    let scaled = font.as_scaled(scale);
-    let width = measure_with(font_px, mono, text).ceil() as f32;
-    let ascent = scaled.ascent();
-    let descent = scaled.descent().abs();
-    let pad = font_px as f32;
-    let dirty = expand_bounds(
-        pen_x - pad,
-        pen_y - ascent - pad,
-        pen_x + width + pad,
-        pen_y + descent + pad,
-        0.0,
-        extras.shadow,
-    )?;
-    clip_intersect_dirty(dirty, &extras.clips)
-}
-
 fn op_dirty(op: &CanvasOp) -> Option<DirtyRect> {
     match op {
         CanvasOp::FillRect {
@@ -222,8 +151,8 @@ fn op_dirty(op: &CanvasOp) -> Option<DirtyRect> {
             extras,
             ..
         } => text_dirty(
-            text,
             TextFace {
+                text,
                 x: *x,
                 y: *y,
                 font_px: *font_px,
@@ -428,45 +357,53 @@ fn box_blur(buf: &mut [u8], w: usize, h: usize, radius: i32) {
     let r = radius as usize;
     let mut tmp = vec![0u8; buf.len()];
     for _ in 0..3 {
-        // horizontal
-        for y in 0..h {
-            let row = y * w;
-            let mut sum: u32 = 0;
-            let mut count: u32 = 0;
-            for x in 0..=r.min(w.saturating_sub(1)) {
-                sum += buf[row + x] as u32;
+        blur_rows(buf, &mut tmp, w, h, r);
+        blur_columns(&tmp, buf, w, h, r);
+    }
+}
+
+/// One horizontal box-blur pass from `src` into `dst`, row by row.
+fn blur_rows(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
+    for y in 0..h {
+        let row = y * w;
+        let mut sum: u32 = 0;
+        let mut count: u32 = 0;
+        for x in 0..=r.min(w.saturating_sub(1)) {
+            sum += src[row + x] as u32;
+            count += 1;
+        }
+        for x in 0..w {
+            dst[row + x] = (sum / count) as u8;
+            if x + r + 1 < w {
+                sum += src[row + x + r + 1] as u32;
                 count += 1;
             }
-            for x in 0..w {
-                tmp[row + x] = (sum / count) as u8;
-                if x + r + 1 < w {
-                    sum += buf[row + x + r + 1] as u32;
-                    count += 1;
-                }
-                if x >= r {
-                    sum -= buf[row + x - r] as u32;
-                    count -= 1;
-                }
+            if x >= r {
+                sum -= src[row + x - r] as u32;
+                count -= 1;
             }
         }
-        // vertical
-        for x in 0..w {
-            let mut sum: u32 = 0;
-            let mut count: u32 = 0;
-            for y in 0..=r.min(h.saturating_sub(1)) {
-                sum += tmp[y * w + x] as u32;
+    }
+}
+
+/// One vertical box-blur pass from `src` into `dst`, column by column.
+fn blur_columns(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize) {
+    for x in 0..w {
+        let mut sum: u32 = 0;
+        let mut count: u32 = 0;
+        for y in 0..=r.min(h.saturating_sub(1)) {
+            sum += src[y * w + x] as u32;
+            count += 1;
+        }
+        for y in 0..h {
+            dst[y * w + x] = (sum / count) as u8;
+            if y + r + 1 < h {
+                sum += src[(y + r + 1) * w + x] as u32;
                 count += 1;
             }
-            for y in 0..h {
-                buf[y * w + x] = (sum / count) as u8;
-                if y + r + 1 < h {
-                    sum += tmp[(y + r + 1) * w + x] as u32;
-                    count += 1;
-                }
-                if y >= r {
-                    sum -= tmp[(y - r) * w + x] as u32;
-                    count -= 1;
-                }
+            if y >= r {
+                sum -= src[(y - r) * w + x] as u32;
+                count -= 1;
             }
         }
     }
@@ -710,153 +647,6 @@ fn fill_rect_op(
     }
 }
 
-fn fill_text_op(
-    pixmap: &mut Pixmap,
-    dirty: DirtyRect,
-    text: &str,
-    face: TextFace,
-    color: u32,
-    extras: &DrawExtras,
-    clip: Option<&Mask>,
-) {
-    let TextFace {
-        x,
-        y,
-        font_px,
-        mono,
-        align,
-        baseline,
-    } = face;
-    if font_px == 0 || font_px > MAX_FONT_PX || text.len() > MAX_PAINT_TEXT {
-        return;
-    }
-    let (pen_x, pen_y) = text_pen(x, y, font_px, mono, text, align, baseline);
-    if extras.shadow.active() {
-        // Glyph coverage into a mask, then blur.
-        if let Some(mut coverage) = Mask::new(dirty.w as u32, dirty.h as u32) {
-            draw_glyphs_coverage(&mut coverage, dirty, text, pen_x, pen_y, font_px, mono);
-            draw_coverage_shadow(pixmap, dirty, &coverage, extras, clip);
-        }
-    }
-    draw_glyphs_color(
-        pixmap,
-        dirty,
-        GlyphRun {
-            text,
-            pen_x,
-            pen_y,
-            font_px,
-            mono,
-        },
-        color,
-        clip,
-    );
-}
-
-fn draw_glyphs_coverage(
-    mask: &mut Mask,
-    dirty: DirtyRect,
-    text: &str,
-    pen_x: f32,
-    pen_y: f32,
-    font_px: u16,
-    mono: bool,
-) {
-    let font = font_for(mono);
-    let scale = ab_glyph::PxScale::from(font_px as f32);
-    let scaled = font.as_scaled(scale);
-    let mut pen = pen_x;
-    let data = mask.data_mut();
-    let w = dirty.w as usize;
-    let h = dirty.h as usize;
-    for ch in text.chars() {
-        let gid = font.glyph_id(ch);
-        let glyph = gid.with_scale_and_position(scale, point(pen, pen_y));
-        if let Some(outlined) = font.outline_glyph(glyph) {
-            let bounds = outlined.px_bounds();
-            outlined.draw(|gx, gy, cov| {
-                if cov <= 0.0 {
-                    return;
-                }
-                let px = bounds.min.x.round() as i32 + gx as i32 - dirty.x;
-                let py = bounds.min.y.round() as i32 + gy as i32 - dirty.y;
-                if px < 0 || py < 0 || px as usize >= w || py as usize >= h {
-                    return;
-                }
-                let i = py as usize * w + px as usize;
-                let add = (cov.clamp(0.0, 1.0) * 255.0).round() as u8;
-                data[i] = data[i].saturating_add(add);
-            });
-        }
-        pen += scaled.h_advance(gid);
-    }
-}
-
-/// One line of text at its pen origin and face.
-#[derive(Clone, Copy)]
-struct GlyphRun<'a> {
-    text: &'a str,
-    pen_x: f32,
-    pen_y: f32,
-    font_px: u16,
-    mono: bool,
-}
-
-fn draw_glyphs_color(
-    pixmap: &mut Pixmap,
-    dirty: DirtyRect,
-    run: GlyphRun<'_>,
-    color: u32,
-    clip: Option<&Mask>,
-) {
-    let GlyphRun {
-        text,
-        pen_x,
-        pen_y,
-        font_px,
-        mono,
-    } = run;
-    let font = font_for(mono);
-    let scale = ab_glyph::PxScale::from(font_px as f32);
-    let scaled = font.as_scaled(scale);
-    let [sr, sg, sb, sa] = unpack_rgba(color);
-    let w = dirty.w as usize;
-    let h = dirty.h as usize;
-    let clip_data = clip.map(Mask::data);
-    let mut pen = pen_x;
-    for ch in text.chars() {
-        let gid = font.glyph_id(ch);
-        let glyph = gid.with_scale_and_position(scale, point(pen, pen_y));
-        if let Some(outlined) = font.outline_glyph(glyph) {
-            let bounds = outlined.px_bounds();
-            outlined.draw(|gx, gy, cov| {
-                if cov <= 0.0 {
-                    return;
-                }
-                let px = bounds.min.x.round() as i32 + gx as i32 - dirty.x;
-                let py = bounds.min.y.round() as i32 + gy as i32 - dirty.y;
-                if px < 0 || py < 0 || px as usize >= w || py as usize >= h {
-                    return;
-                }
-                let i = py as usize * w + px as usize;
-                let mut src_a = (sa as f32 / 255.0) * cov.clamp(0.0, 1.0);
-                if let Some(c) = clip_data {
-                    src_a *= c[i] as f32 / 255.0;
-                }
-                blend_premul(
-                    pixmap,
-                    i,
-                    sr as f32 / 255.0,
-                    sg as f32 / 255.0,
-                    sb as f32 / 255.0,
-                    src_a,
-                );
-            });
-        }
-        pen += scaled.h_advance(gid);
-    }
-}
-
 fn premul_to_straight(pixmap: &Pixmap) -> Vec<u8> {
     let mut out = vec![0u8; pixmap.width() as usize * pixmap.height() as usize * 4];
     for (i, p) in pixmap.pixels().iter().enumerate() {
@@ -941,8 +731,8 @@ pub fn rasterize(ops: &[CanvasOp]) -> Option<Raster> {
                 fill_text_op(
                     &mut pixmap,
                     dirty,
-                    text,
                     TextFace {
+                        text,
                         x: *x,
                         y: *y,
                         font_px: *font_px,

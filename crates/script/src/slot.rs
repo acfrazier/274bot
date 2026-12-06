@@ -245,11 +245,14 @@ impl SlotExecutionObservation {
                         crate::surface::extension::ExtensionEndCause::Completed,
                     )
             })
-            && receipt.is_some_and(|receipt| {
-                receipt.runtime_generation == execution.runtime_generation
-                    && receipt.state == ScriptTerminalState::Completed
-                    && reason.is_none_or(|needle| receipt.reason.contains(needle))
-            })
+            && match receipt {
+                Some(receipt) => {
+                    receipt.runtime_generation == execution.runtime_generation
+                        && receipt.state == ScriptTerminalState::Completed
+                        && reason.is_none_or(|needle| receipt.reason.contains(needle))
+                }
+                None => false,
+            }
     }
 }
 
@@ -684,16 +687,16 @@ impl SlotScript {
         self.manual_route_run = run.filter(|run| run.slot == self.incarnation);
     }
     pub fn manual_route_bank_fetch(&self) -> Option<bool> {
-        self.manual_route_bank_fetch.filter(|_| {
-            self.state == RunState::Running
-                && self
-                    .native_run()
-                    .is_some_and(|run| run.slot == self.incarnation)
-                && self
-                    .compiled
-                    .as_ref()
-                    .is_some_and(|run| run.config.card() == crate::CompiledId("WalkTo"))
-        })
+        let fetch = self.manual_route_bank_fetch?;
+        let running_here = self.state == RunState::Running
+            && self
+                .native_run()
+                .is_some_and(|run| run.slot == self.incarnation);
+        let walk_to = self
+            .compiled
+            .as_ref()
+            .is_some_and(|run| run.config.card() == crate::CompiledId("WalkTo"));
+        (running_here && walk_to).then_some(fetch)
     }
 
     pub(crate) fn set_manual_route_bank_fetch(&mut self, allow: Option<bool>) {
@@ -712,11 +715,12 @@ impl SlotScript {
             return;
         };
         let writer_run = state.with_prereq_memory(|memory| {
-            memory
-                .facts()
-                .iter()
-                .find(|fact| fact.observed.run == run)
-                .map(|fact| fact.observed.run)
+            for fact in memory.facts().iter() {
+                if fact.observed.run == run {
+                    return Some(run);
+                }
+            }
+            None
         });
         if let Some(writer_run) = writer_run {
             self.set_manual_route_run(Some(writer_run));
@@ -785,12 +789,13 @@ impl SlotScript {
                 run.rekey_session(session.epoch());
             }
         }
-        let rekeyed = self.seat.as_mut().and_then(|seat| {
-            (seat.run().session != session.epoch()).then(|| {
+        let rekeyed = match self.seat.as_mut() {
+            Some(seat) if seat.run().session != session.epoch() => {
                 seat.reconnect(session.epoch());
-                seat.run()
-            })
-        });
+                Some(seat.run())
+            }
+            _ => None,
+        };
         if let Some(run) = rekeyed {
             self.discard_seat_gameplay_delivery();
 

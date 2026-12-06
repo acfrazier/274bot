@@ -9,20 +9,24 @@ use crate::api_gather::GatherEnd;
 use crate::api_progress::ProgressPage;
 use crate::interact::InteractReq;
 use crate::native::request::NativeKind;
-use crate::native::seat::{SeatResult, SeatTerminal};
+use crate::native::seat::SeatResult;
 use crate::native::seat_rows::{
     DecodedSeatBatch, HeldWaitFacts, QueuedSeatBatch, SeatCancelDecoded, SeatInteractDecoded,
     SeatStartArgs, SeatStartInput, MAX_SEAT_CANCELS, MAX_SEAT_GAMEPLAY_ROWS, MAX_SEAT_STARTS,
 };
-use crate::native::snapshot_source::{NativeFactsInput, ReachViewInput, SnapshotInput};
-use crate::native::walk_wait::{HostOutcome, Observation, WalkKey, WalkSlot};
+use crate::native::snapshot_source::SnapshotInput;
+use crate::native::walk_wait::{HostOutcome, WalkKey, WalkSlot};
 use crate::native::WalkCancelReason;
 use api::identity::{ExecutionId, RequestId};
-use api::query::{ArrivalProbe, SceneReachOptions};
 use api::script_contract::{AbortReason, CallbackCancelReason};
 use api::snapshot::WorldTile;
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
+
+#[path = "client/delivery.rs"]
+mod delivery;
+#[path = "client/observation.rs"]
+mod observation;
 
 /// An error returned before the client queues any part of a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -213,20 +217,7 @@ impl SeatClient {
             (Some(Awaited::Walk { id }), true) => Some(id),
             _ => None,
         };
-        let unsent_walk = pending_walk.is_some_and(|id| {
-            self.reqs
-                .iter()
-                .chain(
-                    self.restored
-                        .iter()
-                        .flat_map(|batch| batch.batch.reqs.iter()),
-                )
-                .any(|row| {
-                    matches!(&row.request,
-                    InteractReq::Walk { request_id, .. } | InteractReq::WalkNear { request_id, .. }
-                    if *request_id == id.get())
-                })
-        });
+        let unsent_walk = pending_walk.is_some_and(|id| self.walk_request_unsent(id));
         let retained_walk =
             pending_walk.map(|_| std::mem::replace(&mut self.walk, WalkSlot::new()));
         let retained_walk_request = self.walk_request.take();
@@ -244,6 +235,22 @@ impl SeatClient {
         }
         self.reconnect_held = true;
         self.work_generation
+    }
+
+    /// Whether the pending walk's request is still unsent, queued or restored.
+    fn walk_request_unsent(&self, id: RequestId) -> bool {
+        self.reqs
+            .iter()
+            .chain(
+                self.restored
+                    .iter()
+                    .flat_map(|batch| batch.batch.reqs.iter()),
+            )
+            .any(|row| {
+                matches!(&row.request,
+                InteractReq::Walk { request_id, .. } | InteractReq::WalkNear { request_id, .. }
+                if *request_id == id.get())
+            })
     }
 
     fn clear_session_work(&mut self, execution: Option<ExecutionId>) {
@@ -545,208 +552,6 @@ impl SeatClient {
         Ok(())
     }
 
-    /// Copy the one matching terminal while the lent page is borrowed. A
-    /// family Done/Failed cannot settle with a bare terminal: its typed page
-    /// must match the token. Refused/Aborted do not require a family page.
-    /// `release_floor` excludes results already seen before this SeatPage.
-    pub fn accept_delivery(
-        &mut self,
-        input: &SnapshotInput<'_>,
-        native: &NativeFactsInput<'_>,
-        release_floor: u64,
-        tick: bool,
-    ) {
-        if self.reconnect_held && !tick {
-            return;
-        }
-        if let Some(page) = native.seat_page {
-            let live = page.live();
-            let results = page.results();
-            self.starts.retain(|start| {
-                !live.iter().any(|row| row.id == start.id)
-                    && !results.iter().any(|row| row.id == start.id)
-            });
-            self.cancels
-                .retain(|cancel| !results.iter().any(|row| row.id == cancel.of));
-            if self.sent_terminal_seq > self.acknowledged_terminal_seq
-                && !results.iter().any(|row| row.seq <= self.sent_terminal_seq)
-            {
-                self.acknowledged_terminal_seq = self.sent_terminal_seq;
-            }
-            for row in results {
-                self.consumed_terminal_seq = self.consumed_terminal_seq.max(row.seq);
-            }
-        }
-        if native.walk_outcome_seq > self.observed_walk_outcome_seq {
-            self.observed_walk_outcome_seq = native.walk_outcome_seq;
-        }
-        let mut best_inspect_gen = self.observed_inspect_generation;
-        let mut best_inspect_seq = self.observed_inspect_seq;
-        for term in [native.route_inspect.prev, native.route_inspect.latest] {
-            if term.seq != 0
-                && (term.generation > best_inspect_gen
-                    || (term.generation == best_inspect_gen && term.seq > best_inspect_seq))
-            {
-                best_inspect_gen = term.generation;
-                best_inspect_seq = term.seq;
-            }
-        }
-        if (best_inspect_gen, best_inspect_seq)
-            != (self.observed_inspect_generation, self.observed_inspect_seq)
-        {
-            self.observed_inspect_generation = best_inspect_gen;
-            self.observed_inspect_seq = best_inspect_seq;
-            self.pending_inspect_ack = Some((best_inspect_seq, best_inspect_gen));
-        }
-        if self.reconnect_held {
-            self.reconnect_held = false;
-            if self.stored.is_none() {
-                match self.awaiting {
-                    Some(Awaited::Seat { .. }) => {
-                        if let Some(start) = &self.awaited_start {
-                            self.starts.push(start.clone());
-                        }
-                        self.lifecycle.push(InteractReq::WaitEnqueued);
-                    }
-                    Some(Awaited::Walk { .. }) => {
-                        if let Some((token, key)) = self.walk.request() {
-                            self.walk.begin(
-                                NonZeroU64::new(token).expect("pending Walk has nonzero token"),
-                                key,
-                                HostOutcome {
-                                    seq: native.walk_outcome_seq,
-                                    ..HostOutcome::empty()
-                                },
-                            );
-                        }
-                        self.walk_generation = native.walk_outcome_generation;
-                        self.walk_intent_baseline = input.user_move_intent_seq;
-                        if self.rearm_walk_on_tick && self.reqs.is_empty() {
-                            if let Some(request) = &self.walk_request {
-                                self.reqs.push(SeatInteractDecoded {
-                                    lineage: None,
-                                    mirror_owner: None,
-                                    request: request.clone(),
-                                });
-                            }
-                        }
-                        self.rearm_walk_on_tick = false;
-                        self.lifecycle.push(InteractReq::WaitEnqueued);
-                    }
-                    Some(Awaited::NextTick) => self.lifecycle.push(InteractReq::WaitEnqueued),
-                    None => {}
-                }
-            }
-        }
-        if self.stored.is_some() {
-            return;
-        }
-        match self.awaiting {
-            Some(Awaited::NextTick) if tick => {
-                self.stored = Some(StoredCompletion {
-                    value: SeatCompletion::NextTick,
-                    terminal_seq: 0,
-                });
-            }
-            Some(Awaited::Walk { id }) => {
-                let observation = WalkObservation {
-                    input,
-                    native,
-                    token: id,
-                    intent_baseline: self.walk_intent_baseline,
-                    manual_takeover_seq: self.manual_takeover_seq,
-                };
-                let outcome = observation.outcome();
-                self.walk.observe_outcome(outcome);
-                if self.walk.poll(id.get(), &observation) {
-                    let key = self.walk.request().expect("pending Walk owns its key").1;
-                    let matched = outcome.seq != 0 && outcome.request_id == id.get();
-                    self.stored = Some(StoredCompletion {
-                        value: SeatCompletion::Walk(WalkCompletion {
-                            id,
-                            generation: if matched {
-                                outcome.generation
-                            } else {
-                                self.walk_generation
-                            },
-                            sequence: if matched { outcome.seq } else { 0 },
-                            failed: !self.walk.value(id.get()),
-                            x: key.tile.x,
-                            z: key.tile.z,
-                            level: key.tile.level,
-                            radius: key.radius,
-                            blocked: self.walk.blocked(id.get()),
-                            no_path: self.walk.no_path(id.get()),
-                            allow_teleports: key.allow_teleports.unwrap_or(false),
-                            cancel_reason: if observation.cancelled() {
-                                WalkCancelReason::UserInput
-                            } else {
-                                WalkCancelReason::None
-                            },
-                        }),
-                        terminal_seq: 0,
-                    });
-                }
-            }
-            Some(Awaited::Seat { id, kind }) => {
-                let Some(page) = native.seat_page else { return };
-                let Some(result) = page
-                    .results()
-                    .iter()
-                    .find(|result| result.id == id && result.seq > release_floor)
-                else {
-                    return;
-                };
-                let terminal = || SeatCompletion::Terminal {
-                    result: *result,
-                    value: page
-                        .result_values()
-                        .iter()
-                        .find(|value| value.id == id)
-                        .map(|value| value.value.to_vec()),
-                };
-                let value = match (kind, result.outcome) {
-                    (NativeKind::Gather, SeatTerminal::Done | SeatTerminal::Failed) => native
-                        .api_gather_outcome
-                        .filter(|end| end.token() == id.get())
-                        .cloned()
-                        .map(SeatCompletion::Gather),
-                    (NativeKind::Combat, SeatTerminal::Done | SeatTerminal::Failed) => native
-                        .api_combat_outcome
-                        .filter(|end| end.token() == id.get())
-                        .cloned()
-                        .map(SeatCompletion::Combat),
-                    (NativeKind::QuestProgress, SeatTerminal::Done | SeatTerminal::Failed) => {
-                        native
-                            .api_progress
-                            .filter(|page| {
-                                page.token() == id.get()
-                                    && !matches!(page, ProgressPage::Reading { .. })
-                            })
-                            .cloned()
-                            .map(SeatCompletion::Progress)
-                    }
-                    (NativeKind::QuestProgress, SeatTerminal::Refused(_)) => native
-                        .api_progress
-                        .filter(|page| {
-                            page.token() == id.get() && matches!(page, ProgressPage::Refused { .. })
-                        })
-                        .cloned()
-                        .map(SeatCompletion::Progress)
-                        .or_else(|| Some(terminal())),
-                    _ => Some(terminal()),
-                };
-                if let Some(value) = value {
-                    self.stored = Some(StoredCompletion {
-                        value,
-                        terminal_seq: result.seq,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-
     pub fn completion_ready(&self) -> bool {
         self.stored.is_some()
     }
@@ -874,129 +679,5 @@ impl SeatClient {
                 self.restored.push_front(batch);
             }
         }
-    }
-}
-
-/// A borrowed view of the same flood ranks the JS adapter reads. No snapshot
-/// arrays are copied into the synchronous Luau run.
-struct BorrowedReach<'a>(ReachViewInput<'a>);
-
-impl BorrowedReach<'_> {
-    fn index(&self, tile: WorldTile) -> Option<usize> {
-        let view = self.0;
-        if !view.available || view.width <= 0 || view.height <= 0 || tile.level != view.level {
-            return None;
-        }
-        let x = tile.x.checked_sub(view.base_x)?;
-        let z = tile.z.checked_sub(view.base_z)?;
-        (x >= 0 && z >= 0 && x < view.width && z < view.height)
-            .then(|| {
-                (x as usize)
-                    .checked_mul(view.height as usize)?
-                    .checked_add(z as usize)
-            })
-            .flatten()
-    }
-
-    fn bit(&self, words: &[u32], tile: WorldTile) -> bool {
-        self.index(tile)
-            .and_then(|index| {
-                words
-                    .get(index / 32)
-                    .map(|word| word & (1 << (index % 32)) != 0)
-            })
-            .unwrap_or(false)
-    }
-}
-
-impl ArrivalProbe for BorrowedReach<'_> {
-    fn can_reach_from(
-        &self,
-        origin: WorldTile,
-        destination: WorldTile,
-        options: &SceneReachOptions,
-    ) -> bool {
-        if self
-            .index(origin)
-            .and_then(|index| self.0.exact_rank.get(index))
-            != Some(&0)
-        {
-            return false;
-        }
-        let Some(index) = self.index(destination) else {
-            return false;
-        };
-        let (bits, ranks) = if options.adjacent_ok {
-            (self.0.reachable_adj, self.0.adjacent_rank)
-        } else {
-            (self.0.reachable, self.0.exact_rank)
-        };
-        bits.get(index / 32)
-            .is_some_and(|word| word & (1 << (index % 32)) != 0)
-            && ranks.get(index).is_some_and(|rank| {
-                *rank != u16::MAX && u32::from(*rank) <= options.max_steps.unwrap_or(400)
-            })
-    }
-
-    fn walkable(&self, tile: WorldTile) -> bool {
-        self.bit(self.0.walkable, tile)
-    }
-
-    fn probeable(&self, tile: WorldTile) -> bool {
-        self.index(tile).is_some()
-    }
-}
-
-struct WalkObservation<'a, 's, 'n> {
-    input: &'a SnapshotInput<'s>,
-    native: &'a NativeFactsInput<'n>,
-    token: RequestId,
-    intent_baseline: u64,
-    manual_takeover_seq: u64,
-}
-
-impl Observation for WalkObservation<'_, '_, '_> {
-    fn outcome(&self) -> HostOutcome {
-        let native = self.native;
-        HostOutcome {
-            seq: native.walk_outcome_seq,
-            generation: native.walk_outcome_generation,
-            request_id: native.walk_outcome_request_id,
-            failed: native.walk_outcome_failed,
-            blocked: native.walk_outcome_blocked,
-            no_path: native.walk_outcome_no_path,
-            key: WalkKey {
-                tile: WorldTile {
-                    x: native.walk_outcome_x,
-                    z: native.walk_outcome_z,
-                    level: native.walk_outcome_level,
-                },
-                radius: native.walk_outcome_radius,
-                allow_teleports: Some(native.walk_outcome_allow_teleports),
-            },
-        }
-    }
-
-    fn cancelled(&self) -> bool {
-        self.input.user_move_intent_seq > self.intent_baseline
-            || self.manual_takeover_seq > self.intent_baseline
-            || (self.native.walk_outcome_request_id == self.token.get()
-                && self.input.walk_outcome_cancel_reason == WalkCancelReason::UserInput)
-    }
-
-    fn arrived(&self, key: WalkKey) -> bool {
-        self.input.here.is_some_and(|here| {
-            let me = WorldTile {
-                x: here.x,
-                z: here.z,
-                level: here.level,
-            };
-            let reach = BorrowedReach(self.input.reach);
-            api::query::is_arrived(me, key.tile, key.radius, || &reach)
-        })
-    }
-
-    fn moving(&self) -> Option<bool> {
-        self.native.local_player_moving
     }
 }

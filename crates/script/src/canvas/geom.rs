@@ -290,19 +290,10 @@ pub fn append_arc(path: &mut Vec<PathSeg>, arc: ArcSpec, max_len: usize) -> bool
         ccw,
     } = arc;
     if !(cx.is_finite() && cy.is_finite() && r.is_finite() && start.is_finite() && end.is_finite())
+        || r < 0.0
     {
         return true;
     }
-    if r < 0.0 {
-        return true;
-    }
-    let push = |path: &mut Vec<PathSeg>, seg: PathSeg| -> bool {
-        if path.len() >= max_len {
-            return false;
-        }
-        path.push(seg);
-        true
-    };
     let sx = cx + r * start.cos();
     let sy = cy + r * start.sin();
     let start_seg = if path.is_empty() {
@@ -310,7 +301,7 @@ pub fn append_arc(path: &mut Vec<PathSeg>, arc: ArcSpec, max_len: usize) -> bool
     } else {
         PathSeg::LineTo { x: sx, y: sy }
     };
-    if !push(path, start_seg) {
+    if !push_seg(path, start_seg, max_len) {
         return false;
     }
     if r == 0.0 {
@@ -320,13 +311,42 @@ pub fn append_arc(path: &mut Vec<PathSeg>, arc: ArcSpec, max_len: usize) -> bool
     if sweep == 0.0 || !sweep.is_finite() {
         return true;
     }
+    append_split_cubics(path, ArcCircle { cx, cy, r }, start, sweep, max_len)
+}
+
+/// The centre and radius of one arc being split into cubic segments.
+#[derive(Clone, Copy)]
+struct ArcCircle {
+    cx: f32,
+    cy: f32,
+    r: f32,
+}
+
+/// Append one segment, refusing when the path already holds `max_len` segments.
+fn push_seg(path: &mut Vec<PathSeg>, seg: PathSeg, max_len: usize) -> bool {
+    if path.len() >= max_len {
+        return false;
+    }
+    path.push(seg);
+    true
+}
+
+/// Split a sweep of `sweep` radians that starts at `start` into at most eight
+/// cubic segments of at most 90°.
+fn append_split_cubics(
+    path: &mut Vec<PathSeg>,
+    circle: ArcCircle,
+    start: f32,
+    sweep: f32,
+    max_len: usize,
+) -> bool {
     // Split into <=90° cubic segments. Zero sweep must not clamp to 1.
     let n = ((sweep.abs() / std::f32::consts::FRAC_PI_2 - 1e-4).ceil() as i32).clamp(1, 8);
     let step = sweep / n as f32;
     let mut a = start;
     for _ in 0..n {
         let a1 = a + step;
-        if !append_arc_cubic(path, cx, cy, r, a, a1, max_len) {
+        if !append_arc_cubic(path, circle, a, a1, max_len) {
             return false;
         }
         a = a1;
@@ -364,13 +384,12 @@ fn directed_sweep(start: f32, end: f32, ccw: bool) -> f32 {
 
 fn append_arc_cubic(
     path: &mut Vec<PathSeg>,
-    cx: f32,
-    cy: f32,
-    r: f32,
+    circle: ArcCircle,
     a0: f32,
     a1: f32,
     max_len: usize,
 ) -> bool {
+    let ArcCircle { cx, cy, r } = circle;
     let da = a1 - a0;
     // 4/3 * tan(da/4)
     let k = (4.0 / 3.0) * (da / 4.0).tan();
@@ -436,29 +455,6 @@ pub fn conical_t(px: f32, py: f32, circles: RadialCircles) -> f32 {
     let b = -2.0 * (fx * dx + fy * dy + r0 * dr);
     let c = fx * fx + fy * fy - r0 * r0;
     const EPS: f32 = 1e-6;
-    let r_at = |t: f32| r0 + t * dr;
-    let pick = |t0: f32, t1: f32| -> f32 {
-        let v0 = r_at(t0) >= -EPS;
-        let v1 = r_at(t1) >= -EPS;
-        match (v0, v1) {
-            (true, true) => {
-                let in0 = (0.0..=1.0).contains(&t0);
-                let in1 = (0.0..=1.0).contains(&t1);
-                if in0 && !in1 {
-                    t0
-                } else if in1 && !in0 {
-                    t1
-                } else if dr >= 0.0 {
-                    t0.max(t1)
-                } else {
-                    t0.min(t1)
-                }
-            }
-            (true, false) => t0,
-            (false, true) => t1,
-            (false, false) => 0.0,
-        }
-    };
     if a.abs() < EPS {
         if b.abs() < EPS {
             return 0.0;
@@ -472,7 +468,35 @@ pub fn conical_t(px: f32, py: f32, circles: RadialCircles) -> f32 {
     let s = disc.sqrt();
     let t0 = (-b - s) / (2.0 * a);
     let t1 = (-b + s) / (2.0 * a);
-    pick(t0, t1)
+    pick_conical_root(r0, dr, t0, t1)
+}
+
+/// The admitted root of the two conical candidates `t0` and `t1`: the one with
+/// a non-negative radius, preferring the one inside `[0, 1]`.
+#[cfg(feature = "canvas-raster")]
+fn pick_conical_root(r0: f32, dr: f32, t0: f32, t1: f32) -> f32 {
+    const EPS: f32 = 1e-6;
+    let r_at = |t: f32| r0 + t * dr;
+    let v0 = r_at(t0) >= -EPS;
+    let v1 = r_at(t1) >= -EPS;
+    match (v0, v1) {
+        (true, true) => {
+            let in0 = (0.0..=1.0).contains(&t0);
+            let in1 = (0.0..=1.0).contains(&t1);
+            if in0 && !in1 {
+                t0
+            } else if in1 && !in0 {
+                t1
+            } else if dr >= 0.0 {
+                t0.max(t1)
+            } else {
+                t0.min(t1)
+            }
+        }
+        (true, false) => t0,
+        (false, true) => t1,
+        (false, false) => 0.0,
+    }
 }
 
 #[cfg(feature = "canvas-raster")]

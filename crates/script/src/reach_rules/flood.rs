@@ -31,12 +31,15 @@ pub struct Footprint {
 
 impl Footprint {
     pub fn tiles(self) -> impl Iterator<Item = WorldTile> {
-        (0..self.width).flat_map(move |dx| {
-            (0..self.length).map(move |dz| WorldTile {
-                x: self.tile.x + dx,
-                z: self.tile.z + dz,
-                level: self.tile.level,
-            })
+        (0..self.width).flat_map(move |dx| self.column(dx))
+    }
+
+    /// The footprint's tiles in the column `dx` tiles east of its south-west tile.
+    fn column(self, dx: i32) -> impl Iterator<Item = WorldTile> {
+        (0..self.length).map(move |dz| WorldTile {
+            x: self.tile.x + dx,
+            z: self.tile.z + dz,
+            level: self.tile.level,
         })
     }
 
@@ -96,11 +99,8 @@ pub fn route_stand(view: &ReachQueryView, fp: Footprint) -> Option<RouteStand> {
     let (rank, stand) = fp
         .tiles()
         .filter_map(|tile| {
-            if !reach_bit(view, &view.reachable_adj, tile) {
-                return None;
-            }
-            let rank = *view.adjacent_rank.get(local_index(view, tile)?)?;
-            (rank != u16::MAX).then(|| (rank, stand_for(view, tile, rank)))
+            let rank = adjacent_rank_at(view, tile)?;
+            Some((rank, stand_for(view, tile, rank)))
         })
         .min_by_key(|(rank, _)| *rank)?;
     Some(RouteStand {
@@ -108,6 +108,16 @@ pub fn route_stand(view: &ReachQueryView, fp: Footprint) -> Option<RouteStand> {
         steps: flood_depth(view, stand, rank).unwrap_or(u32::from(rank)),
         rank,
     })
+}
+
+/// The dequeue rank of `tile` in the posted flood of its orthogonal reach, when
+/// `tile` is reachable there and the rank is not the unreached sentinel.
+fn adjacent_rank_at(view: &ReachQueryView, tile: WorldTile) -> Option<u16> {
+    if !reach_bit(view, &view.reachable_adj, tile) {
+        return None;
+    }
+    let rank = *view.adjacent_rank.get(local_index(view, tile)?)?;
+    (rank != u16::MAX).then_some(rank)
 }
 
 /// Walking depth and rank of the footprint's best legal stand.
@@ -144,6 +154,18 @@ pub fn nearest_depth(view: &ReachQueryView, goals: &[WorldTile]) -> Option<u32> 
 /// (`PathingEntity.ts:135-149`). A route with more corners walks to the 25th
 /// and stops there.
 pub(crate) const MOVE_PACKET_WAYPOINTS: u32 = 25;
+
+/// The eight neighbours of a tile, in the flood's own scan order.
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (-1, -1),
+    (-1, 0),
+    (-1, 1),
+    (0, -1),
+    (0, 1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+];
 
 /// The route the client's own pathfinder walks to a flooded tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,10 +206,9 @@ pub fn npc_operable(view: &ReachQueryView, here: WorldTile, fp: Footprint) -> Op
     live(Some(view), Some(here))?;
     Some(
         !fp.contains(here)
-            && fp.tiles().any(|tile| {
-                reach_bit(view, &view.reachable_adj, tile)
-                    && local_index(view, tile).and_then(|i| view.adjacent_rank.get(i)) == Some(&0)
-            }),
+            && fp
+                .tiles()
+                .any(|tile| adjacent_rank_at(view, tile) == Some(0)),
     )
 }
 
@@ -202,26 +223,29 @@ pub fn stand_beside(
     fp: Footprint,
     skip: impl Fn(WorldTile) -> bool,
 ) -> Option<WorldTile> {
-    const SIDES: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     fp.tiles()
-        .flat_map(|edge| {
-            SIDES.into_iter().map(move |(dx, dz)| {
-                (
-                    edge,
-                    WorldTile {
-                        x: edge.x + dx,
-                        z: edge.z + dz,
-                        level: edge.level,
-                    },
-                )
-            })
-        })
+        .flat_map(beside_edge)
         .filter(|&(edge, stand)| {
             !fp.contains(stand) && !skip(stand) && reaches_npc_from(view, stand, edge)
         })
         .filter_map(|(_, stand)| Some((exact_rank_at(view, stand)?, stand)))
         .min_by_key(|&(rank, _)| rank)
         .map(|(_, stand)| stand)
+}
+
+/// The four orthogonal stands around one footprint edge tile, each paired with its edge.
+fn beside_edge(edge: WorldTile) -> impl Iterator<Item = (WorldTile, WorldTile)> {
+    const SIDES: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+    SIDES.into_iter().map(move |(dx, dz)| {
+        (
+            edge,
+            WorldTile {
+                x: edge.x + dx,
+                z: edge.z + dz,
+                level: edge.level,
+            },
+        )
+    })
 }
 
 /// The tile whose exact rank produced `rank`: the tile itself or one of its
@@ -258,9 +282,8 @@ fn flood_route(view: &ReachQueryView, mut tile: WorldTile, mut rank: u16) -> Opt
     let mut waypoints = 1u32;
     let mut heading = None;
     while rank != 0 {
-        let (parent_rank, parent) = (-1..=1)
-            .flat_map(|dx| (-1..=1).map(move |dz| (dx, dz)))
-            .filter(|&(dx, dz)| dx != 0 || dz != 0)
+        let (parent_rank, parent) = NEIGHBOURS
+            .into_iter()
             .filter_map(|(dx, dz)| {
                 let from = WorldTile {
                     x: tile.x + dx,
@@ -320,28 +343,19 @@ pub(crate) fn bounded_steps(
         (1, 1),
     ];
     let radius = radius.max(0);
-    let side = (2 * radius + 1) as usize;
-    let slot = |tile: WorldTile| -> Option<usize> {
-        let dx = tile.x - here.x + radius;
-        let dz = tile.z - here.z + radius;
-        (tile.level == here.level
-            && (0..=2 * radius).contains(&dx)
-            && (0..=2 * radius).contains(&dz))
-        .then(|| dx as usize * side + dz as usize)
+    let window = Window {
+        here,
+        radius,
+        side: (2 * radius + 1) as usize,
     };
-    let inside = |tile: WorldTile| {
-        tile.level == fp.tile.level
-            && (fp.tile.x..fp.tile.x + fp.width).contains(&tile.x)
-            && (fp.tile.z..fp.tile.z + fp.length).contains(&tile.z)
-    };
-    let mut seen = vec![false; side * side];
+    let mut seen = vec![false; window.side * window.side];
     let mut queue = VecDeque::new();
     let mut out = Bounded {
         steps: None,
         expanded: 0,
         farthest: 0,
     };
-    if let Some(start) = slot(here) {
+    if let Some(start) = window.slot(here) {
         seen[start] = true;
         queue.push_back((here, 0u32));
     }
@@ -350,16 +364,7 @@ pub(crate) fn bounded_steps(
         out.farthest = out
             .farthest
             .max((tile.x - here.x).abs().max((tile.z - here.z).abs()));
-        let stand = !inside(tile)
-            && DIRS[..4].iter().any(|&(dx, dz)| {
-                let npc = WorldTile {
-                    x: tile.x + dx,
-                    z: tile.z + dz,
-                    level: tile.level,
-                };
-                inside(npc) && reaches_npc_from(view, tile, npc)
-            });
-        if stand {
+        if is_stand(view, fp, tile) {
             out.steps = Some(depth);
             return out;
         }
@@ -369,7 +374,7 @@ pub(crate) fn bounded_steps(
                 z: tile.z + dz,
                 level: tile.level,
             };
-            let Some(i) = slot(next) else {
+            let Some(i) = window.slot(next) else {
                 continue;
             };
             if !seen[i] && view.can_step(tile, next) {
@@ -379,6 +384,51 @@ pub(crate) fn bounded_steps(
         }
     }
     out
+}
+
+/// The square window a bounded search may dequeue from, centred on `here`.
+struct Window {
+    here: WorldTile,
+    radius: i32,
+    side: usize,
+}
+
+impl Window {
+    /// The window index of `tile`, or `None` outside the window or on another level.
+    fn slot(&self, tile: WorldTile) -> Option<usize> {
+        let dx = tile.x - self.here.x + self.radius;
+        let dz = tile.z - self.here.z + self.radius;
+        if tile.level == self.here.level
+            && (0..=2 * self.radius).contains(&dx)
+            && (0..=2 * self.radius).contains(&dz)
+        {
+            Some(dx as usize * self.side + dz as usize)
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether `tile` is inside the footprint's rectangle, on its level.
+fn in_footprint(fp: Footprint, tile: WorldTile) -> bool {
+    tile.level == fp.tile.level
+        && (fp.tile.x..fp.tile.x + fp.width).contains(&tile.x)
+        && (fp.tile.z..fp.tile.z + fp.length).contains(&tile.z)
+}
+
+/// Whether a bounded search may stop on `tile`: outside the footprint, with a
+/// cardinal neighbour inside it that the stand rule accepts.
+fn is_stand(view: &ReachQueryView, fp: Footprint, tile: WorldTile) -> bool {
+    const CARDINALS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    !in_footprint(fp, tile)
+        && CARDINALS.iter().any(|&(dx, dz)| {
+            let npc = WorldTile {
+                x: tile.x + dx,
+                z: tile.z + dz,
+                level: tile.level,
+            };
+            in_footprint(fp, npc) && reaches_npc_from(view, tile, npc)
+        })
 }
 
 /// Whether a player on `stand` has reached the NPC tile `npc` cardinally

@@ -140,27 +140,53 @@ pub(crate) fn cure_choice(
     let fire = i32::from(outlook.per_fire_now);
     let emergency = base_lines.emergency.saturating_add(fire);
     let eat_line = base_lines.eat.saturating_add(fire).max(input.eat_floor);
-    let usable = food_credit(&condition.food, condition.hp_max, eat_line);
-    let hp = i32::from(condition.hp);
-    let remaining = i32::from(outlook.total);
-
-    let why = if hp <= emergency {
-        Some(CureWhy::Emergency)
-    } else if hp.saturating_add(i32::from(usable)) <= remaining {
-        Some(CureWhy::Lethal)
-    } else if hp.saturating_sub(remaining) <= eat_line {
-        Some(CureWhy::BelowLine)
-    } else if input.route_refused_for_poison {
-        Some(CureWhy::RouteRefused)
-    } else if input.policy == CurePoison::Always {
-        Some(CureWhy::Always)
-    } else {
-        None
+    let line = CureLine {
+        hp: i32::from(condition.hp),
+        emergency,
+        eat_line,
+        usable: i32::from(food_credit(&condition.food, condition.hp_max, eat_line)),
+        remaining: i32::from(outlook.total),
     };
-    let Some(why) = why else {
+    let Some(why) = cure_why(&line, input) else {
         return CureDecision::None;
     };
 
+    let (candidate, fruit) = held_cures(input, protected_items);
+    cure_action(input, outlook.pending, why, candidate, fruit)
+}
+
+/// The poison-outlook thresholds a cure decision compares against.
+struct CureLine {
+    hp: i32,
+    emergency: i32,
+    eat_line: i32,
+    usable: i32,
+    remaining: i32,
+}
+
+/// Why the held condition requires a cure, or `None` when it does not.
+fn cure_why(line: &CureLine, input: &CureInputs<'_>) -> Option<CureWhy> {
+    if line.hp <= line.emergency {
+        return Some(CureWhy::Emergency);
+    }
+    if line.hp.saturating_add(line.usable) <= line.remaining {
+        return Some(CureWhy::Lethal);
+    }
+    if line.hp.saturating_sub(line.remaining) <= line.eat_line {
+        return Some(CureWhy::BelowLine);
+    }
+    if input.route_refused_for_poison {
+        return Some(CureWhy::RouteRefused);
+    }
+    (input.policy == CurePoison::Always).then_some(CureWhy::Always)
+}
+
+/// The held antipoison potion (ordinary first, then super unless reserved)
+/// and the held strange fruit, in that order of preference.
+fn held_cures(
+    input: &CureInputs<'_>,
+    protected_items: &[crate::combat::FoodReserve],
+) -> (Option<(i32, PotionKind)>, Option<i32>) {
     let ordinary = held_dose(input.inventory, input.tables, PotionKind::Antipoison)
         .map(|item| (item, PotionKind::Antipoison));
     let super_antipoison = (!input.clue_reserve)
@@ -169,12 +195,23 @@ pub(crate) fn cure_choice(
         .map(|item| (item, PotionKind::SuperAntipoison));
     let candidate = ordinary.or(super_antipoison);
     let fruit = held_fruit(input.inventory, input.tables, protected_items);
+    (candidate, fruit)
+}
+
+/// Turn a cure need into the drink, fruit, or waiting decision the schedule allows.
+fn cure_action(
+    input: &CureInputs<'_>,
+    pending: bool,
+    why: CureWhy,
+    candidate: Option<(i32, PotionKind)>,
+    fruit: Option<i32>,
+) -> CureDecision {
     let held = candidate.is_some() || fruit.is_some();
 
     if input.policy == CurePoison::Never {
         return CureDecision::Needed { why, held };
     }
-    if outlook.pending
+    if pending
         && input.policy != CurePoison::Always
         && matches!(why, CureWhy::Lethal | CureWhy::BelowLine)
     {
@@ -187,14 +224,18 @@ pub(crate) fn cure_choice(
         return CureDecision::Drink { item, kind, why };
     }
     if let Some(item) = fruit {
-        // Fruit shares the server's next-food clock; the outstanding Eat
-        // receipt is separate and must not suppress a ready cure.
-        if !input.schedule.ready(OpKind::Eat, input.tick) {
-            return CureDecision::Needed { why, held: true };
-        }
-        return CureDecision::EatFruit { item, why };
+        return fruit_action(input, why, item);
     }
     CureDecision::Needed { why, held: false }
+}
+
+fn fruit_action(input: &CureInputs<'_>, why: CureWhy, item: i32) -> CureDecision {
+    // Fruit shares the server's next-food clock; the outstanding Eat
+    // receipt is separate and must not suppress a ready cure.
+    if !input.schedule.ready(OpKind::Eat, input.tick) {
+        return CureDecision::Needed { why, held: true };
+    }
+    CureDecision::EatFruit { item, why }
 }
 
 fn held_dose(inventory: &[ItemView], tables: &CombatTables, kind: PotionKind) -> Option<i32> {
@@ -203,13 +244,15 @@ fn held_dose(inventory: &[ItemView], tables: &CombatTables, kind: PotionKind) ->
         .doses
         .iter()
         .flatten()
-        .filter(|dose| {
-            inventory
-                .iter()
-                .any(|item| item.count > 0 && item.def.id == dose.id)
-        })
+        .filter(|dose| holds_item(inventory, dose.id))
         .min_by_key(|dose| dose.doses)
         .map(|dose| dose.id)
+}
+
+fn holds_item(inventory: &[ItemView], item_id: i32) -> bool {
+    inventory
+        .iter()
+        .any(|item| item.count > 0 && item.def.id == item_id)
 }
 
 fn held_fruit(

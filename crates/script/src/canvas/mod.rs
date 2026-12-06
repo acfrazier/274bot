@@ -6,11 +6,13 @@
 #[cfg(feature = "canvas-raster")]
 mod compose;
 mod geom;
+mod host;
+mod ops;
 #[cfg(feature = "canvas-raster")]
 mod raster;
+mod rect;
 mod style;
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 #[cfg(feature = "canvas-raster")]
@@ -20,8 +22,14 @@ pub use geom::{
     TextBaseline, MAX_CLIP_PATHS, MAX_GRADIENTS, MAX_GRADIENT_STOPS, MAX_LINE_WIDTH,
     MAX_PATH_SEGS_PER_FRAME, MAX_PATH_SEGS_PER_OP, MAX_SAVE_DEPTH, MAX_SHADOW_BLUR,
 };
+pub use host::*;
+pub use ops::{CanvasError, CanvasOp, Raster, MAX_CANVAS_OPS, MAX_FONT_PX, MAX_PAINT_TEXT};
 #[cfg(feature = "canvas-raster")]
 pub use raster::{dirty_bounds, rasterize};
+use rect::round_px;
+#[cfg(feature = "canvas-raster")]
+pub use rect::{clip_to_applet, normalize_rect};
+pub use rect::{map_applet_rect, DirtyRect};
 #[cfg(feature = "canvas-raster")]
 pub use style::font_for;
 #[cfg(feature = "canvas-raster")]
@@ -34,141 +42,6 @@ use geom::{append_arc, finite_f32, ArcSpec};
 pub const APPLET_W: i32 = api::native_input::APPLET_W;
 /// Client applet height in pixels (bound to `api::native_input::APPLET_H`).
 pub const APPLET_H: i32 = api::native_input::APPLET_H;
-
-/// A failure returned by a Canvas operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum CanvasError {
-    #[error("IndexSizeError: radius must be non-negative")]
-    NegativeRadius,
-    #[error("canvas: createLinearGradient not finite")]
-    LinearGradientNotFinite,
-    #[error("canvas: exceeded gradients")]
-    ExceededGradients,
-    #[error("canvas: createRadialGradient not finite")]
-    RadialGradientNotFinite,
-    #[error("IndexSizeError: radii must be non-negative")]
-    NegativeRadii,
-    #[error("IndexSizeError: offset must be in [0, 1]")]
-    OffsetOutOfRange,
-    #[error("SyntaxError: invalid color")]
-    InvalidColor,
-    #[error("canvas: unknown gradient")]
-    UnknownGradient,
-    #[error("canvas: exceeded gradient stops")]
-    ExceededGradientStops,
-    #[error("canvas: measureText exceeds {MAX_PAINT_TEXT} byte cap")]
-    MeasureTextTooLong,
-    #[error("canvas: measureText requires canvas raster support")]
-    MeasureTextUnavailable,
-}
-
-/// Max recorded canvas ops per onPaint call / paint frame.
-pub const MAX_CANVAS_OPS: usize = 256;
-/// Max UTF-8 bytes per fillText / measureText string.
-pub const MAX_PAINT_TEXT: usize = 512;
-/// Font size cap (CSS parser and decode/raster share this).
-pub const MAX_FONT_PX: u16 = 256;
-
-/// One recorded draw op. Color is packed `0xRRGGBBAA`.
-///
-/// Additive `extras` / align / baseline default to the old fillRect/fillText
-/// behaviour so previous buffers stay valid.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "op")]
-pub enum CanvasOp {
-    #[serde(rename = "fillRect")]
-    FillRect {
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        color: u32,
-        #[serde(default)]
-        extras: DrawExtras,
-    },
-    #[serde(rename = "fillText")]
-    FillText {
-        text: String,
-        x: i32,
-        y: i32,
-        color: u32,
-        font_px: u16,
-        mono: bool,
-        #[serde(default)]
-        align: TextAlign,
-        #[serde(default)]
-        baseline: TextBaseline,
-        #[serde(default)]
-        extras: DrawExtras,
-    },
-    #[serde(rename = "fillPath")]
-    FillPath {
-        segs: Vec<PathSeg>,
-        color: u32,
-        extras: DrawExtras,
-    },
-    #[serde(rename = "strokePath")]
-    StrokePath {
-        segs: Vec<PathSeg>,
-        color: u32,
-        line_width: f32,
-        line_join: LineJoinKind,
-        extras: DrawExtras,
-    },
-}
-
-impl Eq for CanvasOp {}
-
-impl CanvasOp {
-    pub fn fill_rect(x: i32, y: i32, w: i32, h: i32, color: u32) -> Self {
-        Self::FillRect {
-            x,
-            y,
-            w,
-            h,
-            color,
-            extras: DrawExtras::default(),
-        }
-    }
-
-    pub fn fill_text(
-        text: impl Into<String>,
-        x: i32,
-        y: i32,
-        color: u32,
-        font_px: u16,
-        mono: bool,
-    ) -> Self {
-        Self::FillText {
-            text: text.into(),
-            x,
-            y,
-            color,
-            font_px,
-            mono,
-            align: TextAlign::Left,
-            baseline: TextBaseline::Alphabetic,
-            extras: DrawExtras::default(),
-        }
-    }
-}
-
-/// Dirty-rect pixmap in applet space. Never a full 765×503 unless the ops
-/// actually cover that much.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Raster {
-    pub x: i32,
-    pub y: i32,
-    pub w: u32,
-    pub h: u32,
-    pub rgba: Vec<u8>,
-}
-
-impl Raster {
-    pub fn byte_len(&self) -> usize {
-        self.rgba.len()
-    }
-}
 
 #[derive(Clone)]
 enum FillKind {
@@ -391,32 +264,7 @@ impl CanvasRecorder {
     /// The declared style getter (`get_style` on the paint ctx). Reads the
     /// recorder, so a rejected assignment reads back as the previous value.
     pub fn get_style(&self, prop: &str) -> &str {
-        match prop {
-            "font" => self.style.font_css.as_deref().unwrap_or("10px sans-serif"),
-            "fillStyle" => match self.style.fill {
-                FillKind::Solid(_) => self.style.fill_css.as_deref().unwrap_or("#000000"),
-                FillKind::Gradient(_) => "",
-            },
-            "strokeStyle" => self.style.stroke_css.as_deref().unwrap_or("#000000"),
-            "shadowColor" => self.style.shadow_css.as_deref().unwrap_or("transparent"),
-            "lineJoin" => match self.style.line_join {
-                LineJoinKind::Miter => "miter",
-                LineJoinKind::Round => "round",
-                LineJoinKind::Bevel => "bevel",
-            },
-            "textAlign" => match self.style.text_align {
-                TextAlign::Left => "left",
-                TextAlign::Center => "center",
-                TextAlign::Right => "right",
-            },
-            "textBaseline" => match self.style.text_baseline {
-                TextBaseline::Alphabetic => "alphabetic",
-                TextBaseline::Top => "top",
-                TextBaseline::Middle => "middle",
-                TextBaseline::Bottom => "bottom",
-            },
-            _ => "",
-        }
+        style::get_style_value(&self.style, prop)
     }
 
     /// The declared numeric style getter.
@@ -441,52 +289,8 @@ impl CanvasRecorder {
     /// Set `font` or `fillStyle`. Unparseable assignments keep the previous
     /// value (HTML). Unknown names are not invented.
     pub fn set_style(&mut self, prop: &str, value: &str) {
-        match prop {
-            "font" => {
-                if let Some((px, mono)) = parse_font(value) {
-                    self.style.font_px = px;
-                    self.style.mono = mono;
-                    self.style.font_css = Some(Arc::from(value));
-                }
-            }
-            "fillStyle" => {
-                if let Some(color) = parse_color(value) {
-                    self.style.fill = FillKind::Solid(color);
-                    self.style.fill_css = Some(Arc::from(value));
-                }
-            }
-            "strokeStyle" => {
-                if let Some(color) = parse_color(value) {
-                    self.style.stroke = color;
-                    self.style.stroke_css = Some(Arc::from(value));
-                }
-            }
-            "shadowColor" => {
-                if let Some(color) = parse_color(value) {
-                    self.style.shadow_color = color;
-                    self.style.shadow_css = Some(Arc::from(value));
-                }
-            }
-            "lineJoin" => match value.trim().to_ascii_lowercase().as_str() {
-                "miter" => self.style.line_join = LineJoinKind::Miter,
-                "round" => self.style.line_join = LineJoinKind::Round,
-                "bevel" => self.style.line_join = LineJoinKind::Bevel,
-                _ => {}
-            },
-            "textAlign" => match value.trim().to_ascii_lowercase().as_str() {
-                "left" | "start" => self.style.text_align = TextAlign::Left,
-                "center" => self.style.text_align = TextAlign::Center,
-                "right" | "end" => self.style.text_align = TextAlign::Right,
-                _ => self.fail(BoundFail::Align),
-            },
-            "textBaseline" => match value.trim().to_ascii_lowercase().as_str() {
-                "alphabetic" => self.style.text_baseline = TextBaseline::Alphabetic,
-                "top" => self.style.text_baseline = TextBaseline::Top,
-                "middle" => self.style.text_baseline = TextBaseline::Middle,
-                "bottom" => self.style.text_baseline = TextBaseline::Bottom,
-                _ => self.fail(BoundFail::Align),
-            },
-            _ => {}
+        if let Some(kind) = style::set_style_value(&mut self.style, prop, value) {
+            self.fail(kind);
         }
     }
 
@@ -669,19 +473,13 @@ impl CanvasRecorder {
         end: f64,
         ccw: bool,
     ) -> Result<(), CanvasError> {
-        let Some(x) = finite_f32(x) else {
-            return Ok(());
-        };
-        let Some(y) = finite_f32(y) else {
-            return Ok(());
-        };
-        let Some(r) = finite_f32(r) else {
-            return Ok(());
-        };
-        let Some(start) = finite_f32(start) else {
-            return Ok(());
-        };
-        let Some(end) = finite_f32(end) else {
+        let (Some(x), Some(y), Some(r), Some(start), Some(end)) = (
+            finite_f32(x),
+            finite_f32(y),
+            finite_f32(r),
+            finite_f32(start),
+            finite_f32(end),
+        ) else {
             return Ok(());
         };
         if r < 0.0 {
@@ -873,199 +671,10 @@ impl CanvasRecorder {
 
     /// Drain this call's ops. Overflow means the frame must drop canvas.
     pub fn take(&mut self) -> Take {
-        let fail = match self.fail {
-            Some(BoundFail::Ops) => Some("canvas: exceeded 256 ops"),
-            Some(BoundFail::Text) => Some("canvas: text exceeds 512 byte cap"),
-            Some(BoundFail::Save) => Some("canvas: exceeded save depth"),
-            Some(BoundFail::PathSegs) => Some("canvas: exceeded path segments"),
-            Some(BoundFail::Gradients) => Some("canvas: exceeded gradients"),
-            Some(BoundFail::GradStops) => Some("canvas: exceeded gradient stops"),
-            Some(BoundFail::Clips) => Some("canvas: exceeded clip paths"),
-            Some(BoundFail::LineWidth) => Some("canvas: exceeded line width"),
-            Some(BoundFail::ShadowBlur) => Some("canvas: exceeded shadow blur"),
-            Some(BoundFail::Align) => Some("canvas: invalid textAlign/textBaseline"),
-            None => None,
-        };
         Take {
             ops: std::mem::take(&mut self.ops),
             overflow: self.overflow,
-            fail,
+            fail: self.fail.map(host::bound_fail_message),
         }
     }
-}
-
-// JavaScript retains its isolate-local recorder and wrapper outcome.
-thread_local! {
-    static RECORDER: RefCell<CanvasRecorder> = RefCell::new(CanvasRecorder::default());
-    static OUTCOME: RefCell<Option<OnPaintOutcome>> = const { RefCell::new(None) };
-}
-
-/// Start a new per-call recorder (HTML 2D defaults).
-pub fn begin() {
-    RECORDER.with(|r| r.borrow_mut().reset());
-    OUTCOME.with(|o| *o.borrow_mut() = None);
-}
-
-/// Record the wrapper's typed onPaint result (`0` ok, `1` missing, `2` error).
-pub fn onpaint_done(kind: i64, message: Option<&str>) {
-    let outcome = match kind {
-        1 => OnPaintOutcome::Missing,
-        2 => OnPaintOutcome::Error(message.unwrap_or("onPaint").to_string()),
-        _ => OnPaintOutcome::Success,
-    };
-    OUTCOME.with(|o| *o.borrow_mut() = Some(outcome));
-}
-
-/// CSS `font` getter: the last accepted string.
-pub fn font() -> String {
-    RECORDER.with(|r| r.borrow().get_style("font").to_owned())
-}
-
-/// CSS `fillStyle` getter: the last accepted string. Empty once the fill is a
-/// gradient handle, which `fill_gradient_id` reports instead.
-pub fn fill_style() -> String {
-    RECORDER.with(|r| r.borrow().get_style("fillStyle").to_owned())
-}
-
-/// The declared style getter (`get_style` on the paint ctx). Reads the
-/// recorder, so a rejected assignment reads back as the previous value.
-pub fn get_style(prop: &str) -> String {
-    RECORDER.with(|r| r.borrow().get_style(prop).to_owned())
-}
-
-/// The declared numeric style getter.
-pub fn get_number(prop: &str) -> f64 {
-    RECORDER.with(|r| r.borrow().get_number(prop))
-}
-
-/// The gradient handle `fillStyle` currently holds, or -1 for a solid paint.
-pub fn fill_gradient_id() -> i32 {
-    RECORDER.with(|r| r.borrow().fill_gradient_id())
-}
-
-macro_rules! local_recorder {
-    ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $result:ty)?;)*) => {
-        $(pub fn $name($($arg: $ty),*) $(-> $result)? {
-            RECORDER.with(|r| r.borrow_mut().$name($($arg),*))
-        })*
-    };
-}
-
-local_recorder! {
-    fn set_style(prop: &str, value: &str);
-    fn set_number(prop: &str, value: f64);
-    fn set_fill_gradient(id: u32);
-    fn fill_rect(x: f64, y: f64, w: f64, h: f64);
-    fn fill_text(text: &str, x: f64, y: f64);
-    fn save();
-    fn restore();
-    fn begin_path();
-    fn close_path();
-    fn move_to(x: f64, y: f64);
-    fn line_to(x: f64, y: f64);
-    fn quadratic_curve_to(cx: f64, cy: f64, x: f64, y: f64);
-    fn arc(x: f64, y: f64, r: f64, start: f64, end: f64, ccw: bool) -> Result<(), CanvasError>;
-    fn fill();
-    fn stroke();
-    fn clip();
-    fn create_linear(x0: f64, y0: f64, x1: f64, y1: f64) -> Result<u32, CanvasError>;
-    fn create_radial(x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64) -> Result<u32, CanvasError>;
-    fn add_color_stop(id: u32, offset: f64, color: &str) -> Result<(), CanvasError>;
-    fn take() -> Take;
-}
-
-#[cfg(feature = "canvas-raster")]
-local_recorder! {
-    fn measure_text(text: &str) -> Result<f64, CanvasError>;
-}
-
-pub struct Take {
-    pub ops: Vec<CanvasOp>,
-    pub overflow: bool,
-    pub fail: Option<&'static str>,
-}
-
-#[cfg(feature = "canvas-raster")]
-impl Take {
-    pub(super) fn fail_message(&self) -> Option<&'static str> {
-        self.fail
-    }
-}
-
-#[cfg(feature = "canvas-raster")]
-pub(super) fn take_outcome() -> OnPaintOutcome {
-    OUTCOME.with(|o| o.borrow_mut().take().unwrap_or(OnPaintOutcome::Success))
-}
-
-fn round_px(v: f64) -> Option<i32> {
-    if !v.is_finite() {
-        return None;
-    }
-    let r = v.round();
-    if r > i32::MAX as f64 {
-        Some(i32::MAX)
-    } else if r < i32::MIN as f64 {
-        Some(i32::MIN)
-    } else {
-        Some(r as i32)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DirtyRect {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-}
-
-#[cfg(feature = "canvas-raster")]
-pub fn clip_to_applet(x: i64, y: i64, w: i64, h: i64) -> Option<DirtyRect> {
-    let x1 = x.max(0);
-    let y1 = y.max(0);
-    let x2 = x.saturating_add(w).min(i64::from(APPLET_W));
-    let y2 = y.saturating_add(h).min(i64::from(APPLET_H));
-    if x2 <= x1 || y2 <= y1 {
-        None
-    } else {
-        Some(DirtyRect {
-            x: x1 as i32,
-            y: y1 as i32,
-            w: (x2 - x1) as i32,
-            h: (y2 - y1) as i32,
-        })
-    }
-}
-
-#[cfg(feature = "canvas-raster")]
-pub fn normalize_rect(x: i32, y: i32, w: i32, h: i32) -> Option<(i64, i64, i64, i64)> {
-    let mut x = i64::from(x);
-    let mut y = i64::from(y);
-    let mut w = i64::from(w);
-    let mut h = i64::from(h);
-    if w < 0 {
-        x += w;
-        w = -w;
-    }
-    if h < 0 {
-        y += h;
-        h = -h;
-    }
-    if w == 0 || h == 0 {
-        None
-    } else {
-        Some((x, y, w, h))
-    }
-}
-
-/// Map an applet-space rect through the Game Image blit (`min`,`size`).
-pub fn map_applet_rect(min: [f32; 2], size: [f32; 2], x: i32, y: i32, w: i32, h: i32) -> [f32; 4] {
-    let sx = size[0] / APPLET_W as f32;
-    let sy = size[1] / APPLET_H as f32;
-    [
-        min[0] + x as f32 * sx,
-        min[1] + y as f32 * sy,
-        w as f32 * sx,
-        h as f32 * sy,
-    ]
 }

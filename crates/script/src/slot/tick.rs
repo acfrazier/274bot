@@ -218,33 +218,7 @@ impl SlotScript {
             return LentOutcome::Refused;
         }
         if self.surface.is_some() {
-            if let Some(failure) = trapped_failure(ctx) {
-                self.stop_blocked(failure, ctx.tick);
-                return LentOutcome::Refused;
-            }
-            let outcome = if let Some((input, native)) = lent {
-                self.dispatch_lent(SurfaceWake::Tick { held }, ctx, input, native)
-            } else if self.surface_input_delivery() == InputDelivery::Posted {
-                self.surface
-                    .as_ref()
-                    .expect("surface checked above")
-                    .on_game_tick_at(
-                        ctx.tick,
-                        self.runtime_context.native_input().lock().identity(),
-                    );
-                LentOutcome::Accepted
-            } else {
-                LentOutcome::Refused
-            };
-            if !matches!(outcome, LentOutcome::Accepted) {
-                return outcome;
-            }
-            if held {
-                self.seat_held_tick();
-                return outcome;
-            }
-            self.tick_surface_native_seats(ctx);
-            return outcome;
+            return self.tick_surface(ctx, held, lent);
         }
         if self.compiled.is_none() {
             return LentOutcome::Refused;
@@ -252,6 +226,45 @@ impl SlotScript {
         self.ticks += 1;
         self.poll_compiled_frame(ctx);
         LentOutcome::Refused
+    }
+
+    /// Deliver one tick to the surface, then run the seat tail when it accepted.
+    fn tick_surface(
+        &mut self,
+        ctx: &mut ScriptCtx<'_>,
+        held: bool,
+        lent: Option<(
+            &crate::native::snapshot_source::SnapshotInput<'_>,
+            &crate::native::snapshot_source::NativeFactsInput<'_>,
+        )>,
+    ) -> LentOutcome {
+        if let Some(failure) = trapped_failure(ctx) {
+            self.stop_blocked(failure, ctx.tick);
+            return LentOutcome::Refused;
+        }
+        let outcome = if let Some((input, native)) = lent {
+            self.dispatch_lent(SurfaceWake::Tick { held }, ctx, input, native)
+        } else if self.surface_input_delivery() == InputDelivery::Posted {
+            self.surface
+                .as_ref()
+                .expect("surface checked above")
+                .on_game_tick_at(
+                    ctx.tick,
+                    self.runtime_context.native_input().lock().identity(),
+                );
+            LentOutcome::Accepted
+        } else {
+            LentOutcome::Refused
+        };
+        if !matches!(outcome, LentOutcome::Accepted) {
+            return outcome;
+        }
+        if held {
+            self.seat_held_tick();
+        } else {
+            self.tick_surface_native_seats(ctx);
+        }
+        outcome
     }
 
     /// Both real ticks and evidence wakes use the same compiled frame path.
@@ -336,17 +349,12 @@ impl SlotScript {
         self.capture_native_seat_rows();
 
         self.capture_compiled_seat_interacts();
-        let ready_observation = ctx.here.is_some()
-            && ctx.snapshot.is_some_and(|snapshot| {
-                snapshot.ingame()
-                    && snapshot.scene_state() == 2
-                    && !crate::native::death::hitpoints_zero(Some(snapshot.stats()))
-            });
-        if !ready_observation {
+        let ready = Self::ready_observation(ctx);
+        if !ready {
             self.native_runtime.clear_note_progress();
         }
         let wait_is_safe = matches!(&result, Ok(ScriptFlow::Continue))
-            && ready_observation
+            && ready
             && !ctx.compiled.hold
             && !self.watchdog.frozen()
             && self.dispatch_open()
@@ -355,35 +363,47 @@ impl SlotScript {
             && !self.seat_session_held
             && !self.foreground_action_active()
             && !self.has_native_actions();
-        if wait_is_safe {
-            let (run_key, waits) = {
-                let run = self.compiled.as_ref().expect("compiled run retained");
-                (
-                    run.run,
-                    catch_unwind(AssertUnwindSafe(|| run.script.waits_for_evidence())),
-                )
-            };
-            match waits {
-                Ok(true) => self.evidence_wait_run = Some(run_key),
-                Ok(false) => {}
-                Err(payload) => {
-                    self.fail_compiled(ScriptFailure {
-                        code: "evidence-wait-panic".into(),
-                        message: panic_message(&payload).into(),
-                    });
-                    return;
-                }
+        if wait_is_safe && !self.arm_evidence_wait() {
+            return;
+        }
+        self.apply_compiled_flow(ctx, result);
+    }
+
+    /// Arm the evidence wait the compiled run asks for. `false` when asking
+    /// panicked, after the run was failed.
+    fn arm_evidence_wait(&mut self) -> bool {
+        let (run_key, waits) = {
+            let run = self.compiled.as_ref().expect("compiled run retained");
+            (
+                run.run,
+                catch_unwind(AssertUnwindSafe(|| run.script.waits_for_evidence())),
+            )
+        };
+        match waits {
+            Ok(true) => {
+                self.evidence_wait_run = Some(run_key);
+                true
+            }
+            Ok(false) => true,
+            Err(payload) => {
+                self.fail_compiled(ScriptFailure {
+                    code: "evidence-wait-panic".into(),
+                    message: panic_message(&payload).into(),
+                });
+                false
             }
         }
+    }
+
+    /// Apply one compiled frame's flow: stop on a blocked status or a failure,
+    /// or finish the run when it completed.
+    fn apply_compiled_flow(
+        &mut self,
+        ctx: &ScriptCtx<'_>,
+        result: Result<ScriptFlow, ScriptFailure>,
+    ) {
         match result {
-            Ok(ScriptFlow::Continue | ScriptFlow::Complete)
-                if self.compiled.as_ref().is_some_and(|run| {
-                    run.output.status.as_ref().is_some_and(|status| {
-                        status.phase == crate::native::NativePhase::Blocked
-                            && status.failure.is_some()
-                    })
-                }) =>
-            {
+            Ok(ScriptFlow::Continue | ScriptFlow::Complete) if self.compiled_blocked() => {
                 let failure = self
                     .compiled
                     .as_ref()
@@ -394,36 +414,47 @@ impl SlotScript {
             }
             Ok(ScriptFlow::Continue) => {}
             Ok(ScriptFlow::Blocked(failure)) => self.stop_blocked(failure, ctx.tick),
-            Ok(ScriptFlow::Complete) => {
-                if let Some(id) = self.seat_compiled_owner.take() {
-                    if let Some(seat) = &mut self.seat {
-                        let _ = seat.complete(id, false);
-                    }
-                }
-                self.revoke_native_input();
-
-                {
-                    self.compiled_interacts.clear();
-                    self.compiled_interact_outcome_seqs.clear();
-                }
-                self.terminal_native_status = self
-                    .compiled
-                    .as_ref()
-                    .and_then(|run| run.output.status.as_ref().map(Arc::clone));
-                self.teardown_compiled(StopReason::Completed);
-                self.watchdog.cancel_clear();
-                self.state = RunState::Idle;
-                self.want_run = false;
-                self.lifecycle_receipt = Some(ScriptLifecycleReceipt {
-                    runtime_generation: self.runtime_generation,
-                    state: ScriptTerminalState::Completed,
-                    tick: ctx.tick,
-                    reason: "completed".into(),
-                });
-                self.surface_subject_generation = None;
-            }
+            Ok(ScriptFlow::Complete) => self.complete_compiled(ctx.tick),
             Err(failure) => self.fail_compiled(failure),
         }
+    }
+
+    /// Finish a compiled run that completed: hand back its owner, drop its
+    /// interacts and tear it down.
+    fn complete_compiled(&mut self, tick: u64) {
+        if let Some(id) = self.seat_compiled_owner.take() {
+            if let Some(seat) = &mut self.seat {
+                let _ = seat.complete(id, false);
+            }
+        }
+        self.revoke_native_input();
+        self.compiled_interacts.clear();
+        self.compiled_interact_outcome_seqs.clear();
+        self.terminal_native_status = self
+            .compiled
+            .as_ref()
+            .and_then(|run| run.output.status.as_ref().map(Arc::clone));
+        self.teardown_compiled(StopReason::Completed);
+        self.watchdog.cancel_clear();
+        self.state = RunState::Idle;
+        self.want_run = false;
+        self.lifecycle_receipt = Some(ScriptLifecycleReceipt {
+            runtime_generation: self.runtime_generation,
+            state: ScriptTerminalState::Completed,
+            tick,
+            reason: "completed".into(),
+        });
+        self.surface_subject_generation = None;
+    }
+
+    /// Whether this tick observed the in-game scene with live hitpoints and a known tile.
+    fn ready_observation(ctx: &ScriptCtx<'_>) -> bool {
+        ctx.here.is_some()
+            && ctx.snapshot.is_some_and(|snapshot| {
+                snapshot.ingame()
+                    && snapshot.scene_state() == 2
+                    && !crate::native::death::hitpoints_zero(Some(snapshot.stats()))
+            })
     }
 
     pub(super) fn publish_terminal_native_failure(
