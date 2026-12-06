@@ -29,6 +29,7 @@ pub use catalogue::{
 pub use context::WalkMapContext;
 pub use demand::{reap_walk_map_demand, WalkMapDemand, WalkMapDemandHandle};
 pub use entry::{WalkMapEntry, WalkMeaning, WalkSourceStatus};
+pub use host_play::walk_map::RouteSources;
 pub use job::{WalkMapJobState, WalkMapJobStatus, WalkMapProgressView, WalkMapStage};
 pub use layers::WalkMapLayers;
 pub use map::WalkMap;
@@ -44,8 +45,8 @@ pub use slot::{WalkExclude, WalkSlotStatus};
 use std::path::PathBuf;
 
 /// Select the route owner used for map and in-game painting.
-pub fn select_walk_route_source(live: bool, script: bool, manual: bool) -> Option<WalkRouteSource> {
-    host_play::walk_map::select_route_source(live, script, manual).map(WalkRouteSource::from_host)
+pub fn select_walk_route_source(sources: RouteSources) -> Option<WalkRouteSource> {
+    host_play::walk_map::select_route_source(sources).map(WalkRouteSource::from_host)
 }
 
 /// Default sibling path for the profile's map-flags sidecar.

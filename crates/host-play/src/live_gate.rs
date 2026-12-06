@@ -99,16 +99,25 @@ pub enum LiveCore {
     Pair(PairCase),
 }
 
+/// The catalog and pair witness selection one live run asks for, so the two
+/// flags never travel as loose booleans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoreWitnesses {
+    /// Select the catalog-core witness.
+    pub catalog_enabled: bool,
+    /// Select the paired-core witness.
+    pub pair_enabled: bool,
+}
+
 impl LiveCore {
     /// Resolve the requested gates for `scenario` driving `slots` profiles.
     /// A paired proof refuses to run without the pair gate: its scenario
     /// proof holds at Start, so only the pair witness can qualify it.
-    pub fn resolve(
-        scenario: &str,
-        slots: usize,
-        catalog_core: bool,
-        pair_core: bool,
-    ) -> Result<Self, String> {
+    pub fn resolve(scenario: &str, slots: usize, witnesses: CoreWitnesses) -> Result<Self, String> {
+        let CoreWitnesses {
+            catalog_enabled: catalog_core,
+            pair_enabled: pair_core,
+        } = witnesses;
         if catalog_core && pair_core {
             return Err("catalog core and pair core watches are mutually exclusive".into());
         }

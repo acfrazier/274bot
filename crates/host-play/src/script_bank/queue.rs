@@ -131,9 +131,11 @@ pub(crate) fn queue_native_bank_pick_scoped(
         allow,
         admission::capture_excluding(
             slot.snapshot,
-            slot.state.is_some_and(|state| state.map_members),
+            admission::CaptureFlags {
+                map_members: slot.state.is_some_and(|state| state.map_members),
+                off_debt,
+            },
             condition.as_ref(),
-            off_debt,
             slot.world.as_deref(),
             input.authority.protected_items().unwrap_or(&[]),
         ),

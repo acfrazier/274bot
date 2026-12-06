@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use nav_planner::router::FindOptions;
 use nav_planner::zones::ZoneExempt;
-use script::native::{PrereqAllow, RiskPolicy, WalkBit, WalkOptions, WalkPermissions};
+use script::native::{BitGrants, PrereqAllow, RiskPolicy, WalkBit, WalkOptions, WalkPermissions};
 
 mod geometry;
 
@@ -210,12 +210,14 @@ impl WalkGlobals {
         walk: WalkOptions,
     ) -> PrereqAllow {
         PrereqAllow {
-            dialogue: walk
-                .allow_prereq_dialogue
-                .resolve(self.allow_prereq_dialogue, script.allow_prereq_dialogue),
-            quest_start: walk
-                .allow_quest_start
-                .resolve(self.allow_quest_start, script.allow_quest_start),
+            dialogue: walk.allow_prereq_dialogue.resolve(BitGrants {
+                global: self.allow_prereq_dialogue,
+                script: script.allow_prereq_dialogue,
+            }),
+            quest_start: walk.allow_quest_start.resolve(BitGrants {
+                global: self.allow_quest_start,
+                script: script.allow_quest_start,
+            }),
         }
     }
 
@@ -249,12 +251,14 @@ impl WalkGlobals {
         decision: DangerDecision,
     ) -> FindOptions {
         FindOptions {
-            allow_teleports: walk
-                .allow_teleports
-                .resolve(self.allow_teleports, script.allow_teleports),
-            allow_wilderness: walk
-                .allow_wilderness
-                .resolve(self.allow_wilderness, script.allow_wilderness),
+            allow_teleports: walk.allow_teleports.resolve(BitGrants {
+                global: self.allow_teleports,
+                script: script.allow_teleports,
+            }),
+            allow_wilderness: walk.allow_wilderness.resolve(BitGrants {
+                global: self.allow_wilderness,
+                script: script.allow_wilderness,
+            }),
             // Native supply preparation belongs to the card's Provisioner, not BankBudget.
             allow_bank_fetch: false,
             zones: decision.zones(),

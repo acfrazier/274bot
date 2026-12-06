@@ -52,7 +52,12 @@ impl TradeMachine {
         let Some(trade) = cx.snapshot().trade() else {
             return Poll::Ready(Err(error));
         };
-        if !ScreenKind::observed(trade.value.offer_open, trade.value.confirm_open).active() {
+        if !ScreenKind::observed(crate::trade_screen::ScreenSignals {
+            offer: trade.value.offer_open,
+            confirm: trade.value.confirm_open,
+        })
+        .active()
+        {
             return Poll::Ready(Err(error));
         }
         // Closing supersedes any unacknowledged acceptance. Emitting the
@@ -86,7 +91,10 @@ impl TradeMachine {
                 Poll::Pending
             };
         };
-        let screen = ScreenKind::observed(trade.value.offer_open, trade.value.confirm_open);
+        let screen = ScreenKind::observed(crate::trade_screen::ScreenSignals {
+            offer: trade.value.offer_open,
+            confirm: trade.value.confirm_open,
+        });
         if let Some(ended) = self.observe_closed(screen, now) {
             return ended;
         }

@@ -176,12 +176,22 @@ pub enum RelogAdmission {
     Ready,
 }
 
-pub fn relog_admission(
-    saw_logout: bool,
-    ingame: bool,
-    scene_state: i32,
-    inventory_tab_available: bool,
-) -> RelogAdmission {
+/// The observed relog facts one admission check reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RelogObservation {
+    pub saw_logout: bool,
+    pub ingame: bool,
+    pub scene_state: i32,
+    pub inventory_tab_available: bool,
+}
+
+pub fn relog_admission(observed: RelogObservation) -> RelogAdmission {
+    let RelogObservation {
+        saw_logout,
+        ingame,
+        scene_state,
+        inventory_tab_available,
+    } = observed;
     if !saw_logout {
         if !ingame || scene_state != 2 {
             RelogAdmission::LoggedOut

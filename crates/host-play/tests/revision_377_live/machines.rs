@@ -772,9 +772,11 @@ fn run(case: Case) -> Result<(), String> {
                 let world = play.world().ok_or("377 admission world unavailable")?;
                 let input = host_play::admission::capture(
                     &state.snapshot,
-                    true,
+                    host_play::admission::CaptureFlags {
+                        map_members: true,
+                        off_debt: false,
+                    },
                     condition.as_ref(),
-                    false,
                     Some(&world),
                 );
                 if input.missing_facts()

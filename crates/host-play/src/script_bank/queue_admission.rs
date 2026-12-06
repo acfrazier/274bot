@@ -402,11 +402,13 @@ fn candidates_for(
             .as_deref()
             .expect("bank requests retain named-bank facts");
         let candidates = bank_candidates(
-            ready.world,
-            facts,
+            super::candidates::BankSearch {
+                world: ready.world,
+                facts,
+                state: &ready.state,
+                preferences: ready.preferences,
+            },
             ready.from,
-            &ready.state,
-            ready.preferences,
             ready.fishing_base,
             native.map(|native| &native.request),
         );

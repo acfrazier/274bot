@@ -131,8 +131,10 @@ fn fire_slot_start<C>(
     let table_stop_ordinal = slot.runner.table_stop_ordinal();
     host_play::live_start::fire_pending_catalog_start(
         slot.pending,
-        on_start_script,
-        slot.runner.on_stop_script(),
+        host_play::live_start::ScriptPhase {
+            on_start_script,
+            on_stop_script: slot.runner.on_stop_script(),
+        },
         || {
             start_arming(
                 slot.start_handle.as_ref(),
@@ -238,16 +240,23 @@ fn drive_start_script<C>(slot: &mut DrivenSlot<'_, '_, C>) {
             .fail_start("paired fixture setup deadline expired before Start");
         host_play::live_start::StartScriptPump::Hold
     } else {
-        host_play::live_start::fire_pending_catalog_start(slot.pending, true, false, || {
-            start_arming(
-                slot.start_handle.as_ref(),
-                slot.catalog.as_ref(),
-                slot.pair.as_ref(),
-                table_plan_id,
-                table_step_ordinal,
-                table_stop_ordinal,
-            )
-        })
+        host_play::live_start::fire_pending_catalog_start(
+            slot.pending,
+            host_play::live_start::ScriptPhase {
+                on_start_script: true,
+                on_stop_script: false,
+            },
+            || {
+                start_arming(
+                    slot.start_handle.as_ref(),
+                    slot.catalog.as_ref(),
+                    slot.pair.as_ref(),
+                    table_plan_id,
+                    table_step_ordinal,
+                    table_stop_ordinal,
+                )
+            },
+        )
     };
     observe_table_slots(slot.runner, slot.start_handle.as_ref(), slot.pending);
     mark_live_script_start(slot.live_timing, slot.pending, true, &pump, Instant::now());

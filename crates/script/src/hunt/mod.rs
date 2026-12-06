@@ -40,7 +40,7 @@ pub mod leave;
 pub mod scene;
 pub mod teleport_out;
 
-pub use clock::InstantTaskClock;
+pub use clock::{Freeze, InstantTaskClock};
 pub use scene::{install_surface, Pages, Scene, Surface, Tile};
 
 pub use crate::economy::js::truthy;

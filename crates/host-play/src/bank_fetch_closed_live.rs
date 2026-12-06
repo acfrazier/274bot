@@ -762,9 +762,11 @@ fn pump_frame(client: &mut Client, snapshot: &mut GameSnapshot, ctx: PumpFrameCt
     }
     guard.risk_input = Some(crate::admission::capture(
         snapshot,
-        map_members,
+        crate::admission::CaptureFlags {
+            map_members,
+            off_debt: false,
+        },
         None,
-        false,
         Some(world),
     ));
     guard.tile = Some([here.0, here.1, here.2]);
@@ -785,12 +787,14 @@ fn pump_frame(client: &mut Client, snapshot: &mut GameSnapshot, ctx: PumpFrameCt
     let had_session = arm.bank_fetch.is_some();
     let finished = step_walk_arm_follow(
         client,
-        snapshot,
         &mut arm,
-        Some(world),
-        here,
-        map_members,
-        Some(name),
+        crate::walk_arm::FollowFrame {
+            snapshot,
+            world: Some(world),
+            here,
+            map_members,
+            slot: Some(name),
+        },
     );
     let front = arm
         .bank_fetch
@@ -1315,33 +1319,33 @@ fn run_cell(variant: Variant) {
                         }
                         continue;
                     }
-                    let routed = arm_walk_on(
-                        &world,
-                        Tile {
+                    let routed = arm_walk_on(crate::walk_arm::ArmRoute {
+                        world: &world,
+                        from: Tile {
                             x: tile[0],
                             z: tile[1],
                             level: tile[2],
                         },
-                        Tile {
+                        dest: Tile {
                             x: karamja.x,
                             z: karamja.z,
                             level: karamja.level,
                         },
-                        FindOptions {
+                        options: FindOptions {
                             allow_bank_fetch: true,
                             ..FindOptions::default()
                         },
-                        &state,
-                        &bank,
+                        state: &state,
+                        bank: &bank,
                         // The panel's manual WalkTo admission (Play::map_walk).
-                        crate::admission::Admission::manual(
+                        admission: crate::admission::Admission::manual(
                             crate::WalkGlobals::default().manual_decision(false),
                             risk_input,
                             0,
                         ),
-                        &arms,
-                        Some(&account),
-                    );
+                        travellers: &arms,
+                        focused: Some(&account),
+                    });
                     let route = match routed {
                         Ok(routed) => routed.route,
                         Err(_) => {

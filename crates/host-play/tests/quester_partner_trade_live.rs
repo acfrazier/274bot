@@ -221,7 +221,7 @@ fn live_quester_partner_trade_moves_the_phoenix_key() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use script::quester::compile::{compile_path_for_gang, prepare_for_test};
+    use script::quester::compile::prepare_for_test;
 
     /// The embedded fixture is a valid released-shape Path for both reciprocal
     /// roles: each role authors exactly its half of the key handoff.
@@ -238,14 +238,16 @@ mod tests {
             let selected = std::sync::Arc::clone(&selected);
             let quests = std::sync::Arc::clone(&quests);
             let compiled = prepare_for_test(move |worker| {
-                compile_path_for_gang(
+                script::quester::compile::compile_path_for_gang(
                     PATH_JSON.as_bytes(),
-                    &selected,
-                    &quests,
+                    script::quester::compile::CompileSources {
+                        selected: &selected,
+                        quests: &quests,
+                        operator: &script::local_state::OperatorLoadouts::absent(),
+                        zones: None,
+                    },
                     worker,
                     Some(gang),
-                    &script::local_state::OperatorLoadouts::absent(),
-                    None,
                 )
             });
             assert!(compiled.is_ok(), "{gang:?}: {:?}", compiled.err());

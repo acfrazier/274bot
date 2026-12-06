@@ -127,8 +127,10 @@ pub(super) fn observe_slot_walk_guard(
     );
     Some(script::combat::WalkGuard::observer(
         tables,
-        may_eat,
-        may_protect,
+        script::combat::guard::ObserverUpkeep {
+            may_eat,
+            may_protect,
+        },
         protected_items,
     ))
 }

@@ -141,7 +141,13 @@ fn vault_passphrase(
         .session
         .default_vault_exists()
         .map_err(|error| window::PanelError::ServerProfile(error.to_string()))?;
-    match frontend_core::launch::obtain_passphrase("panel-play", true, exists) {
+    match frontend_core::launch::obtain_passphrase(
+        "panel-play",
+        frontend_core::launch::PassphraseMode {
+            from_stdin: true,
+            vault_exists: exists,
+        },
+    ) {
         Ok(pass) => Ok(Some(pass)),
         Err(msg) => {
             eprintln!("FAIL: {msg}");

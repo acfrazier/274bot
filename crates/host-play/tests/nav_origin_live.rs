@@ -160,9 +160,11 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
             host_play::WalkGlobals::default().manual_decision(command.options().zones.is_all()),
             host_play::admission::capture(
                 &snapshot,
-                state.map_members,
+                host_play::admission::CaptureFlags {
+                    map_members: state.map_members,
+                    off_debt: false,
+                },
                 Default::default(),
-                false,
                 None,
             ),
             0,
@@ -207,12 +209,14 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
                     let mut arm = arm.lock().expect("walk arm");
                     host_play::step_walk_arm_follow(
                         &mut client,
-                        &snapshot,
                         &mut arm,
-                        Some(&world),
-                        here,
-                        state.map_members,
-                        Some(&name),
+                        host_play::FollowFrame {
+                            snapshot: &snapshot,
+                            world: Some(&world),
+                            here,
+                            map_members: state.map_members,
+                            slot: Some(&name),
+                        },
                     );
                     if arm.route.is_none() {
                         assert_eq!(

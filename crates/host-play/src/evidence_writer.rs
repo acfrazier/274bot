@@ -67,6 +67,13 @@ pub struct EvidenceRequest {
     pub sidecar: Option<EvidenceSidecar>,
 }
 
+/// The pixels of one RGBA capture: its size and row-major RGBA bytes.
+pub struct RgbaFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 /// One owned RGBA capture handed to the background thread.
 pub struct RgbaEvidenceRequest {
     png_path: PathBuf,
@@ -87,12 +94,15 @@ impl RgbaEvidenceRequest {
     pub fn new(
         png_path: PathBuf,
         sidecar_path: PathBuf,
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
+        frame: RgbaFrame,
         snapshot_json: String,
         readback_permit: ReadbackPermit,
     ) -> Self {
+        let RgbaFrame {
+            width,
+            height,
+            rgba,
+        } = frame;
         Self {
             png_path,
             sidecar_path,

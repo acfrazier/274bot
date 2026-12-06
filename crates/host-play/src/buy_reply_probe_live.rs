@@ -1130,8 +1130,10 @@ impl BuyReplyProbeScript {
                 Session::new(receipt.evidence.run.run, receipt.evidence.run.session),
                 receipt.chat_since,
                 0,
-                false,
-                false,
+                shop_open::ShopGate {
+                    usable: false,
+                    trade_taken: false,
+                },
             );
             self.open.traded(&dispatched, &pending.keeper);
             self.keeper_index.get_or_insert(pending.keeper.index());
@@ -1159,10 +1161,12 @@ impl BuyReplyProbeScript {
             Session::new(cx.run().run, cx.run().session),
             chat_seq,
             cant_reach_seq,
-            self.open_seen_trade
-                && snapshot.shop().is_some_and(|shop| shop.value.open)
-                && self.stock_row(cx).is_some(),
-            self.last_emit_tick == Some(now),
+            shop_open::ShopGate {
+                usable: self.open_seen_trade
+                    && snapshot.shop().is_some_and(|shop| shop.value.open)
+                    && self.stock_row(cx).is_some(),
+                trade_taken: self.last_emit_tick == Some(now),
+            },
         );
         let decision = if let Some(walk) = self.open_walk.as_mut() {
             match walk.poll(cx) {
@@ -3589,7 +3593,16 @@ mod network_coords_tests {
         let xp = [17, 23];
         let started = Instant::now();
         assert_eq!(
-            slot.feed_watchdog(started, Some(tile), &xp, false, true, &[]),
+            slot.feed_watchdog(
+                started,
+                Some(tile),
+                &xp,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
+                &[],
+            ),
             script::watchdog::WatchdogAction::None
         );
 
@@ -3600,7 +3613,16 @@ mod network_coords_tests {
         drive_progress_script(&mut slot, &mut client, &snapshot, 1, fixture.stand);
         slot.note_game_packet_tick(before_wedge);
         assert_eq!(
-            slot.feed_watchdog(before_wedge, Some(tile), &xp, false, true, &[]),
+            slot.feed_watchdog(
+                before_wedge,
+                Some(tile),
+                &xp,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
+                &[],
+            ),
             script::watchdog::WatchdogAction::None
         );
 
@@ -3609,7 +3631,16 @@ mod network_coords_tests {
         drive_progress_script(&mut slot, &mut client, &snapshot, 2, fixture.stand);
         slot.note_game_packet_tick(after_wedge);
         assert_eq!(
-            slot.feed_watchdog(after_wedge, Some(tile), &xp, false, true, &[]),
+            slot.feed_watchdog(
+                after_wedge,
+                Some(tile),
+                &xp,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
+                &[],
+            ),
             script::watchdog::WatchdogAction::None,
             "the second accepted reply refreshes progress after the original wedge boundary"
         );
@@ -3645,7 +3676,16 @@ mod network_coords_tests {
         });
         let empty_started = Instant::now();
         assert_eq!(
-            empty_slot.feed_watchdog(empty_started, Some(tile), &xp, false, true, &[]),
+            empty_slot.feed_watchdog(
+                empty_started,
+                Some(tile),
+                &xp,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
+                &[],
+            ),
             script::watchdog::WatchdogAction::None
         );
         drive_progress_script(
@@ -3658,7 +3698,16 @@ mod network_coords_tests {
         let empty_wedge = empty_started + script::watchdog::WEDGE + Duration::from_secs(1);
         empty_slot.note_game_packet_tick(empty_wedge);
         assert_eq!(
-            empty_slot.feed_watchdog(empty_wedge, Some(tile), &xp, false, true, &[]),
+            empty_slot.feed_watchdog(
+                empty_wedge,
+                Some(tile),
+                &xp,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
+                &[],
+            ),
             script::watchdog::WatchdogAction::Restart {
                 reason: script::watchdog::RestartReason::Wedge,
             },

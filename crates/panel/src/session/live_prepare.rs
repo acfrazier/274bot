@@ -289,8 +289,10 @@ impl Session {
         let live_core = self.core.resolve_live_core(
             scenario_name,
             names.len(),
-            self.catalog_core_enabled,
-            self.pair_core_enabled,
+            frontend_core::live::CoreWitnesses {
+                catalog_enabled: self.catalog_core_enabled,
+                pair_enabled: self.pair_core_enabled,
+            },
         )?;
         #[cfg(feature = "js")]
         self.inject_companion_member(inject, live_core, companion_key, names);

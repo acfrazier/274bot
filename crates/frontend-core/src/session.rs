@@ -76,7 +76,9 @@ pub use commands::{GuardianEdit, SubmitError, Submitted, SurvivalEdit, Targets};
 pub use map::{GameInputEvent, MapDesk};
 pub(crate) use native_settings::NativeCopyCancellation;
 use native_settings::{PendingDelivery, PendingPreparation};
-pub use prefs::{DrawPolicy, Notice, SettingEvent, SettingEventState, RENDER_ALL_WARNING_ACK_KEY};
+pub use prefs::{
+    DrawPolicy, DrawSettings, Notice, SettingEvent, SettingEventState, RENDER_ALL_WARNING_ACK_KEY,
+};
 use settle::deliver_settings;
 pub use tutorial::{TutorialSkipRefusal, TUTORIAL_SKIP_CHEAT, TUTORIAL_SKIP_LABEL};
 use types::{DeferredSpawn, PendingRemoval, PendingWrite, ScriptStartKind};

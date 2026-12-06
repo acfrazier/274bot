@@ -20,7 +20,7 @@ use scenario::{
     Proof, RunnerStatus, Scenario, ScenarioRunner, ScriptInjectValue, ScriptSettingInject, Step,
     StepKind, Wait,
 };
-use script::combat::threats::targets_local_with_attack_evidence;
+use script::combat::threats::{targets_local_with_attack_evidence, LocalAttackEvidence};
 use script::quester::compile::{compile_path, CompiledPath};
 use script::quester::families::combat::{
     ABORTED_COMBAT_STEP_REASON, ABORT_HOLD_ESCAPED_REASON, ABORT_HOLD_SAFE_REASON,
@@ -3362,12 +3362,12 @@ fn ranged_abort_inventory_count(frame: &Value, item_id: i32) -> Option<i64> {
 }
 
 fn npc_live_attack_evidence(npc: &Value) -> Option<bool> {
-    Some(targets_local_with_attack_evidence(
-        npc["targets_local"].as_bool()?,
-        npc["attack_animation"].as_bool()?,
-        npc["attack_spot"].as_bool()?,
-        npc["local_hitmark_recent"].as_bool()?,
-    ))
+    Some(targets_local_with_attack_evidence(LocalAttackEvidence {
+        targets_local: npc["targets_local"].as_bool()?,
+        attack_animation: npc["attack_animation"].as_bool()?,
+        attack_spot: npc["attack_spot"].as_bool()?,
+        local_hitmark_recent: npc["local_hitmark_recent"].as_bool()?,
+    }))
 }
 
 fn ranged_warlord_live_attack(frame: &Value, spawned_index: i64) -> Option<bool> {

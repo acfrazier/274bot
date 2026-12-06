@@ -65,7 +65,7 @@ pub use self::entry::{
     abi_set, compile_path, compile_path_for_gang, compile_uncached_for_test,
     compile_uncached_for_test_as, compile_uncached_for_test_as_with_zones,
     compile_uncached_for_test_with_loadouts, compile_uncached_for_test_with_zones, digest_bytes,
-    predicate_handlers, step_handlers,
+    predicate_handlers, step_handlers, CompileSources,
 };
 pub(super) use self::entry::{compile_uncached, prepare_gathering, CompileInputs};
 pub(crate) use self::types::StepAttemptReceipt;

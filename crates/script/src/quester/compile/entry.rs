@@ -87,19 +87,41 @@ pub fn compile_path(
     operator: &OperatorLoadouts,
     zones: Option<ZoneTableView<'_>>,
 ) -> Result<Arc<CompiledPath>, CompileError> {
-    compile_path_for_gang(bytes, selected, quests, worker, None, operator, zones)
+    compile_path_for_gang(
+        bytes,
+        CompileSources {
+            selected,
+            quests,
+            operator,
+            zones,
+        },
+        worker,
+        None,
+    )
+}
+
+/// The shared inputs a Path compiles against: selected facts, the quest
+/// catalog, the operator's loadout rows and the nav zone table.
+pub struct CompileSources<'a> {
+    pub selected: &'a SelectedGameData,
+    pub quests: &'a QuestCatalog,
+    pub operator: &'a OperatorLoadouts,
+    pub zones: Option<ZoneTableView<'a>>,
 }
 
 /// Select an immutable gang role after the owned membership read.
 pub fn compile_path_for_gang(
     bytes: &[u8],
-    selected: &SelectedGameData,
-    quests: &QuestCatalog,
+    sources: CompileSources<'_>,
     worker: &mut FamilyPreparation,
     gang: Option<crate::quester::pair::Gang>,
-    operator: &OperatorLoadouts,
-    zones: Option<ZoneTableView<'_>>,
 ) -> Result<Arc<CompiledPath>, CompileError> {
+    let CompileSources {
+        selected,
+        quests,
+        operator,
+        zones,
+    } = sources;
     let digest = digest_bytes(bytes);
     let revision = match selected.revision() {
         274 => 274,

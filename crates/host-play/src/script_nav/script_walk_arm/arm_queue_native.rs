@@ -223,9 +223,11 @@ impl ScriptWalkArm {
     ) -> crate::admission::Admission {
         let input = crate::admission::capture_excluding(
             snapshot,
-            self.state.as_ref().is_some_and(|state| state.map_members),
+            crate::admission::CaptureFlags {
+                map_members: self.state.as_ref().is_some_and(|state| state.map_members),
+                off_debt: compat.off_debt,
+            },
             compat.condition.as_ref(),
-            compat.off_debt,
             self.world.as_deref(),
             authority.protected_items().unwrap_or(&[]),
         );

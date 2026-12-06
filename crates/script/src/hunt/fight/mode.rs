@@ -12,13 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The pause/hold pair the freeze hooks carry, bundled so the runtime's
-/// `apply_freeze` reads one named value instead of two loose bools.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Freeze {
-    pub(super) paused: bool,
-    pub(super) held: bool,
-}
+pub(super) use crate::hunt::clock::Freeze;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -140,7 +134,7 @@ impl FightRuntime {
     pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
         let was = self.clock.frozen();
         let frozen_at = self.clock.frozen_at;
-        self.clock.set_freeze(freeze.paused, freeze.held);
+        self.clock.set_freeze(freeze);
         if was && !self.clock.frozen() {
             if let Some(at) = frozen_at {
                 let gap = Instant::now().saturating_duration_since(at);

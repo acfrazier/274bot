@@ -28,8 +28,10 @@ pub(super) fn is_hostile_attacker<'s>(
     let flag = |key: &str| attacker.get(key).and_then(Value::as_bool).unwrap_or(false);
     rv.set_bool(script::content::is_hostile_attacker(
         attacker.get("name").and_then(Value::as_str),
-        flag("inCombat"),
-        flag("targetsAnotherPlayer"),
+        script::content::AttackerState {
+            in_combat: flag("inCombat"),
+            targets_another_player: flag("targetsAnotherPlayer"),
+        },
         distance,
         &actions,
         max_distance,

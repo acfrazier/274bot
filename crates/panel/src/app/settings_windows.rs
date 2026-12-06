@@ -161,7 +161,11 @@ fn random_events_row(ui: &Ui, session: &mut Session) {
     let lamp_auto = session.profile_editor.draft().settings().lamp_auto();
     stage_guardian_and_save(
         session,
-        frontend_core::GuardianEdit::fields(events, &skill, lamp_auto),
+        frontend_core::GuardianEdit::fields(frontend_core::GuardianRandom {
+            random_events: events,
+            lamp_skill: skill,
+            lamp_auto,
+        }),
     );
 }
 
@@ -220,7 +224,11 @@ fn lamp_auto_row(ui: &Ui, session: &mut Session) {
         .to_string();
     stage_guardian_and_save(
         session,
-        frontend_core::GuardianEdit::fields(events, &skill, auto),
+        frontend_core::GuardianEdit::fields(frontend_core::GuardianRandom {
+            random_events: events,
+            lamp_skill: skill,
+            lamp_auto: auto,
+        }),
     );
 }
 
@@ -246,7 +254,11 @@ fn lamp_skill_row(ui: &Ui, session: &mut Session) {
     let lamp_auto = session.profile_editor.draft().settings().lamp_auto();
     stage_guardian_and_save(
         session,
-        frontend_core::GuardianEdit::fields(events, &skill, lamp_auto),
+        frontend_core::GuardianEdit::fields(frontend_core::GuardianRandom {
+            random_events: events,
+            lamp_skill: skill,
+            lamp_auto,
+        }),
     );
 }
 

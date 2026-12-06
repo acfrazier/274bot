@@ -119,7 +119,12 @@ impl TradeMachine {
         let Some(trade) = cx.snapshot().trade() else {
             return Err(error);
         };
-        if !ScreenKind::observed(trade.value.offer_open, trade.value.confirm_open).active() {
+        if !ScreenKind::observed(crate::trade_screen::ScreenSignals {
+            offer: trade.value.offer_open,
+            confirm: trade.value.confirm_open,
+        })
+        .active()
+        {
             return Err(error);
         }
         let now = cx.evidence().tick;
@@ -153,7 +158,10 @@ impl TradeMachine {
         let Some(trade) = cx.snapshot().trade() else {
             return Poll::Pending;
         };
-        let screen = ScreenKind::observed(trade.value.offer_open, trade.value.confirm_open);
+        let screen = ScreenKind::observed(crate::trade_screen::ScreenSignals {
+            offer: trade.value.offer_open,
+            confirm: trade.value.confirm_open,
+        });
         if screen.active() && !self.counterpart(trade.value) {
             return Poll::Ready(Err(failure("partner trade counterpart changed")));
         }

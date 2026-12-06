@@ -370,18 +370,22 @@ fn prepare(
     rig.until(30, false, |rig| {
         let input = capture(
             &rig.snapshot,
-            rig.members,
+            crate::admission::CaptureFlags {
+                map_members: rig.members,
+                off_debt: false,
+            },
             rig.navs.lock().unwrap()[name].condition.current(),
-            false,
             None,
         );
         input.hp == hp && input.hp_max == hp && input.defence == 40 && !input.missing_facts()
     });
     let input = capture(
         &rig.snapshot,
-        rig.members,
+        crate::admission::CaptureFlags {
+            map_members: rig.members,
+            off_debt: false,
+        },
         rig.navs.lock().unwrap()[name].condition.current(),
-        false,
         None,
     );
     assert_eq!(input.worn_defence, [188, 202, 198, 190]);
@@ -423,9 +427,11 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
     ));
     let input = capture(
         &rig.snapshot,
-        rig.members,
+        crate::admission::CaptureFlags {
+            map_members: rig.members,
+            off_debt: false,
+        },
         rig.navs.lock().unwrap()[&rig.name].condition.current(),
-        false,
         None,
     );
     // An enforced check with no zone grant, as before the middle level's

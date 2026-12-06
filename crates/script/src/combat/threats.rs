@@ -36,23 +36,19 @@ pub struct LocalAttackEvidence {
 
 impl LocalAttackEvidence {
     pub const fn is_live(self) -> bool {
-        targets_local_with_attack_evidence(
-            self.targets_local,
-            self.attack_animation,
-            self.attack_spot,
-            self.local_hitmark_recent,
-        )
+        targets_local_with_attack_evidence(self)
     }
 }
 
 /// Shared pure threat predicate for product and offline proof evaluation.
 #[inline]
-pub const fn targets_local_with_attack_evidence(
-    targets_local: bool,
-    attack_animation: bool,
-    attack_spot: bool,
-    local_hitmark_recent: bool,
-) -> bool {
+pub const fn targets_local_with_attack_evidence(evidence: LocalAttackEvidence) -> bool {
+    let LocalAttackEvidence {
+        targets_local,
+        attack_animation,
+        attack_spot,
+        local_hitmark_recent,
+    } = evidence;
     targets_local && (attack_animation || attack_spot || local_hitmark_recent)
 }
 

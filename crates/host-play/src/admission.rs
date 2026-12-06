@@ -347,29 +347,39 @@ fn activity_since(snapshot: &GameSnapshot, tick: Option<u32>) -> Option<u32> {
     tick.map(|since| snapshot.tick().saturating_sub(since))
 }
 
+/// The two admission flags a capture reads: whether the map counts members,
+/// and whether the account is off debt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureFlags {
+    pub map_members: bool,
+    pub off_debt: bool,
+}
+
 /// Capture the current session's observed poison, never a retained estimate's
 /// poison. Damage from previous sessions is not inferred.
 /// Use the world's selected facts when present. An unavailable binding stays
 /// unavailable; callers without a world retain the legacy table selection.
 pub fn capture(
     snapshot: &GameSnapshot,
-    map_members: bool,
+    flags: CaptureFlags,
     condition: Option<&api::condition::BotCondition>,
-    off_debt: bool,
     world: Option<&NavWorld>,
 ) -> RiskInput {
-    capture_excluding(snapshot, map_members, condition, off_debt, world, &[])
+    capture_excluding(snapshot, flags, condition, world, &[])
 }
 
 /// Capture admission facts while reserving declared Path food quantities.
 pub fn capture_excluding(
     snapshot: &GameSnapshot,
-    map_members: bool,
+    flags: CaptureFlags,
     condition: Option<&api::condition::BotCondition>,
-    off_debt: bool,
     world: Option<&NavWorld>,
     protected_items: &[script::combat::FoodReserve],
 ) -> RiskInput {
+    let CaptureFlags {
+        map_members,
+        off_debt,
+    } = flags;
     let current = condition
         .filter(|fact| fact.tick == snapshot.tick())
         .filter(|fact| fact.session == api::condition::SessionMark::Live);
@@ -408,8 +418,7 @@ pub fn capture_excluding(
                 &frame,
                 &tables,
                 &threats,
-                poison,
-                off_debt,
+                script::combat::risk::RiskDebt { poison, off_debt },
                 own,
                 protected_items,
             );
@@ -682,9 +691,11 @@ pub(crate) fn publish(
     };
     let input = capture_excluding(
         snapshot,
-        map_members,
+        CaptureFlags {
+            map_members,
+            off_debt: bot.walk_guard_off.is_some(),
+        },
         bot.condition.current(),
-        bot.walk_guard_off.is_some(),
         Some(world),
         bot.walk_protected_items.as_deref().unwrap_or(&[]),
     );

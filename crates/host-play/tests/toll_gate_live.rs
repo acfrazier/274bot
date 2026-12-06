@@ -21,9 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
 use host::Pump;
-use host_play::{
-    arm_walk_on, step_walk_arm_follow, ProfileOptions, SharedClientTemplate, WalkArms,
-};
+use host_play::{arm_walk_on, ProfileOptions, SharedClientTemplate, WalkArms};
 use nav_executor::{TravelOptions, TravelOutcome, Traveller};
 use nav_planner::bank_fetch::BankRows;
 use nav_planner::router::{FindOptions, Leg, Route};
@@ -239,28 +237,36 @@ fn walk_arm_to(
     let arms = WalkArms::default();
     let admission = host_play::admission::Admission::manual(
         host_play::WalkGlobals::default().manual_decision(false),
-        host_play::admission::capture(snapshot, state.map_members, Default::default(), false, None),
+        host_play::admission::capture(
+            snapshot,
+            host_play::admission::CaptureFlags {
+                map_members: state.map_members,
+                off_debt: false,
+            },
+            Default::default(),
+            None,
+        ),
         0,
     );
-    let route = arm_walk_on(
+    let route = arm_walk_on(host_play::ArmRoute {
         world,
-        Tile {
+        from: Tile {
             x: from.x,
             z: from.z,
             level: from.level,
         },
-        Tile {
+        dest: Tile {
             x: dest.x,
             z: dest.z,
             level: dest.level,
         },
-        FindOptions::default(),
-        &state,
-        &BankRows::default(),
+        options: FindOptions::default(),
+        state: &state,
+        bank: &BankRows::default(),
         admission,
-        &arms,
-        Some(name),
-    )
+        travellers: &arms,
+        focused: Some(name),
+    })
     .unwrap_or_else(|_| panic!("{label}: NoPath {from:?}->{dest:?}"))
     .route;
     assert!(
@@ -278,14 +284,16 @@ fn walk_arm_to(
             last_tick = Some(tick);
             if let Some(here) = snapshot.tile() {
                 let mut arm = arm.lock().expect("walk arm");
-                step_walk_arm_follow(
+                host_play::step_walk_arm_follow(
                     client,
-                    snapshot,
                     &mut arm,
-                    Some(world),
-                    here,
-                    state.map_members,
-                    Some(name),
+                    host_play::FollowFrame {
+                        snapshot,
+                        world: Some(world),
+                        here,
+                        map_members: state.map_members,
+                        slot: Some(name),
+                    },
                 );
                 if arm.route.is_none() {
                     break here;

@@ -170,11 +170,12 @@ impl Session {
     /// them onto a running slot's arm, so toggle-off never acts or holds without a respawn.
     /// Never spawns or stops a slot.
     pub fn set_random_settings(&mut self, name: &str, random: RandomGuardianSettings<'_>) -> bool {
-        self.core.stage_guardian(GuardianEdit::fields(
-            random.random_events,
-            random.lamp_skill,
-            random.lamp_auto,
-        ));
+        self.core
+            .stage_guardian(GuardianEdit::fields(frontend_core::GuardianRandom {
+                random_events: random.random_events,
+                lamp_skill: random.lamp_skill.to_string(),
+                lamp_auto: random.lamp_auto,
+            }));
         let result = self.submit_profile_write(OperatorCommand::SetGuardian, name);
         self.apply_result(result)
     }

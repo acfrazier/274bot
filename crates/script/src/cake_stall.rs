@@ -13,13 +13,23 @@ pub const RESET_AFTER_REFUSALS: u32 = 3;
 /// Frozen public patterns from `cakeStallData.ts`, in its lower-case form.
 pub const CAKE_ITEMS: [&str; 3] = ["cake", "bread", "chocolate slice"];
 
+/// The facts one Baker stall steal attempt observed, in precedence order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StealSignals {
+    pub gained: bool,
+    pub combat: bool,
+    pub lockout_seen: bool,
+    pub attempt_seen: bool,
+}
+
 /// Frozen `classifySteal` precedence (`cakeStallData.ts:23-36`).
-pub fn classify_steal(
-    gained: bool,
-    combat: bool,
-    lockout_seen: bool,
-    attempt_seen: bool,
-) -> &'static str {
+pub fn classify_steal(signals: StealSignals) -> &'static str {
+    let StealSignals {
+        gained,
+        combat,
+        lockout_seen,
+        attempt_seen,
+    } = signals;
     if gained {
         "success"
     } else if combat {

@@ -62,7 +62,7 @@ use scene::*;
 use talk::*;
 
 use crate::food_policy::food_forms_for;
-use crate::hunt::InstantTaskClock;
+use crate::hunt::{Freeze, InstantTaskClock};
 use api::clue_logic::{identify_step, NONE_HELD};
 use api::clue_pack::SHARK_ID;
 use api::clue_puzzle::{self, Board, PuzzleRow};
@@ -346,10 +346,9 @@ impl ClueRuntime {
     /// A thaw moves the owned last-seen stamps forward by the freeze gap, so no
     /// wait or grace is spent while frozen.
     fn apply_freeze(&mut self, freeze: Freeze) {
-        let Freeze { paused, held } = freeze;
         let was = self.clock.frozen();
         let frozen_at = self.clock.frozen_at;
-        self.clock.set_freeze(paused, held);
+        self.clock.set_freeze(freeze);
         if was && !self.clock.frozen() {
             if let Some(at) = frozen_at {
                 let gap = Instant::now().saturating_duration_since(at);
@@ -740,12 +739,4 @@ impl ClueRuntime {
 thread_local! {
     /// Frozen `teleportsEnabled`; true until `setTeleports` says otherwise.
     static TRAIL_TELEPORTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-}
-
-/// The freeze a host pause or hold carries: whether the run is paused, and
-/// whether a hold is in effect.
-#[derive(Clone, Copy)]
-struct Freeze {
-    paused: bool,
-    held: bool,
 }

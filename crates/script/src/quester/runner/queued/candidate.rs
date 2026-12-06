@@ -198,12 +198,14 @@ fn compile_candidate(
     };
     crate::quester::compile::compile_path_for_gang(
         bytes.as_ref(),
-        job.selected,
-        job.quests,
+        crate::quester::compile::CompileSources {
+            selected: job.selected,
+            quests: job.quests,
+            operator: job.operator,
+            zones: job.nav.and_then(NavLease::zones),
+        },
         cap,
         job.gang,
-        job.operator,
-        job.nav.and_then(NavLease::zones),
     )
     .map_err(compile_failure)
 }

@@ -162,14 +162,25 @@ pub fn removed_passphrase_flag_error(program: &str) -> String {
 #[error("{0}")]
 pub struct PassphraseError(String);
 
-/// Read the vault passphrase for `program`: prompted on a terminal, else
-/// read from stdin when `from_stdin`. `vault_exists` chooses the unlock or
-/// the create prompt.
+/// The vault passphrase's source: a terminal prompt, or stdin, and whether the
+/// vault already exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PassphraseMode {
+    pub from_stdin: bool,
+    pub vault_exists: bool,
+}
+
+/// Read the vault passphrase for `program`: prompted on a terminal, else read
+/// from stdin when `from_stdin`. `vault_exists` chooses the unlock or the
+/// create prompt.
 pub fn obtain_passphrase(
     program: &str,
-    from_stdin: bool,
-    vault_exists: bool,
+    mode: PassphraseMode,
 ) -> Result<Passphrase, PassphraseError> {
+    let PassphraseMode {
+        from_stdin,
+        vault_exists,
+    } = mode;
     host_play::passphrase::obtain(
         program,
         from_stdin,

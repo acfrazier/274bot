@@ -177,24 +177,24 @@ fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
                 z: here.z + dz,
                 level: here.level,
             };
-            if host_play::arm_walk_on(
+            if host_play::arm_walk_on(host_play::ArmRoute {
                 world,
-                here,
+                from: here,
                 dest,
-                FindOptions {
+                options: FindOptions {
                     allow_wilderness: true,
                     ..FindOptions::default()
                 },
-                &WorldState::empty(),
-                &BankRows::default(),
-                host_play::admission::Admission::manual(
+                state: &WorldState::empty(),
+                bank: &BankRows::default(),
+                admission: host_play::admission::Admission::manual(
                     host_play::WalkGlobals::default().manual_decision(true),
                     Default::default(),
                     0,
                 ),
-                &scratch,
-                None,
-            )
+                travellers: &scratch,
+                focused: None,
+            })
             .is_ok_and(|route| {
                 // A nearby tile can require a long detour around the castle.
                 // Keep the real walk within the unchanged 60-second await

@@ -391,9 +391,11 @@ fn submit_shot_evidence(
     let request = frontend_core::live::RgbaEvidenceRequest::new(
         png_path,
         sidecar_path,
-        capture.width,
-        capture.height,
-        capture.rgba,
+        frontend_core::live::RgbaFrame {
+            width: capture.width,
+            height: capture.height,
+            rgba: capture.rgba,
+        },
         capture.snapshot_json,
         readback_permit,
     );

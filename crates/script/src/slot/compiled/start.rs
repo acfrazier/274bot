@@ -27,32 +27,13 @@ impl SlotScript {
     }
 
     /// Admit a native Start while its immutable loadout lease is still loading.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Keep the existing native Start inputs and its one asynchronous loadout owner together."
-    )]
     pub fn start_compiled_with_loadout_readback(
         &mut self,
         account: &str,
-        id: crate::CompiledId,
-        bag: Arc<SettingsBag>,
-        selected: Arc<api::game_data::SelectedGameData>,
-        banks: Arc<api::named_banks::NamedBankFacts>,
-        nav: Option<nav_planner::contract::NavLease>,
+        inputs: CompiledStartInputs,
         loadouts: Box<dyn crate::loadouts_store::StartLoadouts>,
     ) -> Result<(), StartError> {
-        self.start_compiled_inner(
-            account,
-            CompiledStartInputs {
-                id,
-                bag,
-                selected,
-                banks,
-                nav,
-            },
-            None,
-            Some(loadouts),
-        )
+        self.start_compiled_inner(account, inputs, None, Some(loadouts))
     }
 
     pub fn start_manual_walk_handover(

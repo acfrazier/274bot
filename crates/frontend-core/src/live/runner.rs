@@ -348,8 +348,10 @@ impl RunnerHandle {
             StartPlan(host_play::live_start::pair_starts(
                 names,
                 case,
-                card.js,
-                card.checked,
+                host_play::live_start::PairLoad {
+                    js: card.js,
+                    checked: card.checked,
+                },
                 &card.settings_schema,
                 siblings,
                 &watch,

@@ -23,8 +23,17 @@ pub enum WalkBit {
     Forbid,
 }
 
+/// The two grants a walk bit resolves against: the global permission and the
+/// script's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BitGrants {
+    pub global: bool,
+    pub script: bool,
+}
+
 impl WalkBit {
-    pub const fn resolve(self, global: bool, script: bool) -> bool {
+    pub const fn resolve(self, grants: BitGrants) -> bool {
+        let BitGrants { global, script } = grants;
         match self {
             Self::Inherit => global || script,
             Self::Allow => true,

@@ -166,7 +166,11 @@ impl TuiSession {
         let lamp_skill = app.settings.lamp_skill().to_string();
         let lamp_auto = app.settings.lamp_auto();
         self.core
-            .stage_guardian(GuardianEdit::fields(random_events, &lamp_skill, lamp_auto));
+            .stage_guardian(GuardianEdit::fields(frontend_core::GuardianRandom {
+                random_events,
+                lamp_skill,
+                lamp_auto,
+            }));
         if let Err(error) =
             self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(name))
         {

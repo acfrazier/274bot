@@ -251,15 +251,26 @@ pub struct Facts {
     pub(crate) trade_taken: bool,
 }
 
+/// The gate a shop open observes: the stock page is usable, and no other
+/// caller has already sent a Trade this tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShopGate {
+    pub usable: bool,
+    pub trade_taken: bool,
+}
+
 impl Facts {
     pub const fn new(
         tick: Option<u64>,
         session: Session,
         chat_seq: i32,
         cant_reach_seq: i32,
-        usable: bool,
-        trade_taken: bool,
+        gate: ShopGate,
     ) -> Self {
+        let ShopGate {
+            usable,
+            trade_taken,
+        } = gate;
         Self {
             tick,
             session,

@@ -30,8 +30,7 @@ impl RiskInput {
             frame,
             tables,
             threats,
-            poison,
-            off_debt,
+            RiskDebt { poison, off_debt },
             OwnActivity::default(),
             protected_food,
         )
@@ -43,11 +42,11 @@ impl RiskInput {
         frame: &Frame<'_>,
         tables: &CombatTables,
         threats: &ThreatSet,
-        poison: PoisonState,
-        off_debt: bool,
+        debt: RiskDebt,
         own: OwnActivity,
         protected_food: &[super::super::super::FoodReserve],
     ) -> Self {
+        let RiskDebt { poison, off_debt } = debt;
         let mut input = Self {
             pos: frame.here,
             tick: frame.tick,

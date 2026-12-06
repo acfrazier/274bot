@@ -172,9 +172,11 @@ impl<Io> OperatorSession<Io> {
         self.with_slot_snapshot(name, |snapshot| {
             host_play::admission::capture(
                 snapshot,
-                self.map_members(),
+                host_play::admission::CaptureFlags {
+                    map_members: self.map_members(),
+                    off_debt: false,
+                },
                 Default::default(),
-                false,
                 world,
             )
         })

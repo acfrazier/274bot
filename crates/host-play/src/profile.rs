@@ -155,6 +155,13 @@ pub struct ServerProfile {
     public_worlds: Option<Arc<PublicWorlds>>,
 }
 
+/// The client build options a profile's client config takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientOptions {
+    pub members: bool,
+    pub lowmem: bool,
+}
+
 #[derive(Clone)]
 struct SharedWorld(Option<Arc<NavWorld>>);
 
@@ -284,8 +291,8 @@ impl ServerProfile {
             self.revision().as_i32()
         )
     }
-    pub fn client_config(&self, members: bool, lowmem: bool) -> ClientConfig {
-        self.client.client_config(members, lowmem)
+    pub fn client_config(&self, options: ClientOptions) -> ClientConfig {
+        self.client.client_config(options.members, options.lowmem)
     }
     pub fn require_bot_operation(&self) -> Result<(), String> {
         require_bot_operation(self.revision())

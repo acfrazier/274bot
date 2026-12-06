@@ -179,11 +179,13 @@ pub(super) fn request(
         order,
         target_count,
     } = super::bank_candidates(
-        world,
-        &facts,
+        super::BankSearch {
+            world,
+            facts: &facts,
+            state: &state,
+            preferences,
+        },
         from,
-        &state,
-        preferences,
         None,
         native.as_ref().map(|native| &native.request),
     );

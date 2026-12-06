@@ -202,7 +202,10 @@ impl InspectSlot {
         self.paused = freeze.paused;
         self.held = freeze.held;
         for waiter in &mut self.unsettled {
-            waiter.clock.set_freeze(freeze.paused, freeze.held);
+            waiter.clock.set_freeze(script::hunt::Freeze {
+                paused: freeze.paused,
+                held: freeze.held,
+            });
         }
     }
 
@@ -352,7 +355,10 @@ impl InspectSlot {
         }
         let token = self.alloc();
         let mut clock = InstantTaskClock::new();
-        clock.set_freeze(self.paused, self.held);
+        clock.set_freeze(script::hunt::Freeze {
+            paused: self.paused,
+            held: self.held,
+        });
         if let Some(ms) = input.get("timeout_ms").and_then(Value::as_u64) {
             clock.arm(ms);
         }

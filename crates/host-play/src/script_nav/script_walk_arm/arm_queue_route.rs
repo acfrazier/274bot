@@ -465,9 +465,11 @@ impl ScriptWalkArm {
             .and_then(|bot| bot.condition.current().copied());
         Some(crate::admission::capture_excluding(
             snapshot,
-            walk.state.as_ref().is_some_and(|state| state.map_members),
+            crate::admission::CaptureFlags {
+                map_members: walk.state.as_ref().is_some_and(|state| state.map_members),
+                off_debt: false,
+            },
             condition.as_ref(),
-            false,
             Some(walk.world.as_ref()),
             walk.authority
                 .as_ref()

@@ -44,11 +44,11 @@ pub(super) fn live_or_walk_paint<'a>(
     walk: (Option<&'a Route>, Option<WorldTile>),
     script: Option<RouteProjectionView<'a>>,
 ) -> (Option<ScenePaintRoute<'a>>, Option<WorldTile>) {
-    match select_walk_route_source(
-        driven && live.0.is_some(),
-        script.is_some(),
-        walk.0.is_some(),
-    ) {
+    match select_walk_route_source(frontend_core::walk_map::RouteSources {
+        live: driven && live.0.is_some(),
+        script: script.is_some(),
+        manual: walk.0.is_some(),
+    }) {
         Some(WalkRouteSource::Live) => (live.0.map(ScenePaintRoute::Legacy), live.1),
         Some(WalkRouteSource::Script) => (
             script.map(ScenePaintRoute::Script),

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use host_play::evidence_writer::{
-    EvidenceJob, EvidenceOutcome, EvidenceWriter, RgbaEvidenceRequest, WriterConfig,
+    EvidenceJob, EvidenceOutcome, EvidenceWriter, RgbaEvidenceRequest, RgbaFrame, WriterConfig,
 };
 #[cfg(feature = "js")]
 mod external_loader;

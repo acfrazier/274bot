@@ -448,12 +448,14 @@ fn make_fixture_with_seed_commands(
                         *latch = Some(step);
                         host_play::step_walk_arm_follow(
                             client,
-                            &snapshot,
                             &mut arm.lock().expect("manual arm mutex"),
-                            Some(&frame_world),
-                            here,
-                            frame_map_members,
-                            Some(username),
+                            host_play::FollowFrame {
+                                snapshot: &snapshot,
+                                world: Some(&frame_world),
+                                here,
+                                map_members: frame_map_members,
+                                slot: Some(username),
+                            },
                         );
                     }
                 }

@@ -81,14 +81,14 @@ impl Default for NavSettings {
 
 impl NavSettings {
     pub fn walk_globals(&self) -> frontend_core::WalkGlobals {
-        frontend_core::WalkGlobals::new(
-            self.allow_teleports,
-            self.allow_wilderness,
-            self.allow_bank_fetch,
-            self.allow_danger_zones,
-            self.allow_prereq_dialogue,
-            self.allow_quest_start,
-        )
+        frontend_core::WalkGlobals {
+            allow_teleports: self.allow_teleports,
+            allow_wilderness: self.allow_wilderness,
+            allow_bank_fetch: self.allow_bank_fetch,
+            allow_danger_zones: self.allow_danger_zones,
+            allow_prereq_dialogue: self.allow_prereq_dialogue,
+            allow_quest_start: self.allow_quest_start,
+        }
     }
 
     pub fn danger_level(&self) -> frontend_core::DangerLevel {

@@ -13,9 +13,22 @@ pub enum RouteSource {
     Live,
 }
 
+/// The three route owners a map or in-game paint can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RouteSources {
+    pub live: bool,
+    pub script: bool,
+    pub manual: bool,
+}
+
 /// One route-owner precedence for map and in-game paint: driven live,
 /// then script, then manual WalkTo. Hidden layers never change this choice.
-pub fn select_route_source(live: bool, script: bool, manual: bool) -> Option<RouteSource> {
+pub fn select_route_source(sources: RouteSources) -> Option<RouteSource> {
+    let RouteSources {
+        live,
+        script,
+        manual,
+    } = sources;
     if live {
         Some(RouteSource::Live)
     } else if script {

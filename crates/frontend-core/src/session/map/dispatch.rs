@@ -302,10 +302,12 @@ impl<Io> OperatorSession<Io> {
                         .expect("snapshot dispatch retains its map command"),
                     context,
                     Some(snapshot),
-                    facts.state,
-                    facts.bank,
-                    facts.input,
-                    arms,
+                    host_play::walk_map::MapWalkFacts {
+                        state: facts.state,
+                        bank: facts.bank,
+                        input: facts.input,
+                        arms,
+                    },
                 )
             })
             .unwrap_or_else(|| {
@@ -313,10 +315,12 @@ impl<Io> OperatorSession<Io> {
                     command.expect("missing snapshot leaves the map command available"),
                     context,
                     None,
-                    facts.state,
-                    facts.bank,
-                    facts.input,
-                    arms,
+                    host_play::walk_map::MapWalkFacts {
+                        state: facts.state,
+                        bank: facts.bank,
+                        input: facts.input,
+                        arms,
+                    },
                 )
             })
     }

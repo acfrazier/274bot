@@ -18,17 +18,10 @@ impl<Io> OperatorSession<Io> {
         &self,
         scenario_name: &str,
         profile_count: usize,
-        catalog_enabled: bool,
-        pair_enabled: bool,
+        witnesses: CoreWitnesses,
     ) -> Result<LiveCoreMode, String> {
-        self.live_runner().resolve_core(
-            scenario_name,
-            profile_count,
-            CoreWitnesses {
-                catalog_enabled,
-                pair_enabled,
-            },
-        )
+        self.live_runner()
+            .resolve_core(scenario_name, profile_count, witnesses)
     }
 
     /// Configure the retained witness mode against the current Play.

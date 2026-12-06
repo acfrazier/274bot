@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 mod notes;
+pub use notes::{CleanupObservation, LoadedFile, ReloadedFile, StopObservation};
 mod source;
 
 pub use source::{

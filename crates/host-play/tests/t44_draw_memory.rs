@@ -2887,9 +2887,11 @@ fn drive_region_client(
             danger_decision,
             host_play::admission::capture(
                 &run.snapshot,
-                state.map_members,
+                host_play::admission::CaptureFlags {
+                    map_members: state.map_members,
+                    off_debt: false,
+                },
                 None,
-                false,
                 Some(world),
             ),
             0,
@@ -2995,12 +2997,14 @@ fn drive_region_client(
                     let mut arm = route_arm.lock().expect("route arm lock poisoned");
                     host_play::step_walk_arm_follow(
                         client,
-                        &run.snapshot,
                         &mut arm,
-                        Some(world),
-                        here,
-                        world_state.map_members,
-                        Some(username),
+                        host_play::FollowFrame {
+                            snapshot: &run.snapshot,
+                            world: Some(world),
+                            here,
+                            map_members: world_state.map_members,
+                            slot: Some(username),
+                        },
                     );
                     if arm.route.is_none() {
                         if here

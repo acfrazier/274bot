@@ -308,8 +308,14 @@ fn run_interactive(session: TuiSession, args: &Args) -> Result<i32, String> {
             return Err(unknown_profile_error(name));
         }
     }
-    let pass = frontend_core::launch::obtain_passphrase("tui-play", args.pass_stdin, vault_exists)
-        .map_err(|error| error.to_string())?;
+    let pass = frontend_core::launch::obtain_passphrase(
+        "tui-play",
+        frontend_core::launch::PassphraseMode {
+            from_stdin: args.pass_stdin,
+            vault_exists,
+        },
+    )
+    .map_err(|error| error.to_string())?;
     session
         .unlock_at(&vault_path, &pass)
         .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;

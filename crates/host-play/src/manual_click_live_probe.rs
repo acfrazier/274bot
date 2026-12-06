@@ -139,8 +139,10 @@ impl Play {
                     .expect("instant arithmetic stays in the clock range"),
                 Some((here.x, here.z, here.level)),
                 xp,
-                false,
-                true,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
                 &[script::interact::InteractReq::NoteProgress],
             );
             // Evaluate the aged clock before live movement can restamp it.
@@ -149,8 +151,10 @@ impl Play {
                 std::time::Instant::now(),
                 Some((here.x, here.z, here.level)),
                 xp,
-                false,
-                true,
+                script::slot::IsolateRun {
+                    frozen: false,
+                    running: true,
+                },
                 &[script::interact::InteractReq::LoopSettled],
             );
             if action == script::WatchdogAction::RequestAnchor {

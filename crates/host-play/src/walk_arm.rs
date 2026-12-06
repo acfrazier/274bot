@@ -25,7 +25,7 @@ use script::native::{OuterWalk, WalkRefusal};
 
 mod follow;
 
-pub use follow::step_walk_arm_follow;
+pub use follow::{step_walk_arm_follow, FollowFrame};
 /// Per-username WalkTo arm: the whole-world [`Traveller`] plus the
 /// [`Route`] it is following. [`arm_walk_on`] stores the route (found
 /// over the shared [`NavWorld`]); the slot hook polls
@@ -172,48 +172,21 @@ pub struct WalkRoute {
 /// item/worn reqs, a [`PendingBankFetch`] is latched and the post-session
 /// route is armed. Returns `Err(NoPath)` when no path (and no session)
 /// exists.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "arming a walk takes the world, endpoints, requirements and policy flags as separate inputs"
-)]
-pub fn arm_walk_on(
-    world: &NavWorld,
-    from: Tile,
-    dest: Tile,
-    options: FindOptions,
-    state: &WorldState,
-    bank: &nav_planner::bank_fetch::BankRows,
-    admission: Admission,
-    travellers: &WalkArms,
-    focused: Option<&str>,
-) -> Result<WalkRoute, NoPath> {
-    arm_walk_on_with_prereq(
-        ArmRoute {
-            world,
-            from,
-            dest,
-            options,
-            state,
-            bank,
-            admission,
-            travellers,
-            focused,
-        },
-        |_| None,
-    )
+pub fn arm_walk_on(route: ArmRoute<'_>) -> Result<WalkRoute, NoPath> {
+    arm_walk_on_with_prereq(route, |_| None)
 }
 
 /// The route inputs the shared arm boundary retains.
-pub(crate) struct ArmRoute<'a> {
-    pub(crate) world: &'a NavWorld,
-    pub(crate) from: Tile,
-    pub(crate) dest: Tile,
-    pub(crate) options: FindOptions,
-    pub(crate) state: &'a WorldState,
-    pub(crate) bank: &'a nav_planner::bank_fetch::BankRows,
-    pub(crate) admission: Admission,
-    pub(crate) travellers: &'a WalkArms,
-    pub(crate) focused: Option<&'a str>,
+pub struct ArmRoute<'a> {
+    pub world: &'a NavWorld,
+    pub from: Tile,
+    pub dest: Tile,
+    pub options: FindOptions,
+    pub state: &'a WorldState,
+    pub bank: &'a nav_planner::bank_fetch::BankRows,
+    pub admission: Admission,
+    pub travellers: &'a WalkArms,
+    pub focused: Option<&'a str>,
 }
 
 pub(crate) fn arm_walk_on_with_prereq(
