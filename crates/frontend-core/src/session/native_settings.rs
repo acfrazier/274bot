@@ -75,15 +75,40 @@ impl NativeCopyHold {
         if !play_available {
             return false;
         }
-        let Some(profile) = vault.and_then(|vault| {
-            vault
-                .profiles()
-                .find(|profile| crate::selection::ProfileIdentity::uid(profile.uid) == self.target)
-        }) else {
+        let Some(profile) = vault.and_then(|vault| profile_for(self.target, vault)) else {
             return false;
         };
         members.contains(&self.member_name) || members.contains(&profile.username)
     }
+}
+
+/// The vault row `target` names, if the vault still holds it.
+fn profile_for(
+    target: crate::selection::ProfileIdentity,
+    vault: &vault::Vault,
+) -> Option<&vault::Profile> {
+    vault
+        .profiles()
+        .find(|profile| crate::selection::ProfileIdentity::uid(profile.uid) == target)
+}
+
+/// A joined preparation's failure in the operator's words.
+fn preparation_failure(
+    result: Result<
+        Result<host_play::PreparedScriptConfig, StartError>,
+        script::preparation::PreparationError,
+    >,
+) -> Result<host_play::PreparedScriptConfig, String> {
+    let joined = result.map_err(|error| error.to_string())?;
+    joined.map_err(|error| error.to_string())
+}
+
+/// Commit a prepared bag onto its work identity, or say why it did not.
+fn commit_prepared(
+    config: host_play::PreparedScriptConfig,
+    identity: api::identity::WorkIdentity,
+) -> Result<Arc<PreparedConfig>, String> {
+    config.commit(identity).map_err(|error| error.to_string())
 }
 
 #[derive(Clone)]
@@ -174,6 +199,10 @@ impl ArmMirror {
     }
 }
 
+mod copy_hold;
+mod deliveries;
+mod preparations;
+
 impl<Io> OperatorSession<Io> {
     /// How many more native saves a fleet settings copy may start now.
     pub(crate) fn native_copy_room(&self) -> usize {
@@ -187,186 +216,6 @@ impl<Io> OperatorSession<Io> {
         self.native_copy_room()
     }
 
-    pub(super) fn queue_native_delivery(
-        &mut self,
-        op: OperationId,
-        name: String,
-        live: LiveSettings,
-    ) {
-        if self
-            .play
-            .as_ref()
-            .and_then(|play| play.script_native_run(&name))
-            != live.run
-        {
-            self.settings_writes.push(SettingsWrite {
-                op,
-                profile: name,
-                result: SettingsResult::saved(LiveDelivery::STALE),
-            });
-            return;
-        }
-        if self.deliveries.len() >= MAX_PENDING_NATIVE_SETTINGS {
-            self.settings_writes.push(SettingsWrite {
-                op,
-                profile: name,
-                result: SettingsResult::saved(LiveDelivery::rejected(
-                    "too many pending native settings deliveries",
-                )),
-            });
-            return;
-        }
-        let result = self
-            .play
-            .as_ref()
-            .ok_or_else(|| "no play".to_string())
-            .and_then(|play| {
-                let id = script::compiled_id(live.identity.strip_prefix("compiled:").unwrap_or(""))
-                    .ok_or_else(|| "native card unavailable".to_string())?;
-                let revision =
-                    op.0.max(play.script_native_settings_revision(&name).unwrap_or(1))
-                        .checked_add(1)
-                        .ok_or_else(|| "settings revision exhausted".to_string())?;
-                Ok((id, revision))
-            });
-        match result {
-            Ok((id, revision)) => {
-                let play = self.play.as_ref().expect("checked play");
-                match play.script_prepare_config(id, revision, Arc::clone(&live.bag)) {
-                    Ok(worker) => self.deliveries.push(PendingDelivery {
-                        op,
-                        name,
-                        live,
-                        worker: Some(worker),
-                        admission: None,
-                    }),
-                    Err(script::preparation::PreparationError::Refused(
-                        api::work::SubmissionRefusal::Full,
-                    )) => {
-                        self.deliveries.push(PendingDelivery {
-                            op,
-                            name,
-                            live,
-                            worker: None,
-                            admission: Some((id, revision)),
-                        });
-                    }
-                    Err(error) => self.settings_writes.push(SettingsWrite {
-                        op,
-                        profile: name,
-                        result: SettingsResult::saved(LiveDelivery::rejected(error.to_string())),
-                    }),
-                }
-            }
-            Err(error) => self.settings_writes.push(SettingsWrite {
-                op,
-                profile: name,
-                result: SettingsResult::saved(LiveDelivery::rejected(error)),
-            }),
-        }
-    }
-
-    pub(super) fn take_native_deliveries(&mut self, wait: bool) {
-        loop {
-            let mut index = 0;
-            let mut blocked_on_admission = false;
-            while index < self.deliveries.len() {
-                if let Some((id, revision)) = self.deliveries[index].admission {
-                    let result = self
-                        .play
-                        .as_ref()
-                        .ok_or_else(|| {
-                            script::preparation::PreparationError::Unavailable("no play".into())
-                        })
-                        .and_then(|play| {
-                            play.script_prepare_config(
-                                id,
-                                revision,
-                                Arc::clone(&self.deliveries[index].live.bag),
-                            )
-                        });
-                    match result {
-                        Ok(worker) => {
-                            self.deliveries[index].worker = Some(worker);
-                            self.deliveries[index].admission = None;
-                        }
-                        Err(script::preparation::PreparationError::Refused(
-                            api::work::SubmissionRefusal::Full,
-                        )) => {
-                            if wait {
-                                blocked_on_admission = true;
-                            }
-                            // Keep later receipts moving: joining one releases
-                            // its retained WorkAdmission charge.
-                            index += 1;
-                            continue;
-                        }
-                        Err(error) => {
-                            let pending = self.deliveries.remove(index);
-                            self.settings_writes.push(SettingsWrite {
-                                op: pending.op,
-                                profile: pending.name,
-                                result: SettingsResult::saved(LiveDelivery::rejected(
-                                    error.to_string(),
-                                )),
-                            });
-                            continue;
-                        }
-                    }
-                }
-                if !wait
-                    && !self.deliveries[index]
-                        .worker
-                        .as_ref()
-                        .is_some_and(PreparedTask::is_finished)
-                {
-                    index += 1;
-                    continue;
-                }
-                let mut pending = self.deliveries.remove(index);
-                let worker = pending
-                    .worker
-                    .take()
-                    .expect("admitted delivery has a worker");
-                let identity = worker.identity();
-                let prepared = worker
-                    .join()
-                    .map_err(|error| error.to_string())
-                    .and_then(|result| result.map_err(|error| error.to_string()));
-                let delivery =
-                    if !self.native_edit_current(&pending.name, &pending.live.identity, pending.op)
-                    {
-                        LiveDelivery::STALE
-                    } else if let Some(play) = &self.play {
-                        if play.script_native_run(&pending.name) != pending.live.run {
-                            LiveDelivery::STALE
-                        } else {
-                            match prepared.and_then(|config| {
-                                config.commit(identity).map_err(|error| error.to_string())
-                            }) {
-                                Ok(config) => {
-                                    pending.live.prepared = Some(config);
-                                    deliver_settings(play, &pending.name, Some(pending.live))
-                                }
-                                Err(error) => LiveDelivery::rejected(error),
-                            }
-                        }
-                    } else {
-                        LiveDelivery::STALE
-                    };
-                self.settings_writes.push(SettingsWrite {
-                    op: pending.op,
-                    profile: pending.name,
-                    result: SettingsResult::saved(delivery),
-                });
-            }
-            if !wait || !blocked_on_admission {
-                return;
-            }
-            // Retry admissions only after later receipts have been consumed.
-            std::thread::park_timeout(Duration::from_millis(5));
-        }
-    }
     /// A parameter editor can compose a newer edit over its still-preparing
     /// draft. Starts and spawns use the durable profile, not this projection.
     pub fn settings_for_edit(&self, name: &str) -> Option<&ProfileSettings> {
@@ -374,18 +223,32 @@ impl<Io> OperatorSession<Io> {
     }
 
     pub(crate) fn profile_for_edit(&self, name: &str) -> Option<&Profile> {
-        self.preparations
-            .iter()
-            .filter(|(op, pending)| {
-                pending.profile.username == name
-                    && pending
-                        .mirror
-                        .native_identity()
-                        .is_some_and(|card| self.native_edit_current(name, &card, **op))
-            })
-            .max_by_key(|(op, _)| *op)
-            .map(|(_, pending)| &pending.profile)
+        let mut newest: Option<(OperationId, &Profile)> = None;
+        for (op, pending) in &self.preparations {
+            if !self.preparation_matches_edit(name, op, pending) {
+                continue;
+            }
+            if newest.is_none_or(|(newest_op, _)| newest_op <= *op) {
+                newest = Some((*op, &pending.profile));
+            }
+        }
+        newest
+            .map(|(_, profile)| profile)
             .or_else(|| self.vault.as_ref()?.get(name))
+    }
+
+    /// Whether `pending` is a still-current draft of `name`'s card.
+    fn preparation_matches_edit(
+        &self,
+        name: &str,
+        op: &OperationId,
+        pending: &PendingPreparation,
+    ) -> bool {
+        pending.profile.username == name
+            && pending
+                .mirror
+                .native_identity()
+                .is_some_and(|card| self.native_edit_current(name, &card, *op))
     }
 
     fn native_edit_current(&self, name: &str, card: &str, op: OperationId) -> bool {
@@ -394,386 +257,5 @@ impl<Io> OperatorSession<Io> {
                 .profile_edits
                 .get(name)
                 .is_none_or(|removed| *removed < op)
-    }
-
-    /// Attach the Apply token to the existing preparation, not a second
-    /// completion tracker. JS copies stage their bag synchronously.
-    pub(crate) fn hold_native_copy_start(
-        &mut self,
-        op: OperationId,
-        target: crate::selection::ProfileIdentity,
-        member_name: String,
-        token: Arc<String>,
-        cancellation: NativeCopyCancellation,
-    ) {
-        if let Some(pending) = self.preparations.get_mut(&op) {
-            pending.copy_start_hold = Some(NativeCopyHold::new(
-                target,
-                member_name,
-                token,
-                cancellation,
-            ));
-        }
-    }
-
-    pub(super) fn queue_native_settings(
-        &mut self,
-        profile: Profile,
-        mirror: ArmMirror,
-        label: &'static str,
-        id: script::CompiledId,
-        bag: Arc<SettingsBag>,
-        renamed_from: Option<&str>,
-    ) -> Result<OperationId, String> {
-        let source = renamed_from.unwrap_or(&profile.username);
-        if self
-            .vault
-            .as_ref()
-            .and_then(|vault| vault.get(source))
-            .is_none()
-        {
-            return Err(format!("{label}: profile unavailable: {source}"));
-        }
-        let card = script::compiled_identity_key(id);
-        let assign = matches!(
-            &mirror.0,
-            ArmMirrorKind::NativeSettings { assign: true, .. }
-        );
-        let assignment_intent = if assign {
-            self.vault
-                .as_ref()
-                .and_then(|vault| vault.get(source))
-                .filter(|base| {
-                    base.settings.script_assignment != profile.settings.script_assignment
-                })
-                .map(|base| AssignmentIntent {
-                    previous: base.settings.script_assignment.clone(),
-                    next: profile.settings.script_assignment.clone(),
-                })
-        } else {
-            // Settings-only edits carry the same-card copy's original baseline,
-            // never the assignment inherited from another card's projection.
-            self.native_edits
-                .get(&(source.to_owned(), card.clone()))
-                .and_then(|prior_op| self.preparations.get(prior_op))
-                .and_then(|pending| pending.assignment_intent.clone())
-        };
-        if self.preparations.len() >= MAX_PENDING_NATIVE_SETTINGS {
-            return Err(format!("{label}: too many pending native settings saves"));
-        }
-        let play = self
-            .play
-            .as_ref()
-            .ok_or_else(|| format!("{label}: no play"))?;
-        let op = self.operations.open(ActionKind::SaveProfile);
-        let revision =
-            op.0.max(play.script_native_settings_revision(source).unwrap_or(1))
-                .checked_add(1)
-                .ok_or("settings revision exhausted")?;
-        let (worker, waiting) = match play.script_prepare_config(id, revision, Arc::clone(&bag)) {
-            Ok(worker) => (Some(worker), None),
-            Err(script::preparation::PreparationError::Refused(
-                api::work::SubmissionRefusal::Full,
-            )) => (None, Some((id, revision, bag))),
-            Err(error) => {
-                let error = error.to_string();
-                self.operations
-                    .set(op, &profile.username, Outcome::failed(error.clone()));
-                return Err(error);
-            }
-        };
-        if assign && assignment_intent.is_some() {
-            // Last accepted copy wins even when it finishes before an older
-            // card's preparation. Older settings may still be saved.
-            for pending in self.preparations.values_mut() {
-                if pending
-                    .renamed_from
-                    .as_deref()
-                    .unwrap_or(&pending.profile.username)
-                    == source
-                {
-                    pending.assignment_intent = None;
-                }
-            }
-        }
-        self.operations.set(op, &profile.username, Outcome::PENDING);
-        // Supersession must not admit a queued Start on the pre-copy bag.
-        // Move the accepted copy's token, deadline and cancellation together;
-        // replacing its draft does not restart the bounded wait.
-        let copy_start_hold = self
-            .native_edits
-            .insert((source.to_owned(), card.clone()), op)
-            .and_then(|prior_op| self.preparations.get_mut(&prior_op))
-            .and_then(|prior| prior.copy_start_hold.take());
-        self.native_edits
-            .insert((profile.username.clone(), card), op);
-        self.preparations.insert(
-            op,
-            PendingPreparation {
-                profile,
-                assignment_intent,
-                renamed_from: renamed_from.map(str::to_owned),
-                mirror,
-                label,
-                worker,
-                waiting,
-                failure: None,
-                #[cfg(test)]
-                publication_gate: None,
-                copy_start_hold,
-            },
-        );
-        Ok(op)
-    }
-
-    pub(super) fn take_preparations(&mut self, wait: bool) {
-        if self.preparations.is_empty() {
-            return;
-        }
-        loop {
-            if self.preparations.is_empty() {
-                return;
-            }
-            for pending in self.preparations.values_mut() {
-                let Some((id, revision, bag)) = pending.waiting.as_ref() else {
-                    continue;
-                };
-                let Some(play) = self.play.as_ref() else {
-                    pending.failure = Some("no play".into());
-                    pending.waiting = None;
-                    continue;
-                };
-                match play.script_prepare_config(*id, *revision, Arc::clone(bag)) {
-                    Ok(worker) => {
-                        pending.worker = Some(worker);
-                        pending.waiting = None;
-                    }
-                    Err(script::preparation::PreparationError::Refused(
-                        api::work::SubmissionRefusal::Full,
-                    )) => {}
-                    Err(error) => {
-                        pending.failure = Some(error.to_string());
-                        pending.waiting = None;
-                    }
-                }
-            }
-            let now = Instant::now();
-            let mut ready: Vec<_> = self
-                .preparations
-                .iter()
-                .filter(|(_, pending)| {
-                    #[cfg(test)]
-                    let gated = pending
-                        .publication_gate
-                        .as_ref()
-                        .is_some_and(|gate| !gate.load(Ordering::Acquire));
-                    #[cfg(not(test))]
-                    let gated = false;
-                    if !gated && (pending.is_finished() || (wait && pending.worker.is_some())) {
-                        return true;
-                    }
-                    pending.copy_start_hold.as_ref().is_some_and(|hold| {
-                        now >= hold.deadline
-                            || hold.cancellation.is_cancelled()
-                            || !hold.target_available(
-                                self.play.is_some(),
-                                self.vault.as_ref(),
-                                self.members(),
-                            )
-                    })
-                })
-                .map(|(op, _)| *op)
-                .collect();
-            ready.sort_unstable();
-            let nothing_ready = ready.is_empty();
-            for op in ready {
-                let mut pending = self.preparations.remove(&op).expect("ready preparation");
-                let name = pending.profile.username.clone();
-                let worker = pending.worker.take();
-                let identity = worker.as_ref().map(PreparedTask::identity);
-                let source = pending.renamed_from.as_deref().unwrap_or(&name);
-                let result = if pending
-                    .copy_start_hold
-                    .as_ref()
-                    .is_some_and(|hold| now >= hold.deadline)
-                    && !worker.as_ref().is_some_and(PreparedTask::is_finished)
-                {
-                    // Abandon the exact job; its worker and charge remain in
-                    // custody until the shared WorkAdmission worker returns.
-                    // Its late result cannot be persisted after this failed copy.
-                    Err("settings copy timed out during native preparation".to_string())
-                } else if pending
-                    .copy_start_hold
-                    .as_ref()
-                    .is_some_and(|hold| hold.cancellation.is_cancelled())
-                {
-                    Err("settings copy cancelled".to_string())
-                } else if pending.copy_start_hold.as_ref().is_some_and(|hold| {
-                    !hold.target_available(self.play.is_some(), self.vault.as_ref(), self.members())
-                }) {
-                    Err("settings copy cancelled: bot or vault unavailable".to_string())
-                } else if let Some(error) = pending.failure.take() {
-                    Err(error)
-                } else {
-                    worker
-                        .expect("ready native preparation has a worker")
-                        .join()
-                        .map_err(|error| error.to_string())
-                        .and_then(|result| result.map_err(|error| error.to_string()))
-                };
-                let card = pending
-                    .mirror
-                    .native_identity()
-                    .expect("native draft identity");
-                let current = self.native_edit_current(&name, &card, op)
-                    && self.native_edit_current(source, &card, op)
-                    && self.vault.as_ref().is_some_and(|vault| {
-                        vault.get(source).is_some()
-                            && (pending.renamed_from.is_none() || vault.get(&name).is_none())
-                    });
-                // Invalid drafts remain failed even if an unrelated durable write
-                // overtook them. They were never eligible for persistence.
-                if !current && result.is_ok() {
-                    self.operations.set(op, &name, Outcome::CANCELLED);
-                    if pending.mirror.is_native_settings() {
-                        self.settings_writes.push(SettingsWrite {
-                            op,
-                            profile: name.clone(),
-                            result: SettingsResult::SUPERSEDED,
-                        });
-                    }
-                    continue;
-                }
-                let config = match result.and_then(|config| {
-                    config
-                        .commit(identity.expect("successful native preparation had an identity"))
-                        .map_err(|error| error.to_string())
-                }) {
-                    Ok(config) => config,
-                    Err(error) => {
-                        self.operations
-                            .set(op, &name, Outcome::failed(error.clone()));
-                        self.write_failures
-                            .push(crate::profile_saves::WriteFailure::new(
-                                op,
-                                name.clone(),
-                                pending.label,
-                                error.clone(),
-                            ));
-                        if pending.mirror.is_native_settings() {
-                            self.settings_writes.push(SettingsWrite {
-                                op,
-                                profile: name.clone(),
-                                result: SettingsResult::failed(error),
-                            });
-                        }
-                        continue;
-                    }
-                };
-                let assignment_action = if pending.assignment_intent.is_some() {
-                    "native sync assignment"
-                } else {
-                    "native parameters"
-                };
-                // Preparation owns this card's entry, not a snapshot of the whole
-                // profile. Preserve unrelated writes that landed while it ran.
-                if let Some(mut latest) = self
-                    .vault
-                    .as_ref()
-                    .and_then(|vault| vault.get(source))
-                    .cloned()
-                {
-                    if let Some(entry) = pending.profile.settings.script_settings.remove(&card) {
-                        latest.settings.script_settings.insert(card, entry);
-                    } else {
-                        latest.settings.script_settings.remove(&card);
-                    }
-                    if let Some(assignment) = pending.assignment_intent {
-                        if latest.settings.script_assignment == assignment.previous {
-                            latest.settings.script_assignment = assignment.next;
-                        }
-                    }
-                    latest.username.clone_from(&name);
-                    pending.profile = latest;
-                }
-                self.ensure_writer();
-                self.hold_durable(&name);
-                api::hostlog::register_secret(&pending.profile.password);
-                let mut changes = vec![VaultChange::Upsert(pending.profile.clone())];
-                if let Some(old) = pending.renamed_from {
-                    self.hold_durable(&old);
-                    self.cancel_profile_start(&old);
-                    if let Some(vault) = self.vault_for_write() {
-                        vault.stage_remove(&old);
-                    }
-                    changes.push(VaultChange::Remove(old));
-                }
-                if let Some(vault) = self.vault_for_write() {
-                    vault.stage_upsert(pending.profile);
-                }
-                self.submit_write_at(
-                    op,
-                    changes,
-                    pending.mirror.prepared(config),
-                    pending.label,
-                    assignment_action,
-                );
-                if let Some(write) = self.writes.get_mut(&op) {
-                    write.copy_start_hold = pending.copy_start_hold;
-                }
-            }
-            if !wait {
-                return;
-            }
-            // Synchronous flushes wait on the receipt, never fail on temporary
-            // WorkAdmission fullness. Frame polling above never parks the UI.
-            if nothing_ready {
-                std::thread::park_timeout(Duration::from_millis(5));
-            }
-        }
-    }
-
-    /// A disk write already submitted cannot be recalled. On a bounded-wait
-    /// failure, release Starts onto the durable bag and never push this copy
-    /// into the newly admitted run, even if the writer eventually completes.
-    pub(super) fn release_abandoned_copy_writes(&mut self) {
-        let now = Instant::now();
-        for (op, pending) in &mut self.writes {
-            let Some(hold) = pending.copy_start_hold.as_ref() else {
-                continue;
-            };
-            let unavailable = !hold.target_available(
-                self.play.is_some(),
-                self.vault.as_ref(),
-                self.fleet.members(),
-            );
-            let cancelled = hold.cancellation.is_cancelled();
-            if now < hold.deadline && !unavailable && !cancelled {
-                continue;
-            }
-            let error = if cancelled {
-                "settings copy cancelled; the write may still complete"
-            } else if unavailable {
-                "settings copy cancelled: bot or vault unavailable"
-            } else {
-                "settings copy timed out waiting for persistence; the write may still complete"
-            }
-            .to_string();
-            pending.copy_start_hold = None;
-            pending.copy_abandoned = true;
-            self.operations
-                .set(*op, &pending.member, Outcome::failed(error.clone()));
-            self.write_failures.push(WriteFailure::new(
-                *op,
-                pending.member.clone(),
-                pending.label,
-                error.clone(),
-            ));
-            self.settings_writes.push(SettingsWrite {
-                op: *op,
-                profile: pending.member.clone(),
-                result: SettingsResult::failed(error),
-            });
-        }
     }
 }
