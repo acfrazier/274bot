@@ -13,5 +13,5 @@ pub(crate) use section::script_section;
 pub(crate) use window::browse_window;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(crate) use window::load_refusal_detail;
-#[cfg(feature = "js")]
+#[cfg(any(feature = "js", feature = "luau"))]
 pub(crate) use window::overlay_spawn_pos;
