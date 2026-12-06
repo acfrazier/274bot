@@ -9,7 +9,6 @@ use super::first_search::first_search;
 use super::outcome::SearchCursorError;
 use super::route_errors::RouteError;
 use super::route_errors::NODE_BUDGET;
-use super::search_options::AvoidRect;
 use super::search_options::FindOptions;
 use super::search_options::SearchEnv;
 use super::search_options::TargetQuery;
@@ -95,31 +94,28 @@ pub fn find_first_with(
     opts: FindOptions,
     state: &WorldState,
 ) -> FirstRouteSearch {
-    find_first_with_fallback(collision, graph, from, targets, &[], opts, state)
-}
-
-/// [`find_first_with`] with avoidance rectangles ([`find_with_avoid`]).
-pub fn find_first_with_avoid(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    from: WorldTile,
-    targets: &[WorldTile],
-    opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
-) -> FirstRouteSearch {
-    find_first_with_fallback_avoid(
+    find_first_with_fallback(
         SearchEnv {
             collision,
             graph,
             state,
-            avoid,
+            avoid: &[],
         },
         from,
         targets,
         &[],
         opts,
     )
+}
+
+/// [`find_first_with`] with avoidance rectangles ([`find_with_avoid`]).
+pub fn find_first_with_avoid(
+    env: SearchEnv<'_, '_>,
+    from: WorldTile,
+    targets: &[WorldTile],
+    opts: FindOptions,
+) -> FirstRouteSearch {
+    find_first_with_fallback_avoid(env, from, targets, &[], opts)
 }
 
 /// First-goal search with explicit initial and full settle caps.
@@ -160,26 +156,13 @@ pub(crate) fn find_first_with_avoid_budgets(
 /// proven unreachable set, or one past that full budget, has failed;
 /// otherwise it is [`FallbackRoute::Undecided`] for the caller to search alone.
 pub fn find_first_with_fallback(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     fallback: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
 ) -> FirstRouteSearch {
-    find_first_with_fallback_avoid(
-        SearchEnv {
-            collision,
-            graph,
-            state,
-            avoid: &[],
-        },
-        from,
-        targets,
-        fallback,
-        opts,
-    )
+    find_first_with_fallback_avoid(env, from, targets, fallback, opts)
 }
 
 /// [`find_first_with_fallback`] with avoidance rectangles

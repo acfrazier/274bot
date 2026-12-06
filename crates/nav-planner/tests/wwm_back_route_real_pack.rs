@@ -123,13 +123,15 @@ fn unknown_or_low_combat_is_refused_at_white_wolf_mountain() {
                 "{name} combat {combat:?}: the vislevel-25 wolves walk the back ridge"
             );
             let names: Vec<String> = find_blocking_zones(
-                &world.collision,
-                &world.graph,
+                nav_planner::router::SearchEnv {
+                    collision: &world.collision,
+                    graph: &world.graph,
+                    state: &state(combat),
+                    avoid: &[],
+                },
                 from,
                 to,
                 FindOptions::default(),
-                &state(combat),
-                &[],
             )
             .expect("a zone-attributed refusal")
             .into_iter()

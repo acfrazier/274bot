@@ -111,7 +111,7 @@ pub(crate) use quester::{
     quester_cook_scenario, quester_path_scenario, quester_queue_scenario,
     quester_romeo_and_juliet_scenario, quester_rune_mysteries_scenario, quester_sheep_scenario,
 };
-pub use quester::{quester_stage, quester_stage_with_watch};
+pub use quester::{quester_stage, quester_stage_with_watch, QuesterStageSpec};
 pub(crate) use ranging_guild::{
     ranging_guild_bank_scenario, ranging_guild_full_scenario, ranging_guild_redeem_scenario,
     ranging_guild_round_scenario,

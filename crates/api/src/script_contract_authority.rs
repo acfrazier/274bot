@@ -188,6 +188,26 @@ pub enum DispatchDisposition {
     /// Invalid external authority: drop and report the protocol defect.
     ProtocolDefect,
 }
+/// The facts one row's dispatch is decided from: its emission class, the
+/// session it captured, the foreground session, its admission witness and
+/// proof, its authority boundary, and whether a guardian holds dispatch.
+pub struct DispatchFacts {
+    /// The emission class of the row.
+    pub class: EmissionClass,
+    /// The session the row captured its authority under, if any.
+    pub captured_session: Option<RequestId>,
+    /// The session that is in the foreground now, if any.
+    pub foreground: Option<RequestId>,
+    /// The admission witness the row carries.
+    pub witness: AdmissionWitness,
+    /// The emission proof the row carries.
+    pub proof: EmissionProof,
+    /// The authority boundary the row was captured at.
+    pub boundary: AuthorityBoundary,
+    /// Whether a guardian holds dispatch.
+    pub guardian_held: bool,
+}
+
 /// Evaluate the §28.2 eligibility table on already captured, proven authority.
 /// The caller separately checks its F0 `Fence<ExecutionId>` and session gate.
 /// Stop/reset/held-tick whole-queue discard precedes this per-row table.
@@ -199,15 +219,16 @@ pub enum DispatchDisposition {
 ///
 /// `Lifecycle` → `Retain` during a hold is a F0 choice. SG keeps releases and
 /// controls and does not specify lifecycle rows (`28-seat-sg.md` §28.2).
-pub const fn dispatch_disposition(
-    class: EmissionClass,
-    captured_session: Option<RequestId>,
-    foreground: Option<RequestId>,
-    witness: AdmissionWitness,
-    proof: EmissionProof,
-    boundary: AuthorityBoundary,
-    guardian_held: bool,
-) -> DispatchDisposition {
+pub const fn dispatch_disposition(facts: DispatchFacts) -> DispatchDisposition {
+    let DispatchFacts {
+        class,
+        captured_session,
+        foreground,
+        witness,
+        proof,
+        boundary,
+        guardian_held,
+    } = facts;
     if matches!(class, EmissionClass::Host) {
         return DispatchDisposition::Dispatch;
     }

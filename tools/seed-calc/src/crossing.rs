@@ -309,7 +309,9 @@ mod tests {
     use nav_planner::collision::{pack_walk, WorldCollision};
     use nav_planner::transport::TransportGraph;
     use nav_planner::world_state::WorldState;
-    use nav_planner::zones::{Zone, ZoneClass, ZoneKind, ZoneTable};
+    use nav_planner::zones::{
+        Zone, ZoneClass, ZoneGrid, ZoneKind, ZoneKindFlags, ZoneTable, ZoneTableParts,
+    };
     use script::combat::CombatTables;
 
     fn tile(x: i32, z: i32) -> WorldTile {
@@ -329,8 +331,7 @@ mod tests {
             "Ice warrior",
             ice_warrior.id,
             u16::try_from(ice_warrior.vislevel).expect("valid ice-warrior visibility level"),
-            false,
-            false,
+            ZoneKindFlags::default(),
         );
 
         let origin = tile(0, 0);
@@ -358,14 +359,18 @@ mod tests {
         let mut graph = TransportGraph::default();
         graph.zones = Some(
             ZoneTable::from_parts(
-                zones,
-                vec![kind],
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                origin,
-                width as u32,
-                height as u32,
+                ZoneTableParts {
+                    zones,
+                    kinds: vec![kind],
+                    groups: Vec::new(),
+                    carves: Vec::new(),
+                    shapes: Vec::new(),
+                },
+                ZoneGrid {
+                    origin,
+                    cols: width as u32,
+                    rows: height as u32,
+                },
                 &graph.wilderness,
             )
             .expect("valid fixture zone table"),
@@ -682,8 +687,7 @@ mod tests {
             "Rockslug",
             rockslug.id,
             u16::try_from(rockslug.vislevel).expect("valid visibility level"),
-            false,
-            false,
+            ZoneKindFlags::default(),
         );
         let origin = tile(0, 0);
         let width = 22;
@@ -707,14 +711,18 @@ mod tests {
         let mut graph = TransportGraph::default();
         graph.zones = Some(
             ZoneTable::from_parts(
-                zones,
-                vec![kind],
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                origin,
-                width as u32,
-                height as u32,
+                ZoneTableParts {
+                    zones,
+                    kinds: vec![kind],
+                    groups: Vec::new(),
+                    carves: Vec::new(),
+                    shapes: Vec::new(),
+                },
+                ZoneGrid {
+                    origin,
+                    cols: width as u32,
+                    rows: height as u32,
+                },
                 &graph.wilderness,
             )
             .expect("valid 377 fixture zone table"),
@@ -760,8 +768,7 @@ mod tests {
             "Skeleton",
             skeleton.id,
             u16::try_from(skeleton.vislevel).expect("valid visibility level"),
-            false,
-            false,
+            ZoneKindFlags::default(),
         );
         let origin = tile(0, 0);
         let width = 22;
@@ -785,14 +792,18 @@ mod tests {
         let mut graph = TransportGraph::default();
         graph.zones = Some(
             ZoneTable::from_parts(
-                zones,
-                vec![kind],
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                origin,
-                width as u32,
-                height as u32,
+                ZoneTableParts {
+                    zones,
+                    kinds: vec![kind],
+                    groups: Vec::new(),
+                    carves: Vec::new(),
+                    shapes: Vec::new(),
+                },
+                ZoneGrid {
+                    origin,
+                    cols: width as u32,
+                    rows: height as u32,
+                },
                 &graph.wilderness,
             )
             .expect("valid 289 fixture zone table"),

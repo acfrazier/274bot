@@ -26,12 +26,10 @@ use crate::collision::WorldCollision;
 use crate::named_banks::{AccessReach, Footprint};
 use crate::pack::BankStand;
 use crate::router::{
-    find_blocking_zones, find_first_with_avoid_budgets, find_with_avoid, AvoidRect, FindOptions,
-    MissingReq, MissingReqView, MissingRequirements, RouteError, SearchEnv, FIRST_TARGET_BUDGET,
-    NODE_BUDGET,
+    find_blocking_zones, find_first_with_avoid_budgets, find_with_avoid, FindOptions, MissingReq,
+    MissingReqView, MissingRequirements, RouteError, SearchEnv, FIRST_TARGET_BUDGET, NODE_BUDGET,
 };
 use crate::service_pick::{service_access_tiles, Sides};
-use crate::transport::TransportGraph;
 use crate::world_state::WorldState;
 use crate::zones::ZoneKey;
 /// Borrowed view of route requirements used by the fetch planners.
@@ -346,35 +344,38 @@ pub enum BankFetchError {
 /// Cooperative jobs use [`BankFetchCursor`] and move their owned pre-state
 /// through [`BankFetchPlan::apply_next`]. This synchronous adapter alone copies
 /// the borrowed pre-state after driving that same planning core.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The bank inputs and the caller's strict route query share one planning adapter."
-)]
 pub fn plan_bank_fetch<M: MissingRequirementsView + ?Sized>(
-    missing: &M,
-    state: &WorldState,
-    bank: &[(i32, i32)],
-    stands: &[BankStand],
-    from: WorldTile,
-    collision: &WorldCollision,
-    graph: &TransportGraph,
-    options: FindOptions,
-    avoid: &[AvoidRect],
+    request: BankFetchRequest<'_, M>,
+    env: SearchEnv<'_, '_>,
 ) -> Result<BankFetch, BankFetchError> {
+    let BankFetchRequest {
+        missing,
+        bank,
+        stands,
+        from,
+        options,
+    } = request;
     plan_bank_fetch_with_budgets(BankFetchBudgets {
         missing,
         bank,
         stands,
-        env: SearchEnv {
-            collision,
-            graph,
-            state,
-            avoid,
-        },
+        env,
         from,
         options,
         goal_budgets: (FIRST_TARGET_BUDGET, NODE_BUDGET),
     })
+}
+
+/// The inputs of one synchronous [`plan_bank_fetch`] call: the missing
+/// requirements to satisfy, the bank rows and stands, the player's tile and
+/// the first-goal search options. The borrowed world the search reads is the
+/// [`SearchEnv`] passed beside it.
+pub struct BankFetchRequest<'a, M: ?Sized> {
+    pub missing: &'a M,
+    pub bank: &'a [(i32, i32)],
+    pub stands: &'a [BankStand],
+    pub from: WorldTile,
+    pub options: FindOptions,
 }
 
 /// The bank rows, packed stands and borrowed search inputs of one synchronous
@@ -397,17 +398,14 @@ fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
         missing,
         bank,
         stands,
-        env:
-            SearchEnv {
-                collision,
-                graph,
-                state,
-                avoid,
-            },
+        env,
         from,
         options,
         goal_budgets,
     } = budgets;
+    let SearchEnv {
+        collision, state, ..
+    } = env;
     let mut cursor = BankFetchCursor::new().with_preferences(options.bank_preferences);
     while !cursor.advance(missing, state, bank, stands, from, collision) {}
     let strict = FindOptions {
@@ -417,12 +415,7 @@ fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
     };
     if let Some(first) = cursor.planned_access() {
         let search = find_first_with_avoid_budgets(
-            SearchEnv {
-                collision,
-                graph,
-                state,
-                avoid,
-            },
+            env,
             from,
             cursor.access_targets(),
             strict,
@@ -432,15 +425,14 @@ fn plan_bank_fetch_with_budgets<M: MissingRequirementsView + ?Sized>(
         .into_route();
         let route = match search {
             Ok(route) => route,
-            Err(_) => match find_with_avoid(collision, graph, from, first, strict, state, avoid) {
+            Err(_) => match find_with_avoid(env, from, first, strict) {
                 Ok(route) => route,
                 Err(error) => {
                     return Err(BankFetchError::Access {
                         access: first,
                         error,
                         blocked_zones: if error == RouteError::NoPath {
-                            find_blocking_zones(collision, graph, from, first, strict, state, avoid)
-                                .unwrap_or_default()
+                            find_blocking_zones(env, from, first, strict).unwrap_or_default()
                         } else {
                             Vec::new()
                         },

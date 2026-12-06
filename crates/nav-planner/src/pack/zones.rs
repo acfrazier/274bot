@@ -3,7 +3,10 @@ use api::snapshot::WorldTile;
 
 use crate::router::AvoidRect;
 use crate::transport::WildernessRules;
-use crate::zones::{Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable, NO_GROUP, NO_SHAPE};
+use crate::zones::{
+    Zone, ZoneClass, ZoneGrid, ZoneGroup, ZoneKind, ZoneKindFlags, ZoneTable, ZoneTableParts,
+    NO_GROUP, NO_SHAPE,
+};
 
 use super::{read_i32, read_key, read_u16, read_u32, read_u64, read_u8, PackError, PackRead};
 
@@ -67,8 +70,10 @@ fn read_kinds<R: PackRead>(
             label.0,
             npc_id,
             vislevel,
-            flags & 1 != 0,
-            flags & 2 != 0,
+            ZoneKindFlags {
+                ap: flags & 1 != 0,
+                vis_off: flags & 2 != 0,
+            },
         ));
     }
     Ok(kinds)
@@ -391,14 +396,14 @@ impl ZoneRows {
             ));
         }
         ZoneTable::from_parts(
-            self.zones,
-            self.kinds,
-            self.groups,
-            self.carves,
-            self.shapes,
-            origin,
-            cols,
-            rows,
+            ZoneTableParts {
+                zones: self.zones,
+                kinds: self.kinds,
+                groups: self.groups,
+                carves: self.carves,
+                shapes: self.shapes,
+            },
+            ZoneGrid { origin, cols, rows },
             wilderness,
         )
         .and_then(|table| table.with_threat_envelopes(threats))

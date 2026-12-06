@@ -54,15 +54,17 @@ pub(super) fn reach_of(pages: &dyn Pages) -> ReachRef<'_> {
 
 impl ReachRef<'_> {
     fn bit(&self, bits: &[u32], tile: Tile) -> bool {
-        ReachQueryView::bit_at(
-            bits,
-            self.width,
-            self.height,
-            self.base_x,
-            self.base_z,
-            self.level,
-            tile.world(),
-        )
+        ReachQueryView::bit_at(bits, self.window(), tile.world())
+    }
+
+    fn window(&self) -> api::query::ReachWindow {
+        api::query::ReachWindow {
+            base_x: self.base_x,
+            base_z: self.base_z,
+            level: self.level,
+            width: self.width,
+            height: self.height,
+        }
     }
 
     fn walkable_at(&self, tile: Tile) -> bool {

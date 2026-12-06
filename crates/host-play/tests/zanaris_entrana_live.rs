@@ -244,12 +244,14 @@ fn zanaris_navigation_cell() -> Result<Cell, String> {
     let (extra_items, coin_seed) = zanaris_fixture_items(&path)?;
 
     let mut scenario = scenario::quester_stage_with_watch(
-        "zanaris-entrana-dungeon-entry",
-        DISPLAY,
-        QUEST,
-        stage_value,
-        &extra_items,
-        STAND,
+        scenario::QuesterStageSpec {
+            name: "zanaris-entrana-dungeon-entry",
+            quest_display: DISPLAY,
+            varp: QUEST,
+            value: stage_value,
+            items: &extra_items,
+            stand: STAND,
+        },
         12_000,
     );
     scenario.settings.deadline = std::time::Duration::from_secs(3600);

@@ -26,37 +26,49 @@ fn blocking_zones_for_walk(
     let from = world_tile(origin);
     let destination = world_tile(destination);
     let direct = nav_planner::router::find_blocking_zones(
-        &world.collision,
-        &world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: slot.state,
+            avoid: &[],
+        },
         from,
         destination,
         options,
-        slot.state,
-        &[],
     )
     .filter(|keys| !keys.is_empty());
     if direct.is_some() || !options.allow_bank_fetch {
         return direct;
     }
     let missing = nav_planner::router::find_missing_item_reqs_with_avoid(
-        &world.collision,
-        &world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: slot.state,
+            avoid: &[],
+        },
         from,
         destination,
         options,
-        slot.state,
-        &[],
     )?;
     match plan_bank_fetch(
-        &missing,
-        slot.state,
-        &nav_planner::bank_fetch::planning_rows(slot.bank.origin, &slot.bank.rows, &missing),
-        world.banks(),
-        from,
-        &world.collision,
-        &world.graph,
-        options,
-        &[],
+        nav_planner::bank_fetch::BankFetchRequest {
+            missing: &missing,
+            bank: &nav_planner::bank_fetch::planning_rows(
+                slot.bank.origin,
+                &slot.bank.rows,
+                &missing,
+            ),
+            stands: world.banks(),
+            from,
+            options,
+        },
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: slot.state,
+            avoid: &[],
+        },
     ) {
         Err(BankFetchError::Access { blocked_zones, .. }) if !blocked_zones.is_empty() => {
             Some(blocked_zones)

@@ -44,7 +44,7 @@ pub use random::{
 pub use render_head::SlotRender;
 pub use script_policy::{ScriptRunPolicy, ScriptWait, ScriptWaitExpired, SCRIPT_WAIT_MARGIN_TICKS};
 pub use slot::{dirty_families, should_emit_tick, DirtyFamilies, DrainResult, Pump};
-pub use slot_frame::TitleWait;
+pub use slot_frame::{ClientRun, EventPolicyWiring, TitleWait};
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
 pub use slot_io::SlotWakeSnapshot;
 pub use slot_io::{
@@ -82,18 +82,24 @@ pub fn prepare_client(
     client
 }
 
+/// The per-client mode flags a slot's client is built with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientFlags {
+    pub members: bool,
+    pub lowmem: bool,
+}
+
 /// Construct a slot with all connection/resource inputs bound before the
 /// client's OnDemand setup. The caller shares one profile across its slots.
 pub fn prepare_client_with_profile(
     profile: Arc<client::session::ClientSessionProfile>,
     uid: i32,
-    members: bool,
-    lowmem: bool,
+    flags: ClientFlags,
     cache: Arc<Cache>,
     ifaces: Arc<Vec<Option<Box<IfType>>>>,
     ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
 ) -> Result<Client, String> {
-    let config = profile.client_config(members, lowmem);
+    let config = profile.client_config(flags.members, flags.lowmem);
     let mut client = Client::from_shared_with_profile(config, cache, ifaces, ifaces_mut, profile)?;
     client.login_uid = uid;
     Ok(client)

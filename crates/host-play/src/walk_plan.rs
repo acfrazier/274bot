@@ -4,10 +4,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use api::snapshot::WorldTile;
-use nav_planner::bank_fetch::{plan_bank_fetch, planning_rows, BankFetch, BankStep};
+use nav_planner::bank_fetch::{
+    plan_bank_fetch, planning_rows, BankFetch, BankFetchRequest, BankStep,
+};
 use nav_planner::contract::{LegView, NavLease, RoutePlanLease, RouteView};
 use nav_planner::router::{
-    find_missing_item_reqs_with_avoid, find_with_avoid, AvoidRect, FindOptions, Route,
+    find_missing_item_reqs_with_avoid, find_with_avoid, AvoidRect, FindOptions, Route, SearchEnv,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
@@ -309,13 +311,15 @@ pub(super) fn route_or_bank_fetch(
     avoid: &[AvoidRect],
 ) -> RouteOutcome {
     match find_with_avoid(
-        &world.collision,
-        &world.graph,
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state,
+            avoid,
+        },
         leg.from,
         leg.to,
         leg.opts,
-        state,
-        avoid,
     ) {
         Ok(route) => RouteOutcome::Routed(route),
         Err(error) => {
@@ -348,22 +352,36 @@ fn bank_fetch_route(
     avoid: &[AvoidRect],
 ) -> Option<RouteOutcome> {
     let RouteLeg { from, to, opts } = leg;
-    find_missing_item_reqs_with_avoid(&world.collision, &world.graph, from, to, opts, state, avoid)
-        .and_then(|missing| {
-            plan_bank_fetch(
-                &missing,
-                state,
-                &planning_rows(bank.origin, &bank.rows, &missing),
-                world.banks(),
+    find_missing_item_reqs_with_avoid(
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state,
+            avoid,
+        },
+        from,
+        to,
+        opts,
+    )
+    .and_then(|missing| {
+        plan_bank_fetch(
+            BankFetchRequest {
+                missing: &missing,
+                bank: &planning_rows(bank.origin, &bank.rows, &missing),
+                stands: world.banks(),
                 from,
-                &world.collision,
-                &world.graph,
-                opts,
+                options: opts,
+            },
+            SearchEnv {
+                collision: &world.collision,
+                graph: &world.graph,
+                state,
                 avoid,
-            )
-            .ok()
-        })
-        .and_then(|fetch| session_route(world, from, to, fetch, opts, avoid))
+            },
+        )
+        .ok()
+    })
+    .and_then(|fetch| session_route(world, from, to, fetch, opts, avoid))
 }
 /// Re-find `to` against a planned session's post state (ADR 0005: find
 /// itself stays fail-closed; the session is what unblocks).
@@ -380,13 +398,15 @@ fn session_route(
         ..opts
     };
     let route = match find_with_avoid(
-        &world.collision,
-        &world.graph,
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &fetch.state,
+            avoid,
+        },
         from,
         to,
         opts,
-        &fetch.state,
-        avoid,
     ) {
         Ok(route) => route,
         Err(nav_planner::router::RouteError::BudgetExhausted) => {

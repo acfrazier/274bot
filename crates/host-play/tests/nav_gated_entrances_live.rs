@@ -935,13 +935,15 @@ fn plan_route(
         }
         let blockers = if approaches.is_empty() {
             nav_planner::router::find_first_blocking_zones(
-                &world.collision,
-                &world.graph,
+                nav_planner::router::SearchEnv {
+                    collision: &world.collision,
+                    graph: &world.graph,
+                    state,
+                    avoid: &[],
+                },
                 start,
                 &tiles,
                 options,
-                state,
-                &[],
             )
             .map(|keys| {
                 let table = world.graph.zones.as_ref().expect("diagnosed zone table");

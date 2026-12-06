@@ -9,7 +9,7 @@ use super::types::{
 };
 use super::{DispatchPlan, MoveArgs, PlannedRow};
 use crate::{
-    interact::Driver,
+    interact::{Driver, TryMoveLoc, TryMoveRequest},
     prot::{PacketCategory, PacketMetadata, Send},
     snapshot::{GameSnapshot, ItemContainer, ItemView, NpcView, SceneView, WorldTile},
 };
@@ -612,19 +612,21 @@ fn emit_knife_click(
         reason: ServerOrderedError::TransportUnavailable,
         wire_events: 0,
     })?;
-    let routed = driver.try_move(
-        movement.src_x,
-        movement.src_z,
-        movement.target_x,
-        movement.target_z,
-        false,
-        movement.width,
-        movement.length,
-        movement.angle,
-        movement.shape,
-        movement.force_approach,
-        2,
-    );
+    let routed = driver.try_move(TryMoveRequest {
+        src_x: movement.src_x,
+        src_z: movement.src_z,
+        dx: movement.target_x,
+        dz: movement.target_z,
+        try_nearest: false,
+        loc: TryMoveLoc {
+            width: movement.width,
+            length: movement.length,
+            angle: movement.angle,
+            shape: movement.shape,
+        },
+        forceapproach: movement.force_approach,
+        move_type: 2,
+    });
     let after = driver.packet_commit_count().ok_or(EmitFailure {
         reason: ServerOrderedError::TransportUnavailable,
         wire_events: 0,

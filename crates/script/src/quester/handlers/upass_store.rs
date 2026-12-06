@@ -47,8 +47,8 @@ use api::hostlog::{Category, Level};
 use api::identity::{DurableTimestamp, RequestId, Settlement};
 use api::local_state::{
     validate_knowledge_payload, DomainEdit, ErrorCode, KnowledgeKey, KnowledgeProvenance,
-    KnowledgeRecord, KnowledgeRevocation, KnowledgeStatus, LocalStateDomain, StoreVersion,
-    SubmitReceipt, KNOWLEDGE_SCHEMA_VERSION,
+    KnowledgeRecord, KnowledgeRevocation, KnowledgeStatus, KnowledgeTarget, LocalStateDomain,
+    StoreVersion, SubmitReceipt, KNOWLEDGE_SCHEMA_VERSION,
 };
 use api::process_condition::Recoverability;
 use std::sync::Arc;
@@ -491,9 +491,11 @@ fn record_of(
         KnowledgeStatus::Known
     };
     let record = KnowledgeRecord::try_new(
-        state.account().clone(),
-        state.scope().clone(),
-        expected,
+        KnowledgeTarget {
+            account: state.account().clone(),
+            scope: state.scope().clone(),
+            expected,
+        },
         KEY,
         KnowledgeProvenance::Observed,
         status,

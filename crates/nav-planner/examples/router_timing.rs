@@ -366,13 +366,15 @@ fn validate_oracles(world: &NavWorld, cases: &[Case<'_>]) -> Result<(), String> 
     }
     let refusal = &cases[6];
     let blockers = find_blocking_zones(
-        &world.collision,
-        &world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: refusal.state,
+            avoid: &[],
+        },
         refusal.from,
         refusal.targets[0],
         refusal.options,
-        refusal.state,
-        &[],
     )
     .filter(|keys| !keys.is_empty())
     .ok_or("zone refusal lacks a blocking witness")?;

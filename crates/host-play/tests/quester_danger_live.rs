@@ -188,15 +188,17 @@ fn run_keep_stairs(
         serve_arthur_without_declarations();
     }
     let mut scenario = scenario::quester_stage_with_watch(
-        label,
-        "Merlin's Crystal",
-        "arthur",
-        3,
-        &[],
-        api::WorldTile {
-            x: 2778,
-            z: 3401,
-            level: 0,
+        scenario::QuesterStageSpec {
+            name: label,
+            quest_display: "Merlin's Crystal",
+            varp: "arthur",
+            value: 3,
+            items: &[],
+            stand: api::WorldTile {
+                x: 2778,
+                z: 3401,
+                level: 0,
+            },
         },
         400,
     );

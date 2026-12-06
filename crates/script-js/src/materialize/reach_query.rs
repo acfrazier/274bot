@@ -351,15 +351,7 @@ fn v2_walkable<'s>(
         if !view.available {
             None
         } else {
-            Some(ReachQueryView::bit_at(
-                &view.walkable,
-                view.width,
-                view.height,
-                view.base_x,
-                view.base_z,
-                view.level,
-                tile,
-            ))
+            Some(ReachQueryView::bit_at(&view.walkable, view.window(), tile))
         }
     }) {
         None => helper_err(scope, "missing-observation"),

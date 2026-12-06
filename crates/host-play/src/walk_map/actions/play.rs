@@ -520,13 +520,15 @@ fn manual_prereq_handover_gates(
     }
     let (run, catalog) = (route_run?, route_catalog?);
     let gates = nav_planner::router::find_actionable_quest_gates(
-        &facts.world.collision,
-        &facts.world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &facts.world.collision,
+            graph: &facts.world.graph,
+            state: facts.route_state,
+            avoid: &[],
+        },
         world_tile(facts.origin),
         &[world_tile(facts.destination)],
         facts.options,
-        facts.route_state,
-        &[],
     )?;
     let gate_count = gates.len();
     let content = crate::script_runtime::route_prereq_content(catalog, run, gates)?;

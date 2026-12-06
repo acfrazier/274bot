@@ -15,8 +15,8 @@ mod script_contract_authority;
 mod script_contract_results;
 pub use script_contract_authority::{
     dispatch_disposition, AdmissionWitness, AuthorityBoundary, AuthorityStatus, CapturedAuthority,
-    ChildOrigin, DispatchDisposition, EmissionClass, EmissionProof, Lineage, RequestClass,
-    SessionFamily,
+    ChildOrigin, DispatchDisposition, DispatchFacts, EmissionClass, EmissionProof, Lineage,
+    RequestClass, SessionFamily,
 };
 pub use script_contract_results::{
     AbortReason, CallbackCancelReason, CallbackCancellation, Completion, Decide, DecisionSequence,

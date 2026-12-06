@@ -21,7 +21,7 @@ use api::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, 
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{
     find_actionable_quest_gates, find_first_with, find_missing_item_reqs,
-    find_unresolved_quest_gates, find_with, FindOptions, Leg, MissingReq, RouteError,
+    find_unresolved_quest_gates, find_with, FindOptions, Leg, MissingReq, RouteError, SearchEnv,
 };
 use nav_planner::transport::{EdgeFacts, TransportEdge};
 use nav_planner::world::NavWorld;
@@ -189,13 +189,15 @@ fn grand_tree_completion_opens_both_mine_resource_regions() {
         Err(RouteError::NoPath)
     );
     let unresolved = find_unresolved_quest_gates(
-        &world().collision,
-        &world().graph,
+        SearchEnv {
+            collision: &world().collision,
+            graph: &world().graph,
+            state: &missing,
+            avoid: &[],
+        },
         from,
         &[edge.to()],
         FindOptions::default(),
-        &missing,
-        &[],
     )
     .expect("typed completion requirement");
     assert_eq!(&*unresolved, gates);
@@ -639,13 +641,15 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
             println!("morytania route state={label} site={name}: {rendered}");
             if matches!(result, Err(RouteError::NoPath)) {
                 let actionable = find_actionable_quest_gates(
-                    &world.collision,
-                    &world.graph,
+                    SearchEnv {
+                        collision: &world.collision,
+                        graph: &world.graph,
+                        state,
+                        avoid: &[],
+                    },
                     from,
                     &targets,
                     FindOptions::default(),
-                    state,
-                    &[],
                 )
                 .expect("strict NoPath has an actionable A1/A2 diagnosis");
                 assert!(
@@ -747,13 +751,15 @@ fn grand_tree_stage_decides_the_way_out_of_the_stronghold() {
     let unknown = grand_tree_state(None, &establishable);
     assert!(matches!(search(&unknown).route(), Err(RouteError::NoPath)));
     let actionable = find_actionable_quest_gates(
-        &world().collision,
-        &world().graph,
+        SearchEnv {
+            collision: &world().collision,
+            graph: &world().graph,
+            state: &unknown,
+            avoid: &[],
+        },
         from,
         &targets,
         FindOptions::default(),
-        &unknown,
-        &[],
     )
     .expect("an unknown Grand Tree stage is a request for the journal page");
     assert_eq!(actionable.len(), 1);

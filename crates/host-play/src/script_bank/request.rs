@@ -430,13 +430,15 @@ impl BankPickRequest {
             .map(|&index| self.route_target(index))
             .collect();
         let routes = find_many_with_avoid_bounded(
-            &world.collision,
-            &world.graph,
+            nav_planner::router::SearchEnv {
+                collision: &world.collision,
+                graph: &world.graph,
+                state: &self.state,
+                avoid: &[],
+            },
             self.from,
             &targets,
             self.opts,
-            &self.state,
-            &[],
             BANK_TARGET_BUDGET,
         );
         let mut best = None;

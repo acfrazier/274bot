@@ -244,15 +244,19 @@ fn plan_seeded_leg(
     let from = WorldTile { x, z, level };
     let state = WorldState::from_snapshot(&g.snap).with_map_members(true);
     let Ok(fetch) = plan_bank_fetch(
-        &[MissingReq::WearAny { ids: vec![DAGGER] }],
-        &state,
-        &[(DAGGER, 1)],
-        world.banks(),
-        from,
-        &world.collision,
-        &world.graph,
-        FindOptions::default(),
-        &[],
+        nav_planner::bank_fetch::BankFetchRequest {
+            missing: &[MissingReq::WearAny { ids: vec![DAGGER] }],
+            bank: &[(DAGGER, 1)],
+            stands: world.banks(),
+            from,
+            options: FindOptions::default(),
+        },
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &state,
+            avoid: &[],
+        },
     ) else {
         g.phase = Phase::Fail(format!("leg {leg} {spec:?}: no plan from {from:?}"));
         return;

@@ -4,7 +4,6 @@ use super::edge_relax::Relax;
 use super::entry_points::crossing_id;
 use super::first_search::first_search;
 use super::route_errors::NODE_BUDGET;
-use super::search_options::AvoidRect;
 use super::search_options::FindOptions;
 use super::search_options::GateRelaxation;
 use super::search_options::SearchEnv;
@@ -16,14 +15,17 @@ use super::*;
 /// keeping all other requirements strict, and return undecided gates on the
 /// cheapest such route. The search never routes through an `Unknown` gate.
 pub fn find_unresolved_quest_gates(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Option<Arc<[QuestGate]>> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
     let search = |relax| {
         first_search(
             SearchEnv {
@@ -69,14 +71,17 @@ pub fn find_unresolved_quest_gates(
 /// prerequisite window proves an establishment implication. Every snapshot
 /// requirement remains strict, and this search is never used to route.
 pub fn find_actionable_quest_gates(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Option<Arc<[ActionableGate]>> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
     let route = first_search(
         SearchEnv {
             collision,

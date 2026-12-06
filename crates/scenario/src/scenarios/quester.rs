@@ -186,22 +186,43 @@ pub fn quester_stage(
     items: &'static [(&'static str, i32)],
     stand: WorldTile,
 ) -> Scenario {
-    quester_stage_with_watch(name, quest_display, varp, value, items, stand, COOK_WATCH)
+    quester_stage_with_watch(
+        QuesterStageSpec {
+            name,
+            quest_display,
+            varp,
+            value,
+            items,
+            stand,
+        },
+        COOK_WATCH,
+    )
+}
+
+/// One quester stage seed: the quest's stage varp and value, the inventory the
+/// fixture seeds, and the stand tile the run starts from.
+pub struct QuesterStageSpec<'a> {
+    pub name: &'static str,
+    pub quest_display: &'static str,
+    pub varp: &'static str,
+    pub value: i32,
+    pub items: &'a [(&'static str, i32)],
+    pub stand: WorldTile,
 }
 
 /// [`quester_stage`] with a per-cell completion watch. Cells whose quest runs
 /// longer than the inherited 3600-tick budget (Prince Ali Rescue reached it
 /// in PATHS-OVERNIGHT) pass their own budget; every existing caller keeps
 /// the default through [`quester_stage`].
-pub fn quester_stage_with_watch(
-    name: &'static str,
-    quest_display: &'static str,
-    varp: &'static str,
-    value: i32,
-    items: &[(&'static str, i32)],
-    stand: WorldTile,
-    watch_ticks: u32,
-) -> Scenario {
+pub fn quester_stage_with_watch(spec: QuesterStageSpec<'_>, watch_ticks: u32) -> Scenario {
+    let QuesterStageSpec {
+        name,
+        quest_display,
+        varp,
+        value,
+        items,
+        stand,
+    } = spec;
     let items = items.to_vec();
     let mut steps = script_live_seed_steps();
     steps.push(Step {

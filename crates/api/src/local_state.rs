@@ -52,8 +52,9 @@ pub use local_state_settings::{
 mod local_state_knowledge;
 pub use local_state_knowledge::{
     validate_knowledge_payload, KnowledgeKey, KnowledgeProvenance, KnowledgeRecord,
-    KnowledgeRevocation, KnowledgeStatus, ValidatedKnowledgePayload, KNOWLEDGE_SCHEMA_VERSION,
-    MAX_KNOWLEDGE_BYTES, MAX_KNOWLEDGE_KEY_CHARS, MAX_KNOWLEDGE_RECORDS, MAX_KNOWLEDGE_STORES,
+    KnowledgeRevocation, KnowledgeStatus, KnowledgeTarget, ValidatedKnowledgePayload,
+    KNOWLEDGE_SCHEMA_VERSION, MAX_KNOWLEDGE_BYTES, MAX_KNOWLEDGE_KEY_CHARS, MAX_KNOWLEDGE_RECORDS,
+    MAX_KNOWLEDGE_STORES,
 };
 
 /// One domain's version: expected-version writes compare against it, and a

@@ -146,14 +146,13 @@ impl AttackMarks {
     pub fn attack_landed(
         baseline: Option<Self>,
         now: Option<Self>,
-        fight_going: bool,
-        attacker: bool,
+        evidence: AttackEvidence,
     ) -> bool {
         let (Some(baseline), Some(now)) = (baseline, now) else {
             return true;
         };
         now.projectile_after(baseline)
-            || (now.events() != baseline.events() && (fight_going || attacker))
+            || (now.events() != baseline.events() && (evidence.fight_going || evidence.attacker))
     }
 
     /// Whether a fight is going on, after one more observation of a dialogue
@@ -165,9 +164,26 @@ impl AttackMarks {
     /// is. A raised window alone is not a fight: it outlives the monster that
     /// raised it by 300 client cycles, and a script's own damage in that time
     /// would count.
-    pub fn fight_going(was_going: bool, in_combat: bool, attacker: bool) -> bool {
-        was_going || (in_combat && attacker)
+    pub fn fight_going(was_going: bool, observation: CombatWitness) -> bool {
+        was_going || (observation.in_combat && observation.attacker)
     }
+}
+
+/// The combat evidence [`AttackMarks::attack_landed`] reads from one dialogue
+/// observation: whether a fight is going on, and whether an actor attacks the
+/// player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttackEvidence {
+    pub fight_going: bool,
+    pub attacker: bool,
+}
+
+/// One observation of combat state for [`AttackMarks::fight_going`]: whether
+/// the health-bar window is raised, and whether an actor attacks the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CombatWitness {
+    pub in_combat: bool,
+    pub attacker: bool,
 }
 
 /// What the rule reads from one visible NPC or player. The callers map their

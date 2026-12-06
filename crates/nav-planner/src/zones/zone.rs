@@ -81,13 +81,13 @@ impl Zone {
     /// index is into the table's row-major `shapes` array.
     pub fn shaped_npc(
         spawn: WorldTile,
-        width: u8,
-        height: u8,
+        footprint: ZoneFootprint,
         class: ZoneClass,
         cap: u16,
         kind: u16,
         shape: u16,
     ) -> Self {
+        let ZoneFootprint { width, height } = footprint;
         let level = match spawn.level {
             0..=3 => spawn.level as u8,
             _ => u8::MAX,
@@ -147,9 +147,9 @@ impl ZoneKind {
         label: impl Into<Arc<str>>,
         npc_id: i32,
         vislevel: u16,
-        ap: bool,
-        vis_off: bool,
+        flags: ZoneKindFlags,
     ) -> Self {
+        let ZoneKindFlags { ap, vis_off } = flags;
         Self {
             id: id.into(),
             label: label.into(),
@@ -159,6 +159,20 @@ impl ZoneKind {
             vis_off,
         }
     }
+}
+
+/// The footprint of a stationary melee NPC zone, in tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZoneFootprint {
+    pub width: u8,
+    pub height: u8,
+}
+
+/// The two flags a [`ZoneKind`] carries beyond its identity and visibility level.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ZoneKindFlags {
+    pub ap: bool,
+    pub vis_off: bool,
 }
 
 /// Curated grouping over selected derived-zone indices.

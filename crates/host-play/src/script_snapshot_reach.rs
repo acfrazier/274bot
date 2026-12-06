@@ -166,23 +166,7 @@ pub(super) fn entity_reach_flags(
 ) -> (bool, bool) {
     let tile = WorldTile { x, z, level };
     (
-        api::query::ReachQueryView::bit_at(
-            &reach_pack.reachable,
-            reach_pack.width,
-            reach_pack.height,
-            reach_pack.base_x,
-            reach_pack.base_z,
-            reach_pack.level,
-            tile,
-        ),
-        api::query::ReachQueryView::bit_at(
-            &reach_pack.reachable_adj,
-            reach_pack.width,
-            reach_pack.height,
-            reach_pack.base_x,
-            reach_pack.base_z,
-            reach_pack.level,
-            tile,
-        ),
+        api::query::ReachQueryView::bit_at(&reach_pack.reachable, reach_pack.window(), tile),
+        api::query::ReachQueryView::bit_at(&reach_pack.reachable_adj, reach_pack.window(), tile),
     )
 }

@@ -66,15 +66,7 @@ pub fn local_index(view: &ReachQueryView, tile: WorldTile) -> Option<usize> {
 }
 
 pub fn reach_bit(view: &ReachQueryView, words: &[u32], tile: WorldTile) -> bool {
-    ReachQueryView::bit_at(
-        words,
-        view.width,
-        view.height,
-        view.base_x,
-        view.base_z,
-        view.level,
-        tile,
-    )
+    ReachQueryView::bit_at(words, view.window(), tile)
 }
 
 pub fn exact_rank_at(view: &ReachQueryView, tile: WorldTile) -> Option<u16> {

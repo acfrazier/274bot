@@ -2,7 +2,7 @@ use super::super::{BankFetchFlight, FlightTarget, NavBot, PendingBankFetch};
 use api::snapshot::{GameSnapshot, WorldTile};
 use nav_planner::bank_fetch::{bank_access_tiles, is_bank_access, BankStep, SAME_BANK};
 use nav_planner::router::{
-    find_first_blocking_zones, find_first_with_avoid, FindOptions, Route, RouteError,
+    find_first_blocking_zones, find_first_with_avoid, FindOptions, Route, RouteError, SearchEnv,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
@@ -101,25 +101,29 @@ pub(super) fn arm_access_fallback(
         return Err(None);
     }
     match find_first_with_avoid(
-        &world.collision,
-        &world.graph,
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state,
+            avoid,
+        },
         from,
         &targets,
         opts,
-        state,
-        avoid,
     )
     .into_route()
     {
         Ok(route) => Ok(route),
         Err(RouteError::NoPath) => Err(find_first_blocking_zones(
-            &world.collision,
-            &world.graph,
+            SearchEnv {
+                collision: &world.collision,
+                graph: &world.graph,
+                state,
+                avoid,
+            },
             from,
             &targets,
             opts,
-            state,
-            avoid,
         )
         .filter(|keys| !keys.is_empty())),
         Err(_) => Err(None),

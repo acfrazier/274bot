@@ -199,8 +199,10 @@ impl SharedClientTemplate {
         let mut client = host::prepare_client_with_profile(
             Arc::clone(self.profile.client()),
             uid,
-            self.profile.map_members(),
-            lowmem,
+            host::ClientFlags {
+                members: self.profile.map_members(),
+                lowmem,
+            },
             Arc::clone(&tables.cache),
             Arc::clone(&tables.ifaces),
             Arc::clone(&tables.ifaces_mut),
