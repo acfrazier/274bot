@@ -1,4 +1,6 @@
-use super::queue::{Queue, QueueConfigErrorKind, QueueSettings, ReleasePathStatus};
+use super::queue::{
+    Queue, QueueConfigError, QueueConfigErrorKind, QueueSettings, ReleasePath, ReleasePathStatus,
+};
 use super::registry::{self, BUNDLED_INDEX};
 use super::runner::QueuedQuester;
 use crate::native::{
@@ -173,10 +175,14 @@ fn released_setting_paths() -> &'static [(String, String)] {
         registry::PathRegistry::Bundled
             .rows()
             .iter()
-            .map(|row| (row.id.clone(), row.label.clone()))
+            .map(setting_path_pair)
             .collect()
     });
     PATHS.as_slice()
+}
+
+fn setting_path_pair(row: &registry::PathRow) -> (String, String) {
+    (row.id.clone(), row.label.clone())
 }
 
 /// End-user reason a release-roster quest can't run on this server, if any.
@@ -251,18 +257,17 @@ fn stage_ordinal(stage: &str) -> u32 {
 /// and within a role its numeric `id:N` stages in ascending N before its
 /// named stages in authored sequence order.
 fn ordered_stages(roles: &[super::path::PathRoleDocument]) -> Vec<Arc<str>> {
-    roles
+    roles.iter().flat_map(role_stage_ids).collect()
+}
+
+fn role_stage_ids(role: &super::path::PathRoleDocument) -> Vec<Arc<str>> {
+    let mut stages = role
+        .sequences
         .iter()
-        .flat_map(|role| {
-            let mut stages = role
-                .sequences
-                .iter()
-                .map(|sequence| Arc::clone(&sequence.stage.0))
-                .collect::<Vec<_>>();
-            stages.sort_by_key(|stage| stage_ordinal(stage));
-            stages
-        })
-        .collect()
+        .map(|sequence| Arc::clone(&sequence.stage.0))
+        .collect::<Vec<_>>();
+    stages.sort_by_key(|stage| stage_ordinal(stage));
+    stages
 }
 
 /// One row per bundled released Path: display name, journal availability,
@@ -272,26 +277,30 @@ pub fn released_paths() -> &'static [crate::api_progress::QuestPathRow] {
         BUNDLED_INDEX
             .paths
             .iter()
-            .filter_map(|entry| registry::bundled_path(&entry.id).map(|bytes| (entry, bytes)))
-            .map(|(entry, bytes)| {
-                let document: super::path::PathDocument =
-                    serde_json::from_slice(bytes).expect("released Path document");
-                crate::api_progress::QuestPathRow {
-                    id: Arc::clone(&document.id.0),
-                    display: document.display_name.into(),
-                    journal: document.kind == super::path::PathKind::Quest
-                        && document.roles.iter().any(|role| {
-                            role.progress
-                                .as_ref()
-                                .is_some_and(|progress| !progress.rules.is_empty())
-                        }),
-                    draft: entry.status == Some(ReleasePathStatus::Draft),
-                    stages: ordered_stages(&document.roles).into(),
-                }
-            })
+            .filter_map(released_path_row)
             .collect()
     });
     &ROWS
+}
+
+fn released_path_row(entry: &ReleasePath) -> Option<crate::api_progress::QuestPathRow> {
+    let bytes = registry::bundled_path(&entry.id)?;
+    let document: super::path::PathDocument =
+        serde_json::from_slice(bytes).expect("released Path document");
+    Some(crate::api_progress::QuestPathRow {
+        id: Arc::clone(&document.id.0),
+        display: document.display_name.into(),
+        journal: document.kind == super::path::PathKind::Quest
+            && document.roles.iter().any(role_has_journal_rules),
+        draft: entry.status == Some(ReleasePathStatus::Draft),
+        stages: ordered_stages(&document.roles).into(),
+    })
+}
+
+fn role_has_journal_rules(role: &super::path::PathRoleDocument) -> bool {
+    role.progress
+        .as_ref()
+        .is_some_and(|progress| !progress.rules.is_empty())
 }
 
 struct Prepared {
@@ -322,24 +331,27 @@ fn prepare(
     revision: u64,
     bag: Arc<SettingsBag>,
 ) -> Result<Arc<PreparedConfig>, StartError> {
-    prepare_from(cx, revision, bag, |cx| {
-        let quests = Arc::new(
-            QuestCatalog::from_identity(cx.selected.quest_identity()).map_err(StartError::Facts)?,
-        );
-        let registry =
-            registry::reload_with_catalog(&cx.selected, Some(&quests), cx.zones, cx.families)
-                .map_err(|error| {
-                    StartError::Unavailable(
-                        format!(
-                            "{}: {}",
-                            error.code,
-                            error.detail.as_deref().unwrap_or("Path reload failed")
-                        )
-                        .into(),
+    prepare_from(cx, revision, bag, reload_registry)
+}
+
+fn reload_registry(cx: &mut PrepareContext<'_>) -> Result<QuesterRegistryReady, StartError> {
+    let quests = Arc::new(
+        QuestCatalog::from_identity(cx.selected.quest_identity()).map_err(StartError::Facts)?,
+    );
+    let registry =
+        registry::reload_with_catalog(&cx.selected, Some(&quests), cx.zones, cx.families).map_err(
+            |error| {
+                StartError::Unavailable(
+                    format!(
+                        "{}: {}",
+                        error.code,
+                        error.detail.as_deref().unwrap_or("Path reload failed")
                     )
-                })?;
-        Ok(QuesterRegistryReady { registry, quests })
-    })
+                    .into(),
+                )
+            },
+        )?;
+    Ok(QuesterRegistryReady { registry, quests })
 }
 
 pub(crate) fn prepare_with_registry(
@@ -400,60 +412,21 @@ fn prepare_from(
 ) -> Result<Arc<PreparedConfig>, StartError> {
     admit_revision(&cx.selected)?;
     let settings = decode_settings(&bag).map_err(StartError::Config)?;
-    let gang = match settings
-        .gang
-        .as_deref()
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        None | Some("") => None,
-        Some("phoenix") => Some(super::pair::Gang::Phoenix),
-        Some("blackarm") => Some(super::pair::Gang::BlackArm),
-        Some(_) => {
-            return Err(StartError::Config(ConfigError::new(
-                "gang",
-                "invalid-value",
-                "choose phoenix or blackarm",
-            )))
-        }
-    };
+    let gang = gang_setting(settings.gang.as_deref())?;
     let allow_unqualified = settings.include_draft_guides;
     let queue_settings = QueueSettings {
         quests: settings.quests,
         include_draft_guides: settings.include_draft_guides,
         order_override: settings.order_override,
         skip: settings.skip,
-        partner_account: settings.partner_account.and_then(|account| {
-            let account = account.trim();
-            (!account.is_empty()).then(|| super::pair::AccountKey(Arc::from(account)))
-        }),
+        partner_account: settings.partner_account.and_then(partner_account_key),
         gang,
     };
     let QuesterRegistryReady { registry, quests } = source(cx)?;
-    for entry in &registry.index().paths {
-        if entry.unavailable.is_none() && registry.bytes(&entry.id).is_none() {
-            return Err(StartError::Unavailable(Arc::from(format!(
-                "release index Path is unavailable: {} ({})",
-                entry.id,
-                entry.file.as_deref().unwrap_or_default()
-            ))));
-        }
-    }
-    let queue = Queue::from_registry(registry, queue_settings).map_err(|error| {
-        let code = match error.kind {
-            QueueConfigErrorKind::InvalidSetting => "invalid-queue",
-            QueueConfigErrorKind::UnqualifiedPath => "unqualified-path",
-        };
-        StartError::Config(ConfigError::new(error.field, code, error.message))
-    })?;
+    check_index_paths_available(&registry)?;
+    let queue = Queue::from_registry(registry, queue_settings).map_err(queue_config_failure)?;
     if allow_unqualified {
-        if let Some(warning) = super::queue::unqualified_warning(&queue.unqualified_guides()) {
-            api::host_log!(
-                api::hostlog::Category::ScriptLifecycle,
-                api::hostlog::Level::Warn,
-                "{warning}"
-            );
-        }
+        warn_unqualified_guides(&queue);
     }
     let prepared = Prepared {
         selected: Arc::clone(&cx.selected),
@@ -472,6 +445,55 @@ fn prepare_from(
         bag,
         prepared,
     ))
+}
+
+fn gang_setting(gang: Option<&str>) -> Result<Option<super::pair::Gang>, StartError> {
+    match gang.map(str::to_ascii_lowercase).as_deref() {
+        None | Some("") => Ok(None),
+        Some("phoenix") => Ok(Some(super::pair::Gang::Phoenix)),
+        Some("blackarm") => Ok(Some(super::pair::Gang::BlackArm)),
+        Some(_) => Err(StartError::Config(ConfigError::new(
+            "gang",
+            "invalid-value",
+            "choose phoenix or blackarm",
+        ))),
+    }
+}
+
+fn partner_account_key(account: String) -> Option<super::pair::AccountKey> {
+    let account = account.trim();
+    (!account.is_empty()).then(|| super::pair::AccountKey(Arc::from(account)))
+}
+
+fn check_index_paths_available(registry: &registry::PathRegistry) -> Result<(), StartError> {
+    for entry in &registry.index().paths {
+        if entry.unavailable.is_none() && registry.bytes(&entry.id).is_none() {
+            return Err(StartError::Unavailable(Arc::from(format!(
+                "release index Path is unavailable: {} ({})",
+                entry.id,
+                entry.file.as_deref().unwrap_or_default()
+            ))));
+        }
+    }
+    Ok(())
+}
+
+fn queue_config_failure(error: QueueConfigError) -> StartError {
+    let code = match error.kind {
+        QueueConfigErrorKind::InvalidSetting => "invalid-queue",
+        QueueConfigErrorKind::UnqualifiedPath => "unqualified-path",
+    };
+    StartError::Config(ConfigError::new(error.field, code, error.message))
+}
+
+fn warn_unqualified_guides(queue: &Queue) {
+    if let Some(warning) = super::queue::unqualified_warning(&queue.unqualified_guides()) {
+        api::host_log!(
+            api::hostlog::Category::ScriptLifecycle,
+            api::hostlog::Level::Warn,
+            "{warning}"
+        );
+    }
 }
 
 fn create(
