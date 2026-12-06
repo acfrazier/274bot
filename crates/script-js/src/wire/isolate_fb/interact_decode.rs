@@ -6,26 +6,28 @@ use super::*;
 /// a missing/unknown `op` (or a request missing a required field) fails
 /// the whole batch — the host logs it and drops the batch, never fatal,
 /// exactly like the old JSON parse.
+fn decoded_avoid_rect(rect: AvoidRect<'_>) -> script::interact::InspectAvoidWire {
+    match rect.catalog_id() {
+        Some("") => script::interact::InspectAvoidWire::Unsupported,
+        Some(id) => script::interact::InspectAvoidWire::Catalog(id.to_string()),
+        None => script::interact::InspectAvoidWire::Rect {
+            min_x: rect.min_x(),
+            max_x: rect.max_x(),
+            min_z: rect.min_z(),
+            max_z: rect.max_z(),
+            level: (rect.level() >= 0).then(|| rect.level()),
+        },
+    }
+}
+
 /// A row's typed avoid rectangles (inspect route and world walks).
-fn decoded_avoid(row: &Interact<'_>) -> Vec<script::interact::InspectAvoidWire> {
+pub(super) fn decoded_avoid(row: &Interact<'_>) -> Vec<script::interact::InspectAvoidWire> {
     let Some(rects) = row.avoid() else {
         return Vec::new();
     };
-    rects
-        .iter()
-        .map(|rect| match rect.catalog_id() {
-            Some("") => script::interact::InspectAvoidWire::Unsupported,
-            Some(id) => script::interact::InspectAvoidWire::Catalog(id.to_string()),
-            None => script::interact::InspectAvoidWire::Rect {
-                min_x: rect.min_x(),
-                max_x: rect.max_x(),
-                min_z: rect.min_z(),
-                max_z: rect.max_z(),
-                level: (rect.level() >= 0).then(|| rect.level()),
-            },
-        })
-        .collect()
+    rects.iter().map(decoded_avoid_rect).collect()
 }
+
 fn decoded_run_policy(
     row: &Interact<'_>,
 ) -> Result<Option<api::run_policy::RunPolicyOverride>, String> {
@@ -113,499 +115,265 @@ pub(super) fn decode_interact_rows<'a>(
         let op = row
             .op()
             .ok_or_else(|| "interact row has no op".to_string())?;
-        match op {
-            "open-booth" => out.push(script::interact::InteractReq::OpenBooth {
-                x: row
-                    .has_x()
-                    .then(|| row.x())
-                    .ok_or_else(|| "open-booth has no x".to_string())?,
-                z: row
-                    .has_z()
-                    .then(|| row.z())
-                    .ok_or_else(|| "open-booth has no z".to_string())?,
-                level: row
-                    .has_level()
-                    .then(|| row.level())
-                    .ok_or_else(|| "open-booth has no level".to_string())?,
-                id: row
-                    .index()
-                    .ok_or_else(|| "open-booth has no id".to_string())?,
-                name: row.name().map(str::to_string),
-                action: row.action().map(str::to_string),
-            }),
-            "open-stand" => out.push(script::interact::InteractReq::OpenStand {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                kind: row.kind().unwrap_or("").to_string(),
-                name: row.name().map(str::to_string),
-                stand_op: row.stand_op(),
-                choose: row.choose().map(str::to_string),
-            }),
-            "walk" => out.push(script::interact::InteractReq::Walk {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                allow_teleports: row.action().is_some_and(|a| a == "tele" || a == "on"),
-                allow_wilderness: row.allow_wilderness(),
-                allow_bank_fetch: row.allow_bank_fetch(),
-                allow_prereq_dialogue: row.allow_prereq_dialogue(),
-                allow_quest_start: row.allow_quest_start(),
-                request_id: row.request_id(),
-                track_door_crossing: row.track_door_crossing(),
-                avoid: decoded_avoid(&row),
-                cross: row
-                    .cross()
-                    .map(|names| names.iter().map(str::to_string).collect())
-                    .unwrap_or_default(),
-            }),
-            "walk-near" => out.push(script::interact::InteractReq::WalkNear {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                radius: row.index().unwrap_or(0),
-                compat_tile_intent: row.compat_tile_intent(),
-                allow_teleports: row.action().is_some_and(|a| a == "tele" || a == "on"),
-                allow_wilderness: row.allow_wilderness(),
-                allow_bank_fetch: row.allow_bank_fetch(),
-                allow_prereq_dialogue: row.allow_prereq_dialogue(),
-                allow_quest_start: row.allow_quest_start(),
-                request_id: row.request_id(),
-                track_door_crossing: row.track_door_crossing(),
-                avoid: decoded_avoid(&row),
-                cross: row
-                    .cross()
-                    .map(|names| names.iter().map(str::to_string).collect())
-                    .unwrap_or_default(),
-            }),
-            "walk-nearest-bank" => out.push(script::interact::InteractReq::WalkNearestBank),
-            "gather-run" | "gather-stop" | "combat-fight" | "combat-stop" => {
-                return Err(format!("{op} is Luau-only"))
-            }
-            "progress-read" => {
-                let request_id = row.request_id();
-                if request_id == 0 {
-                    return Err("progress-read has no request_id".into());
-                }
-                let name = row
-                    .name()
-                    .ok_or_else(|| "progress-read has no quest id".to_string())?;
-                out.push(script::interact::InteractReq::ProgressRead {
-                    request_id,
-                    name: name.to_string(),
-                    journal_only: row.progress_journal_only(),
-                });
-            }
-            "abort-walk" => out.push(script::interact::InteractReq::AbortWalk {
-                request_id: row.request_id(),
-            }),
-            "inspect-route" => out.push(script::interact::InteractReq::InspectRoute {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                from_x: row.from_x(),
-                from_z: row.from_z(),
-                from_level: row.from_level(),
-                allow_teleports: row.allow_teleports(),
-                allow_wilderness: row.allow_wilderness(),
-                allow_bank_fetch: row.allow_bank_fetch(),
-                avoid: decoded_avoid(&row),
-                cross: row
-                    .cross()
-                    .map(|names| names.iter().map(str::to_string).collect())
-                    .unwrap_or_default(),
-                request_id: row.request_id(),
-                max_expansions: row.max_expansions(),
-            }),
-            "inspect-ack" => out.push(script::interact::InteractReq::InspectAck {
-                seq: row.inspect_ack_seq(),
-                generation: row.inspect_ack_generation(),
-            }),
-            "walk-to" => out.push(script::interact::InteractReq::WalkTo {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-            }),
-            "deposit" => out.push(script::interact::InteractReq::Deposit {
-                name: row
-                    .name()
-                    .ok_or_else(|| "deposit has no name".to_string())?
-                    .to_string(),
-                id: row.bank_item_id(),
-            }),
-            "withdraw" => out.push(script::interact::InteractReq::Withdraw {
-                name: row
-                    .name()
-                    .ok_or_else(|| "withdraw has no name".to_string())?
-                    .to_string(),
-                action: row
-                    .action()
-                    .ok_or_else(|| "withdraw has no action".to_string())?
-                    .to_string(),
-            }),
-            "withdraw-x" => out.push(script::interact::InteractReq::WithdrawX {
-                name: row
-                    .name()
-                    .ok_or_else(|| "withdraw-x has no name".to_string())?
-                    .to_string(),
-                count: row.x(),
-                bank_item_id: row
-                    .bank_item_id()
-                    .ok_or_else(|| "withdraw-x has no bank_item_id".to_string())?,
-                lands_as_id: row
-                    .lands_as_id()
-                    .ok_or_else(|| "withdraw-x has no lands_as_id".to_string())?,
-                action: row
-                    .action()
-                    .ok_or_else(|| "withdraw-x has no action".to_string())?
-                    .to_string(),
-                bank_generation: row
-                    .bank_generation()
-                    .ok_or_else(|| "withdraw-x has no bank_generation".to_string())?,
-            }),
-            "held" => out.push(script::interact::InteractReq::Held {
-                name: row
-                    .name()
-                    .ok_or_else(|| "held has no name".to_string())?
-                    .to_string(),
-                action: row
-                    .action()
-                    .ok_or_else(|| "held has no action".to_string())?
-                    .to_string(),
-                slot: None,
-                target_item_id: None,
-            }),
-            "inv-button" => out.push(script::interact::InteractReq::InvButton {
-                id: row
-                    .bank_item_id()
-                    .ok_or_else(|| "inv-button has no id".to_string())?,
-                slot: row
-                    .source_item_slot()
-                    .ok_or_else(|| "inv-button has no slot".to_string())?,
-                component: row
-                    .component_id()
-                    .ok_or_else(|| "inv-button has no component".to_string())?,
-                operation: row
-                    .stand_op()
-                    .ok_or_else(|| "inv-button has no operation".to_string())?,
-                bank_generation: row.bank_generation().unwrap_or(0),
-            }),
-            "puzzle-move" => out.push(script::interact::InteractReq::PuzzleMove {
-                id: row
-                    .bank_item_id()
-                    .ok_or_else(|| "puzzle-move has no id".to_string())?,
-                slot: row
-                    .source_item_slot()
-                    .ok_or_else(|| "puzzle-move has no slot".to_string())?,
-                component: row
-                    .component_id()
-                    .ok_or_else(|| "puzzle-move has no component".to_string())?,
-                generation: row
-                    .bank_generation()
-                    .ok_or_else(|| "puzzle-move has no generation".to_string())?,
-            }),
-            "bank-drag" => out.push(script::interact::InteractReq::BankDrag {
-                id: row
-                    .bank_item_id()
-                    .ok_or_else(|| "bank-drag has no id".to_string())?,
-                slot: row
-                    .source_item_slot()
-                    .ok_or_else(|| "bank-drag has no slot".to_string())?,
-                component: row
-                    .component_id()
-                    .ok_or_else(|| "bank-drag has no component".to_string())?,
-                target_slot: row
-                    .target_item_slot()
-                    .ok_or_else(|| "bank-drag has no target slot".to_string())?,
-                insert: match row.stand_op() {
-                    Some(0) => false,
-                    Some(1) => true,
-                    _ => return Err("bank-drag has no insert mode".to_string()),
-                },
-                bank_generation: row
-                    .bank_generation()
-                    .ok_or_else(|| "bank-drag has no generation".to_string())?,
-            }),
-            "shop-button" => out.push(script::interact::InteractReq::ShopButton {
-                kind: row
-                    .kind()
-                    .ok_or_else(|| "shop-button has no kind".to_string())?
-                    .to_string(),
-                name: row
-                    .name()
-                    .ok_or_else(|| "shop-button has no name".to_string())?
-                    .to_string(),
-                id: row
-                    .bank_item_id()
-                    .ok_or_else(|| "shop-button has no id".to_string())?,
-                slot: row
-                    .index()
-                    .ok_or_else(|| "shop-button has no slot".to_string())?,
-                component: row
-                    .component_id()
-                    .ok_or_else(|| "shop-button has no component".to_string())?,
-                chunk: row
-                    .stand_op()
-                    .ok_or_else(|| "shop-button has no chunk".to_string())?,
-            }),
-            "make-panel" => out.push(script::interact::InteractReq::MakePanel {
-                id: row
-                    .bank_item_id()
-                    .ok_or_else(|| "make-panel has no id".to_string())?,
-                slot: row
-                    .source_item_slot()
-                    .ok_or_else(|| "make-panel has no slot".to_string())?,
-                component: row
-                    .component_id()
-                    .ok_or_else(|| "make-panel has no component".to_string())?,
-                operation: row
-                    .stand_op()
-                    .ok_or_else(|| "make-panel has no operation".to_string())?,
-            }),
-            "close" => out.push(script::interact::InteractReq::Close),
-            "npc" => out.push(script::interact::InteractReq::Npc {
-                name: row
-                    .name()
-                    .ok_or_else(|| "npc has no name".to_string())?
-                    .to_string(),
-                action: row
-                    .action()
-                    .ok_or_else(|| "npc has no action".to_string())?
-                    .to_string(),
-                index: row.index(),
-            }),
-            "loc" => out.push(script::interact::InteractReq::Loc {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                action: row
-                    .action()
-                    .ok_or_else(|| "loc has no action".to_string())?
-                    .to_string(),
-                id: row.index(),
-            }),
-            "obj" => out.push(script::interact::InteractReq::Obj {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                name: row.name().map(str::to_string),
-                action: row
-                    .action()
-                    .ok_or_else(|| "obj has no action".to_string())?
-                    .to_string(),
-                id: row.index(),
-            }),
-            "player" => out.push(script::interact::InteractReq::Player {
-                name: row
-                    .name()
-                    .ok_or_else(|| "player has no name".to_string())?
-                    .to_string(),
-                action: row
-                    .action()
-                    .ok_or_else(|| "player has no action".to_string())?
-                    .to_string(),
-            }),
-            "use-on" => out.push(script::interact::InteractReq::UseOn {
-                name: row
-                    .name()
-                    .ok_or_else(|| "use-on has no name".to_string())?
-                    .to_string(),
-                kind: row.kind().unwrap_or("").to_string(),
-                target_name: row.choose().map(str::to_string),
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                index: row.index(),
-                source_item_id: row.source_item_id(),
-                source_item_slot: row.source_item_slot(),
-                target_item_id: row.target_item_id(),
-                target_item_slot: row.target_item_slot(),
-            }),
-            "use-widget-on" => out.push(script::interact::InteractReq::UseWidgetOn {
-                component_id: row
-                    .component_id()
-                    .ok_or_else(|| "use-widget-on has no component_id".to_string())?,
-                kind: row.kind().unwrap_or("").to_string(),
-                target_name: row.choose().map(str::to_string),
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-                index: row.index(),
-                target_id: row.target_id(),
-                target_item_id: row.target_item_id(),
-                target_item_slot: row.target_item_slot(),
-            }),
-            "continue" => out.push(script::interact::InteractReq::ContinueDialog {
-                component_id: row.component_id(),
-            }),
-            "answer" => out.push(script::interact::InteractReq::Answer {
-                option: row
-                    .stand_op()
-                    .ok_or_else(|| "answer has no option".to_string())?,
-            }),
-            "answer-count" => {
-                out.push(script::interact::InteractReq::AnswerCount { value: row.x() })
-            }
-            "if-button" => out.push(script::interact::InteractReq::IfButton {
-                component_id: row
-                    .component_id()
-                    .ok_or_else(|| "if-button has no component_id".to_string())?,
-            }),
-            "duel-accept" => out.push(script::interact::InteractReq::DuelAccept {
-                screen: row
-                    .action()
-                    .ok_or_else(|| "duel-accept has no screen".to_string())?
-                    .to_string(),
-                partner: row
-                    .name()
-                    .ok_or_else(|| "duel-accept has no partner".to_string())?
-                    .to_string(),
-                rules: row.x(),
-            }),
-            "close-modal" => out.push(script::interact::InteractReq::CloseModal),
-            "side-tab" => out.push(script::interact::InteractReq::SideTab {
-                tab: row
-                    .stand_op()
-                    .ok_or_else(|| "side-tab has no tab".to_string())?,
-            }),
-            "wear" => out.push(script::interact::InteractReq::Wear {
-                name: row
-                    .name()
-                    .ok_or_else(|| "wear has no name".to_string())?
-                    .to_string(),
-                id: row.target_item_id(),
-                slot: row.target_item_slot(),
-            }),
-            "unequip" => out.push(script::interact::InteractReq::Unequip {
-                name: row
-                    .name()
-                    .ok_or_else(|| "unequip has no name".to_string())?
-                    .to_string(),
-            }),
-            "set-run" => out.push(script::interact::InteractReq::SetRun {
-                on: row.action().is_some_and(|a| a == "on" || a == "true"),
-            }),
-            "set-retaliate" => out.push(script::interact::InteractReq::SetRetaliate {
-                on: row.action().is_some_and(|a| a == "on" || a == "true"),
-            }),
-            "set-note-mode" => out.push(script::interact::InteractReq::SetNoteMode {
-                on: row.action().is_some_and(|a| a == "on" || a == "true"),
-            }),
-            "set-camera-yaw" => {
-                out.push(script::interact::InteractReq::SetCameraYaw { yaw: row.x() })
-            }
-            "say-public" => out.push(script::interact::InteractReq::SayPublic {
-                text: row
-                    .name()
-                    .ok_or_else(|| "say-public has no text".to_string())?
-                    .to_string(),
-            }),
-            "note-progress" => out.push(script::interact::InteractReq::NoteProgress),
-            "loop-settled" => out.push(script::interact::InteractReq::LoopSettled),
-            "wait-enqueued" => out.push(script::interact::InteractReq::WaitEnqueued),
-            "wait-settled" => out.push(script::interact::InteractReq::WaitSettled),
-            "recovery-anchor" => out.push(script::interact::InteractReq::RecoveryAnchor {
-                x: row.x(),
-                z: row.z(),
-                level: row.level(),
-            }),
-            "recovery-anchor-none" => out.push(script::interact::InteractReq::RecoveryAnchorNone),
-            "channel-open" => out.push(script::interact::InteractReq::ChannelOpen {
-                channel_id: row.channel_id(),
-                name: row
-                    .name()
-                    .ok_or_else(|| "channel-open has no name".to_string())?
-                    .to_string(),
-            }),
-            "channel-post" => {
-                let data = row.data();
-                if data.as_ref().map_or(0, |bytes| bytes.len()) > script::channel::MAX_CHANNEL_BYTES
-                {
-                    return Err("channel-post data exceeds cap".into());
-                }
-                let data = data.map(|bytes| bytes.iter().collect()).unwrap_or_default();
-                out.push(script::interact::InteractReq::ChannelPost {
-                    channel_id: row.channel_id(),
-                    name: row
-                        .name()
-                        .ok_or_else(|| "channel-post has no name".to_string())?
-                        .to_string(),
-                    data,
-                });
-            }
-            "channel-close" => out.push(script::interact::InteractReq::ChannelClose {
-                channel_id: row.channel_id(),
-                name: row
-                    .name()
-                    .ok_or_else(|| "channel-close has no name".to_string())?
-                    .to_string(),
-            }),
-            "channel-message" => {
-                let data = row.data();
-                if data.as_ref().map_or(0, |bytes| bytes.len()) > script::channel::MAX_CHANNEL_BYTES
-                {
-                    return Err("channel-message data exceeds cap".into());
-                }
-                let data = data.map(|bytes| bytes.iter().collect()).unwrap_or_default();
-                out.push(script::interact::InteractReq::ChannelMessage {
-                    channel_id: row.channel_id(),
-                    sender: row
-                        .name()
-                        .ok_or_else(|| "channel-message has no sender".to_string())?
-                        .to_string(),
-                    seq: row.seq(),
-                    data,
-                });
-            }
-            "channel-status" => out.push(script::interact::InteractReq::ChannelStatus {
-                channel_id: row.channel_id(),
-                message: row
-                    .action()
-                    .ok_or_else(|| "channel-status has no message".to_string())?
-                    .to_string(),
-            }),
-            "key" => out.push(script::interact::InteractReq::Key {
-                down: row.index() == Some(1),
-                key: row
-                    .action()
-                    .ok_or_else(|| "key has no key".to_string())?
-                    .to_string(),
-                code: row.kind().unwrap_or("").to_string(),
-            }),
-            "key-gesture" => {
-                let key = row
-                    .action()
-                    .ok_or_else(|| "key-gesture has no key".to_string())?;
-                let admitted =
-                    api::native_input::GestureKey::parse(key).map_err(|error| error.to_string())?;
-                let duration_ms = u32::try_from(
-                    row.index()
-                        .ok_or_else(|| "key-gesture has no duration".to_string())?,
-                )
-                .map_err(|_| "invalid key duration".to_string())?;
-                api::native_input::KeyGesture::new(admitted, duration_ms)
-                    .map_err(|error| error.to_string())?;
-                out.push(script::interact::InteractReq::KeyGesture {
-                    key: key.to_string(),
-                    duration_ms,
-                    identity: row.input_identity(),
-                });
-            }
-            "mouse" => out.push(script::interact::InteractReq::Mouse {
-                down: row.index() == Some(1),
-                x: row.xf().unwrap_or(f64::NAN),
-                y: row.yf().unwrap_or(f64::NAN),
-                button: row.level(),
-                identity: row.input_identity(),
-            }),
-            "run-policy" => out.push(script::interact::InteractReq::RunPolicyOverride {
-                policy: decoded_run_policy(&row)?,
-            }),
-            other => return Err(format!("unknown interact op: {other}")),
-        }
+        out.push(decoded_interact_op(&row, op)?);
     }
     Ok(out.rows)
 }
+
+/// Route one interact row's op string to its domain decoder.
+fn decoded_interact_op(
+    row: &Interact<'_>,
+    op: &str,
+) -> Result<script::interact::InteractReq, String> {
+    decoded_interact_stand_walk(row, op).or_else(|_| decoded_interact_entity_dialog(row, op))
+}
+
+fn decoded_interact_stand_walk(
+    row: &Interact<'_>,
+    op: &str,
+) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "open-booth" | "open-stand" | "close" | "close-modal" | "side-tab" => {
+            decode_open_op(row, op)
+        }
+        "walk" | "walk-near" | "walk-nearest-bank" | "walk-to" | "abort-walk" => {
+            decode_locomotion_op(row, op)
+        }
+        "gather-run" | "gather-stop" | "combat-fight" | "combat-stop" | "progress-read" => {
+            decode_native_op(row, op)
+        }
+        "inspect-route" | "inspect-ack" => decode_inspect_op(row, op),
+        "deposit" | "withdraw" | "withdraw-x" | "held" | "bank-drag" => decode_bank_op(row, op),
+        "inv-button" | "puzzle-move" | "make-panel" | "shop-button" | "wear" | "unequip" => {
+            decode_inventory_op(row, op)
+        }
+        other => Err(format!("unknown interact op: {other}")),
+    }
+}
+
+fn decoded_interact_entity_dialog(
+    row: &Interact<'_>,
+    op: &str,
+) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "npc" | "loc" | "obj" | "player" | "use-on" | "use-widget-on" => decode_entity_op(row, op),
+        "continue" | "answer" | "answer-count" | "if-button" | "duel-accept" | "say-public" => {
+            decode_dialog_op(row, op)
+        }
+        "set-run" | "set-retaliate" | "set-note-mode" | "set-camera-yaw" | "run-policy" => {
+            decode_settings_op(row, op)
+        }
+        "note-progress"
+        | "loop-settled"
+        | "wait-enqueued"
+        | "wait-settled"
+        | "recovery-anchor"
+        | "recovery-anchor-none" => decode_lifecycle_op(row, op),
+        "channel-open" | "channel-post" | "channel-close" | "channel-message"
+        | "channel-status" | "key" | "key-gesture" | "mouse" => decode_input_channel_op(row, op),
+        other => Err(format!("unknown interact op: {other}")),
+    }
+}
+
+fn decode_native_op(row: &Interact<'_>, op: &str) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "gather-run" | "gather-stop" | "combat-fight" | "combat-stop" => {
+            Err(format!("{op} is Luau-only"))
+        }
+        "progress-read" => {
+            let request_id = row.request_id();
+            if request_id == 0 {
+                return Err("progress-read has no request_id".into());
+            }
+            let name = row
+                .name()
+                .ok_or_else(|| "progress-read has no quest id".to_string())?;
+            Ok(script::interact::InteractReq::ProgressRead {
+                request_id,
+                name: name.to_string(),
+                journal_only: row.progress_journal_only(),
+            })
+        }
+        _ => unreachable!("native ops are routed by decoded_interact_op"),
+    }
+}
+
+fn decode_inspect_op(
+    row: &Interact<'_>,
+    op: &str,
+) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "inspect-route" => Ok(script::interact::InteractReq::InspectRoute {
+            x: row.x(),
+            z: row.z(),
+            level: row.level(),
+            from_x: row.from_x(),
+            from_z: row.from_z(),
+            from_level: row.from_level(),
+            allow_teleports: row.allow_teleports(),
+            allow_wilderness: row.allow_wilderness(),
+            allow_bank_fetch: row.allow_bank_fetch(),
+            avoid: decoded_avoid(row),
+            cross: row
+                .cross()
+                .map(|names| names.iter().map(str::to_string).collect())
+                .unwrap_or_default(),
+            request_id: row.request_id(),
+            max_expansions: row.max_expansions(),
+        }),
+        "inspect-ack" => Ok(script::interact::InteractReq::InspectAck {
+            seq: row.inspect_ack_seq(),
+            generation: row.inspect_ack_generation(),
+        }),
+        _ => unreachable!("inspect ops are routed by decoded_interact_op"),
+    }
+}
+
+fn decode_dialog_op(row: &Interact<'_>, op: &str) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "continue" => Ok(script::interact::InteractReq::ContinueDialog {
+            component_id: row.component_id(),
+        }),
+        "answer" => Ok(script::interact::InteractReq::Answer {
+            option: row
+                .stand_op()
+                .ok_or_else(|| "answer has no option".to_string())?,
+        }),
+        "answer-count" => Ok(script::interact::InteractReq::AnswerCount { value: row.x() }),
+        "if-button" => Ok(script::interact::InteractReq::IfButton {
+            component_id: row
+                .component_id()
+                .ok_or_else(|| "if-button has no component_id".to_string())?,
+        }),
+        "duel-accept" => decode_duel_accept_req(row),
+        "say-public" => decode_say_public_req(row),
+        _ => unreachable!("dialog ops are routed by decoded_interact_op"),
+    }
+}
+
+fn decode_settings_op(
+    row: &Interact<'_>,
+    op: &str,
+) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "set-run" => Ok(script::interact::InteractReq::SetRun {
+            on: row.action().is_some_and(|a| a == "on" || a == "true"),
+        }),
+        "set-retaliate" => Ok(script::interact::InteractReq::SetRetaliate {
+            on: row.action().is_some_and(|a| a == "on" || a == "true"),
+        }),
+        "set-note-mode" => Ok(script::interact::InteractReq::SetNoteMode {
+            on: row.action().is_some_and(|a| a == "on" || a == "true"),
+        }),
+        "set-camera-yaw" => Ok(script::interact::InteractReq::SetCameraYaw { yaw: row.x() }),
+        "run-policy" => Ok(script::interact::InteractReq::RunPolicyOverride {
+            policy: decoded_run_policy(row)?,
+        }),
+        _ => unreachable!("settings ops are routed by decoded_interact_op"),
+    }
+}
+
+fn decode_lifecycle_op(
+    row: &Interact<'_>,
+    op: &str,
+) -> Result<script::interact::InteractReq, String> {
+    match op {
+        "note-progress" => Ok(script::interact::InteractReq::NoteProgress),
+        "loop-settled" => Ok(script::interact::InteractReq::LoopSettled),
+        "wait-enqueued" => Ok(script::interact::InteractReq::WaitEnqueued),
+        "wait-settled" => Ok(script::interact::InteractReq::WaitSettled),
+        "recovery-anchor" => Ok(script::interact::InteractReq::RecoveryAnchor {
+            x: row.x(),
+            z: row.z(),
+            level: row.level(),
+        }),
+        "recovery-anchor-none" => Ok(script::interact::InteractReq::RecoveryAnchorNone),
+        _ => unreachable!("lifecycle ops are routed by decoded_interact_op"),
+    }
+}
+
+/// Running tally of reserved vs gameplay rows in a seat wire batch.
+struct SeatWireTally {
+    reserved: usize,
+    gameplay: usize,
+    walk_ids: [u64; MAX_WALK_RELEASES],
+    walk_count: usize,
+    policy_count: usize,
+    gameplay_seen: bool,
+}
+
+impl SeatWireTally {
+    fn new() -> Self {
+        Self {
+            reserved: 0,
+            gameplay: 0,
+            walk_ids: [0u64; MAX_WALK_RELEASES],
+            walk_count: 0,
+            policy_count: 0,
+            gameplay_seen: false,
+        }
+    }
+
+    fn note_walk_release(&mut self, row: &Interact<'_>) -> Result<(), String> {
+        let id = row.request_id();
+        if id == 0 {
+            return Err("AbortWalk release has no positive handle".into());
+        }
+        if self.walk_ids[..self.walk_count].contains(&id) {
+            return Err(format!("duplicate AbortWalk release handle {id}"));
+        }
+        if self.walk_count == MAX_WALK_RELEASES {
+            return Err(format!(
+                "AbortWalk release count exceeds cap {MAX_WALK_RELEASES}"
+            ));
+        }
+        self.walk_ids[self.walk_count] = id;
+        self.walk_count += 1;
+        self.reserved += 1;
+        Ok(())
+    }
+
+    fn note_run_policy(&mut self) -> Result<(), String> {
+        self.policy_count += 1;
+        if self.policy_count > api::script_contract::MAX_RUN_POLICY {
+            return Err("run-policy row count exceeds cap".into());
+        }
+        self.reserved += 1;
+        Ok(())
+    }
+
+    fn note_gameplay(&mut self) -> Result<(), String> {
+        self.gameplay_seen = true;
+        self.gameplay += 1;
+        if self.gameplay > MAX_SEAT_GAMEPLAY_ROWS {
+            return Err(format!(
+                "seat gameplay row count {} exceeds cap {MAX_SEAT_GAMEPLAY_ROWS}",
+                self.gameplay
+            ));
+        }
+        Ok(())
+    }
+
+    fn note_row(&mut self, op: &str, row: &Interact<'_>) -> Result<(), String> {
+        match op {
+            "abort-walk" => self.note_walk_release(row)?,
+            "gather-stop" | "combat-stop" => return Err(format!("{op} is Luau-only")),
+            "run-policy" => self.note_run_policy()?,
+            "gather-run" | "combat-fight" | "progress-read" | "cast-npc" => {
+                return Err("native family starts must use typed seat starts".into())
+            }
+            _ => {
+                self.note_gameplay()?;
+                return Ok(());
+            }
+        }
+        if self.gameplay_seen {
+            return Err("reserved interact rows must precede gameplay rows".into());
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn validate_seat_wire_reqs<'a>(
     rows: Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Interact<'a>>>>,
 ) -> Result<(usize, usize), String> {
@@ -618,12 +386,7 @@ pub(super) fn validate_seat_wire_reqs<'a>(
             rows.len()
         ));
     }
-    let mut reserved = 0usize;
-    let mut gameplay = 0usize;
-    let mut walk_ids = [0u64; MAX_WALK_RELEASES];
-    let mut walk_count = 0usize;
-    let mut policy_count = 0usize;
-    let mut gameplay_seen = false;
+    let mut tally = SeatWireTally::new();
     for row in rows.iter() {
         if row._tab.vtable().get(Interact::VT_LINEAGE) == 0 {
             return Err("interact row is missing captured lineage".into());
@@ -634,50 +397,7 @@ pub(super) fn validate_seat_wire_reqs<'a>(
         let op = row
             .op()
             .ok_or_else(|| "interact row has no op".to_string())?;
-        let class = match op {
-            "abort-walk" => {
-                let id = row.request_id();
-                if id == 0 {
-                    return Err("AbortWalk release has no positive handle".into());
-                }
-                if walk_ids[..walk_count].contains(&id) {
-                    return Err(format!("duplicate AbortWalk release handle {id}"));
-                }
-                if walk_count == MAX_WALK_RELEASES {
-                    return Err(format!(
-                        "AbortWalk release count exceeds cap {MAX_WALK_RELEASES}"
-                    ));
-                }
-                walk_ids[walk_count] = id;
-                walk_count += 1;
-                reserved += 1;
-                SeatInteractClass::WalkRelease
-            }
-            "gather-stop" | "combat-stop" => return Err(format!("{op} is Luau-only")),
-            "run-policy" => {
-                policy_count += 1;
-                if policy_count > api::script_contract::MAX_RUN_POLICY {
-                    return Err("run-policy row count exceeds cap".into());
-                }
-                reserved += 1;
-                SeatInteractClass::RunPolicy
-            }
-            "gather-run" | "combat-fight" | "progress-read" | "cast-npc" => {
-                return Err("native family starts must use typed seat starts".into())
-            }
-            _ => SeatInteractClass::Gameplay,
-        };
-        if class == SeatInteractClass::Gameplay {
-            gameplay_seen = true;
-            gameplay += 1;
-            if gameplay > MAX_SEAT_GAMEPLAY_ROWS {
-                return Err(format!(
-                    "seat gameplay row count {gameplay} exceeds cap {MAX_SEAT_GAMEPLAY_ROWS}"
-                ));
-            }
-        } else if gameplay_seen {
-            return Err("reserved interact rows must precede gameplay rows".into());
-        }
+        tally.note_row(op, &row)?;
     }
-    Ok((reserved, gameplay))
+    Ok((tally.reserved, tally.gameplay))
 }

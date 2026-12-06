@@ -265,23 +265,44 @@ pub struct SeatInteractBatchInput<'a> {
 }
 
 mod bank_wire_decode;
+mod bank_wire_encode;
 mod batch_encode;
+mod client_adapter_offsets;
 mod delta_mask;
 mod fingerprint;
 mod interact_decode;
+mod interact_row_dispatch;
 mod interact_row_encode;
+mod interact_row_families;
+mod interact_row_offsets;
+mod interact_wire_ops;
+mod progress_seat_offsets;
 mod seat_decode;
+mod seat_kind_map;
+mod seat_page_validate;
+mod snapshot_children;
 mod snapshot_decode;
 mod snapshot_encode;
+mod snapshot_fingerprint;
 mod snapshot_offsets;
+mod snapshot_phases;
+mod snapshot_table;
 
 use self::bank_wire_decode::*;
+use self::bank_wire_encode::*;
 pub use self::batch_encode::*;
+use self::client_adapter_offsets::*;
 pub use self::delta_mask::*;
 pub use self::fingerprint::*;
 pub use self::interact_decode::*;
+use self::interact_row_dispatch::*;
 use self::interact_row_encode::*;
+use self::interact_row_offsets::*;
+use self::interact_wire_ops::*;
+pub(crate) use self::progress_seat_offsets::*;
 pub use self::seat_decode::*;
+use self::seat_kind_map::*;
 pub use self::snapshot_decode::*;
 pub use self::snapshot_encode::*;
-pub(crate) use self::snapshot_offsets::*;
+pub use self::snapshot_fingerprint::*;
+use self::snapshot_offsets::*;

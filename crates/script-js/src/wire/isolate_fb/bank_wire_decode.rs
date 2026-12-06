@@ -81,39 +81,72 @@ fn validate_bank_wire_text_bounds(row: BankSeatArgs<'_>) -> Result<(), String> {
     Ok(())
 }
 
+fn bank_operation_open_group(
+    operation: BankSeatOperation,
+) -> Option<script::bank::request::BankSeatOperation> {
+    use script::bank::request::BankSeatOperation as Operation;
+    match operation {
+        BankSeatOperation::None => Some(Operation::None),
+        BankSeatOperation::OpenBooth => Some(Operation::OpenBooth),
+        BankSeatOperation::OpenNearest => Some(Operation::OpenNearest),
+        BankSeatOperation::OpenNearestWorld => Some(Operation::OpenNearestWorld),
+        BankSeatOperation::OpenObject => Some(Operation::OpenObject),
+        BankSeatOperation::OpenNpc => Some(Operation::OpenNpc),
+        BankSeatOperation::OpenAccess => Some(Operation::OpenAccess),
+        BankSeatOperation::Open => Some(Operation::Open),
+        BankSeatOperation::BankNearest => Some(Operation::BankNearest),
+        _ => None,
+    }
+}
+
+fn bank_operation_item_group(
+    operation: BankSeatOperation,
+) -> Option<script::bank::request::BankSeatOperation> {
+    use script::bank::request::BankSeatOperation as Operation;
+    match operation {
+        BankSeatOperation::Select => Some(Operation::Select),
+        BankSeatOperation::DepositLabel => Some(Operation::DepositLabel),
+        BankSeatOperation::WithdrawLabel => Some(Operation::WithdrawLabel),
+        BankSeatOperation::WithdrawDelta => Some(Operation::WithdrawDelta),
+        BankSeatOperation::WithdrawLoad => Some(Operation::WithdrawLoad),
+        BankSeatOperation::DepositAll => Some(Operation::DepositAll),
+        BankSeatOperation::DepositKeep => Some(Operation::DepositKeep),
+        BankSeatOperation::DepositMatch => Some(Operation::DepositMatch),
+        BankSeatOperation::SetNoteMode => Some(Operation::SetNoteMode),
+        _ => None,
+    }
+}
+
+fn bank_operation_flow_group(
+    operation: BankSeatOperation,
+) -> Option<script::bank::request::BankSeatOperation> {
+    use script::bank::request::BankSeatOperation as Operation;
+    match operation {
+        BankSeatOperation::Close => Some(Operation::Close),
+        BankSeatOperation::WaitReady => Some(Operation::WaitReady),
+        BankSeatOperation::WaitSnapshotAfter => Some(Operation::WaitSnapshotAfter),
+        BankSeatOperation::PurgePack => Some(Operation::PurgePack),
+        BankSeatOperation::WithdrawCoins => Some(Operation::WithdrawCoins),
+        BankSeatOperation::Pace => Some(Operation::Pace),
+        BankSeatOperation::BackpackReady => Some(Operation::BackpackReady),
+        BankSeatOperation::Sort => Some(Operation::Sort),
+        _ => None,
+    }
+}
+
 fn bank_operation_from_wire(
     operation: BankSeatOperation,
 ) -> Result<script::bank::request::BankSeatOperation, String> {
-    use script::bank::request::BankSeatOperation as Operation;
-    match operation {
-        BankSeatOperation::None => Ok(Operation::None),
-        BankSeatOperation::OpenBooth => Ok(Operation::OpenBooth),
-        BankSeatOperation::OpenNearest => Ok(Operation::OpenNearest),
-        BankSeatOperation::OpenNearestWorld => Ok(Operation::OpenNearestWorld),
-        BankSeatOperation::OpenObject => Ok(Operation::OpenObject),
-        BankSeatOperation::OpenNpc => Ok(Operation::OpenNpc),
-        BankSeatOperation::OpenAccess => Ok(Operation::OpenAccess),
-        BankSeatOperation::Open => Ok(Operation::Open),
-        BankSeatOperation::Select => Ok(Operation::Select),
-        BankSeatOperation::DepositLabel => Ok(Operation::DepositLabel),
-        BankSeatOperation::WithdrawLabel => Ok(Operation::WithdrawLabel),
-        BankSeatOperation::WithdrawDelta => Ok(Operation::WithdrawDelta),
-        BankSeatOperation::WithdrawLoad => Ok(Operation::WithdrawLoad),
-        BankSeatOperation::DepositAll => Ok(Operation::DepositAll),
-        BankSeatOperation::DepositKeep => Ok(Operation::DepositKeep),
-        BankSeatOperation::DepositMatch => Ok(Operation::DepositMatch),
-        BankSeatOperation::SetNoteMode => Ok(Operation::SetNoteMode),
-        BankSeatOperation::Close => Ok(Operation::Close),
-        BankSeatOperation::WaitReady => Ok(Operation::WaitReady),
-        BankSeatOperation::WaitSnapshotAfter => Ok(Operation::WaitSnapshotAfter),
-        BankSeatOperation::BankNearest => Ok(Operation::BankNearest),
-        BankSeatOperation::PurgePack => Ok(Operation::PurgePack),
-        BankSeatOperation::WithdrawCoins => Ok(Operation::WithdrawCoins),
-        BankSeatOperation::Pace => Ok(Operation::Pace),
-        BankSeatOperation::BackpackReady => Ok(Operation::BackpackReady),
-        BankSeatOperation::Sort => Ok(Operation::Sort),
-        _ => Err(format!("unknown bank seat operation {operation:?}")),
+    if let Some(op) = bank_operation_open_group(operation) {
+        return Ok(op);
     }
+    if let Some(op) = bank_operation_item_group(operation) {
+        return Ok(op);
+    }
+    if let Some(op) = bank_operation_flow_group(operation) {
+        return Ok(op);
+    }
+    Err(format!("unknown bank seat operation {operation:?}"))
 }
 
 fn decode_bank_tile(tile: Tile<'_>) -> api::snapshot::WorldTile {
@@ -167,13 +200,11 @@ fn decode_bank_destination(
     ))
 }
 
-pub(super) fn decode_bank_args(
+fn decode_bank_item_selector(
     row: BankSeatArgs<'_>,
-    kind: NativeKind,
-) -> Result<script::bank::request::BankSeatArgs, String> {
-    validate_bank_wire_text_bounds(row)?;
-    let operation = bank_operation_from_wire(row.operation())?;
-    let mut args = script::bank::request::BankSeatArgs::new(operation);
+    operation: script::bank::request::BankSeatOperation,
+    args: &mut script::bank::request::BankSeatArgs,
+) -> Result<(), String> {
     if operation == script::bank::request::BankSeatOperation::WithdrawLoad {
         args.set_withdraw_load_selector(match (row.item_id(), row.item_name()) {
             (Some(id), None) => Some(script::bank::request::WithdrawLoadSelector::Id(id)),
@@ -189,6 +220,13 @@ pub(super) fn decode_bank_args(
         args.set_item_id(row.item_id());
         args.set_item_name(row.item_name().map(str::to_owned));
     }
+    Ok(())
+}
+
+fn decode_bank_placement(
+    row: BankSeatArgs<'_>,
+    args: &mut script::bank::request::BankSeatArgs,
+) -> Result<(), String> {
     args.set_menu_op(row.menu_op().map(str::to_owned));
     args.set_quantity(row.quantity());
     args.set_lands_as_id(row.lands_as_id());
@@ -206,6 +244,10 @@ pub(super) fn decode_bank_args(
             .transpose()?,
     );
     args.set_return_to(row.return_to().map(decode_bank_tile));
+    Ok(())
+}
+
+fn decode_bank_scalars(row: BankSeatArgs<'_>, args: &mut script::bank::request::BankSeatArgs) {
     args.set_keep_names(
         row.keep_names()
             .map(|names| names.iter().map(str::to_owned).collect())
@@ -220,6 +262,9 @@ pub(super) fn decode_bank_args(
             .map(|names| names.iter().map(str::to_owned).collect())
             .unwrap_or_default(),
     );
+}
+
+fn decode_bank_mode_toggles(row: BankSeatArgs<'_>, args: &mut script::bank::request::BankSeatArgs) {
     // The builder writes explicit defaults. An absent scalar is therefore
     // distinct from the caller explicitly setting false.
     let has_wilderness = row._tab.vtable().get(BankSeatArgs::VT_ALLOW_WILDERNESS) != 0;
@@ -230,6 +275,12 @@ pub(super) fn decode_bank_args(
     args.set_deposit_all(row.deposit_all());
     args.set_common_junk(row.common_junk());
     args.set_hooks_present(row.hooks_present());
+}
+
+fn decode_bank_expected_pack(
+    row: BankSeatArgs<'_>,
+    args: &mut script::bank::request::BankSeatArgs,
+) -> Result<(), String> {
     // Bound raw vectors before allocating their owned copies.
     if let Some(rows) = row.expected_pack() {
         if rows.len() > script::bank::request::MAX_EXPECTED_PACK_ROWS {
@@ -245,6 +296,13 @@ pub(super) fn decode_bank_args(
                 .collect(),
         ));
     }
+    Ok(())
+}
+
+fn decode_bank_category_overrides(
+    row: BankSeatArgs<'_>,
+    args: &mut script::bank::request::BankSeatArgs,
+) -> Result<(), String> {
     if let Some(rows) = row.category_overrides() {
         if rows.len() > script::bank::request::MAX_SORT_OVERRIDES {
             return Err(script::bank::request::BankRequestError::TooManyOverrides.to_string());
@@ -258,6 +316,22 @@ pub(super) fn decode_bank_args(
                 .collect(),
         );
     }
+    Ok(())
+}
+
+pub(super) fn decode_bank_args(
+    row: BankSeatArgs<'_>,
+    kind: NativeKind,
+) -> Result<script::bank::request::BankSeatArgs, String> {
+    validate_bank_wire_text_bounds(row)?;
+    let operation = bank_operation_from_wire(row.operation())?;
+    let mut args = script::bank::request::BankSeatArgs::new(operation);
+    decode_bank_item_selector(row, operation, &mut args)?;
+    decode_bank_placement(row, &mut args)?;
+    decode_bank_scalars(row, &mut args);
+    decode_bank_mode_toggles(row, &mut args);
+    decode_bank_expected_pack(row, &mut args)?;
+    decode_bank_category_overrides(row, &mut args)?;
     args.validate(kind).map_err(|error| error.to_string())?;
     Ok(args)
 }

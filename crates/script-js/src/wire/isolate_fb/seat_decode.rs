@@ -2,6 +2,85 @@
 
 use super::*;
 
+fn decode_quest_progress_start(args: SeatArgs<'_>) -> Result<SeatStartArgs, String> {
+    let name = args
+        .progress_name()
+        .ok_or_else(|| "QuestProgress start has no typed name".to_string())?;
+    if args.bank().is_some() || args.cast_npc().is_some() || args.shop().is_some() {
+        return Err("QuestProgress start carries mismatched typed arguments".into());
+    }
+    if name.len() > MAX_START_CHARGE {
+        return Err(format!(
+            "progress start name length {} exceeds cap {MAX_START_CHARGE}",
+            name.len()
+        ));
+    }
+    Ok(SeatStartArgs::QuestProgress {
+        name: name.to_string(),
+        journal_only: args.progress_journal_only(),
+    })
+}
+
+fn decode_bank_start_args(args: SeatArgs<'_>, kind: NativeKind) -> Result<SeatStartArgs, String> {
+    let bank = args
+        .bank()
+        .ok_or_else(|| "bank start has no typed banking arguments".to_string())?;
+    if args.progress_name().is_some()
+        || args.progress_journal_only()
+        || args.cast_npc().is_some()
+        || args.shop().is_some()
+    {
+        return Err("bank start carries mismatched typed arguments".into());
+    }
+    Ok(SeatStartArgs::Bank(decode_bank_args(bank, kind)?))
+}
+
+fn decode_cast_npc_start(args: SeatArgs<'_>) -> Result<SeatStartArgs, String> {
+    let cast_npc = args
+        .cast_npc()
+        .ok_or_else(|| "CastNpc start has no typed cast arguments".to_string())?;
+    if args.progress_name().is_some()
+        || args.progress_journal_only()
+        || args.bank().is_some()
+        || args.shop().is_some()
+    {
+        return Err("CastNpc start carries mismatched typed arguments".into());
+    }
+    Ok(SeatStartArgs::CastNpc(script::combat::CastNpcRequest {
+        component_id: cast_npc.component_id(),
+        index: cast_npc.index(),
+    }))
+}
+
+fn decode_shop_start_args(args: SeatArgs<'_>) -> Result<SeatStartArgs, String> {
+    if args.progress_name().is_some()
+        || args.progress_journal_only()
+        || args.bank().is_some()
+        || args.cast_npc().is_some()
+    {
+        return Err("Shop start carries mismatched typed arguments".into());
+    }
+    if let Some(shop) = args.shop() {
+        return Ok(SeatStartArgs::Shop(script::native_shop::ShopBuyByIdArgs {
+            item_id: shop.item_id(),
+            quantity: shop.quantity(),
+        }));
+    }
+    Ok(SeatStartArgs::Empty)
+}
+
+fn decode_empty_start_args(args: SeatArgs<'_>) -> Result<SeatStartArgs, String> {
+    if args.progress_name().is_some()
+        || args.progress_journal_only()
+        || args.bank().is_some()
+        || args.cast_npc().is_some()
+        || args.shop().is_some()
+    {
+        return Err("native start carries unsupported typed arguments".into());
+    }
+    Ok(SeatStartArgs::Empty)
+}
+
 fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, String> {
     let id = RequestId::from_raw(row.id())
         .ok_or_else(|| "native start has no positive request id".to_string())?;
@@ -13,91 +92,15 @@ fn decode_native_request(row: NativeRequest<'_>) -> Result<SeatStartInput, Strin
     let args = row
         .args()
         .ok_or_else(|| format!("native start {} has no argument table", id.get()))?;
-    let progress_name = args.progress_name();
-    let progress_journal_only = args.progress_journal_only();
-    let bank = args.bank();
-    let cast_npc = args.cast_npc();
-    let shop = args.shop();
     let decoded_args = match kind {
         NativeKind::Gather | NativeKind::Combat => {
             return Err("native gather/combat starts are Luau-only".into())
         }
-        NativeKind::QuestProgress => {
-            let name =
-                progress_name.ok_or_else(|| "QuestProgress start has no typed name".to_string())?;
-            if bank.is_some() || cast_npc.is_some() || shop.is_some() {
-                return Err("QuestProgress start carries mismatched typed arguments".into());
-            }
-            if name.len() > MAX_START_CHARGE {
-                return Err(format!(
-                    "progress start name length {} exceeds cap {MAX_START_CHARGE}",
-                    name.len()
-                ));
-            }
-            SeatStartArgs::QuestProgress {
-                name: name.to_string(),
-                journal_only: progress_journal_only,
-            }
-        }
-        NativeKind::BankPlan | NativeKind::BankNearest => {
-            let bank =
-                bank.ok_or_else(|| "bank start has no typed banking arguments".to_string())?;
-            if progress_name.is_some()
-                || progress_journal_only
-                || cast_npc.is_some()
-                || shop.is_some()
-            {
-                return Err("bank start carries mismatched typed arguments".into());
-            }
-            SeatStartArgs::Bank(decode_bank_args(bank, kind)?)
-        }
-        NativeKind::CastNpc => {
-            let cast_npc =
-                cast_npc.ok_or_else(|| "CastNpc start has no typed cast arguments".to_string())?;
-            if progress_name.is_some() || progress_journal_only || bank.is_some() || shop.is_some()
-            {
-                return Err("CastNpc start carries mismatched typed arguments".into());
-            }
-            SeatStartArgs::CastNpc(script::combat::CastNpcRequest {
-                component_id: cast_npc.component_id(),
-                index: cast_npc.index(),
-            })
-        }
-        NativeKind::Shop => {
-            if let Some(shop) = shop {
-                if progress_name.is_some()
-                    || progress_journal_only
-                    || bank.is_some()
-                    || cast_npc.is_some()
-                {
-                    return Err("Shop start carries mismatched typed arguments".into());
-                }
-                SeatStartArgs::Shop(script::native_shop::ShopBuyByIdArgs {
-                    item_id: shop.item_id(),
-                    quantity: shop.quantity(),
-                })
-            } else {
-                if progress_name.is_some()
-                    || progress_journal_only
-                    || bank.is_some()
-                    || cast_npc.is_some()
-                {
-                    return Err("Shop start carries mismatched typed arguments".into());
-                }
-                SeatStartArgs::Empty
-            }
-        }
-        _ => {
-            if progress_name.is_some()
-                || progress_journal_only
-                || bank.is_some()
-                || cast_npc.is_some()
-                || shop.is_some()
-            {
-                return Err("native start carries unsupported typed arguments".into());
-            }
-            SeatStartArgs::Empty
-        }
+        NativeKind::QuestProgress => decode_quest_progress_start(args)?,
+        NativeKind::BankPlan | NativeKind::BankNearest => decode_bank_start_args(args, kind)?,
+        NativeKind::CastNpc => decode_cast_npc_start(args)?,
+        NativeKind::Shop => decode_shop_start_args(args)?,
+        _ => decode_empty_start_args(args)?,
     };
     Ok(SeatStartInput {
         id,
@@ -144,13 +147,13 @@ fn decode_seat_mirror_revokes(
     Ok(revokes)
 }
 
-/// Decode a root seat batch after bounded verification and strict lineage checks.
-pub fn decode_seat_interact_batch(buf: &[u8]) -> Result<DecodedSeatBatch, String> {
-    let batch = InteractBatch::from_bytes(buf)?;
-    let starts = batch.starts();
-    let decisions = batch.decisions();
-    let cancels = batch.cancels();
-    let (reserved_reqs, gameplay_reqs) = validate_seat_wire_reqs(batch.reqs())?;
+fn validate_seat_batch_row_caps(
+    starts: Option<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<NativeRequest<'_>>>>,
+    decisions: Option<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<SeatDecide<'_>>>>,
+    cancels: Option<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<SeatCancel<'_>>>>,
+    reserved_reqs: usize,
+    gameplay_reqs: usize,
+) -> Result<(), String> {
     let start_count = starts.map_or(0, |rows| rows.len());
     let decision_count = decisions.map_or(0, |rows| rows.len());
     let cancel_count = cancels.map_or(0, |rows| rows.len());
@@ -175,52 +178,70 @@ pub fn decode_seat_interact_batch(buf: &[u8]) -> Result<DecodedSeatBatch, String
             reserved_rows + gameplay_reqs
         ));
     }
+    Ok(())
+}
+
+fn decode_seat_decision_row(row: SeatDecide<'_>) -> Result<SeatDecisionInput, String> {
+    let of = RequestId::from_raw(row.of())
+        .ok_or_else(|| "seat decision has no positive target id".to_string())?;
+    let sequence = DecisionSequence::from_raw(row.decision_seq())
+        .ok_or_else(|| "seat decision has zero sequence".to_string())?;
+    let answer = row
+        .answer()
+        .ok_or_else(|| "seat decision has no answer vector".to_string())?;
+    if answer.len() > MAX_SEAT_BINARY_BYTES {
+        return Err(format!(
+            "seat decision answer length {} exceeds cap {MAX_SEAT_BINARY_BYTES}",
+            answer.len()
+        ));
+    }
+    Ok(SeatDecisionInput {
+        of,
+        sequence,
+        answer: answer.iter().collect(),
+    })
+}
+
+fn decode_seat_decisions(
+    decisions: Option<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<SeatDecide<'_>>>>,
+) -> Result<Vec<SeatDecisionInput>, String> {
+    Ok(decisions
+        .map(|rows| rows.iter().map(decode_seat_decision_row).collect())
+        .transpose()?
+        .unwrap_or_default())
+}
+
+fn decode_seat_cancel_row(row: SeatCancel<'_>) -> Result<SeatCancelDecoded, String> {
+    Ok(SeatCancelDecoded {
+        of: RequestId::from_raw(row.of())
+            .ok_or_else(|| "seat cancellation has no positive target id".to_string())?,
+        reason: decode_seat_cancel_reason(row.reason())?,
+    })
+}
+
+fn decode_seat_cancels(
+    cancels: Option<flatbuffers::Vector<'_, flatbuffers::ForwardsUOffset<SeatCancel<'_>>>>,
+) -> Result<Vec<SeatCancelDecoded>, String> {
+    Ok(cancels
+        .map(|rows| rows.iter().map(decode_seat_cancel_row).collect())
+        .transpose()?
+        .unwrap_or_default())
+}
+
+/// Decode a root seat batch after bounded verification and strict lineage checks.
+pub fn decode_seat_interact_batch(buf: &[u8]) -> Result<DecodedSeatBatch, String> {
+    let batch = InteractBatch::from_bytes(buf)?;
+    let starts = batch.starts();
+    let decisions = batch.decisions();
+    let cancels = batch.cancels();
+    let (reserved_reqs, gameplay_reqs) = validate_seat_wire_reqs(batch.reqs())?;
+    validate_seat_batch_row_caps(starts, decisions, cancels, reserved_reqs, gameplay_reqs)?;
     let starts = starts
         .map(|rows| rows.iter().map(decode_native_request).collect())
         .transpose()?
         .unwrap_or_default();
-    let decisions = decisions
-        .map(|rows| {
-            rows.iter()
-                .map(|row| {
-                    let of = RequestId::from_raw(row.of())
-                        .ok_or_else(|| "seat decision has no positive target id".to_string())?;
-                    let sequence = DecisionSequence::from_raw(row.decision_seq())
-                        .ok_or_else(|| "seat decision has zero sequence".to_string())?;
-                    let answer = row
-                        .answer()
-                        .ok_or_else(|| "seat decision has no answer vector".to_string())?;
-                    if answer.len() > MAX_SEAT_BINARY_BYTES {
-                        return Err(format!(
-                            "seat decision answer length {} exceeds cap {MAX_SEAT_BINARY_BYTES}",
-                            answer.len()
-                        ));
-                    }
-                    Ok(SeatDecisionInput {
-                        of,
-                        sequence,
-                        answer: answer.iter().collect(),
-                    })
-                })
-                .collect()
-        })
-        .transpose()?
-        .unwrap_or_default();
-    let cancels = cancels
-        .map(|rows| {
-            rows.iter()
-                .map(|row| {
-                    Ok::<SeatCancelDecoded, String>(SeatCancelDecoded {
-                        of: RequestId::from_raw(row.of()).ok_or_else(|| {
-                            "seat cancellation has no positive target id".to_string()
-                        })?,
-                        reason: decode_seat_cancel_reason(row.reason())?,
-                    })
-                })
-                .collect()
-        })
-        .transpose()?
-        .unwrap_or_default();
+    let decisions = decode_seat_decisions(decisions)?;
+    let cancels = decode_seat_cancels(cancels)?;
     let mirror_revokes = decode_seat_mirror_revokes(batch.mirror_revokes())?;
     let reqs = decode_interact_rows(batch.reqs(), true)?;
     Ok(DecodedSeatBatch {

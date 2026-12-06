@@ -1,5 +1,8 @@
 //! Root-`Snapshot` decode, seat-page validation and `Snapshot` accessors.
 
+use super::seat_page_validate::{
+    validate_live_seat_rows, validate_seat_page_caps, validate_seat_result_rows, SeatIdAudit,
+};
 use super::*;
 
 /// Decode `buf` as a root-`Snapshot` FlatBuffer after bounded verification.
@@ -18,130 +21,11 @@ fn validate_seat_snapshot(snapshot: &Snapshot<'_>) -> Result<(), String> {
     let (Some(live), Some(results)) = (live, results) else {
         return Ok(());
     };
-    if live.len() > MAX_SEAT_LIVE {
-        return Err(format!(
-            "seat live vector length {} exceeds cap {MAX_SEAT_LIVE}",
-            live.len()
-        ));
-    }
-    if results.len() > MAX_SEAT_RESULTS {
-        return Err(format!(
-            "seat result vector length {} exceeds cap {MAX_SEAT_RESULTS}",
-            results.len()
-        ));
-    }
-    if live.len() + results.len() > MAX_RESULTS {
-        return Err(format!(
-            "seat live and result credits exceed cap {MAX_RESULTS}"
-        ));
-    }
-    let mut ids = [0u64; MAX_RESULTS];
-    let mut id_count = 0usize;
-    for (index, row) in live.iter().enumerate() {
-        if RequestId::from_raw(row.id()).is_none() || row.parent() == row.id() {
-            return Err(format!("seat live row {index} has invalid identity"));
-        }
-        ids[id_count] = row.id();
-        id_count += 1;
-        native_phase_from_wire(row.phase())
-            .map_err(|error| format!("seat live row {index} {error}"))?;
-        match row.prompt() {
-            Some(prompt)
-                if prompt.seq() != 0
-                    && row.decisions_consumed().checked_add(1) == Some(prompt.seq()) =>
-            {
-                if prompt.point().is_none() {
-                    return Err(format!("seat live row {index} prompt has no point"));
-                }
-                let args = prompt
-                    .args()
-                    .ok_or_else(|| format!("seat live row {index} prompt has no args vector"))?;
-                if args.len() > MAX_SEAT_BINARY_BYTES {
-                    return Err(format!(
-                        "seat prompt args exceed cap {MAX_SEAT_BINARY_BYTES}"
-                    ));
-                }
-            }
-            None => {}
-            Some(_) => return Err(format!("seat live row {index} has invalid prompt sequence")),
-        }
-    }
-    let mut previous_seq = 0;
-    for row in results.iter() {
-        if RequestId::from_raw(row.id()).is_none()
-            || row.terminal_seq() == 0
-            || row.terminal_seq() <= previous_seq
-        {
-            return Err("seat results are not strictly ordered by terminal sequence".into());
-        }
-        ids[id_count] = row.id();
-        id_count += 1;
-        let outcome = row
-            .outcome()
-            .ok_or_else(|| format!("seat result {} has no outcome", row.id()))?;
-        let value = outcome.value();
-        if value.is_some_and(|bytes| bytes.len() > MAX_SEAT_BINARY_BYTES) {
-            return Err(format!(
-                "seat outcome value exceeds cap {MAX_SEAT_BINARY_BYTES}"
-            ));
-        }
-        match outcome.kind() {
-            SeatOutcomeKind::Done | SeatOutcomeKind::Failed
-                if outcome.refusal() == SeatRefusal::None
-                    && outcome.abort_reason() == SeatAbortReason::None => {}
-            SeatOutcomeKind::Refused
-                if value.is_none() && outcome.abort_reason() == SeatAbortReason::None =>
-            {
-                match outcome.refusal() {
-                    SeatRefusal::Busy
-                    | SeatRefusal::ParentBusy
-                    | SeatRefusal::ParentNotLive
-                    | SeatRefusal::LineageDepth
-                    | SeatRefusal::HistoryExpired
-                    | SeatRefusal::Unknown
-                    | SeatRefusal::AwaitingDecision => {}
-                    SeatRefusal::None => {
-                        return Err(format!("seat result {} has no refusal reason", row.id()))
-                    }
-                    SeatRefusal::ArgsTooLarge => {
-                        return Err("local ArgsTooLarge refusal appeared on the seat wire".into())
-                    }
-                    _ => return Err("seat result has unknown refusal enum".into()),
-                }
-            }
-            SeatOutcomeKind::Aborted
-                if value.is_none() && outcome.refusal() == SeatRefusal::None =>
-            {
-                match outcome.abort_reason() {
-                    SeatAbortReason::Superseded
-                    | SeatAbortReason::UserInput
-                    | SeatAbortReason::ParentAborted => {}
-                    SeatAbortReason::None => {
-                        return Err(format!("seat result {} has no abort reason", row.id()))
-                    }
-                    SeatAbortReason::Reset | SeatAbortReason::Terminated => {
-                        return Err("local abort reason appeared on the seat wire".into())
-                    }
-                    _ => return Err("seat result has unknown abort enum".into()),
-                }
-            }
-            SeatOutcomeKind::None => {
-                return Err(format!("seat result {} has no outcome kind", row.id()))
-            }
-            _ => {
-                return Err(format!(
-                    "seat result {} has inconsistent outcome fields",
-                    row.id()
-                ))
-            }
-        }
-        previous_seq = row.terminal_seq();
-    }
-    ids[..id_count].sort_unstable();
-    if ids[..id_count].windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err("duplicate live/terminal seat id".into());
-    }
-    Ok(())
+    validate_seat_page_caps(live, results)?;
+    let mut audit = SeatIdAudit::new();
+    validate_live_seat_rows(live, &mut audit)?;
+    validate_seat_result_rows(results, &mut audit)?;
+    audit.check_unique()
 }
 
 impl<'a> Snapshot<'a> {
