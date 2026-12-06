@@ -74,6 +74,14 @@ pub fn authoring_definitions() -> String {
          export type Amount = number | { eq: number?, min: number?, max: number? }\n\
          export type Container = \"inventory\" | \"worn\" | \"bank\" | number\n\n",
     );
+    write_check_types(&mut out);
+    write_header_declaration(&mut out);
+    write_scenario_global(&mut out);
+    out
+}
+
+/// One exported `Check_<name>` table type per File check signature.
+fn write_check_types(out: &mut String) {
     for signature in FILE_CHECK_SIGNATURES {
         let _ = writeln!(out, "export type Check_{} = {{", signature.name);
         for field in signature.fields {
@@ -86,6 +94,9 @@ pub fn authoring_definitions() -> String {
         }
         out.push_str("    label: string?,\n    within: number?,\n    follows: Handle?,\n}\n");
     }
+}
+
+fn write_header_declaration(out: &mut String) {
     // The header is erased before compile; this declaration lets an analyzer
     // read the leading `scenario_header { ... }` literal.
     out.push_str("\nexport type ScenarioHeader = {\n");
@@ -96,6 +107,9 @@ pub fn authoring_definitions() -> String {
     // The ordinary product API global; its members are the script-luau
     // binding table, not part of this scenario surface.
     out.push_str("declare api: any\n");
+}
+
+fn write_scenario_global(out: &mut String) {
     out.push_str("\ndeclare scenario: {\n");
     out.push_str("    case: string,\n    role: string,\n");
     out.push_str("    await: (handle: Handle) -> (),\n");
@@ -108,6 +122,13 @@ pub fn authoring_definitions() -> String {
     out.push_str("    finish: (options: { logout: boolean? }?) -> never,\n");
     out.push_str("    relog: (options: { why: string }) -> (),\n");
     out.push_str("    shot: (options: { label: string, tab: string?, settle: \"frame\"?, again_after_s: number? }) -> (),\n");
+    write_check_scopes(out);
+    write_seed_scope(out);
+    out.push_str("}\n");
+}
+
+/// The `expect`, `watch` and `probe` tables: one entry per check signature.
+fn write_check_scopes(out: &mut String) {
     for (scope, result) in [("expect", "()"), ("watch", "Handle"), ("probe", "boolean")] {
         let _ = writeln!(out, "    {scope}: {{");
         for signature in FILE_CHECK_SIGNATURES {
@@ -124,6 +145,10 @@ pub fn authoring_definitions() -> String {
         }
         out.push_str("    },\n");
     }
+}
+
+/// The `seed` table: one entry per built-in seed, plus the `ext` escape hatch.
+fn write_seed_scope(out: &mut String) {
     out.push_str("    seed: {\n");
     for &(name, seed) in SEED_ENTRIES {
         let short = name.trim_start_matches("seed.");
@@ -134,6 +159,5 @@ pub fn authoring_definitions() -> String {
         out.push_str(" }) -> (),\n");
     }
     out.push_str("        ext: (args: { op: string, why: string, [string]: any }) -> (),\n");
-    out.push_str("    },\n}\n");
-    out
+    out.push_str("    },\n");
 }
