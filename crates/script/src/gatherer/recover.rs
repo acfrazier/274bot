@@ -89,13 +89,17 @@ impl Gatherer {
         };
         if held == 0
             || !crate::combat::policy::eats_food(
-                hp.effective,
-                hp.base,
+                crate::combat::policy::EatInputs {
+                    hp: hp.effective,
+                    hp_max: hp.base,
+                    danger: Some(0),
+                    burst: Some(0),
+                    poison_fire: 0,
+                    eat_floor: below,
+                    tick: 0,
+                    top_up: false,
+                },
                 heal,
-                Some(0),
-                Some(0),
-                0,
-                below,
             )
             || !self.fence.reserve(1)
         {

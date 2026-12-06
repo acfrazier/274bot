@@ -121,9 +121,11 @@ impl StepPlan for BankPlan {
         }
         let request = AcquireRequest::bank_actions(
             self.bank,
-            self.bank_required,
+            crate::acquire::BankSequence {
+                required: self.bank_required,
+                partial_ok: self.partial_ok,
+            },
             Arc::clone(&self.actions),
-            self.partial_ok,
             cx.required_after,
         );
         Ok(Box::new(BankStepRun {

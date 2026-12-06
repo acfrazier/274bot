@@ -3,6 +3,10 @@
 use super::super::compile::CompiledSequence;
 use super::super::provision::ProvisionPhase;
 use super::*;
+use crate::native::{ScriptStatus, StatusValue};
+use crate::quester::compile::CompiledStep;
+use crate::CompiledId;
+use api::selected::{Knowledge, Truth};
 
 /// The step the status names: the parked step while one is parked, else the
 /// live cursor.

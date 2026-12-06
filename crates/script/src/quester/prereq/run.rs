@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::task::Poll;
 
 pub use self::budget::PrereqBudget;
-pub(super) use self::journal_refresh::JournalRefresh;
+pub(super) use self::journal_refresh::{FreshJournal, JournalRefresh};
 pub(crate) use self::repair::RepairWalk;
 
 mod admission;
@@ -345,6 +345,33 @@ impl PrereqRun {
                 self.child_outcome(run, next, polled)
             }
             Phase::Approach(handle) => self.step_approach(actions, cx, repair, row, handle),
+            other => self.step_late(
+                actions,
+                cx,
+                state,
+                budget,
+                RowAt {
+                    catalog,
+                    ordinal,
+                    row,
+                },
+                other,
+            ),
+        }
+    }
+
+    /// The phases after the approach: talking, closing and the terminal states.
+    fn step_late(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        state: Option<&SlotState>,
+        budget: &mut PrereqBudget,
+        at: RowAt<'_>,
+        phase: Phase,
+    ) -> StepOutcome {
+        let RowAt { ordinal, row, .. } = at;
+        match phase {
             Phase::TalkStart => self.step_talk_start(actions, cx, budget, row),
             Phase::Talk(drive) => self.step_talk(actions, cx, state, row, ordinal, drive),
             Phase::CloseStart(result) => self.step_close_start(actions, cx, row, result),
@@ -352,7 +379,7 @@ impl PrereqRun {
             Phase::Journal(_) => StepOutcome::Ready(Err(PrereqRefusal::StepUnwitnessed {
                 step: self.step(row),
             })),
-            Phase::Complete => StepOutcome::Ready(Err(failed(
+            _ => StepOutcome::Ready(Err(failed(
                 self.step(row),
                 PrereqFailure::Action("prerequisite was already completed".into()),
             ))),

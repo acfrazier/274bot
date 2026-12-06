@@ -1,6 +1,8 @@
 //! Bounded per-run trace: distinct-line digests, repeat folding and root events.
 
 use super::*;
+use crate::quester::compile::{AcquisitionTraceOutcome, CompiledStep, StepTraceEvent};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// One distinct trace line: two independent 64-bit digests and its repeat
 /// count. Only a repeated entry keeps its text, in `RunTrace::repeated`.
@@ -227,4 +229,131 @@ pub(super) fn trace_root_event(
             site.step.kind.as_ref()
         ),
     );
+}
+
+impl Quester {
+    pub(super) fn trace_start(&mut self, output: &mut dyn NativeOutput) {
+        if self.trace.started {
+            return;
+        }
+        self.trace.started = true;
+        let stage = self
+            .stage
+            .as_ref()
+            .map_or("unknown", |stage| stage.0.as_ref());
+        self.trace.record(
+            output,
+            api::hostlog::Level::Info,
+            format_args!("quester {}: run start stage={stage}", self.path.id.0),
+        );
+    }
+
+    pub(super) fn trace_step_event(
+        &mut self,
+        output: &mut dyn NativeOutput,
+        event: StepTraceEvent,
+    ) {
+        let quest = &self.path.id.0;
+        let stage = self
+            .stage
+            .as_ref()
+            .map_or("unknown", |stage| stage.0.as_ref());
+        match event {
+            StepTraceEvent::Acquisition {
+                recipe,
+                child_step,
+                outcome,
+            } => match outcome {
+                AcquisitionTraceOutcome::Begin => self.trace.record(
+                    output,
+                    api::hostlog::Level::Info,
+                    format_args!(
+                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} begin"
+                    ),
+                ),
+                AcquisitionTraceOutcome::Skipped(predicate) => self.trace.record(
+                    output,
+                    api::hostlog::Level::Info,
+                    format_args!(
+                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} skipped: {predicate} evaluated true"
+                    ),
+                ),
+                AcquisitionTraceOutcome::Settled => self.trace.record(
+                    output,
+                    api::hostlog::Level::Info,
+                    format_args!(
+                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} settled"
+                    ),
+                ),
+                AcquisitionTraceOutcome::Failed(reason) => self.trace.record(
+                    output,
+                    api::hostlog::Level::Warn,
+                    format_args!(
+                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} failed: {reason}"
+                    ),
+                ),
+                AcquisitionTraceOutcome::Restarted { restart, max, goal } => self.trace.record(
+                    output,
+                    api::hostlog::Level::Info,
+                    format_args!(
+                        "quester {quest}: stage {stage} recipe {recipe} restart {restart}/{max} after child {child_step}: {goal} is still false"
+                    ),
+                ),
+            },
+            StepTraceEvent::WalkRetry {
+                attempt,
+                failure_detail,
+            } => self.trace.record(
+                output,
+                api::hostlog::Level::Info,
+                format_args!(
+                    "quester {quest}: stage {stage} retrying walk attempt {attempt}: {failure_detail}"
+                ),
+            ),
+            StepTraceEvent::CombatSubOperationEnd { target, end } => self.trace.record(
+                output,
+                api::hostlog::Level::Info,
+                format_args!(
+                    "quester {quest}: stage {stage} combat sub-operation target={target:?} end={end:?}"
+                ),
+            ),
+        }
+    }
+
+    pub(super) fn trace_parked(&mut self, output: &mut dyn NativeOutput) {
+        if self.trace.terminal_logged {
+            return;
+        }
+        let root_step = match &self.parked_step {
+            Some(step) => Some(Arc::clone(&step.id)),
+            None => self.current_step().map(|step| Arc::clone(&step.id.0)),
+        };
+        let active_child = self.step.as_ref().and_then(|run| {
+            Some((
+                Arc::clone(run.child_recipe_id()?),
+                Arc::clone(&run.child_step_id()?.0),
+            ))
+        });
+        let child = active_child.or_else(|| self.failed_acquisition_child.clone());
+        let root_step = root_step.as_deref().unwrap_or("unknown");
+        let (recipe, child_step) = child.as_ref().map_or(("", ""), |(recipe, child)| {
+            (recipe.as_ref(), child.as_ref())
+        });
+        let reason = self.last_error.as_deref().unwrap_or(self.park_reason);
+        self.trace.flush_repeats(output);
+        self.trace.terminal(
+            output,
+            api::hostlog::Level::Warn,
+            format_args!(
+                "quester {}: park context step={root_step} child_recipe={recipe} child={child_step}",
+                self.path.id.0
+            ),
+        );
+        self.trace.terminal(
+            output,
+            api::hostlog::Level::Warn,
+            format_args!("quester {}: park: {reason}", self.path.id.0),
+        );
+        self.trace.terminal_logged = true;
+    }
 }

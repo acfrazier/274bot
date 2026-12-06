@@ -1,6 +1,7 @@
 //! Random-event claims and guardian hold surface.
 
 use super::*;
+use api::random::{DetectedRandom, FightOffer, FightRead, FightReason, FightToken, RandomClaim};
 
 impl SlotScript {
     pub fn state(&self) -> RunState {

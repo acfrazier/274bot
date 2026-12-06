@@ -1,6 +1,15 @@
 //! Journal reads, progress adoption and unowned-continue draining.
 
 use super::*;
+use crate::native::ActionError;
+use crate::quest_journal::{JournalRequest, ROOT_289};
+use crate::quester::compile::StepContext;
+use crate::quester::families::dialogue::{DialogueArgs, DialogueOptions, DialogueTarget};
+use crate::quester::progress::{quest_colour, resolve_colour, resolve_journal};
+use crate::quester::select::sequence_for_stage;
+use api::selected::{Knowledge, Truth};
+use api::snapshot::QuestListStatus;
+use std::task::Poll;
 
 impl Quester {
     fn wait_for_read(&mut self, tick: &NativeTick<'_>, reason: &'static str) -> bool {

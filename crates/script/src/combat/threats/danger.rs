@@ -32,13 +32,12 @@ impl ThreatSet {
         frame: &Frame<'_>,
         tables: &CombatTables,
         tick: u16,
-        shield: bool,
-        antifire: bool,
+        defences: Defences,
     ) -> Option<i32> {
         self.danger_with(
             tables,
             tick,
-            Defences { shield, antifire },
+            defences,
             select::active_protect(frame, tables),
         )
     }
@@ -75,13 +74,12 @@ impl ThreatSet {
         frame: &Frame<'_>,
         tables: &CombatTables,
         tick: u16,
-        shield: bool,
-        antifire: bool,
+        defences: Defences,
     ) -> Option<i32> {
         self.burst_with(
             tables,
             tick,
-            Defences { shield, antifire },
+            defences,
             select::active_protect(frame, tables),
         )
     }

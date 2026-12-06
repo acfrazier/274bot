@@ -8,7 +8,7 @@ use tiny_skia::{
 
 use super::geom::{
     conical_t, path_bounds, sample_stops, segs_to_skia, ClipPath, DrawExtras, FillPaint,
-    LineJoinKind, PathSeg, RadialCircles, Shadow, TextAlign, TextBaseline, MAX_SHADOW_BLUR,
+    LineJoinKind, PathSeg, RadialCircles, Shadow, MAX_SHADOW_BLUR,
 };
 mod text;
 

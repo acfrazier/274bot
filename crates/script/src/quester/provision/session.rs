@@ -303,9 +303,11 @@ impl Provisioner {
             && cx.tick.cx.snapshot().stock().banked_origin() == Origin::Unknown;
         let request = AcquireRequest::bank_actions(
             plan.bank,
-            plan.bank_required,
+            crate::acquire::BankSequence {
+                required: plan.bank_required,
+                partial_ok: false,
+            },
             Arc::from([action]),
-            false,
             cx.required_after,
         );
         self.bank_run = Some(AcquireRun::new(

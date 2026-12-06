@@ -16,7 +16,14 @@ impl DialogueOutcome {
     /// evidence that includes an attack mark on the player after their own
     /// start (`api::snapshot::AttackMarks`): a content script that closes the
     /// chat at its end sends none.
-    pub fn combat_interrupted(chat_open: bool, in_combat: bool, attacker_evidence: bool) -> bool {
-        !chat_open && in_combat && attacker_evidence
+    pub fn combat_interrupted(signal: CombatSignal) -> bool {
+        !signal.chat_open && signal.in_combat && signal.attacker_evidence
     }
+}
+
+/// One observation's facts for [`DialogueOutcome::combat_interrupted`].
+pub struct CombatSignal {
+    pub chat_open: bool,
+    pub in_combat: bool,
+    pub attacker_evidence: bool,
 }

@@ -33,6 +33,14 @@ impl Tile {
     }
 }
 
+/// One tick's liveness facts for the progress watchdog: whether the script is
+/// running, and whether the admitted pair waiter is waiting on its peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairObservation {
+    pub running: bool,
+    pub waiting: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestartReason {
     Stall,

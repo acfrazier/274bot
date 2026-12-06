@@ -185,7 +185,12 @@ fn make_x_step(
     timed_out: bool,
     host: &mut dyn Host,
 ) -> Poll<bool> {
-    match make_x.step(facts.count_dialog_open, facts.make_menu_open, timed_out) {
+    let view = crate::production::MakeXView {
+        count_dialog_open: facts.count_dialog_open,
+        make_menu_open: facts.make_menu_open,
+        timed_out,
+    };
+    match make_x.step(view) {
         MakeXStep::Wait => Tick::Wait,
         MakeXStep::AnswerCount { value } => {
             host.clock().arm(COUNT_CLOSE_MS);

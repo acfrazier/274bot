@@ -1,6 +1,9 @@
 //! Quest-pair admission.
 
 use super::*;
+use crate::native::ActionError;
+use crate::quester::compile::StepContext;
+use std::task::Poll;
 
 impl Quester {
     pub(super) fn pair_step_active(&self) -> bool {

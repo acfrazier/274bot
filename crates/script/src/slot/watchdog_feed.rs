@@ -118,9 +118,13 @@ impl SlotScript {
             self.report_gameplay_progress(now);
         }
         let waiting = self.wait_pending(live, here);
-        let action = self
-            .watchdog
-            .observe_with_pair_wait(now, running && self.want_run, waiting);
+        let action = self.watchdog.observe_with_pair_wait(
+            now,
+            crate::watchdog::PairObservation {
+                running: running && self.want_run,
+                waiting,
+            },
+        );
         if action == WatchdogAction::RequestAnchor {
             if let Some(action) = self.request_anchor(now, here) {
                 return action;

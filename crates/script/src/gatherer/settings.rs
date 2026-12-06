@@ -53,11 +53,16 @@ impl Skill {
     }
 
     pub const fn stat_name(self) -> &'static str {
-        match self {
-            Self::Woodcutting => "woodcutting",
-            Self::Mining => "mining",
-            Self::Fishing => "fishing",
-        }
+        stat_name_of(self.catalog())
+    }
+}
+
+/// The client's stat name for a gathering skill, as the stat table spells it.
+pub const fn stat_name_of(skill: GatherSkill) -> &'static str {
+    match skill {
+        GatherSkill::Woodcutting => "woodcutting",
+        GatherSkill::Mining => "mining",
+        GatherSkill::Fishing => "fishing",
     }
 }
 

@@ -5,7 +5,7 @@ use super::checked::add;
 use super::crossings::{crossing_at, Ctx};
 use super::damage::{hits, input_problem, origin_duration, window_damage};
 use super::floor::{eat_line_cooperative, estimated_floor_cooperative};
-use super::pulse::{ordinary, poison_charged, poison_pulse_now};
+use super::pulse::{poison_charged, poison_pulse_now};
 use super::ReplayResult;
 use crate::combat::frame::Frame;
 use crate::combat::policy;
@@ -100,7 +100,10 @@ where
         component_id: 0,
     });
     for item in &mut inventory {
-        if !tables.food(item.def.id).is_some_and(ordinary) {
+        if !tables
+            .food(item.def.id)
+            .is_some_and(|food| food.is_ordinary())
+        {
             item.count = 0;
         }
         risk::checkpoint(checkpoint).await;

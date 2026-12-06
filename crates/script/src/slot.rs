@@ -54,8 +54,7 @@ use crate::surface::{
     SurfaceFactory, SurfaceFamily, SurfaceKind, SurfaceReady, SurfaceRun, SurfaceStart,
 };
 use crate::watchdog::{ProgressWatchdog, Tile as WatchdogTile, WatchdogAction};
-use api::random::{DetectedRandom, RandomClaim};
-use api::random::{FightCancel, FightOffer, FightRead, FightReason, FightToken};
+use api::random::FightCancel;
 
 // The seat's host ids occupy the high host range. Other process services
 // currently mint from HOST_FIRST; no separate seat instance can reuse an id.

@@ -99,7 +99,7 @@ fn scheduled_bound(
         return odds::death_bound(events, input.hp);
     }
     let id = input.food_ids[0];
-    let Some(food) = context.combat.food(id).filter(|food| ordinary(food)) else {
+    let Some(food) = context.combat.food(id).filter(|food| food.is_ordinary()) else {
         return odds::death_bound(events, input.hp);
     };
     // The hypothetical Unknown charge does not give the guard an observed mark.

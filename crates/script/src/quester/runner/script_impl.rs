@@ -1,6 +1,11 @@
 //! `Script` implementation for `Quester`.
 
 use super::*;
+use crate::combat::{begin_clear_owned_prayers, Hygiene};
+use crate::native::death::death_cap_exceeded;
+use crate::native::{ActionError, Interrupt, Script, ScriptFailure, StopReason};
+use api::{DetectedRandom, RandomClaim};
+use std::task::Poll;
 
 impl Quester {
     /// A new run key: the step, progress and survival state start afresh, and

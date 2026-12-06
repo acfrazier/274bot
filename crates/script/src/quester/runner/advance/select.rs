@@ -1,6 +1,9 @@
 //! Step selection: the pick among a path's steps, the skips that must hold
 //! first, the partner and hazard gates, and the begin of the picked step.
 use super::*;
+use crate::native::{ActionError, ScriptFailure};
+use crate::quester::compile::PredicateContext;
+use crate::quester::select::{select_with_skips, SelectionDecision};
 
 impl Quester {
     pub(super) fn select_and_begin_step(

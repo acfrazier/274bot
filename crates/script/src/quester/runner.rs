@@ -1,46 +1,28 @@
 //! Tick loop with colour-first, boundary-triggered journal evidence.
-use super::compile::{
-    AcquisitionTraceOutcome, CompiledPath, CompiledStep, PredicateContext, StepAttemptBudget,
-    StepAttemptReceipt, StepContext, StepOutcome, StepRun, StepTraceEvent,
-};
+use super::compile::{CompiledPath, StepOutcome, StepRun};
 use super::families::combat::CombatReceipt;
-use super::families::dialogue::{
-    page_open, Dialogue, DialogueArgs, DialogueOptions, DialogueTarget,
-};
-use super::progress::{quest_colour, resolve_colour, resolve_journal};
-use super::provision::{
-    BankCloser, BankLease, Closed, ProvisionEvent, ProvisionPhase, Provisioner,
-};
-use super::queue::QueueStatus;
-use super::registry::PathSource;
-use super::select::{select, select_with_skips, sequence_for_stage, SelectionDecision};
-use super::watchdog::{Watchdog, WatchdogAction};
-use crate::combat::{begin_clear_owned_prayers, ClearPrayers, Hygiene, RaisedPrayers};
-use crate::gatherer::oneop::{OneOp, OneOpArgs};
-use crate::native::death::{death_cap_exceeded, default_max_deaths, DeathLatch};
-use crate::native::{
-    ActionError, ActionHandle, Interrupt, NativeOutput, NativePhase, NativeTick, Script,
-    ScriptFailure, ScriptFlow, ScriptStatus, StatusField, StatusValue, StopReason,
-};
-use crate::preparation::{self, PreparationInput, PreparationKind, PreparedTask};
-use crate::quest_journal::{JournalMachine, JournalRequest, ROOT_289};
-use crate::CompiledId;
+use super::families::dialogue::Dialogue;
+use super::provision::{BankLease, Provisioner};
+use super::select::select;
+use super::watchdog::Watchdog;
+use crate::combat::{ClearPrayers, RaisedPrayers};
+use crate::gatherer::oneop::OneOp;
+use crate::native::death::{default_max_deaths, DeathLatch};
+use crate::native::{ActionHandle, NativeOutput, NativePhase, NativeTick, ScriptFlow, StatusField};
+use crate::preparation;
+use crate::quest_journal::JournalMachine;
 use api::game_data::SelectedGameData;
-use api::identity::{Cancellation, Scope, SlotKey};
 use api::quest_facts::QuestCatalog;
 use api::quest_progress::{EvidenceStamp, JournalRead, QuestProgress};
-use api::selected::{FactKey, Knowledge, RunKey, Truth};
-use api::snapshot::QuestListStatus;
-use api::{DetectedRandom, RandomClaim};
+use api::selected::{FactKey, RunKey};
+use std::fmt;
+use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::task::Poll;
-
-use std::fmt::{self, Write as _};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 mod advance;
 mod attempts;
+mod failure;
 mod journal;
 mod pair;
 mod provision;
@@ -504,127 +486,6 @@ impl Quester {
             .map_or(0, |sequence| sequence.trace_units)
     }
 
-    fn trace_start(&mut self, output: &mut dyn NativeOutput) {
-        if self.trace.started {
-            return;
-        }
-        self.trace.started = true;
-        let stage = self
-            .stage
-            .as_ref()
-            .map_or("unknown", |stage| stage.0.as_ref());
-        self.trace.record(
-            output,
-            api::hostlog::Level::Info,
-            format_args!("quester {}: run start stage={stage}", self.path.id.0),
-        );
-    }
-
-    fn trace_step_event(&mut self, output: &mut dyn NativeOutput, event: StepTraceEvent) {
-        let quest = &self.path.id.0;
-        let stage = self
-            .stage
-            .as_ref()
-            .map_or("unknown", |stage| stage.0.as_ref());
-        match event {
-            StepTraceEvent::Acquisition {
-                recipe,
-                child_step,
-                outcome,
-            } => match outcome {
-                AcquisitionTraceOutcome::Begin => self.trace.record(
-                    output,
-                    api::hostlog::Level::Info,
-                    format_args!(
-                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} begin"
-                    ),
-                ),
-                AcquisitionTraceOutcome::Skipped(predicate) => self.trace.record(
-                    output,
-                    api::hostlog::Level::Info,
-                    format_args!(
-                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} skipped: {predicate} evaluated true"
-                    ),
-                ),
-                AcquisitionTraceOutcome::Settled => self.trace.record(
-                    output,
-                    api::hostlog::Level::Info,
-                    format_args!(
-                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} settled"
-                    ),
-                ),
-                AcquisitionTraceOutcome::Failed(reason) => self.trace.record(
-                    output,
-                    api::hostlog::Level::Warn,
-                    format_args!(
-                        "quester {quest}: stage {stage} recipe {recipe} child {child_step} failed: {reason}"
-                    ),
-                ),
-                AcquisitionTraceOutcome::Restarted { restart, max, goal } => self.trace.record(
-                    output,
-                    api::hostlog::Level::Info,
-                    format_args!(
-                        "quester {quest}: stage {stage} recipe {recipe} restart {restart}/{max} after child {child_step}: {goal} is still false"
-                    ),
-                ),
-            },
-            StepTraceEvent::WalkRetry {
-                attempt,
-                failure_detail,
-            } => self.trace.record(
-                output,
-                api::hostlog::Level::Info,
-                format_args!(
-                    "quester {quest}: stage {stage} retrying walk attempt {attempt}: {failure_detail}"
-                ),
-            ),
-            StepTraceEvent::CombatSubOperationEnd { target, end } => self.trace.record(
-                output,
-                api::hostlog::Level::Info,
-                format_args!(
-                    "quester {quest}: stage {stage} combat sub-operation target={target:?} end={end:?}"
-                ),
-            ),
-        }
-    }
-
-    fn trace_parked(&mut self, output: &mut dyn NativeOutput) {
-        if self.trace.terminal_logged {
-            return;
-        }
-        let root_step = match &self.parked_step {
-            Some(step) => Some(Arc::clone(&step.id)),
-            None => self.current_step().map(|step| Arc::clone(&step.id.0)),
-        };
-        let active_child = self.step.as_ref().and_then(|run| {
-            Some((
-                Arc::clone(run.child_recipe_id()?),
-                Arc::clone(&run.child_step_id()?.0),
-            ))
-        });
-        let child = active_child.or_else(|| self.failed_acquisition_child.clone());
-        let root_step = root_step.as_deref().unwrap_or("unknown");
-        let (recipe, child_step) = child.as_ref().map_or(("", ""), |(recipe, child)| {
-            (recipe.as_ref(), child.as_ref())
-        });
-        let reason = self.last_error.as_deref().unwrap_or(self.park_reason);
-        self.trace.flush_repeats(output);
-        self.trace.terminal(
-            output,
-            api::hostlog::Level::Warn,
-            format_args!(
-                "quester {}: park context step={root_step} child_recipe={recipe} child={child_step}",
-                self.path.id.0
-            ),
-        );
-        self.trace.terminal(
-            output,
-            api::hostlog::Level::Warn,
-            format_args!("quester {}: park: {reason}", self.path.id.0),
-        );
-        self.trace.terminal_logged = true;
-    }
-
     fn finish_quest(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
         self.selected_hazard.clear();
         self.step_index = self
@@ -682,84 +543,6 @@ impl Quester {
             .as_deref()
             .map(std::slice::from_ref)
             .unwrap_or(&[])
-    }
-
-    fn blocked_failure(&self) -> ScriptFailure {
-        ScriptFailure {
-            code: Arc::from(match self.last_error_kind {
-                QuesterFailureKind::ManualMovement => "manual-movement",
-                QuesterFailureKind::MaxDeaths => "max-deaths",
-                QuesterFailureKind::NeedsEvidence => "needs-evidence",
-                QuesterFailureKind::HazardUnsurvivable => "hazard-unsurvivable",
-                QuesterFailureKind::Other => "parked",
-            }),
-            message: self
-                .last_error
-                .clone()
-                .unwrap_or_else(|| Arc::from(self.park_reason)),
-        }
-    }
-
-    fn clear_last_error(&mut self) {
-        self.last_error = None;
-        self.last_error_kind = QuesterFailureKind::Other;
-        self.failed_acquisition_child = None;
-        self.parked_step = None;
-    }
-
-    fn set_last_error(&mut self, kind: QuesterFailureKind, message: Arc<str>) {
-        self.last_error = Some(message);
-        self.last_error_kind = kind;
-        self.dirty = true;
-    }
-    fn capture_failed_acquisition_child(&mut self) {
-        self.failed_acquisition_child = self.step.as_ref().and_then(|run| {
-            Some((
-                Arc::clone(run.child_recipe_id()?),
-                Arc::clone(&run.child_step_id()?.0),
-            ))
-        });
-    }
-
-    fn record_failure(&mut self, error: ActionError) {
-        let (kind, message) = match error {
-            ActionError::NeedsEvidence(gates) => {
-                let message = if gates.is_empty() {
-                    match self.step.as_ref().and_then(|step| step.waiting_for()) {
-                        Some((reason, name)) => {
-                            Arc::<str>::from(format!("needs evidence: {reason}: {name}"))
-                        }
-                        None => Arc::from("needs evidence: no current wait detail"),
-                    }
-                } else {
-                    quest_gate_evidence_detail(gates.as_ref())
-                };
-                self.set_last_error(QuesterFailureKind::NeedsEvidence, message);
-                return;
-            }
-            ActionError::UserInput => (
-                QuesterFailureKind::ManualMovement,
-                super::families::manual_movement_message(),
-            ),
-            ActionError::Unavailable(reason)
-            | ActionError::Failed(reason)
-            | ActionError::Blocked(reason) => (QuesterFailureKind::Other, reason),
-            ActionError::BankDeposit(reason) => {
-                (QuesterFailureKind::Other, Arc::from(reason.message()))
-            }
-            ActionError::CombatInterrupted => (
-                QuesterFailureKind::Other,
-                Arc::from("dialogue interrupted by combat"),
-            ),
-            ActionError::Relocated(relocation) => {
-                (QuesterFailureKind::Other, Arc::from(relocation.to_string()))
-            }
-            error => (
-                QuesterFailureKind::Other,
-                Arc::from(format!("step error: {error:?}")),
-            ),
-        };
-        self.set_last_error(kind, message);
     }
 
     fn update_wait(&mut self) {

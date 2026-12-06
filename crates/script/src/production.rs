@@ -119,6 +119,15 @@ pub enum MakeXSelection {
     },
 }
 
+/// One observation of the Make-X dialogue, read by [`MakeXCore::step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MakeXView {
+    pub count_dialog_open: bool,
+    pub make_menu_open: bool,
+    /// The current phase's adapter-owned clock has run out.
+    pub timed_out: bool,
+}
+
 /// Shared fixed-quantity/Make-X selection and count-dialog sequencing.
 /// Runtime adapters supply their row view, count semantics and clock.
 /// `Default` uses the same unselected state as [`Self::new`].
@@ -221,12 +230,12 @@ impl MakeXCore {
 
     /// Advance the frozen open → one answer → close → menu-close order.
     /// `timed_out` belongs to the current phase's adapter-owned clock.
-    pub fn step(
-        &mut self,
-        count_dialog_open: bool,
-        make_menu_open: bool,
-        timed_out: bool,
-    ) -> MakeXStep {
+    pub fn step(&mut self, view: MakeXView) -> MakeXStep {
+        let MakeXView {
+            count_dialog_open,
+            make_menu_open,
+            timed_out,
+        } = view;
         match self.phase {
             MakeXPhase::Select => wait_or_time_out(timed_out, MakeXPhase::Select),
             MakeXPhase::WaitCountOpen if count_dialog_open => {

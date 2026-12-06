@@ -15,7 +15,7 @@
 
 use super::path::{QuestRequirementDocument, QuestRequirementKindDocument};
 use super::registry::bundled_path_for;
-use api::game_data::SelectedGameData;
+use api::game_data::{QuestIdentityRow, SelectedGameData};
 use api::selected::ClientRevision;
 use serde::Deserialize;
 
@@ -88,34 +88,43 @@ pub fn compat_quests(selected: &SelectedGameData) -> Option<Vec<CompatQuest>> {
         377 => ClientRevision::R377,
         _ => ClientRevision::R289,
     };
-    let display = |id: &str| {
-        for row in &identity.rows {
-            if row.id == id {
-                return Some(row.display.clone());
-            }
-        }
-        None
-    };
     Some(
         identity
             .rows
             .iter()
             .filter(|row| row.kind == "quest")
-            .map(|row| {
-                let requirements = bundled_path_for(revision, &row.id)
-                    .and_then(|bytes| serde_json::from_slice::<PathHeader>(bytes).ok())
-                    .and_then(|header| header.quest)
-                    .map(|quest| start_requirements(&quest.requirements, display));
-                let id = rs2b0t_id(row.id.as_str());
-                CompatQuest {
-                    id: id.to_owned(),
-                    name: row.display.clone(),
-                    quest_points: row.quest_points,
-                    requirements,
-                }
-            })
+            .map(|row| compat_quest(revision, &identity.rows, row))
             .collect(),
     )
+}
+
+/// One quest's record, with its requirements read from the bundled Path of `row`.
+fn compat_quest(
+    revision: ClientRevision,
+    rows: &[QuestIdentityRow],
+    row: &QuestIdentityRow,
+) -> CompatQuest {
+    let requirements = bundled_path_for(revision, &row.id)
+        .and_then(|bytes| serde_json::from_slice::<PathHeader>(bytes).ok())
+        .and_then(|header| header.quest)
+        .map(|quest| start_requirements(&quest.requirements, display_name(rows)));
+    CompatQuest {
+        id: rs2b0t_id(row.id.as_str()).to_owned(),
+        name: row.display.clone(),
+        quest_points: row.quest_points,
+        requirements,
+    }
+}
+
+/// The display name of the quest whose id is `id` in `rows`.
+fn display_name(rows: &[QuestIdentityRow]) -> impl Fn(&str) -> Option<String> + '_ {
+    move |id| display_of(rows, id)
+}
+
+fn display_of(rows: &[QuestIdentityRow], id: &str) -> Option<String> {
+    rows.iter()
+        .find(|row| row.id == id)
+        .map(|row| row.display.clone())
 }
 
 /// The compat id of the content quest `content`, or `content` itself when the

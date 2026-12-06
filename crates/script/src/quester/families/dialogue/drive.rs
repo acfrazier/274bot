@@ -112,11 +112,11 @@ impl Dialogue {
         );
         self.fight_going =
             api::snapshot::AttackMarks::fight_going(self.fight_going, signal.in_combat, attacker);
-        DialogueOutcome::combat_interrupted(
-            page_open,
-            signal.in_combat,
-            signal.attacker_evidence && landed,
-        )
+        DialogueOutcome::combat_interrupted(crate::dialogue_outcome::CombatSignal {
+            chat_open: page_open,
+            in_combat: signal.in_combat,
+            attacker_evidence: signal.attacker_evidence && landed,
+        })
     }
 
     /// This driver's own Continue was accepted and a later observed tick arrived; an accept on the

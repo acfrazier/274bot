@@ -593,7 +593,15 @@ impl WalkGuard {
         };
         let (hp, hp_max) = arbiter::stat(&frame, HITPOINTS_STAT);
         self.threats
-            .danger(&frame, &self.tables, frame.tick, false, false)
+            .danger(
+                &frame,
+                &self.tables,
+                frame.tick,
+                super::policy::Defences {
+                    shield: false,
+                    antifire: false,
+                },
+            )
             .is_some_and(|danger| hp > select::lines(Some(danger), hp_max).eat)
     }
 

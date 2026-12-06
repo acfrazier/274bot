@@ -1,6 +1,8 @@
 //! Skill and combat status field builders.
 
 use super::*;
+use crate::native::StatusValue;
+use api::selected::Truth;
 
 pub(super) fn skill_status_fields(
     gates: &[super::super::eligibility::SkillGate],

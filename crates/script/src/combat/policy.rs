@@ -648,26 +648,8 @@ pub(crate) fn bite_tier(
 
 /// Whether a single ordinary food of `heal` is eaten at `hp`: in the critical
 /// tier always, in the caution tier only when the heal fits the missing HP.
-pub(crate) fn eats_food(
-    hp: i32,
-    hp_max: i32,
-    heal: i32,
-    danger: Option<i32>,
-    burst: Option<i32>,
-    poison_fire: i32,
-    eat_floor: i32,
-) -> bool {
-    EatInputs {
-        hp,
-        hp_max,
-        danger,
-        burst,
-        poison_fire,
-        eat_floor,
-        tick: 0,
-        top_up: false,
-    }
-    .accepts(heal)
+pub(crate) fn eats_food(inputs: EatInputs, heal: i32) -> bool {
+    inputs.accepts(heal)
 }
 /// Shared food selection for Combat, WalkGuard and runner survival checks.
 /// The caller owns admission and pending-operation policy; this function only

@@ -41,15 +41,19 @@ impl Combat {
             frame,
             &self.tables,
             tick,
-            self.shield(frame),
-            self.antifire(tick),
+            policy::Defences {
+                shield: self.shield(frame),
+                antifire: self.antifire(tick),
+            },
         );
         let burst = self.threats.burst(
             frame,
             &self.tables,
             tick,
-            self.shield(frame),
-            self.antifire(tick),
+            policy::Defences {
+                shield: self.shield(frame),
+                antifire: self.antifire(tick),
+            },
         );
         let poison_fire =
             crate::survival::math::poison_fire(cx.condition(), &self.threats, &self.tables, tick);

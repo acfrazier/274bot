@@ -4,7 +4,6 @@
 use super::crossings::rows;
 use crate::combat::risk::*;
 use crate::combat::risk::{self as risk};
-use crate::combat::tables::FoodFact;
 
 pub(super) fn poison_pulse_now(poison: PoisonState, q_unknown: u8) -> u8 {
     match poison {
@@ -48,10 +47,4 @@ pub(super) fn tile_poison(
         .map(|row| row.poison())
         .max()
         .unwrap_or(0))
-}
-
-pub(super) fn ordinary(food: &FoodFact) -> bool {
-    food.eat_delay_arg == Some(2)
-        && food.message_delay.is_none_or(|delay| delay <= 0)
-        && food.heal > 0
 }

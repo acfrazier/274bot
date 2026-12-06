@@ -1,6 +1,9 @@
 //! The hazard park page: the warnings and bounds of a hazard park, and the
 //! reconcile of the page that holds the park.
 use super::*;
+use crate::gatherer::oneop::OneOpArgs;
+use crate::native::ActionError;
+use std::task::Poll;
 
 impl Quester {
     pub(in crate::quester::runner) fn warn_undeclared_hazard(&mut self, tick: &mut NativeTick<'_>) {

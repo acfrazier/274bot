@@ -286,11 +286,11 @@ impl MakeMachine {
             .make_products()
             .is_some_and(|rows| !rows.value.is_empty());
         let mut next_core = self.make_x;
-        let outcome = next_core.step(
+        let outcome = next_core.step(crate::production::MakeXView {
             count_dialog_open,
             make_menu_open,
-            tick >= self.deadline_tick,
-        );
+            timed_out: tick >= self.deadline_tick,
+        });
         self.make_x_outcome(cx, now_held, current, next_core, outcome)
     }
 

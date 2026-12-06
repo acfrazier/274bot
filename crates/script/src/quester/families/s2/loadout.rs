@@ -226,9 +226,11 @@ impl LoadoutPlan {
                 AcquireRun::new(
                     AcquireRequest::bank_actions(
                         self.bank,
-                        self.bank_required,
+                        crate::acquire::BankSequence {
+                            required: self.bank_required,
+                            partial_ok: false,
+                        },
                         Arc::from(bank_actions),
-                        false,
                         cx.required_after,
                     ),
                     AcquirePlan::authored(),

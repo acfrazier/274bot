@@ -205,9 +205,11 @@ impl LoadoutRun {
         };
         let mut request = AcquireRequest::bank_actions(
             bank,
-            bank_required,
+            crate::acquire::BankSequence {
+                required: bank_required,
+                partial_ok: false,
+            },
             Arc::from([BankAction::Withdraw { item, qty: 1 }]),
-            false,
             cx.required_after,
         );
         if free_slots < 1 {

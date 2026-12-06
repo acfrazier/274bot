@@ -5,6 +5,21 @@ use super::*;
 mod candidate;
 mod tested;
 use self::tested::tested_stats_warning;
+use super::failure::stop_step_id;
+use crate::native::{
+    ActionError, Interrupt, Script, ScriptFailure, ScriptStatus, StatusValue, StopReason,
+};
+use crate::preparation::PreparedTask;
+use crate::quester::{
+    provision::{BankCloser, Closed},
+    queue::QueueStatus,
+    registry::PathSource,
+};
+use crate::CompiledId;
+use api::identity::Cancellation;
+use api::selected::Knowledge;
+use api::{DetectedRandom, RandomClaim};
+use std::task::Poll;
 
 /// Queue ownership stays outside the active executor: folder snapshots share
 /// validated bytes, and only the active compiled Path is retained per run.
@@ -773,17 +788,4 @@ impl Script for QueuedQuester {
             })
         }
     }
-}
-
-/// The step a stopped quest names: its parked step, else the step at its
-/// cursor, else an empty name.
-fn stop_step_id(active: &Quester) -> Arc<str> {
-    if let Some(parked) = active.parked_step.as_ref() {
-        return Arc::clone(&parked.id);
-    }
-    if let Some(step) = active.current_step() {
-        return Arc::clone(&step.id.0);
-    }
-    static EMPTY_STEP: std::sync::LazyLock<Arc<str>> = std::sync::LazyLock::new(|| Arc::from(""));
-    Arc::clone(&EMPTY_STEP)
 }

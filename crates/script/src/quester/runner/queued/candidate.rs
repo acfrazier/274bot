@@ -2,11 +2,15 @@
 //! its Path compile submitted off the pump.
 use super::*;
 use crate::local_state::OperatorLoadouts;
+use crate::native::ScriptFailure;
+use crate::preparation::{PreparationInput, PreparationKind, PreparedTask};
 use crate::quester::registry::PathBytes;
 use api::game_data::SelectedGameData;
+use api::identity::{Scope, SlotKey};
 use api::quest_facts::QuestCatalog;
 use api::selected::FamilyPreparation;
 use nav_planner::contract::NavLease;
+use std::task::Poll;
 
 /// The worker a candidate's preparation submitted, or the error it stopped with.
 type PreparedWorker =

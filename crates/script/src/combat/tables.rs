@@ -221,6 +221,15 @@ pub struct FoodFact {
     pub message_delay: Option<i32>,
 }
 
+impl FoodFact {
+    /// A food that eats on the standard two-tick delay with no message delay.
+    pub fn is_ordinary(&self) -> bool {
+        self.eat_delay_arg == Some(2)
+            && self.message_delay.is_none_or(|delay| delay <= 0)
+            && self.heal > 0
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum CombatTab {

@@ -6,7 +6,7 @@ mod bound;
 use super::crossings::{margin, prayer_points_needed, protect, rows, volley, Ctx};
 use super::damage::{exposure, input_problem, origin_duration};
 use super::floor::estimated_floor_cooperative;
-use super::pulse::{ordinary, poison_pulse_now};
+use super::pulse::poison_pulse_now;
 use super::Estimate;
 use crate::combat::policy;
 use crate::combat::risk::poison::Exposure;

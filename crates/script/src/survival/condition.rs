@@ -26,7 +26,7 @@ pub fn derive(
             continue;
         }
         let count = item.count as u32;
-        if let Some(food) = tables.food(item.def.id).filter(|food| ordinary(food)) {
+        if let Some(food) = tables.food(item.def.id).filter(|food| food.is_ordinary()) {
             add_ordinary_food(
                 &mut condition.food,
                 food,
@@ -140,12 +140,6 @@ fn add_consumption_cures(cures: &mut CureDoses, tables: &CombatTables, item_id: 
             _ => {}
         }
     }
-}
-
-fn ordinary(food: &FoodFact) -> bool {
-    food.eat_delay_arg == Some(2)
-        && food.message_delay.is_none_or(|delay| delay <= 0)
-        && food.heal > 0
 }
 
 fn combo_food(food: &FoodFact) -> bool {

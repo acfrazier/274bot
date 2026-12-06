@@ -179,14 +179,30 @@ impl WalkGuard {
             });
         }
         let danger = with_pending_damage(
-            self.threats.danger(frame, &self.tables, tick, false, false),
+            self.threats.danger(
+                frame,
+                &self.tables,
+                tick,
+                policy::Defences {
+                    shield: false,
+                    antifire: false,
+                },
+            ),
             upkeep.pending_damage,
         );
         if let Some(op) = self.cure_op(frame, upkeep.condition, upkeep.cure_policy, danger, tick) {
             return Some(op);
         }
         let burst = with_pending_damage(
-            self.threats.burst(frame, &self.tables, tick, false, false),
+            self.threats.burst(
+                frame,
+                &self.tables,
+                tick,
+                policy::Defences {
+                    shield: false,
+                    antifire: false,
+                },
+            ),
             upkeep.pending_damage,
         );
         let poison_fire = upkeep.poison_fire;
@@ -441,7 +457,15 @@ impl WalkGuard {
             return None;
         }
         if gated {
-            let danger = self.threats.danger(frame, &self.tables, tick, false, false);
+            let danger = self.threats.danger(
+                frame,
+                &self.tables,
+                tick,
+                policy::Defences {
+                    shield: false,
+                    antifire: false,
+                },
+            );
             if hp <= select::lines(danger, hp_max).drink_gate {
                 return None;
             }

@@ -8,18 +8,17 @@ impl ProgressWatchdog {
     pub fn observe_with_pair_wait(
         &mut self,
         now: Instant,
-        running: bool,
-        waiting: bool,
+        observed: PairObservation,
     ) -> WatchdogAction {
-        self.note_pair_wait(now, waiting);
-        if self.state == WatchdogState::Idle || self.frozen || !running {
+        self.note_pair_wait(now, observed.waiting);
+        if self.state == WatchdogState::Idle || self.frozen || !observed.running {
             return WatchdogAction::None;
         }
         if let Some(action) = self.pending_action(now) {
             return action;
         }
         match self.state {
-            WatchdogState::Armed => self.armed_action(now, waiting),
+            WatchdogState::Armed => self.armed_action(now, observed.waiting),
             WatchdogState::HeldInFightPen { .. } => self.warn_scheduler_stall(now),
             WatchdogState::SamplingAnchor | WatchdogState::Recovering { .. } => {
                 WatchdogAction::None
@@ -75,6 +74,12 @@ impl ProgressWatchdog {
         self.warn_scheduler_stall(now)
     }
     pub fn observe(&mut self, now: Instant, running: bool) -> WatchdogAction {
-        self.observe_with_pair_wait(now, running, false)
+        self.observe_with_pair_wait(
+            now,
+            PairObservation {
+                running,
+                waiting: false,
+            },
+        )
     }
 }

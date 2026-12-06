@@ -1,6 +1,11 @@
 //! Provisioning polls for the active step.
 
 use super::*;
+use crate::native::ActionError;
+use crate::quester::compile::{CompiledStep, PredicateContext, StepContext};
+use crate::quester::provision::{ProvisionEvent, ProvisionPhase};
+use crate::quester::select::SelectionDecision;
+use std::task::Poll;
 
 impl Quester {
     /// Poll provisioning; `true` once Ready. A bank receipt or finished

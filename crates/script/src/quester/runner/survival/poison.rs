@@ -1,7 +1,10 @@
 //! Poison retreat and stand: the walk out of a poisoned or danger area, and the
 //! stand that holds the player still until the poison clears.
 use super::*;
+use crate::native::ActionError;
 use crate::quester::poison_stop::InDanger;
+use crate::quester::select::sequence_for_stage;
+use std::task::Poll;
 
 impl Quester {
     pub(in crate::quester::runner) fn danger_sides(

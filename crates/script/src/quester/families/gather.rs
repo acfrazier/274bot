@@ -23,6 +23,7 @@ use crate::gatherer::gather::{GatherEnd, GatherRun, GatherRunArgs, DEFAULT_STALL
 use crate::gatherer::select::{
     select_for_quest, FishingSurvey, PlacementClass, SelectedTarget, SelectionObservation,
 };
+use crate::gatherer::settings::stat_name_of;
 use crate::gatherer::settings::{admit_quest_method, GathererSettings};
 use crate::gatherer::supply::method_ready;
 use crate::gatherer::{AreaMode, WorkArea};
@@ -50,13 +51,6 @@ impl Skill {
             Self::Woodcutting => GatherSkill::Woodcutting,
             Self::Mining => GatherSkill::Mining,
             Self::Fishing => GatherSkill::Fishing,
-        }
-    }
-    fn stat_name(self) -> &'static str {
-        match self {
-            Self::Woodcutting => "woodcutting",
-            Self::Mining => "mining",
-            Self::Fishing => "fishing",
         }
     }
 }
@@ -450,11 +444,10 @@ impl Run {
         ) else {
             return Poll::Pending;
         };
-        let Some(stat) = stats
-            .value
-            .iter()
-            .find(|stat| stat.name.eq_ignore_ascii_case(self.skill.stat_name()))
-        else {
+        let Some(stat) = stats.value.iter().find(|stat| {
+            stat.name
+                .eq_ignore_ascii_case(stat_name_of(self.skill.catalog()))
+        }) else {
             return Poll::Pending;
         };
         // The step's crossing request, with the stage's, is the same request a

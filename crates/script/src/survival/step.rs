@@ -230,9 +230,15 @@ impl SurvivalStep {
         facts: &FrameFacts<'_, '_>,
         schedule: &Schedule,
     ) -> Assessed {
-        let base = self
-            .threats
-            .danger(facts.frame, facts.tables, facts.tick, false, false);
+        let base = self.threats.danger(
+            facts.frame,
+            facts.tables,
+            facts.tick,
+            policy::Defences {
+                shield: false,
+                antifire: false,
+            },
+        );
         let hazard = upkeep
             .hazard
             .zip(facts.hp)
@@ -240,7 +246,15 @@ impl SurvivalStep {
         let danger = base.map(|danger| danger.saturating_add(hazard.unwrap_or(0)));
         let burst = self
             .threats
-            .burst(facts.frame, facts.tables, facts.tick, false, false)
+            .burst(
+                facts.frame,
+                facts.tables,
+                facts.tick,
+                policy::Defences {
+                    shield: false,
+                    antifire: false,
+                },
+            )
             .map(|burst| burst.saturating_add(hazard.unwrap_or(0)));
         let exposure = math::exposure(&self.threats, facts.tables, facts.tick);
         let condition = cx.condition();

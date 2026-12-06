@@ -558,8 +558,10 @@ impl Combat {
             frame,
             &self.tables,
             tick,
-            self.shield(frame),
-            self.antifire(tick),
+            crate::combat::policy::Defences {
+                shield: self.shield(frame),
+                antifire: self.antifire(tick),
+            },
         );
         let poison_fire =
             crate::survival::math::poison_fire(cx.condition(), &self.threats, &self.tables, tick);
