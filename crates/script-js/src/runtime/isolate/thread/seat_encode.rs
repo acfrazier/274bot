@@ -77,7 +77,11 @@ pub(super) fn take_tick_output(
     }
 }
 
-pub(super) fn append_wait_facts(reqs: &mut Vec<script::interact::InteractReq>, enqueued: u32, settled: u32) {
+pub(super) fn append_wait_facts(
+    reqs: &mut Vec<script::interact::InteractReq>,
+    enqueued: u32,
+    settled: u32,
+) {
     for _ in 0..enqueued {
         reqs.push(script::interact::InteractReq::WaitEnqueued);
     }

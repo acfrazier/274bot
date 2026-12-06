@@ -58,7 +58,10 @@ impl LoopState {
         };
         if !wait_only
             && self.session_held
-            && spec.generation == self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            && spec.generation
+                == self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             // The relogged session's first tick: frozen AutoRelogin resumes the script at
             // ingame on scene 2.
@@ -68,7 +71,10 @@ impl LoopState {
         }
         if self.paused
             || (wait_only && (self.session_held || self.host_hold))
-            || spec.generation != self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            || spec.generation
+                != self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             let _ = self.out.send(ThreadMsg::Work(WorkMsg::InFlightDone {
                 generation: spec.generation,
@@ -204,10 +210,7 @@ impl LoopState {
                 channel_id,
                 data,
                 sender,
-            } => runtime.call_global::<()>(
-                "__rs2b0t_channel_deliver",
-                (channel_id, data, sender),
-            ),
+            } => runtime.call_global::<()>("__rs2b0t_channel_deliver", (channel_id, data, sender)),
             ChannelEvent::Refused {
                 channel_id,
                 message,
@@ -282,7 +285,12 @@ impl LoopState {
             if seat_page.is_some() {
                 *stepped = crate::materialize::machine_v8::seat_step(runtime, &halted);
             } else if wait_only {
-                crate::materialize::machine_v8::snapshot_step(runtime, n, evidence_sequence, &halted);
+                crate::materialize::machine_v8::snapshot_step(
+                    runtime,
+                    n,
+                    evidence_sequence,
+                    &halted,
+                );
             } else {
                 crate::materialize::machine_v8::step(runtime, &halted);
             }

@@ -1,6 +1,5 @@
 use super::*;
 
-
 impl LoadIsolate {
     /// Post the host's FlatBuffer snapshot blob, decoded on the isolate thread into the JS scene
     /// before the next dispatched tick. `false` after `MAX_QUEUED_COMMANDS` unconsumed commands;

@@ -72,13 +72,7 @@ pub(super) fn spread_copy<'s>(
     let descriptor_fn = cb::get(scope, object_ctor, "getOwnPropertyDescriptor")?;
     for index in 0..keys.length() {
         let key = cb::get_index(scope, keys.into(), index)?;
-        copy_property(
-            scope,
-            target,
-            source,
-            key,
-            (object_ctor, descriptor_fn),
-        )?;
+        copy_property(scope, target, source, key, (object_ctor, descriptor_fn))?;
     }
     Ok(())
 }

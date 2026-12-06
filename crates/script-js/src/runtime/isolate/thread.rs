@@ -2,18 +2,6 @@ use super::teardown::*;
 use super::*;
 use script::native::seat_rows::{MAX_SEAT_GAMEPLAY_ROWS, MAX_SEAT_RESERVED_ROWS};
 
-#[path = "thread/paint_forward.rs"]
-mod paint_forward;
-#[path = "thread/seat_encode.rs"]
-mod seat_encode;
-#[path = "thread/stop_run.rs"]
-mod stop_run;
-#[path = "thread/tick_end.rs"]
-mod tick_end;
-#[path = "thread/tick_loop.rs"]
-mod tick_loop;
-#[path = "thread/tick_runner.rs"]
-mod tick_runner;
 #[path = "thread/loop_host.rs"]
 mod loop_host;
 #[path = "thread/loop_input.rs"]
@@ -26,13 +14,25 @@ mod loop_tick;
 mod loop_tick_end;
 #[path = "thread/loop_tick_script.rs"]
 mod loop_tick_script;
+#[path = "thread/paint_forward.rs"]
+mod paint_forward;
+#[path = "thread/seat_encode.rs"]
+mod seat_encode;
+#[path = "thread/stop_run.rs"]
+mod stop_run;
+#[path = "thread/tick_end.rs"]
+mod tick_end;
+#[path = "thread/tick_loop.rs"]
+mod tick_loop;
+#[path = "thread/tick_runner.rs"]
+mod tick_runner;
 
+use loop_tick::*;
 use paint_forward::*;
 use seat_encode::*;
 use stop_run::*;
 use tick_end::*;
 use tick_loop::*;
-use loop_tick::*;
 use tick_runner::*;
 
 struct LocProjectionInterestReset(std::sync::Arc<std::sync::atomic::AtomicBool>);
@@ -255,7 +255,11 @@ fn announce_interrupt(runtime: &mut Runtime, host: &IsolateHost) {
 }
 
 /// Installs the lineage carrier, then wires the script's runtime from its load.
-fn wire_isolate(runtime: &mut Runtime, load: IsolateLoad, host: &IsolateHost) -> Result<(), WireFailure> {
+fn wire_isolate(
+    runtime: &mut Runtime,
+    load: IsolateLoad,
+    host: &IsolateHost,
+) -> Result<(), WireFailure> {
     install_carrier(runtime, load.execution.is_some()).map_err(WireFailure::Carrier)?;
     let IsolateLoad {
         js: source,

@@ -172,14 +172,18 @@ impl LoopState {
     /// again once, and later settles follow as facts.
     fn resend_parked_waits(&mut self, reset_generation: u64) {
         if self.parked_waits == 0
-            || reset_generation != self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            || reset_generation
+                != self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             return;
         }
         if self.execution.is_some() {
             self.send_parked_seat_rows(reset_generation);
         } else {
-            let facts = vec![script::interact::InteractReq::WaitEnqueued; self.parked_waits as usize];
+            let facts =
+                vec![script::interact::InteractReq::WaitEnqueued; self.parked_waits as usize];
             let _ = self.out.send(ThreadMsg::Work(WorkMsg::Interact {
                 bytes: self.ipc.encode_interact_batch(&facts),
                 generation: reset_generation,

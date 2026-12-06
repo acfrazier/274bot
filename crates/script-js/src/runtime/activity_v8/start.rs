@@ -110,8 +110,7 @@ fn bind_child_callbacks<'s>(
     generation: v8::Local<'s, v8::Value>,
     child_id: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, ()> {
-    let log_data =
-        activity_log_data(scope, owner, args.get(5), args.get(3), generation, child_id)?;
+    let log_data = activity_log_data(scope, owner, args.get(5), args.get(3), generation, child_id)?;
     let log_callback = build_callback(
         scope,
         activity_log_callback,

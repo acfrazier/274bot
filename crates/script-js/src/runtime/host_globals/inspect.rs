@@ -167,8 +167,7 @@ fn typed_leaf_text<'s>(
     value: v8::Local<'s, v8::Value>,
     object: v8::Local<'s, v8::Object>,
 ) -> Option<String> {
-    typed_object_text(scope, value, object)
-        .or_else(|| boxed_or_promise_text(scope, value))
+    typed_object_text(scope, value, object).or_else(|| boxed_or_promise_text(scope, value))
 }
 
 /// The text of a function, an error or a date, which print by their kind.
@@ -188,7 +187,10 @@ fn typed_object_text<'s>(
 }
 
 /// The text of a boxed primitive, a regular expression or a promise.
-fn boxed_or_promise_text<'s>(scope: &mut v8::PinScope<'s, '_>, value: v8::Local<'s, v8::Value>) -> Option<String> {
+fn boxed_or_promise_text<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    value: v8::Local<'s, v8::Value>,
+) -> Option<String> {
     if is_boxed_primitive(value) {
         Some(value.to_rust_string_lossy(scope))
     } else if value.is_promise() {
@@ -207,7 +209,10 @@ fn is_boxed_primitive(value: v8::Local<v8::Value>) -> bool {
         || value.is_big_int_object()
 }
 
-fn function_text<'s>(scope: &mut v8::PinScope<'s, '_>, function: v8::Local<'s, v8::Function>) -> String {
+fn function_text<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    function: v8::Local<'s, v8::Function>,
+) -> String {
     let function_name = function.get_name(scope).to_rust_string_lossy(scope);
     match function_name.as_str() {
         "" => "[Function (anonymous)]".to_string(),
@@ -467,7 +472,6 @@ fn write_broken(out: &mut String, open: char, close: char, entries: &[String], d
     out.push_str(&"  ".repeat(depth));
     out.push(close);
 }
-
 
 enum Own<'s> {
     Value(v8::Local<'s, v8::Value>),

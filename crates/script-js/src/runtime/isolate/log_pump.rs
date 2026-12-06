@@ -186,8 +186,9 @@ impl LoadIsolate {
                     held_fold: false,
                 });
             }
-            Err(error) => lock_after_isolate_failure(&self.logs)
-                .push(format!("seat interact: {error}")),
+            Err(error) => {
+                lock_after_isolate_failure(&self.logs).push(format!("seat interact: {error}"))
+            }
         }
     }
 
@@ -228,8 +229,8 @@ impl LoadIsolate {
     }
 
     fn fold_completed(&self, done: CompletedTick) {
-        let error = lock_after_isolate_failure(&self.tick_errors)
-            .remove(&(done.tick, done.generation));
+        let error =
+            lock_after_isolate_failure(&self.tick_errors).remove(&(done.tick, done.generation));
         if done.report_errors {
             self.log_tick_errors(done.tick, error.as_ref());
         }

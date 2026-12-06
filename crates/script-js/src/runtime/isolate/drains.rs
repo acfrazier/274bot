@@ -1,6 +1,5 @@
 use super::*;
 
-
 impl LoadIsolate {
     #[cfg(feature = "memory-profile")]
     pub fn memory_metrics(&self) -> serde_json::Value {

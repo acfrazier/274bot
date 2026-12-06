@@ -132,7 +132,9 @@ fn live_context(
 ) -> Option<(u64, Arc<ScriptRuntimeContext>)> {
     let generation = generation?;
     let context = context_for_generation(state, generation)?;
-    context.owns_activity(child_id).then_some((generation, context))
+    context
+        .owns_activity(child_id)
+        .then_some((generation, context))
 }
 
 /// The error a `loop` run's own result settles to, when the run is a loop and that result fails.

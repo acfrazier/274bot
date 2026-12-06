@@ -52,7 +52,10 @@ pub(super) fn run_microtasks(
 
 /// [`run_microtasks`] for a phase that publishes nothing until its tick
 /// ends below the heap limit: the error is returned, not sent.
-pub(super) fn checkpoint_error(runtime: &mut Runtime, teardown: &Mutex<Teardown>) -> Option<String> {
+pub(super) fn checkpoint_error(
+    runtime: &mut Runtime,
+    teardown: &Mutex<Teardown>,
+) -> Option<String> {
     call_interruptible(runtime, teardown, Runtime::checkpoint)
         .err()
         .map(|e| e.to_string())
@@ -105,13 +108,12 @@ pub(super) fn finish_tick(
     if runtime.heap_exhausted() {
         return None;
     }
-    let after: Result<AfterTick, JsError> =
-        call_interruptible(runtime, tick.teardown, |runtime| {
-            runtime.call_global(
-                "__rs2b0t_after_tick",
-                (tick.script_paint, !tick.suppress_user_callbacks),
-            )
-        });
+    let after: Result<AfterTick, JsError> = call_interruptible(runtime, tick.teardown, |runtime| {
+        runtime.call_global(
+            "__rs2b0t_after_tick",
+            (tick.script_paint, !tick.suppress_user_callbacks),
+        )
+    });
     // V8 can return the value before its microtask checkpoint reaches the heap limit, so the latch
     // decides, not the result.
     if runtime.heap_exhausted() {
@@ -267,7 +269,9 @@ fn emit_tick_outputs(
     }
     if let Some(list) = after.ignored_randoms {
         last_ignored.clone_from(&list);
-        let _ = tick.out.send(ThreadMsg::Work(WorkMsg::IgnoredRandoms(list)));
+        let _ = tick
+            .out
+            .send(ThreadMsg::Work(WorkMsg::IgnoredRandoms(list)));
     }
     if let Some(message) = after.after_tick_error {
         report_tick_error(tick, message);

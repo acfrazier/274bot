@@ -1,6 +1,5 @@
 use super::*;
 
-
 impl LoadIsolate {
     /// Deliver a client-loop frame through the real BotHost producer in tests.
     #[cfg(feature = "test-hooks")]

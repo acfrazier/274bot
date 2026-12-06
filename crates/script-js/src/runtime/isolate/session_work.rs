@@ -80,7 +80,9 @@ impl LoadIsolate {
     /// Latch manual movement before a queued Pause can resume parked machine rows.
     pub(crate) fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
         self.walking_ownership.note_takeover(user_move_intent_seq);
-        self.send(IsolateCmd::Run(RunCmd::ManualWalkTakeover(user_move_intent_seq)));
+        self.send(IsolateCmd::Run(RunCmd::ManualWalkTakeover(
+            user_move_intent_seq,
+        )));
     }
 
     /// Re-arm tick dispatch after [`LoadIsolate::pause`].

@@ -99,7 +99,8 @@ pub(super) struct TickLoopHost {
     pub(super) cmds: CmdQueue,
     pub(super) out: Sender<ThreadMsg>,
     pub(super) work_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    pub(super) compat_journal: Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
+    pub(super) compat_journal:
+        Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
     pub(super) paint_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(super) teardown: std::sync::Arc<Mutex<Teardown>>,
     pub(super) frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -127,7 +128,8 @@ pub(super) struct LoopState {
     pub(super) paint_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(super) frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     pub(super) frame_ack_tx: std::sync::mpsc::SyncSender<()>,
-    pub(super) compat_journal: Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
+    pub(super) compat_journal:
+        Option<std::sync::Arc<crate::compat::quest_journal::CompatJournalLease>>,
     pub(super) cmds: CmdQueue,
     pub(super) events_consumed: bool,
     pub(super) compat: bool,
@@ -247,7 +249,13 @@ pub(super) fn tick_loop(
         // Whatever command reached the heap limit has returned. No other
         // command runs on this runtime.
         if st.heap_latch.exhausted() {
-            stop_on_heap_exhaustion(&mut st.runtime, &st.out, st.last_tick, &st.teardown, &st.proof);
+            stop_on_heap_exhaustion(
+                &mut st.runtime,
+                &st.out,
+                st.last_tick,
+                &st.teardown,
+                &st.proof,
+            );
             break;
         }
         #[cfg(feature = "memory-profile")]

@@ -117,9 +117,10 @@ fn clear_setting<'s>(
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
     let key = settings_string_arg(scope, args.get(2), "SettingsStore key")?;
-    let slot = state.local_state.as_ref().ok_or_else(|| {
-        settings_error(scope, "SettingsStore local-state service is unavailable")
-    })?;
+    let slot = state
+        .local_state
+        .as_ref()
+        .ok_or_else(|| settings_error(scope, "SettingsStore local-state service is unavailable"))?;
     let identity = slot.identity(LocalStateDomain::ScriptRuntimeSettings);
     // Clear the legacy row too so it cannot reappear on the next read.
     for namespace in std::iter::once(name.as_str()).chain(settings_fallback_namespace(&name)) {
@@ -148,13 +149,15 @@ fn save_setting<'s>(
     let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
     let key = settings_string_arg(scope, args.get(2), "SettingsStore key")?;
     let raw = settings_string_arg(scope, args.get(3), "SettingsStore raw value")?;
-    let slot = state.local_state.as_ref().ok_or_else(|| {
-        settings_error(scope, "SettingsStore local-state service is unavailable")
-    })?;
+    let slot = state
+        .local_state
+        .as_ref()
+        .ok_or_else(|| settings_error(scope, "SettingsStore local-state service is unavailable"))?;
     let identity = slot.identity(LocalStateDomain::ScriptRuntimeSettings);
-    let edit = RuntimeSettingsEdit::try_set(identity, None, &name, &key, &raw).map_err(
-        |error| settings_error(scope, &format!("SettingsStore save refused: {error:?}")),
-    )?;
+    let edit =
+        RuntimeSettingsEdit::try_set(identity, None, &name, &key, &raw).map_err(|error| {
+            settings_error(scope, &format!("SettingsStore save refused: {error:?}"))
+        })?;
     match slot.port().submit(DomainEdit::ScriptRuntimeSettings(edit)) {
         SubmitReceipt::Accepted { .. } => {}
         SubmitReceipt::Refused(error) => {
@@ -331,8 +334,9 @@ fn stored_raw<'s>(
     key: &str,
 ) -> JsResult<'s, Option<String>> {
     match (state.local_state.as_ref(), identity) {
-        (Some(slot), Some(identity)) => settings_raw(slot, identity, name, key)
-            .map_err(|error| settings_error(scope, &format!("SettingsStore read refused: {error:?}"))),
+        (Some(slot), Some(identity)) => settings_raw(slot, identity, name, key).map_err(|error| {
+            settings_error(scope, &format!("SettingsStore read refused: {error:?}"))
+        }),
         _ => Ok(None),
     }
 }

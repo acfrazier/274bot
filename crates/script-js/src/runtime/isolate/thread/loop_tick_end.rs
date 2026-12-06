@@ -2,7 +2,12 @@ use super::*;
 
 /// The interact rows a tick's output carries, with the seat overflow count.
 type HeldRows = (
-    Option<Vec<(script::interact::InteractReq, crate::machine::CapturedLineage)>>,
+    Option<
+        Vec<(
+            script::interact::InteractReq,
+            crate::machine::CapturedLineage,
+        )>,
+    >,
     Option<Vec<script::interact::InteractReq>>,
     usize,
 );
@@ -126,24 +131,20 @@ impl LoopState {
             crate::machine::drop_ops();
             return (Vec::new(), 0);
         }
-        let lineages = match crate::materialize::lineage_v8::take_interact_lineages(&mut self.runtime)
-        {
-            Ok(lineages) => lineages,
-            Err(error) => {
-                let _ = self.out.send(ThreadMsg::TickError {
-                    tick: frame.n,
-                    generation: frame.generation,
-                    message: format!("interact lineage: {error}"),
-                });
-                Vec::new()
-            }
-        };
-        let dropped = take_seat_interact_overflow(
-            &mut self.runtime,
-            &self.out,
-            frame.n,
-            frame.generation,
-        );
+        let lineages =
+            match crate::materialize::lineage_v8::take_interact_lineages(&mut self.runtime) {
+                Ok(lineages) => lineages,
+                Err(error) => {
+                    let _ = self.out.send(ThreadMsg::TickError {
+                        tick: frame.n,
+                        generation: frame.generation,
+                        message: format!("interact lineage: {error}"),
+                    });
+                    Vec::new()
+                }
+            };
+        let dropped =
+            take_seat_interact_overflow(&mut self.runtime, &self.out, frame.n, frame.generation);
         (lineages, dropped)
     }
 
@@ -158,7 +159,11 @@ impl LoopState {
         let (n, generation) = (frame.n, frame.generation);
         if self.execution.is_none() {
             let mut lifecycle: Vec<script::interact::InteractReq> = Vec::new();
-            if self.runner.poll(&mut self.runtime, &self.out, n, generation) && self.compat {
+            if self
+                .runner
+                .poll(&mut self.runtime, &self.out, n, generation)
+                && self.compat
+            {
                 lifecycle.push(script::interact::InteractReq::LoopSettled);
             }
             if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
@@ -178,7 +183,11 @@ impl LoopState {
                 Vec::new()
             }
         };
-        if self.runner.poll(&mut self.runtime, &self.out, n, generation) && self.compat {
+        if self
+            .runner
+            .poll(&mut self.runtime, &self.out, n, generation)
+            && self.compat
+        {
             rows.push((
                 script::interact::InteractReq::LoopSettled,
                 crate::machine::CapturedLineage::default(),
@@ -187,7 +196,11 @@ impl LoopState {
         if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
             rows.push((policy, crate::machine::CapturedLineage::default()));
         }
-        stamp_mouse_gesture_lineage_pairs(&mut rows, frame.input_identity, &mut self.mouse_gestures);
+        stamp_mouse_gesture_lineage_pairs(
+            &mut rows,
+            frame.input_identity,
+            &mut self.mouse_gestures,
+        );
         crate::scene::inspect_wait::filter_public_inspect_wire(&mut rows, |(req, _)| req);
         let dropped = dropped.saturating_add(append_seat_wait_facts(
             &mut rows,
@@ -201,7 +214,12 @@ impl LoopState {
     fn send_held_batches(
         &mut self,
         frame: &TickFrame,
-        seat_rows: Option<Vec<(script::interact::InteractReq, crate::machine::CapturedLineage)>>,
+        seat_rows: Option<
+            Vec<(
+                script::interact::InteractReq,
+                crate::machine::CapturedLineage,
+            )>,
+        >,
         legacy_lifecycle: Option<Vec<script::interact::InteractReq>>,
         dropped: usize,
     ) {

@@ -70,7 +70,8 @@ impl LoopState {
         if !execution_halted(&self.heap_latch, &self.teardown) {
             // Keep execution ownership through remaining V8 phases; Pause/watchdog and this
             // thread's cancel serialize on the teardown mutex.
-            let drained = call_interruptible(&mut self.runtime, &self.teardown, Runtime::checkpoint);
+            let drained =
+                call_interruptible(&mut self.runtime, &self.teardown, Runtime::checkpoint);
             if result.is_ok() {
                 *result = drained;
             }
@@ -84,7 +85,9 @@ impl LoopState {
             let halted = || execution_halted(heap_latch, teardown);
             let _ = call_interruptible(&mut self.runtime, teardown, |runtime| {
                 if seat_page.is_some() {
-                    crate::materialize::machine_v8::resume_callbacks_seat(runtime, stepped, &halted);
+                    crate::materialize::machine_v8::resume_callbacks_seat(
+                        runtime, stepped, &halted,
+                    );
                 } else {
                     crate::materialize::machine_v8::resume_callbacks(runtime, &halted);
                 }
@@ -113,9 +116,11 @@ impl LoopState {
         let halted = || execution_halted(heap_latch, teardown);
         let settled = call_interruptible(&mut self.runtime, teardown, |runtime| {
             match seat_page {
-                Some(release_floor) => {
-                    crate::materialize::machine_v8::settle_waits_seat(runtime, release_floor, &halted)?
-                }
+                Some(release_floor) => crate::materialize::machine_v8::settle_waits_seat(
+                    runtime,
+                    release_floor,
+                    &halted,
+                )?,
                 None => crate::materialize::machine_v8::settle_waits(runtime, &halted)?,
             }
             runtime.checkpoint()
@@ -133,9 +138,21 @@ impl LoopState {
 
     /// The tick's output: the taken rows, encoded and sent after `finish_tick`, the completion, and
     /// any stale ticks the slow tick let queue up.
-    fn end_tick(&mut self, frame: TickFrame, elapsed: Duration, result_error: Option<String>) -> Flow {
+    fn end_tick(
+        &mut self,
+        frame: TickFrame,
+        elapsed: Duration,
+        result_error: Option<String>,
+    ) -> Flow {
         let (n, generation) = (frame.n, frame.generation);
-        let taken = take_tick_output(&mut self.runtime, &self.out, n, generation, true, &self.teardown);
+        let taken = take_tick_output(
+            &mut self.runtime,
+            &self.out,
+            n,
+            generation,
+            true,
+            &self.teardown,
+        );
         self.parked_waits = self
             .parked_waits
             .saturating_add(taken.enqueued)
@@ -292,7 +309,11 @@ impl LoopState {
         if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
             rows.push((policy, crate::machine::CapturedLineage::default()));
         }
-        stamp_mouse_gesture_lineage_pairs(&mut rows, frame.input_identity, &mut self.mouse_gestures);
+        stamp_mouse_gesture_lineage_pairs(
+            &mut rows,
+            frame.input_identity,
+            &mut self.mouse_gestures,
+        );
         crate::scene::inspect_wait::filter_public_inspect_wire(&mut rows, |(req, _)| req);
         if frame.loop_settled {
             rows.push((

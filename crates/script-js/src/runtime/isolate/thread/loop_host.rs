@@ -49,7 +49,10 @@ impl LoopState {
 
     fn on_paint_click(&mut self, id: &str, generation: u64) -> Flow {
         if self.paused
-            || generation != self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            || generation
+                != self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             return Flow::Continue;
         }
@@ -63,7 +66,10 @@ impl LoopState {
 
     fn on_paint_select(&mut self, key: &str, name: &str, generation: u64) -> Flow {
         if self.paused
-            || generation != self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            || generation
+                != self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             return Flow::Continue;
         }
@@ -76,7 +82,10 @@ impl LoopState {
     /// stick.
     fn on_recovery_anchor(&mut self, generation: u64) -> Flow {
         if self.paused
-            || generation != self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            || generation
+                != self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             return self.finish_anchor(generation);
         }
@@ -127,7 +136,10 @@ impl LoopState {
             )));
         }
         if !pause_interrupted
-            && generation == self.work_generation.load(std::sync::atomic::Ordering::Acquire)
+            && generation
+                == self
+                    .work_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             // Deliver the watchdog sample through the generation-fenced lifecycle path even
             // while gameplay is held; a seat batch here would be discarded.

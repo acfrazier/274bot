@@ -28,7 +28,11 @@ impl CleanStop {
 
 /// A tick read the script's stop request (rs2b0t `ScriptRunner.stop`): from now on the run is
 /// stopping, and the first reason is the one its receipt reports.
-pub(super) fn note_clean_stop(clean_stop: &mut Option<CleanStop>, runner: &mut Runner, reason: String) {
+pub(super) fn note_clean_stop(
+    clean_stop: &mut Option<CleanStop>,
+    runner: &mut Runner,
+    reason: String,
+) {
     runner.quiet = true;
     match clean_stop {
         Some(clean) => {

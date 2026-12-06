@@ -4,6 +4,7 @@
 //! The static catalog parser remains an input adapter; this registry retains
 //! the exact JavaScript metadata object and its original `create` callback.
 
+use super::activity_v8::generation_arg;
 use crate::materialize::callback_v8::{self as cb, JsResult};
 use crate::materialize::lineage_v8;
 use crate::runtime::v8_runtime::Runtime;
@@ -13,7 +14,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use super::activity_v8::generation_arg;
 
 mod clean_stop;
 mod context_view;

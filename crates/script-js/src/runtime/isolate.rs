@@ -1,13 +1,5 @@
 //! LoadIsolate runs one V8 isolate on its own thread.
 
-#[path = "isolate/supervisor.rs"]
-mod supervisor;
-#[path = "isolate/teardown.rs"]
-mod teardown;
-#[path = "isolate/thread.rs"]
-mod thread;
-#[path = "isolate/validation.rs"]
-mod validation;
 mod drains;
 mod frame_ack;
 mod inputs;
@@ -15,7 +7,15 @@ mod log_pump;
 mod session_work;
 mod spawn;
 mod stop_join;
+#[path = "isolate/supervisor.rs"]
+mod supervisor;
+#[path = "isolate/teardown.rs"]
+mod teardown;
 mod testing;
+#[path = "isolate/thread.rs"]
+mod thread;
+#[path = "isolate/validation.rs"]
+mod validation;
 pub use supervisor::{capacity_status as isolate_capacity_status, IsolateCapacityStatus};
 pub use validation::{
     validation_batch_prefix_len, validation_card_fits, CardValidation, ValidationBatch,
@@ -24,10 +24,10 @@ pub use validation::{
 
 use self::teardown::Teardown;
 pub use self::teardown::TeardownProof;
-use thread::{isolate_main, IsolateHost};
 use frame_ack::*;
 use session_work::*;
 pub(crate) use spawn::{GameplayFactory, IsolateLoad};
+use thread::{isolate_main, IsolateHost};
 
 use super::bindings::{wire_runtime, WireInputs};
 use super::snapshot::{
