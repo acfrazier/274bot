@@ -159,20 +159,30 @@ fn build_with_facts(
     banks
         .iter()
         .enumerate()
-        .map(|(index, bank)| {
-            let verified = camps.iter().any(|camp| camp.bank == bank.name);
-            let surface = curated(bank.name, camps).or_else(|| {
-                nearest_surface(bank.tile, surfaces, f64::from(max_cheb))
-                    .map(|surface| derived(surface, arrive_radius))
-            });
-            CookLocation {
-                bank: index,
-                name: bank.name,
-                surface,
-                verified,
-            }
-        })
+        .map(|(index, bank)| cook_location(index, bank, surfaces, camps, max_cheb, arrive_radius))
         .collect()
+}
+
+fn cook_location(
+    index: usize,
+    bank: &NamedBank,
+    surfaces: &[CookSurface],
+    camps: &[CookCamp],
+    max_cheb: i32,
+    arrive_radius: i32,
+) -> CookLocation {
+    let verified = camps.iter().any(|camp| camp.bank == bank.name);
+    let surface = match curated(bank.name, camps) {
+        Some(plan) => Some(plan),
+        None => nearest_surface(bank.tile, surfaces, f64::from(max_cheb))
+            .map(|surface| derived(surface, arrive_radius)),
+    };
+    CookLocation {
+        bank: index,
+        name: bank.name,
+        surface,
+        verified,
+    }
 }
 
 /// A location setting that names something to resolve (frozen

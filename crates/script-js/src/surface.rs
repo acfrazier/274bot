@@ -90,22 +90,14 @@ impl JsSurfaceFactory {
                     Some(Arc::clone(&profiled.profile_account)),
                 )
             } else {
-                let card = start
-                    .card
-                    .as_any()
-                    .downcast_ref::<JsStartCard>()
-                    .ok_or(SurfaceError::ForeignCard(SurfaceKind::Js))?;
+                let card = js_start_card(start)?;
                 let profile_account = local_state
                     .as_ref()
                     .map(|state| Arc::from(state.account().account()));
                 (card, profile_account)
             };
         #[cfg(not(feature = "memory-profile"))]
-        let card = start
-            .card
-            .as_any()
-            .downcast_ref::<JsStartCard>()
-            .ok_or(SurfaceError::ForeignCard(SurfaceKind::Js))?;
+        let card = js_start_card(start)?;
         let isolate = GameplayFactory::spawn_with_content_and_state(
             IsolateLoad {
                 js: card.source.to_string(),
@@ -122,17 +114,45 @@ impl JsSurfaceFactory {
             profile_account,
         )
         .map_err(|error| SurfaceError::Spawn(error.to_string()))?;
-        isolate.post_loadouts(&start.loadouts);
-        isolate.post_recovery_hints(recovery_hints);
-        isolate.post_world_members(world_members);
-        if let Some(bag) = start.settings_bag.as_deref() {
-            isolate.post_settings_bag(bag);
-        }
+        post_spawn_facts(&isolate, start, recovery_hints, world_members);
         Ok(Box::new(JsSurfaceRun {
             isolate,
             ipc: IsolateBuf::new(),
             last_snapshot: None,
         }))
+    }
+}
+
+/// The first rows of an inventory or bank page, as the memory report reads them.
+#[cfg(feature = "memory-profile")]
+fn inventory_rows(rows: &[crate::wire::ItemRowFp]) -> Vec<serde_json::Value> {
+    rows.iter()
+        .take(32)
+        .map(|row| serde_json::json!({"name":row.name,"count":row.count,"ops":row.ops}))
+        .collect()
+}
+
+/// The start card of a plain JavaScript surface.
+fn js_start_card(start: &SurfaceStart) -> Result<&JsStartCard, SurfaceError> {
+    start
+        .card
+        .as_any()
+        .downcast_ref::<JsStartCard>()
+        .ok_or(SurfaceError::ForeignCard(SurfaceKind::Js))
+}
+
+/// Posts the start facts an isolate needs before its first snapshot.
+fn post_spawn_facts(
+    isolate: &LoadIsolate,
+    start: &SurfaceStart,
+    recovery_hints: Arc<RecoveryHintsCell>,
+    world_members: api::selected::Truth,
+) {
+    isolate.post_loadouts(&start.loadouts);
+    isolate.post_recovery_hints(recovery_hints);
+    isolate.post_world_members(world_members);
+    if let Some(bag) = start.settings_bag.as_deref() {
+        isolate.post_settings_bag(bag);
     }
 }
 
@@ -475,14 +495,8 @@ impl SurfaceRun for JsSurfaceRun {
         {
             let mut value = self.isolate.memory_progress();
             if let Some(fingerprint) = &self.last_snapshot {
-                let rows = |rows: &[crate::wire::ItemRowFp]| {
-                    rows.iter()
-                        .take(32)
-                        .map(|row| serde_json::json!({"name":row.name,"count":row.count,"ops":row.ops}))
-                        .collect::<Vec<_>>()
-                };
-                value["inventory"] = serde_json::json!(rows(&fingerprint.inv));
-                value["bank"] = serde_json::json!(rows(&fingerprint.bank));
+                value["inventory"] = serde_json::json!(inventory_rows(&fingerprint.inv));
+                value["bank"] = serde_json::json!(inventory_rows(&fingerprint.bank));
                 value["bank_open"] = serde_json::json!(fingerprint.bank_open);
                 value["bank_loaded"] = serde_json::json!(fingerprint.bank_loaded);
             }

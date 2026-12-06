@@ -40,20 +40,7 @@ impl Family for TeleportOut {
     fn begin(args: TeleportOutArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
         let esc =
             script::hunt::catalog::call("escapeRunesFor", &[json!(args.id)]).unwrap_or(Value::Null);
-        let runes = esc["runes"]
-            .as_array()
-            .map(|rows| {
-                rows.iter()
-                    .map(|r| {
-                        let count = r["count"].as_i64().and_then(|n| i32::try_from(n).ok());
-                        (
-                            r["rune"].as_str().unwrap_or("").to_string(),
-                            count.unwrap_or(0),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let runes = rune_costs(&esc);
         Begin::Run(Self {
             label: esc["label"].as_str().unwrap_or(&args.id).to_string(),
             level: esc["level"]
@@ -73,49 +60,8 @@ impl Family for TeleportOut {
             return Step::Fail(thrown);
         }
         match self.phase {
-            OutPhase::Casting => {
-                let Some(teleport) = self.teleport.as_mut() else {
-                    return self.after_cast(false, cx);
-                };
-                match teleport.step(cx) {
-                    Step::Done(ok) => {
-                        self.teleport = None;
-                        self.after_cast(ok, cx)
-                    }
-                    Step::Fail(thrown) => Step::Fail(thrown),
-                    _ => Step::Wait,
-                }
-            }
-            OutPhase::Waiting { sustained } => {
-                let Ok(inside) = self.inside(cx) else {
-                    return Step::Wait;
-                };
-                if !inside {
-                    if notify(
-                        cx,
-                        hook::LOG,
-                        &[json!(format!("teleported out to {}", self.label))],
-                    )
-                    .is_err()
-                    {
-                        return Step::Wait;
-                    }
-                    return Step::Done(Value::Null);
-                }
-                if cx.clock().bound_reached() {
-                    self.phase = OutPhase::Delay(3);
-                    return Step::Wait;
-                }
-                if !sustained && cx.has(hook::SUSTAIN) {
-                    self.phase = OutPhase::Waiting { sustained: true };
-                    return Step::Call(Call {
-                        hook: hook::SUSTAIN,
-                        args: Vec::new(),
-                    });
-                }
-                self.phase = OutPhase::Waiting { sustained: false };
-                Step::Wait
-            }
+            OutPhase::Casting => self.casting(cx),
+            OutPhase::Waiting { sustained } => self.waiting(sustained, cx),
             OutPhase::Delay(n) if n > 1 => {
                 self.phase = OutPhase::Delay(n - 1);
                 Step::Wait
@@ -123,6 +69,71 @@ impl Family for TeleportOut {
             OutPhase::Delay(_) | OutPhase::Decide => self.decide(cx),
         }
     }
+}
+
+impl TeleportOut {
+    /// The cast in flight: steps its teleport, then settles the cast.
+    fn casting(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
+        let Some(teleport) = self.teleport.as_mut() else {
+            return self.after_cast(false, cx);
+        };
+        match teleport.step(cx) {
+            Step::Done(ok) => {
+                self.teleport = None;
+                self.after_cast(ok, cx)
+            }
+            Step::Fail(thrown) => Step::Fail(thrown),
+            _ => Step::Wait,
+        }
+    }
+
+    /// The door window after a cast: done once outside, else wait it out.
+    fn waiting(&mut self, sustained: bool, cx: &mut Cx<'_>) -> Step<Value> {
+        let Ok(inside) = self.inside(cx) else {
+            return Step::Wait;
+        };
+        if !inside {
+            if notify(
+                cx,
+                hook::LOG,
+                &[json!(format!("teleported out to {}", self.label))],
+            )
+            .is_err()
+            {
+                return Step::Wait;
+            }
+            return Step::Done(Value::Null);
+        }
+        if cx.clock().bound_reached() {
+            self.phase = OutPhase::Delay(3);
+            return Step::Wait;
+        }
+        if !sustained && cx.has(hook::SUSTAIN) {
+            self.phase = OutPhase::Waiting { sustained: true };
+            return Step::Call(Call {
+                hook: hook::SUSTAIN,
+                args: Vec::new(),
+            });
+        }
+        self.phase = OutPhase::Waiting { sustained: false };
+        Step::Wait
+    }
+}
+
+/// One rune row of `escapeRunesFor`: the rune's name and its count.
+fn rune_cost(row: &Value) -> (String, i32) {
+    let count = row["count"].as_i64().and_then(|n| i32::try_from(n).ok());
+    (
+        row["rune"].as_str().unwrap_or("").to_string(),
+        count.unwrap_or(0),
+    )
+}
+
+fn rune_costs(esc: &Value) -> Vec<(String, i32)> {
+    esc["runes"]
+        .as_array()
+        .map(|rows| rows.iter().map(rune_cost).collect())
+        .unwrap_or_default()
 }
 
 impl TeleportOut {

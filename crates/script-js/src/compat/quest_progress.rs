@@ -53,14 +53,7 @@ impl Family for ProgressQuery {
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<Self::Output> {
-        let (epoch, page) = observed::with(|scene| {
-            let page = scene
-                .since_login()
-                .api_progress()
-                .filter(|page| page.token() == self.token)
-                .cloned();
-            (scene.epoch(), page)
-        });
+        let (epoch, page) = observed::with(|scene| self.read_scene(scene));
 
         match page {
             Some(ProgressPage::Reading { .. }) => self.acknowledged = true,
@@ -83,6 +76,18 @@ impl Family for ProgressQuery {
             self.emitted_epoch = epoch;
         }
         Step::Wait
+    }
+}
+
+impl ProgressQuery {
+    /// The posted epoch and this query's own progress page, if one is posted.
+    fn read_scene(&self, scene: &observed::Scene) -> (u64, Option<ProgressPage>) {
+        let page = scene
+            .since_login()
+            .api_progress()
+            .filter(|page| page.token() == self.token)
+            .cloned();
+        (scene.epoch(), page)
     }
 }
 

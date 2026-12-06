@@ -142,81 +142,104 @@ impl NativeEventProducer {
             self.offline = false;
         }
 
-        let mut diagnostic = None;
-
-        if snap.has_stats() {
-            let current = collect_xp(snap);
-            if self.last_xp.is_none() {
-                self.last_xp = Some(current.clone());
-            }
-            self.current_xp = Some(current);
-        }
-
-        // Seed the latest line for a new producer. A script must not receive
-        // chat that existed before its listeners started.
-        // Omitted chat_lines are a delta omission, not a repeated event.
-        if snap.has_chat_lines() {
-            let line = snap.chat_lines().and_then(|lines| lines.iter().next());
-            if !self.chat_seeded {
-                self.chat_seeded = true;
-                self.last_chat_seq = line.map(|line| line.seq());
-            } else if let Some(line) = line {
-                self.current_chat = Some((
-                    line.seq(),
-                    line.type_(),
-                    line.username().map(str::to_string),
-                    line.text().unwrap_or_default().to_string(),
-                ));
-            }
-        }
-
-        if snap.has_inv_size() {
-            let size = snap.inv_size();
-            if size <= 0 {
-                self.reset_inv_family();
-            } else if size > MAX_INV_SIZE {
-                diagnostic = Some(format!(
-                    "inventory events: inv_size {size} exceeds {MAX_INV_SIZE}; family reset"
-                ));
-                self.reset_inv_family();
-            } else {
-                if !snap.has_inv() && self.current_inv_size != size {
-                    // Scalar size change without rows: do not fabricate removals.
-                    self.last_inv = None;
-                    self.current_inv = None;
-                }
-                self.current_inv_size = size;
-                self.last_inv_size = size;
-            }
-        }
-
-        if snap.has_inv() {
-            let size = if self.current_inv_size > 0 {
-                self.current_inv_size
-            } else {
-                self.last_inv_size
-            };
-            if size > 0 {
-                let rows = snap.inv().expect("has_inv checked");
-                match expand_inv(rows.iter(), size) {
-                    Ok(slots) => {
-                        if self.last_inv.is_none() {
-                            self.last_inv = Some(slots.clone());
-                        }
-                        self.current_inv = Some(slots);
-                    }
-                    Err(reason) => {
-                        diagnostic = Some(reason);
-                        self.last_inv = None;
-                        self.current_inv = None;
-                    }
-                }
-            }
-        }
+        self.absorb_stats(snap);
+        self.absorb_chat(snap);
+        let size_diagnostic = self.absorb_inv_size(snap);
+        let diagnostic = self.absorb_inv(snap).or(size_diagnostic);
 
         ObserveResult {
             events: Vec::new(),
             diagnostic,
+        }
+    }
+
+    fn absorb_stats(&mut self, snap: &Snapshot<'_>) {
+        if !snap.has_stats() {
+            return;
+        }
+        let current = collect_xp(snap);
+        if self.last_xp.is_none() {
+            self.last_xp = Some(current.clone());
+        }
+        self.current_xp = Some(current);
+    }
+
+    /// Seeds the latest line for a new producer. A script must not receive
+    /// chat that existed before its listeners started.
+    /// Omitted chat_lines are a delta omission, not a repeated event.
+    fn absorb_chat(&mut self, snap: &Snapshot<'_>) {
+        if !snap.has_chat_lines() {
+            return;
+        }
+        let line = snap.chat_lines().and_then(|lines| lines.iter().next());
+        if !self.chat_seeded {
+            self.chat_seeded = true;
+            self.last_chat_seq = line.map(|line| line.seq());
+        } else if let Some(line) = line {
+            self.current_chat = Some((
+                line.seq(),
+                line.type_(),
+                line.username().map(str::to_string),
+                line.text().unwrap_or_default().to_string(),
+            ));
+        }
+    }
+
+    /// Absorbs the posted inventory size; a size that cannot be tracked
+    /// resets the family and returns its diagnostic.
+    fn absorb_inv_size(&mut self, snap: &Snapshot<'_>) -> Option<String> {
+        if !snap.has_inv_size() {
+            return None;
+        }
+        let size = snap.inv_size();
+        if size <= 0 {
+            self.reset_inv_family();
+            return None;
+        }
+        if size > MAX_INV_SIZE {
+            self.reset_inv_family();
+            return Some(format!(
+                "inventory events: inv_size {size} exceeds {MAX_INV_SIZE}; family reset"
+            ));
+        }
+        if !snap.has_inv() && self.current_inv_size != size {
+            // Scalar size change without rows: do not fabricate removals.
+            self.last_inv = None;
+            self.current_inv = None;
+        }
+        self.current_inv_size = size;
+        self.last_inv_size = size;
+        None
+    }
+
+    /// Absorbs the posted inventory rows; `Some` is a row table that failed
+    /// to expand, which clears the family.
+    fn absorb_inv(&mut self, snap: &Snapshot<'_>) -> Option<String> {
+        if !snap.has_inv() {
+            return None;
+        }
+        let size = if self.current_inv_size > 0 {
+            self.current_inv_size
+        } else {
+            self.last_inv_size
+        };
+        if size <= 0 {
+            return None;
+        }
+        let rows = snap.inv().expect("has_inv checked");
+        match expand_inv(rows.iter(), size) {
+            Ok(slots) => {
+                if self.last_inv.is_none() {
+                    self.last_inv = Some(slots.clone());
+                }
+                self.current_inv = Some(slots);
+                None
+            }
+            Err(reason) => {
+                self.last_inv = None;
+                self.current_inv = None;
+                Some(reason)
+            }
         }
     }
 

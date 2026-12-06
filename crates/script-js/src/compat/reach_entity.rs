@@ -70,13 +70,13 @@ pub(crate) fn is_underground_z(z: f64) -> bool {
 pub(crate) fn needs_hop_z(here_z: f64, anchor_z: f64) -> bool {
     is_underground_z(here_z) != is_underground_z(anchor_z)
 }
+
+pub(crate) fn world_tile(x: i32, z: i32, level: i32) -> WorldTile {
+    WorldTile { x, z, level }
+}
 impl Tile {
     fn world(self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        world_tile(self.x, self.z, self.level)
     }
 
     fn cheb(self, other: Tile) -> i32 {

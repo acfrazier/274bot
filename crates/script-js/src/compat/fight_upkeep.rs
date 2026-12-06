@@ -10,7 +10,7 @@
 //! JavaScript starts one row and awaits its boolean.
 
 use crate::machine::{Begin, Cx, Family, Step};
-use crate::scene::observed::{self, ItemRow, Scene};
+use crate::scene::observed::{self, ItemRow, Scene, Text};
 use script::interact::InteractReq;
 use serde::Deserialize;
 
@@ -22,21 +22,28 @@ const BURY: &str = "bury";
 
 /// Frozen `Inventory.used()`: the occupied backpack slots posted since login.
 fn used(scene: &Scene) -> usize {
-    scene.since_login().inv().map_or(0, |rows| {
-        rows.iter()
-            .filter(|row| row.name.as_deref().is_some_and(|name| !name.is_empty()))
-            .count()
-    })
+    scene.since_login().inv_used()
 }
 
 /// Frozen `Inventory.first(name)`: the first backpack row whose name matches
 /// case-insensitively (ASCII: item names are ASCII).
 fn first<'a>(scene: &'a Scene, name: &str) -> Option<&'a ItemRow> {
-    scene.since_login().inv()?.iter().find(|row| {
-        row.name
-            .as_deref()
-            .is_some_and(|got| got.eq_ignore_ascii_case(name))
-    })
+    scene
+        .since_login()
+        .inv()?
+        .iter()
+        .find(|row| named(row, name))
+}
+
+fn named(row: &ItemRow, name: &str) -> bool {
+    row.name
+        .as_deref()
+        .is_some_and(|got| got.eq_ignore_ascii_case(name))
+}
+
+/// The row's bury op, matched case-insensitively.
+fn bury_op(bones: &ItemRow) -> Option<&Text> {
+    bones.ops.iter().find(|op| op.eq_ignore_ascii_case(BURY))
 }
 
 #[derive(Deserialize)]
@@ -66,7 +73,7 @@ impl Family for BuryInFight {
             let Some(bones) = first(scene, &args.bone_name) else {
                 return Begin::Done(false);
             };
-            let Some(op) = bones.ops.iter().find(|op| op.eq_ignore_ascii_case(BURY)) else {
+            let Some(op) = bury_op(bones) else {
                 return Begin::Done(false);
             };
             let before = used(scene);

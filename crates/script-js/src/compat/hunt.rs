@@ -206,49 +206,69 @@ impl<K: Kind> Hunt<K> {
     }
 
     fn drive(&mut self, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
-        if K::WORLD_WALK && cx.user_move_intent_interrupted() {
-            if K::SESSION {
-                K::renew(self.token);
-            }
-            self.abort(AbortReason::Terminated);
-            return Ok(self.done(Some(false)));
-        }
-        if let Some(step) = self.step_child(cx)? {
+        if let Some(step) = self.preempt(cx)? {
             return Ok(step);
         }
-        match std::mem::replace(&mut self.waiting, Waiting::Nothing) {
-            Waiting::Nothing => {}
-            waiting => match cx.reply() {
-                Some(Reply::Threw(thrown)) => return Ok(self.fail(thrown)),
-                Some(Reply::Value(value)) => match waiting {
-                    Waiting::Eat => self.reply = Some(json!({ "eatOk": truthy(&value) })),
-                    Waiting::Leave => {
-                        self.reply = Some(json!({ "left": value == Value::Bool(true) }));
-                    }
-                    Waiting::Plain | Waiting::Nothing => {}
-                },
-                None => {}
-            },
+        if let Some(step) = self.take_reply(cx) {
+            return Ok(step);
         }
         if self.sleep > 0 {
             self.sleep -= 1;
             return Ok(Step::Wait);
         }
         for _ in 0..hunt_core::EFFECTS_PER_STEP {
-            if let Some(step) = self.step_child(cx)? {
-                return Ok(step);
-            }
-            let proj = self.proj.as_mut().expect("a live hunt row holds its site");
-            hunt_core::prepare::<K>(proj, &mut CxHost(cx)).map_err(|_| Ended)?;
-            if K::WORLD_WALK {
-                K::set_user_move_intent_baseline(self.token, cx.user_move_intent_baseline());
-            }
-            let effect = K::next(self.token, proj, self.reply.take().as_ref());
-            if let Some(step) = self.apply(&effect, cx)? {
+            if let Some(step) = self.run_effect(cx)? {
                 return Ok(step);
             }
         }
         Ok(Step::Wait)
+    }
+
+    /// The world-walk interrupt, then the running child; `Some` ends the step.
+    fn preempt(&mut self, cx: &mut Cx<'_>) -> Result<Option<Step<Value>>, Ended> {
+        if K::WORLD_WALK && cx.user_move_intent_interrupted() {
+            if K::SESSION {
+                K::renew(self.token);
+            }
+            self.abort(AbortReason::Terminated);
+            return Ok(Some(self.done(Some(false))));
+        }
+        self.step_child(cx)
+    }
+
+    /// Consumes the reply to the last hook; a thrown reply fails the step.
+    fn take_reply(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match std::mem::replace(&mut self.waiting, Waiting::Nothing) {
+            Waiting::Nothing => None,
+            waiting => match cx.reply() {
+                Some(Reply::Threw(thrown)) => Some(self.fail(thrown)),
+                Some(Reply::Value(value)) => {
+                    match waiting {
+                        Waiting::Eat => self.reply = Some(json!({ "eatOk": truthy(&value) })),
+                        Waiting::Leave => {
+                            self.reply = Some(json!({ "left": value == Value::Bool(true) }));
+                        }
+                        Waiting::Plain | Waiting::Nothing => {}
+                    }
+                    None
+                }
+                None => None,
+            },
+        }
+    }
+
+    /// Runs one effect of the stepper; `Some` ends this step.
+    fn run_effect(&mut self, cx: &mut Cx<'_>) -> Result<Option<Step<Value>>, Ended> {
+        if let Some(step) = self.step_child(cx)? {
+            return Ok(Some(step));
+        }
+        let proj = self.proj.as_mut().expect("a live hunt row holds its site");
+        hunt_core::prepare::<K>(proj, &mut CxHost(cx)).map_err(|_| Ended)?;
+        if K::WORLD_WALK {
+            K::set_user_move_intent_baseline(self.token, cx.user_move_intent_baseline());
+        }
+        let effect = K::next(self.token, proj, self.reply.take().as_ref());
+        self.apply(&effect, cx)
     }
 
     /// Step the running child; `Some` when this step is its.
@@ -282,11 +302,47 @@ impl<K: Kind> Hunt<K> {
     fn apply(&mut self, effect: &Value, cx: &mut Cx<'_>) -> Result<Option<Step<Value>>, Ended> {
         notes(effect, cx)?;
         let kind = effect.get("kind").and_then(Value::as_str).unwrap_or("");
-        let ack = json!({ "queued": true });
+        match kind {
+            "log" | "vlog" | "status" | "set-safespot" | "set-target" | "count-burial"
+            | "count-bank-trip" | "park" | "pick-weapon" => {
+                notify_effect(cx, kind, effect)?;
+                Ok(None)
+            }
+            _ => Ok(self.apply_kind(kind, effect, cx)),
+        }
+    }
+
+    /// The effects that end the step or act on the row; `None` goes on.
+    fn apply_kind(&mut self, kind: &str, effect: &Value, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match kind {
+            "yield" | "aborted" | "failed" | "wait" | "delay-ticks" => {
+                Some(self.flow(kind, effect))
+            }
+            // Frozen `await host.eatOnce()`: a host without it throws.
+            "eat" => Some(self.call(hook::EAT_ONCE, Waiting::Eat)),
+            "arm-special" if cx.has(hook::ARM_SPECIAL) => {
+                Some(self.call(hook::ARM_SPECIAL, Waiting::Plain))
+            }
+            "sustain" if cx.has(hook::SUSTAIN) => Some(self.call(hook::SUSTAIN, Waiting::Plain)),
+            "arm-special" | "sustain" => None,
+            // A bank run's own `opts.leave`, else the leave family.
+            "leave" if cx.has(hook::LEAVE) => Some(self.call(hook::LEAVE, Waiting::Leave)),
+            "bury" | "walk-to" | "walk" | "walk-near" | "continue" | "if-button" | "answer"
+            | "close-modal" => {
+                self.act(kind, effect, cx);
+                None
+            }
+            "teleport" | "bank-open" | "leave" | "key" => self.child_effect(kind, effect, cx),
+            _ => self.game_effect(kind, effect, cx),
+        }
+    }
+
+    /// The effects that end the step or settle a row's own state.
+    fn flow(&mut self, kind: &str, effect: &Value) -> Step<Value> {
         match kind {
             "yield" => {
                 let value = effect.get("value").and_then(Value::as_bool) == Some(true);
-                return Ok(Some(self.done(Some(value))));
+                self.done(Some(value))
             }
             "aborted" | "failed" => {
                 // The stepper will not run this token again: a session
@@ -295,37 +351,22 @@ impl<K: Kind> Hunt<K> {
                     K::renew(self.token);
                 }
                 if kind == "failed" {
-                    return Ok(Some(self.fail(Thrown::new(string(effect, "reason")))));
+                    return self.fail(Thrown::new(string(effect, "reason")));
                 }
-                return Ok(Some(self.done(None)));
+                self.done(None)
             }
-            "wait" => return Ok(Some(Step::Wait)),
             "delay-ticks" => {
                 let n = effect.get("n").and_then(Value::as_u64).unwrap_or(1).max(1);
                 self.sleep = u32::try_from(n - 1).unwrap_or(u32::MAX);
-                return Ok(Some(Step::Wait));
+                Step::Wait
             }
-            "log" => notify(cx, hook::LOG, &[message(effect)])?,
-            "vlog" => notify(cx, hook::VLOG, &[message(effect)])?,
-            "status" => notify(cx, hook::SET_STATUS, &[message(effect)])?,
-            "set-safespot" => notify(cx, hook::SET_SAFESPOT, &[field(effect, "index")])?,
-            "set-target" => notify(cx, hook::SET_TARGET, &[field(effect, "index")])?,
-            "count-burial" => notify(cx, hook::COUNT_BURIAL, &[])?,
-            "count-bank-trip" => notify(cx, hook::COUNT_BANK_TRIP, &[])?,
-            "park" => notify(cx, hook::PARK_FOR, &[field(effect, "reason")])?,
-            "pick-weapon" => {
-                let names = effect.get("names").cloned().unwrap_or_else(|| json!([]));
-                notify(cx, hook::PICK_WEAPON, &[names])?;
-            }
-            // Frozen `await host.eatOnce()`: a host without it throws.
-            "eat" => return Ok(Some(self.call(hook::EAT_ONCE, Waiting::Eat))),
-            "arm-special" if cx.has(hook::ARM_SPECIAL) => {
-                return Ok(Some(self.call(hook::ARM_SPECIAL, Waiting::Plain)));
-            }
-            "sustain" if cx.has(hook::SUSTAIN) => {
-                return Ok(Some(self.call(hook::SUSTAIN, Waiting::Plain)));
-            }
-            "arm-special" | "sustain" => {}
+            _ => Step::Wait,
+        }
+    }
+
+    /// The one-effect actions: a host call, a walk or a dialog answer.
+    fn act(&mut self, kind: &str, effect: &Value, cx: &mut Cx<'_>) {
+        match kind {
             "bury" => {
                 cx.emit(InteractReq::Held {
                     name: string(effect, "name"),
@@ -342,7 +383,7 @@ impl<K: Kind> Hunt<K> {
                     level: int(effect, "level"),
                 });
                 if K::WALK_TO_ACK {
-                    self.reply = Some(ack);
+                    self.reply = Some(json!({ "queued": true }));
                 }
             }
             "walk" | "walk-near" => {
@@ -358,12 +399,19 @@ impl<K: Kind> Hunt<K> {
                 cx.emit(InteractReq::IfButton {
                     component_id: int(effect, "component_id"),
                 });
-                self.reply = Some(ack);
+                self.reply = Some(json!({ "queued": true }));
             }
             "answer" => cx.emit(InteractReq::Answer {
                 option: int(effect, "option"),
             }),
             "close-modal" => cx.emit(InteractReq::CloseModal),
+            _ => {}
+        }
+    }
+
+    /// The effects that start a child row; `Some` when the step waits on it.
+    fn child_effect(&mut self, kind: &str, effect: &Value, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match kind {
             "teleport" => {
                 let name = string(effect, "name");
                 let args = serde_json::from_value(json!({ "name": name }))
@@ -371,10 +419,16 @@ impl<K: Kind> Hunt<K> {
                 match <crate::compat::teleport::Teleport as Family>::begin(args, cx) {
                     Begin::Run(teleport) => {
                         self.child = Some(Child::Teleport(teleport));
-                        return Ok(Some(Step::Wait));
+                        Some(Step::Wait)
                     }
-                    Begin::Done(ok) => self.reply = Some(json!({ "teleported": ok })),
-                    Begin::Refuse(_) => self.reply = Some(json!({ "teleported": false })),
+                    Begin::Done(ok) => {
+                        self.reply = Some(json!({ "teleported": ok }));
+                        None
+                    }
+                    Begin::Refuse(_) => {
+                        self.reply = Some(json!({ "teleported": false }));
+                        None
+                    }
                 }
             }
             "bank-open" => {
@@ -384,38 +438,42 @@ impl<K: Kind> Hunt<K> {
                 match crate::machine::NativeBankChild::start(args, &[], cx) {
                     Ok(open) => {
                         self.child = Some(Child::BankOpen(open));
-                        return Ok(Some(Step::Wait));
+                        Some(Step::Wait)
                     }
-                    Err(_) => self.reply = Some(json!({ "opened": false })),
+                    Err(_) => {
+                        self.reply = Some(json!({ "opened": false }));
+                        None
+                    }
                 }
-            }
-            // A bank run's own `opts.leave`, else the leave family.
-            "leave" if cx.has(hook::LEAVE) => {
-                return Ok(Some(self.call(hook::LEAVE, Waiting::Leave)));
             }
             "leave" => {
                 self.child = Some(Child::Leave(Box::new(
                     Hunt::<hunt_core::leave::Leave>::run(self.site.clone()),
-                )))
+                )));
+                None
             }
             "key" => {
                 self.child = Some(Child::Key(Box::new(Hunt::<hunt_core::key::Key>::run(
                     self.site.clone(),
-                ))))
+                ))));
+                None
             }
-            _ => match game_op(kind, effect) {
-                Some(op) => {
-                    cx.emit(op);
-                    self.reply = Some(ack);
-                }
-                None => {
-                    return Ok(Some(self.fail(Thrown::not_implemented(format!(
-                        "not impl: hunt effect {kind:?}"
-                    )))));
-                }
-            },
+            _ => None,
         }
-        Ok(None)
+    }
+
+    /// A game operation the steppers acknowledge; an unknown kind fails.
+    fn game_effect(&mut self, kind: &str, effect: &Value, cx: &mut Cx<'_>) -> Option<Step<Value>> {
+        match game_op(kind, effect) {
+            Some(op) => {
+                cx.emit(op);
+                self.reply = Some(json!({ "queued": true }));
+                None
+            }
+            None => Some(self.fail(Thrown::not_implemented(format!(
+                "not impl: hunt effect {kind:?}"
+            )))),
+        }
     }
 
     fn call(&mut self, hook: usize, waiting: Waiting) -> Step<Value> {
@@ -510,6 +568,24 @@ fn notify(cx: &mut Cx<'_>, hook: usize, args: &[Value]) -> Result<(), Ended> {
     Ok(())
 }
 
+/// The notify effects: each one posts its hook with the effect's own field.
+fn notify_effect(cx: &mut Cx<'_>, kind: &str, effect: &Value) -> Result<(), Ended> {
+    match kind {
+        "log" => notify(cx, hook::LOG, &[message(effect)]),
+        "vlog" => notify(cx, hook::VLOG, &[message(effect)]),
+        "status" => notify(cx, hook::SET_STATUS, &[message(effect)]),
+        "set-safespot" => notify(cx, hook::SET_SAFESPOT, &[field(effect, "index")]),
+        "set-target" => notify(cx, hook::SET_TARGET, &[field(effect, "index")]),
+        "count-burial" => notify(cx, hook::COUNT_BURIAL, &[]),
+        "count-bank-trip" => notify(cx, hook::COUNT_BANK_TRIP, &[]),
+        "park" => notify(cx, hook::PARK_FOR, &[field(effect, "reason")]),
+        _ => {
+            let names = effect.get("names").cloned().unwrap_or_else(|| json!([]));
+            notify(cx, hook::PICK_WEAPON, &[names])
+        }
+    }
+}
+
 /// The host calls a stepper queued ahead of `effect` (status and log
 /// lines, `countKill`), in order.
 fn notes(effect: &Value, cx: &mut Cx<'_>) -> Result<(), Ended> {
@@ -560,6 +636,11 @@ fn opt_int(effect: &Value, key: &str) -> Option<i32> {
 
 /// The one-op effects the steppers acknowledge `{ queued: true }`.
 fn game_op(kind: &str, effect: &Value) -> Option<InteractReq> {
+    world_op(kind, effect).or_else(|| item_op(kind, effect))
+}
+
+/// The effects that act on a scene object, an NPC or a map tile.
+fn world_op(kind: &str, effect: &Value) -> Option<InteractReq> {
     Some(match kind {
         "npc" => InteractReq::Npc {
             name: string(effect, "name"),
@@ -597,6 +678,13 @@ fn game_op(kind: &str, effect: &Value) -> Option<InteractReq> {
                 .map(str::to_string),
             action: string(effect, "action"),
         },
+        _ => return None,
+    })
+}
+
+/// The effects that act on the bank, the backpack or equipment.
+fn item_op(kind: &str, effect: &Value) -> Option<InteractReq> {
+    Some(match kind {
         "deposit" => InteractReq::Deposit {
             name: string(effect, "name"),
             id: opt_int(effect, "id"),

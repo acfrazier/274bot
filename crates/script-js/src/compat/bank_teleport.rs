@@ -37,7 +37,11 @@ pub(crate) fn configure(rules: Arc<dyn WildernessLevels>) {
 }
 
 fn wilderness_level(tile: WorldTile) -> i32 {
-    WILDERNESS.with(|slot| slot.borrow().as_ref().map_or(0, |rules| rules.level(tile)))
+    WILDERNESS.with(|slot| level_in(slot, tile))
+}
+
+fn level_in(slot: &RefCell<Option<Arc<dyn WildernessLevels>>>, tile: WorldTile) -> i32 {
+    slot.borrow().as_ref().map_or(0, |rules| rules.level(tile))
 }
 
 /// The native bank request a task runs, under the row's lineage.

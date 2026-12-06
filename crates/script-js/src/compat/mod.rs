@@ -32,6 +32,7 @@ pub(crate) mod market_catalog;
 pub(crate) mod modals;
 pub(crate) mod nearest_bank;
 pub(crate) mod periodic_bank;
+pub(crate) mod phases;
 pub(crate) mod prayer;
 pub mod quest_journal;
 pub(crate) mod quest_progress;

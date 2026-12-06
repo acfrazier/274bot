@@ -37,36 +37,52 @@ pub(crate) fn banks() -> Vec<NamedBank> {
 }
 /// Resolve one selected catalog bank without allocating the full bank list.
 pub(crate) fn bank_tile(name: &str) -> Option<WorldTile> {
-    BANKS.with(|banks| {
-        banks
-            .borrow()
-            .banks()
-            .iter()
-            .find(|bank| bank.name == name)
-            .map(|bank| bank.tile)
-    })
+    BANKS.with(|banks| tile_of(&banks.borrow(), name))
+}
+
+fn tile_of(facts: &NamedBankFacts, name: &str) -> Option<WorldTile> {
+    facts
+        .banks()
+        .iter()
+        .find(|bank| bank.name == name)
+        .map(|bank| bank.tile)
 }
 
 fn eligible(bank: &NamedBank, preferences: BankPreferences) -> bool {
-    observed::with(|scene| {
-        let view = scene.since_login();
-        bank.eligible(
-            |id| (id == 10).then(|| view.stats().and_then(|skills| skills.fishing).map(|skill| skill.base)).flatten(),
-            |name| matches!(view.quest_statuses(), Some(observed::QuestTab::Bound(rows))
-                if rows.iter().any(|row| row.name.as_ref() == name && row.status.as_ref() == "complete")),
-            preferences,
-        )
-    })
+    observed::with(|scene| eligible_in(bank, scene, preferences))
+}
+
+fn eligible_in(bank: &NamedBank, scene: &observed::Scene, preferences: BankPreferences) -> bool {
+    let view = scene.since_login();
+    bank.eligible(
+        |id| fishing_base(view, id),
+        |name| quest_complete(view, name),
+        preferences,
+    )
+}
+
+/// The posted fishing base level, the one skill the bank rules read.
+fn fishing_base(view: observed::Lens<'_>, id: i32) -> Option<i32> {
+    if id != 10 {
+        return None;
+    }
+    view.stats()?.fishing.map(|skill| skill.base)
+}
+
+fn quest_complete(view: observed::Lens<'_>, name: &str) -> bool {
+    matches!(view.quest_statuses(), Some(observed::QuestTab::Bound(rows))
+        if rows.iter().any(|row| row.name.as_ref() == name && row.status.as_ref() == "complete"))
 }
 
 pub(crate) fn unlocked(name: &str, tile: WorldTile) -> bool {
-    BANKS.with(|banks| {
-        banks
-            .borrow()
-            .banks()
-            .iter()
-            .any(|bank| bank.name == name && bank.tile == tile && eligible(bank, PREFERENCES.get()))
-    })
+    BANKS.with(|banks| unlocked_in(&banks.borrow(), name, tile))
+}
+
+fn unlocked_in(facts: &NamedBankFacts, name: &str, tile: WorldTile) -> bool {
+    facts
+        .banks()
+        .iter()
+        .any(|bank| bank.name == name && bank.tile == tile && eligible(bank, PREFERENCES.get()))
 }
 
 /// Frozen `bankUnlocked(bank)` (`api/bank/BankLocations.ts:145-164`) for a
@@ -78,17 +94,18 @@ pub(crate) fn bank_unlocked(bank: &NamedBank) -> bool {
 /// Frozen `lockedBankAt`: the first same-plane bank within Chebyshev radius
 /// 14 whose account requirements are not met.
 pub(crate) fn locked_bank_at(tile: WorldTile) -> Value {
-    BANKS.with(|banks| {
-        banks
-            .borrow()
-            .banks()
-            .iter()
-            .find(|bank| {
-                within_locked_bank_radius(bank.tile, tile) && !eligible(bank, PREFERENCES.get())
-            })
-            .map(bank_value)
-            .unwrap_or(Value::Null)
-    })
+    BANKS.with(|banks| locked_bank_in(&banks.borrow(), tile))
+}
+
+fn locked_bank_in(facts: &NamedBankFacts, tile: WorldTile) -> Value {
+    facts
+        .banks()
+        .iter()
+        .find(|bank| {
+            within_locked_bank_radius(bank.tile, tile) && !eligible(bank, PREFERENCES.get())
+        })
+        .map(bank_value)
+        .unwrap_or(Value::Null)
 }
 
 fn within_locked_bank_radius(bank: WorldTile, tile: WorldTile) -> bool {
@@ -98,11 +115,13 @@ fn within_locked_bank_radius(bank: WorldTile, tile: WorldTile) -> bool {
 }
 
 pub(crate) fn selected_bank(index: i32) -> Option<NamedBank> {
-    BANKS.with(|banks| {
-        usize::try_from(index)
-            .ok()
-            .and_then(|index| banks.borrow().banks().get(index).copied())
-    })
+    BANKS.with(|banks| selected_in(&banks.borrow(), index))
+}
+
+fn selected_in(facts: &NamedBankFacts, index: i32) -> Option<NamedBank> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| facts.banks().get(index).copied())
 }
 
 pub(crate) fn selected(index: i32) -> Value {
