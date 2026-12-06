@@ -39,21 +39,28 @@ pub(super) fn parse_script_header(
         kind = kind.trim();
         name = name.trim();
     }
-    let word = |value: &str| {
-        !value.is_empty()
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    };
     let name_word = if matches!(style, ScriptHeaderStyle::Secondary) {
         name.strip_prefix('.').unwrap_or(name)
     } else {
         name
     };
-    if !word(kind) || !word(name_word) {
+    if !script_word(kind) || !script_word(name_word) {
         return None;
     }
     Some(ScriptHeader { kind, name, tail })
+}
+
+/// A non-empty identifier of ASCII letters, digits and `_`.
+fn script_word(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// A non-empty run of ASCII digits.
+fn all_digits(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Whether `count` parsed declarations of the named script is exactly one.
@@ -102,11 +109,7 @@ pub(super) fn collect_script_blocks<'a, T>(
                 inline_body_newline,
                 keep,
             } => {
-                if let Some((previous, body, keep)) = current.take() {
-                    if keep {
-                        out.push((previous, body));
-                    }
-                }
+                finish_block(&mut current, &mut out);
                 let mut body = String::new();
                 if let Some(inline) = inline_body {
                     body.push_str(inline);
@@ -116,13 +119,7 @@ pub(super) fn collect_script_blocks<'a, T>(
                 }
                 current = Some((value, body, keep));
             }
-            ScriptBlockLine::Boundary => {
-                if let Some((previous, body, keep)) = current.take() {
-                    if keep {
-                        out.push((previous, body));
-                    }
-                }
-            }
+            ScriptBlockLine::Boundary => finish_block(&mut current, &mut out),
             ScriptBlockLine::Body(line) => {
                 if let Some((_, body, true)) = current.as_mut() {
                     body.push_str(line);
@@ -138,12 +135,17 @@ pub(super) fn collect_script_blocks<'a, T>(
             ScriptBlockLine::Ignore => {}
         }
     }
-    if let Some((last, body, keep)) = current {
+    finish_block(&mut current, &mut out);
+    out
+}
+
+/// Push the open block to `out` when its header was kept, and close it.
+fn finish_block<T>(current: &mut Option<(T, String, bool)>, out: &mut Vec<(T, String)>) {
+    if let Some((value, body, keep)) = current.take() {
         if keep {
-            out.push((last, body));
+            out.push((value, body));
         }
     }
-    out
 }
 
 /// A block body normalized for exact comparison: `//` comments dropped and
@@ -167,10 +169,11 @@ pub(super) fn normalized_body(body: &str) -> String {
 pub(super) fn oploc1_category_bodies(text: &str) -> Vec<(String, String)> {
     let text = super::rs2_syntax::strip_block_comments(text);
     super::script_text::collect_script_blocks(&text, |raw| {
-        let line = raw
-            .split_once("//")
-            .map_or(raw, |(before, _)| before)
-            .trim();
+        let before_comment = match raw.split_once("//") {
+            Some((before, _)) => before,
+            None => raw,
+        };
+        let line = before_comment.trim();
         if let Some(header) = super::script_text::split_script_header(line) {
             let Some(category) = header.name.trim().strip_prefix('_') else {
                 return super::script_text::ScriptBlockLine::Boundary;
@@ -185,16 +188,20 @@ pub(super) fn oploc1_category_bodies(text: &str) -> Vec<(String, String)> {
                 keep: true,
             };
         }
-        if line
-            .strip_prefix('[')
-            .is_some_and(|rest| rest.contains(']'))
-        {
+        if is_bracket_header(line) {
             return super::script_text::ScriptBlockLine::Boundary;
         }
         super::script_text::ScriptBlockLine::BodyFollowing(line)
     })
     .into_iter()
     .collect()
+}
+
+/// Whether a line opens with `[` and holds a `]` after it: a bracketed header
+/// rather than a body line.
+fn is_bracket_header(line: &str) -> bool {
+    line.strip_prefix('[')
+        .is_some_and(|rest| rest.contains(']'))
 }
 
 /// `[<name>]` config block header → the name.
@@ -301,11 +308,10 @@ pub(super) fn case_key_valid(key: &str) -> bool {
         return false;
     }
     let parts: Vec<&str> = key.split('_').collect();
-    let digit_part = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
     if parts.len() == 1 {
-        return digit_part(parts[0]);
+        return all_digits(parts[0]);
     }
-    parts.len() == 5 && parts.iter().all(|p| digit_part(p))
+    parts.len() == 5 && parts.iter().copied().all(all_digits)
 }
 
 /// `if (target = <5-part coord literal>)` → `(target, literal)`.
@@ -324,11 +330,7 @@ pub(super) fn if_coord_target(line: &str) -> Option<(String, String)> {
     }
     let value = value.trim();
     let parts: Vec<&str> = value.split('_').collect();
-    if parts.len() != 5
-        || !parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-    {
+    if parts.len() != 5 || !parts.iter().copied().all(all_digits) {
         return None;
     }
     Some((target.to_string(), value.to_string()))
@@ -451,8 +453,12 @@ pub(super) fn coord_literal(text: &str) -> Option<(i32, i32, i32)> {
     if parts.next().is_some() {
         return None;
     }
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !(digits(level) && digits(x_hi) && digits(z_hi) && digits(x_lo) && digits(z_lo)) {
+    if !(all_digits(level)
+        && all_digits(x_hi)
+        && all_digits(z_hi)
+        && all_digits(x_lo)
+        && all_digits(z_lo))
+    {
         return None;
     }
     Some((

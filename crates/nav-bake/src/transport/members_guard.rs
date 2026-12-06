@@ -106,35 +106,45 @@ impl MembersGuards {
                 slot.jumps.extend(facts.jumps);
             }
         });
-        let invert = |file: &str| -> HashMap<i32, String> {
-            pack_ids_by_name(content_root, file)
-                .into_iter()
-                .map(|(name, id)| (id, name))
-                .collect()
-        };
         let mut categories = HashMap::new();
         for ext in ["loc", "npc", "obj"] {
             visit_configs(&content_root.join("scripts"), ext, &mut |text| {
-                let mut cur: Option<&str> = None;
-                for line in text.lines() {
-                    if let Some(name) = config_header(line.trim()) {
-                        cur = Some(name);
-                    } else if let (Some(name), Some(cat)) =
-                        (cur, line.trim().strip_prefix("category="))
-                    {
-                        categories
-                            .entry((ext, name.to_string()))
-                            .or_insert_with(|| cat.trim().to_string());
-                    }
-                }
+                Self::collect_config_categories(text, ext, &mut categories);
             });
         }
         Self {
             handlers,
-            locs: invert("loc.pack"),
-            npcs: invert("npc.pack"),
-            objs: invert("obj.pack"),
+            locs: Self::invert_pack(content_root, "loc.pack"),
+            npcs: Self::invert_pack(content_root, "npc.pack"),
+            objs: Self::invert_pack(content_root, "obj.pack"),
             categories,
+        }
+    }
+
+    /// A pack's `name → id` rows inverted to `id → name`.
+    fn invert_pack(content_root: &Path, file: &str) -> HashMap<i32, String> {
+        pack_ids_by_name(content_root, file)
+            .into_iter()
+            .map(|(name, id)| (id, name))
+            .collect()
+    }
+
+    /// Record each config block's `category=` value under its `(ext, name)` key;
+    /// the first value a block declares wins.
+    fn collect_config_categories(
+        text: &str,
+        ext: &'static str,
+        categories: &mut HashMap<(&'static str, String), String>,
+    ) {
+        let mut cur: Option<&str> = None;
+        for line in text.lines() {
+            if let Some(name) = config_header(line.trim()) {
+                cur = Some(name);
+            } else if let (Some(name), Some(cat)) = (cur, line.trim().strip_prefix("category=")) {
+                categories
+                    .entry((ext, name.to_string()))
+                    .or_insert_with(|| cat.trim().to_string());
+            }
         }
     }
 
@@ -282,18 +292,7 @@ pub(crate) fn require_members_guards(
             continue;
         };
         let Some(source) = guards.resolve(&candidates) else {
-            let tried: Vec<String> = candidates
-                .iter()
-                .map(|(op, name)| format!("[{op},{name}]"))
-                .collect();
-            errors.push(format!(
-                "{:?} {} op{} at {:?} has no source handler (tried {})",
-                edge.kind,
-                edge.loc_id,
-                edge.option,
-                edge.at,
-                tried.join(", ")
-            ));
+            errors.push(unresolved_source_error(edge, &candidates));
             continue;
         };
         // The shared source interpreter proves directional paths as well as
@@ -302,30 +301,10 @@ pub(crate) fn require_members_guards(
         if audit.proves_member_path(edge) {
             continue;
         }
-        let reached = guards.reached(source.clone());
         if edge.members_req {
-            let members_arm = reached.iter().any(|((op, name), handler)| {
-                !handler.reads.is_empty()
-                    && MEMBERS_ARMS.iter().any(|(o, n, _)| o == op && n == name)
-            });
-            if !members_arm && !guards.leading_refusal(&source) {
-                errors.push(format!(
-                    "{:?} {} op{} at {:?} packs members_req=true but the leading path of [{},{}] does not refuse F2P",
-                    edge.kind, edge.loc_id, edge.option, edge.at, source.0, source.1
-                ));
-            }
-            continue;
-        }
-        for ((op, name), handler) in reached {
-            let gate = handler.refuses_f2p.then_some("an F2P refusal");
-            let exempt = NON_GATE_READS.iter().any(|(o, n, _)| o == op && n == name);
-            let read = if exempt { None } else { handler.reads.first() };
-            if let Some(what) = gate.or(read.map(String::as_str)) {
-                errors.push(format!(
-                    "{:?} {} op{} at {:?} packs members_req=false but [{},{}] (via [{},{}]) reads map_members: {what}",
-                    edge.kind, edge.loc_id, edge.option, edge.at, op, name, source.0, source.1
-                ));
-            }
+            errors.extend(members_edge_error(&guards, edge, &source));
+        } else {
+            errors.extend(free_edge_errors(&guards, edge, &source));
         }
     }
     for to in members_spell_landings(content_root) {
@@ -348,6 +327,69 @@ pub(crate) fn require_members_guards(
             errors.join("\n  ")
         ))
     }
+}
+
+/// The error for an edge whose candidate handler keys resolve to no source.
+fn unresolved_source_error(edge: &TransportEdge, candidates: &[(String, String)]) -> String {
+    let tried: Vec<String> = candidates
+        .iter()
+        .map(|(op, name)| format!("[{op},{name}]"))
+        .collect();
+    format!(
+        "{:?} {} op{} at {:?} has no source handler (tried {})",
+        edge.kind,
+        edge.loc_id,
+        edge.option,
+        edge.at,
+        tried.join(", ")
+    )
+}
+
+/// The error for a members edge whose leading path does not refuse F2P, unless a
+/// members-arm handler read lies on its source path.
+fn members_edge_error(
+    guards: &MembersGuards,
+    edge: &TransportEdge,
+    source: &(String, String),
+) -> Option<String> {
+    let reached = guards.reached(source.clone());
+    let members_arm = reached
+        .iter()
+        .any(|((op, name), handler)| reads_members_arm(op, name, handler));
+    if members_arm || guards.leading_refusal(source) {
+        return None;
+    }
+    Some(format!(
+        "{:?} {} op{} at {:?} packs members_req=true but the leading path of [{},{}] does not refuse F2P",
+        edge.kind, edge.loc_id, edge.option, edge.at, source.0, source.1
+    ))
+}
+
+/// Whether a handler reads `map_members` and is one of the [`MEMBERS_ARMS`].
+fn reads_members_arm(op: &str, name: &str, handler: &Handler) -> bool {
+    !handler.reads.is_empty() && MEMBERS_ARMS.iter().any(|(o, n, _)| *o == op && *n == name)
+}
+
+/// The errors for a free edge whose source path reaches a `map_members` read or
+/// an F2P refusal, unless the handler is a [`NON_GATE_READS`] entry.
+fn free_edge_errors(
+    guards: &MembersGuards,
+    edge: &TransportEdge,
+    source: &(String, String),
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    for ((op, name), handler) in guards.reached(source.clone()) {
+        let gate = handler.refuses_f2p.then_some("an F2P refusal");
+        let exempt = NON_GATE_READS.iter().any(|(o, n, _)| o == op && n == name);
+        let read = if exempt { None } else { handler.reads.first() };
+        if let Some(what) = gate.or(read.map(String::as_str)) {
+            errors.push(format!(
+                "{:?} {} op{} at {:?} packs members_req=false but [{},{}] (via [{},{}]) reads map_members: {what}",
+                edge.kind, edge.loc_id, edge.option, edge.at, op, name, source.0, source.1
+            ));
+        }
+    }
+    errors
 }
 
 /// Landings of the `magic_spell_teleport_*` rows declaring
@@ -431,17 +473,47 @@ fn handler_facts(body: &str) -> Handler {
     let lead_jump = first.and_then(label_jump);
     let reads = code
         .lines()
-        .map(|raw| raw.split_once("//").map_or(raw, |(code, _)| code))
+        .map(strip_line_comment)
         .filter(|line| line.contains("map_members"))
-        .map(|line| line.chars().filter(|c| !c.is_whitespace()).collect())
+        .map(without_whitespace)
         .collect();
     let calls = strip_strings(&code);
     let mut jumps: Vec<(&'static str, String)> = body_labels(&calls)
         .into_iter()
         .map(|name| ("label", name))
         .collect();
-    // `@multi2("…", label_a, "…", label_b)`: each bare label argument is the
-    // choice's continuation.
+    jumps.extend(multi_choice_labels(&calls));
+    jumps.extend(queue_jumps(&calls));
+    Handler {
+        refuses_f2p,
+        lead_jump,
+        reads,
+        jumps,
+    }
+}
+
+/// The line with all whitespace removed.
+fn without_whitespace(line: &str) -> String {
+    line.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The code of one source line before any `//` comment.
+fn strip_line_comment(raw: &str) -> &str {
+    match raw.split_once("//") {
+        Some((code, _)) => code,
+        None => raw,
+    }
+}
+
+/// Whether a string starts with an ASCII letter.
+fn starts_alphabetic(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+/// The `("label", name)` jumps of every `@multi…(…)` choice's bare label
+/// arguments: `@multi2("…", label_a, "…", label_b)` continues at each label.
+fn multi_choice_labels(calls: &str) -> Vec<(&'static str, String)> {
+    let mut jumps = Vec::new();
     for (at, _) in calls.match_indices("@multi") {
         let Some(open) = calls[at..].find('(').map(|i| at + i + 1) else {
             continue;
@@ -450,10 +522,17 @@ fn handler_facts(body: &str) -> Handler {
         jumps.extend(
             args.split(',')
                 .map(str::trim)
-                .filter(|arg| is_word(arg) && arg.starts_with(|c: char| c.is_ascii_alphabetic()))
+                .filter(|arg| is_word(arg) && starts_alphabetic(arg))
                 .map(|arg| ("label", arg.to_string())),
         );
     }
+    jumps
+}
+
+/// The `("queue", name)` jumps of every queue call not preceded by a word
+/// character.
+fn queue_jumps(calls: &str) -> Vec<(&'static str, String)> {
+    let mut jumps = Vec::new();
     for call in QUEUE_CALLS {
         for (at, _) in calls.match_indices(call) {
             let preceded_by_word = calls[..at]
@@ -470,12 +549,7 @@ fn handler_facts(body: &str) -> Handler {
             }
         }
     }
-    Handler {
-        refuses_f2p,
-        lead_jump,
-        reads,
-        jumps,
-    }
+    jumps
 }
 
 /// `@name;` or `@name(…);` as a whole statement → `name`.
@@ -525,12 +599,11 @@ fn strip_strings(text: &str) -> String {
     let mut escaped = false;
     for c in text.chars() {
         if in_string {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                (false, _) => {}
             }
             continue;
         }

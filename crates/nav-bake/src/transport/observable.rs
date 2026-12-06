@@ -12,24 +12,37 @@ pub(super) struct JournalLinks {
 impl JournalLinks {
     pub(super) fn from_content(content_root: &Path) -> Self {
         let constants = script_constants(content_root);
-        let journal = fs::read_to_string(content_root.join("scripts/general/scripts/quests.rs2"))
-            .unwrap_or_default();
-        let interface =
-            fs::read_to_string(content_root.join("scripts/player/interfaces/questlist.if"))
-                .unwrap_or_default();
         // A green row means progress >= the call's completion argument: the
         // colour helper is modelled by name. Without exactly one declaration
         // of it under `scripts` there is no proof.
-        let mut helpers = 0;
-        visit_rs2(&content_root.join("scripts"), &mut |text| {
-            helpers += proc_bodies(text, "send_quest_progress_colour").len();
-        });
-        if !declared_once("[proc,send_quest_progress_colour]", helpers) {
+        if !Self::colour_helper_declared_once(content_root) {
             return Self {
                 by_varp: HashMap::new(),
                 constants,
             };
         }
+        let journal = fs::read_to_string(content_root.join("scripts/general/scripts/quests.rs2"))
+            .unwrap_or_default();
+        let interface =
+            fs::read_to_string(content_root.join("scripts/player/interfaces/questlist.if"))
+                .unwrap_or_default();
+        let names = Self::questlist_row_names(&interface);
+        let by_varp = Self::unique_colour_links(&journal, &names, &constants);
+        Self { by_varp, constants }
+    }
+
+    /// Whether the `send_quest_progress_colour` helper is declared exactly once
+    /// under `scripts`.
+    fn colour_helper_declared_once(content_root: &Path) -> bool {
+        let mut helpers = 0;
+        visit_rs2(&content_root.join("scripts"), &mut |text| {
+            helpers += proc_bodies(text, "send_quest_progress_colour").len();
+        });
+        declared_once("[proc,send_quest_progress_colour]", helpers)
+    }
+
+    /// Quest-list row → its displayed name, from each `[<row>]` block's `text=`.
+    fn questlist_row_names(interface: &str) -> HashMap<String, String> {
         let mut names = HashMap::new();
         let mut row = None;
         for line in interface.lines().map(str::trim) {
@@ -41,30 +54,28 @@ impl JournalLinks {
                 }
             }
         }
+        names
+    }
+
+    /// The varp links a row proves: a row and a varp each owned by exactly one
+    /// colour call, whose completion constant resolves and whose row is named.
+    fn unique_colour_links(
+        journal: &str,
+        names: &HashMap<String, String>,
+        constants: &HashMap<String, i32>,
+    ) -> HashMap<String, (String, i32)> {
+        let mut row_uses: HashMap<&str, usize> = HashMap::new();
+        let mut varp_uses: HashMap<&str, usize> = HashMap::new();
         let mut links = Vec::new();
-        let mut row_uses = HashMap::<String, usize>::new();
-        let mut varp_uses = HashMap::<String, usize>::new();
         for line in journal.lines() {
-            let Some(args) = line
-                .trim()
-                .strip_prefix("~send_quest_progress_colour(")
-                .and_then(|line| line.strip_suffix(");"))
-            else {
+            let Some((row, link)) = Self::colour_call(line) else {
                 continue;
             };
-            let mut args = args.split(',').map(str::trim);
-            let Some(row) = args.next().and_then(|arg| arg.strip_prefix("questlist:")) else {
+            *row_uses.entry(row).or_default() += 1;
+            let Some((varp, complete)) = link else {
                 continue;
             };
-            *row_uses.entry(row.to_string()).or_default() += 1;
-            let (Some(varp), Some(complete), None) = (
-                args.next().and_then(|arg| arg.strip_prefix('%')),
-                args.next().and_then(|arg| arg.strip_prefix('^')),
-                args.next(),
-            ) else {
-                continue;
-            };
-            *varp_uses.entry(varp.to_string()).or_default() += 1;
+            *varp_uses.entry(varp).or_default() += 1;
             links.push((row, varp, complete));
         }
         let mut by_varp = HashMap::new();
@@ -76,7 +87,28 @@ impl JournalLinks {
                 by_varp.insert(varp.to_string(), (name.clone(), complete));
             }
         }
-        Self { by_varp, constants }
+        by_varp
+    }
+
+    /// One `~send_quest_progress_colour(questlist:<row>, %<varp>, ^<complete>)`
+    /// line → its row and, when the varp and completion arguments are well
+    /// formed, `(varp, complete)`.
+    fn colour_call(line: &str) -> Option<(&str, Option<(&str, &str)>)> {
+        let args = line
+            .trim()
+            .strip_prefix("~send_quest_progress_colour(")?
+            .strip_suffix(");")?;
+        let mut args = args.split(',').map(str::trim);
+        let row = args.next()?.strip_prefix("questlist:")?;
+        let link = match (
+            args.next().and_then(|arg| arg.strip_prefix('%')),
+            args.next().and_then(|arg| arg.strip_prefix('^')),
+            args.next(),
+        ) {
+            (Some(varp), Some(complete), None) => Some((varp, complete)),
+            _ => None,
+        };
+        Some((row, link))
     }
 
     pub(super) fn constant(&self, name: &str) -> Option<i32> {
@@ -95,6 +127,20 @@ impl JournalLinks {
 fn transmitted_varps(content_root: &Path) -> HashSet<i32> {
     let ids = varp_ids_by_name(content_root);
     let mut definitions = HashMap::<String, bool>::new();
+    for path in varp_source_files(content_root) {
+        if let Ok(text) = fs::read_to_string(path) {
+            scan_varp_definitions(&text, &mut definitions);
+        }
+    }
+    definitions
+        .into_iter()
+        .filter_map(|(name, yes)| yes.then_some(ids.get(&name).copied()).flatten())
+        .collect()
+}
+
+/// Every `.varp` file under `scripts`, skipping the historical `_unpack` trees.
+fn varp_source_files(content_root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
     let mut pending = vec![content_root.join("scripts")];
     while let Some(dir) = pending.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -110,37 +156,37 @@ fn transmitted_varps(content_root: &Path) -> HashSet<i32> {
                 .extension()
                 .is_some_and(|extension| extension == "varp")
             {
-                let Ok(text) = fs::read_to_string(path) else {
-                    continue;
-                };
-                let mut current = None;
-                let mut transmitted = false;
-                for line in text.lines().map(str::trim) {
-                    if let Some(name) = config_header(line) {
-                        if let Some(prev) = current.replace(name) {
-                            definitions
-                                .entry(prev.to_string())
-                                .and_modify(|value| *value &= transmitted)
-                                .or_insert(transmitted);
-                        }
-                        transmitted = false;
-                    } else if line == "transmit=yes" {
-                        transmitted = true;
-                    }
-                }
-                if let Some(prev) = current {
-                    definitions
-                        .entry(prev.to_string())
-                        .and_modify(|value| *value &= transmitted)
-                        .or_insert(transmitted);
-                }
+                files.push(path);
             }
         }
     }
-    definitions
-        .into_iter()
-        .filter_map(|(name, yes)| yes.then(|| ids.get(&name).copied()).flatten())
-        .collect()
+    files
+}
+
+/// Record each varp block's `transmit=yes` in one `.varp` text: a name is
+/// transmitted only when every definition of it says so.
+fn scan_varp_definitions(text: &str, definitions: &mut HashMap<String, bool>) {
+    let mut current = None;
+    let mut transmitted = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = config_header(line) {
+            if let Some(prev) = current.replace(name) {
+                definitions
+                    .entry(prev.to_string())
+                    .and_modify(|value| *value &= transmitted)
+                    .or_insert(transmitted);
+            }
+            transmitted = false;
+        } else if line == "transmit=yes" {
+            transmitted = true;
+        }
+    }
+    if let Some(prev) = current {
+        definitions
+            .entry(prev.to_string())
+            .and_modify(|value| *value &= transmitted)
+            .or_insert(transmitted);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -191,74 +237,71 @@ impl ObservableGates {
                 .map(|(name, id)| (id, name))
                 .collect(),
             journal: JournalLinks::from_content(content_root),
-            stage_windows: quests
-                .into_iter()
-                .flat_map(|quests| &quests.facts.rows)
-                .filter_map(|row| {
-                    let domain = row.stage_domain?;
-                    let (Some(min), Some(max)) = (domain.min, domain.max) else {
-                        return None;
-                    };
-                    (row.colour_authoritative
-                        && row.transmission == api::game_data::Transmission::NotTransmitted
-                        && !row.varp.is_empty()
-                        && row.varp_id >= 0
-                        && row.complete > 0
-                        && min == 0
-                        && max >= row.complete)
-                        .then(|| {
-                            (
-                                row.varp_id,
-                                api::selected::StageWindow {
-                                    quest: api::selected::FactKey::new(&row.id),
-                                    signal: api::selected::FactKey::new(&row.varp),
-                                    values: domain,
-                                },
-                            )
-                        })
-                })
-                .collect(),
-            signal_windows: quests
-                .into_iter()
-                .flat_map(|quests| &quests.facts.rows)
-                .filter_map(|row| {
-                    let domain = row.stage_domain?;
-                    let (Some(min), Some(max)) = (domain.min, domain.max) else {
-                        return None;
-                    };
-                    (!row.colour_authoritative
-                        && row.transmission == api::game_data::Transmission::NotTransmitted
-                        && !row.varp.is_empty()
-                        && row.varp_id >= 0
-                        && row.complete > 0
-                        && min == 0
-                        && max >= row.complete)
-                        .then(|| {
-                            (
-                                row.varp_id,
-                                api::selected::StageWindow {
-                                    quest: api::selected::FactKey::new(&row.id),
-                                    signal: api::selected::FactKey::new(&row.varp),
-                                    values: domain,
-                                },
-                            )
-                        })
-                })
-                .collect(),
-            completion_domains: quests
-                .into_iter()
-                .flat_map(|quests| &quests.facts.rows)
-                .filter_map(|row| {
-                    let completion = row.completion_domain.as_ref()?;
-                    (row.transmission == api::game_data::Transmission::NotTransmitted
-                        && !row.varp.is_empty()
-                        && !completion.is_empty()
-                        && row.varp_id >= 0
-                        && row.complete > 0)
-                        .then(|| (row.id.clone(), (row.varp.clone(), completion.clone())))
-                })
-                .collect(),
+            stage_windows: Self::quest_windows(quests, true),
+            signal_windows: Self::quest_windows(quests, false),
+            completion_domains: Self::completion_domains(quests),
         }
+    }
+
+    /// The content-bounded quest windows of the rows whose journal colour is
+    /// authoritative (`colour_authoritative`) or not, keyed by varp id.
+    fn quest_windows(
+        quests: Option<&QuestSource<'_>>,
+        colour_authoritative: bool,
+    ) -> HashMap<i32, api::selected::StageWindow> {
+        quests
+            .into_iter()
+            .flat_map(|quests| &quests.facts.rows)
+            .filter_map(|row| {
+                let domain = row.stage_domain?;
+                let (Some(min), Some(max)) = (domain.min, domain.max) else {
+                    return None;
+                };
+                if row.colour_authoritative == colour_authoritative
+                    && row.transmission == api::game_data::Transmission::NotTransmitted
+                    && !row.varp.is_empty()
+                    && row.varp_id >= 0
+                    && row.complete > 0
+                    && min == 0
+                    && max >= row.complete
+                {
+                    Some((
+                        row.varp_id,
+                        api::selected::StageWindow {
+                            quest: api::selected::FactKey::new(&row.id),
+                            signal: api::selected::FactKey::new(&row.varp),
+                            values: domain,
+                        },
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// The completion domain of each quest row whose varp is not transmitted,
+    /// keyed by quest id.
+    fn completion_domains(
+        quests: Option<&QuestSource<'_>>,
+    ) -> HashMap<String, (String, Vec<api::selected::InclusiveRange>)> {
+        quests
+            .into_iter()
+            .flat_map(|quests| &quests.facts.rows)
+            .filter_map(|row| {
+                let completion = row.completion_domain.as_ref()?;
+                if row.transmission == api::game_data::Transmission::NotTransmitted
+                    && !row.varp.is_empty()
+                    && !completion.is_empty()
+                    && row.varp_id >= 0
+                    && row.complete > 0
+                {
+                    Some((row.id.clone(), (row.varp.clone(), completion.clone())))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     pub(super) fn completed_quest_name(
         &self,
@@ -311,43 +354,65 @@ impl ObservableGates {
                 continue;
             }
             if let Some(window) = self.stage_windows.get(&id) {
-                let mut window = window.clone();
-                let max = window.values.max.expect("prepared bounded domain");
-                if min > max {
+                let Some(gate) = self.clipped_window_gate(window, min) else {
                     *audit.omitted.entry(id).or_default() += 1;
                     return false;
-                }
-                window.values.min = Some(min.max(0));
-                windows.push(self.window_gate(window));
+                };
+                windows.push(gate);
                 continue;
             }
-            let name = self
-                .names_by_id
-                .get(&id)
-                .and_then(|varp| self.journal.completed_name(varp, min));
-            let Some(name) = name else {
+            let Some(name) = self.completed_name_for(id, min) else {
                 *audit.omitted.entry(id).or_default() += 1;
                 return false;
             };
             proofs.push(name);
         }
-        if !windows.is_empty() {
-            let mut gates = edge
-                .quest_gates
-                .take()
-                .map_or_else(Vec::new, |existing| existing.gates().to_vec());
-            gates.extend(windows);
-            edge.quest_gates = Some(
-                nav_planner::quest_gates::QuestGates::new(gates)
-                    .expect("prepared nonempty quest-window gates"),
-            );
-        }
+        Self::attach_window_gates(&mut edge, windows);
         audit.converted += proofs.len();
         edge.quest_req.extend(proofs.into_iter().map(str::to_owned));
         edge.varp_req
             .retain(|(id, _)| self.transmitted.contains(id));
         graph.edges.push(edge);
         true
+    }
+
+    /// The clipped stage-window gate of one varp requirement, or `None` when the
+    /// requirement lies above the window's bounded domain.
+    fn clipped_window_gate(
+        &self,
+        window: &api::selected::StageWindow,
+        min: i32,
+    ) -> Option<api::selected::QuestGate> {
+        let mut window = window.clone();
+        let max = window.values.max.expect("prepared bounded domain");
+        if min > max {
+            return None;
+        }
+        window.values.min = Some(min.max(0));
+        Some(self.window_gate(window))
+    }
+
+    /// The completed-journal quest name that proves a varp requirement, if any.
+    fn completed_name_for(&self, id: i32, min: i32) -> Option<&str> {
+        self.names_by_id
+            .get(&id)
+            .and_then(|varp| self.journal.completed_name(varp, min))
+    }
+
+    /// Attach the admitted quest-window gates to the edge's existing gates.
+    fn attach_window_gates(edge: &mut TransportEdge, windows: Vec<api::selected::QuestGate>) {
+        if windows.is_empty() {
+            return;
+        }
+        let mut gates = edge
+            .quest_gates
+            .take()
+            .map_or_else(Vec::new, |existing| existing.gates().to_vec());
+        gates.extend(windows);
+        edge.quest_gates = Some(
+            nav_planner::quest_gates::QuestGates::new(gates)
+                .expect("prepared nonempty quest-window gates"),
+        );
     }
 }
 

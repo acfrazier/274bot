@@ -23,50 +23,81 @@ pub(super) fn spirit_tree_edges(
     gates: &ObservableGates,
     audit: &mut VarpGateAudit,
 ) {
-    let Ok(script) = fs::read_to_string(
-        content_root
-            .join("scripts")
-            .join("areas")
-            .join("area_gnome")
-            .join("scripts")
-            .join("spirit_tree.rs2"),
-    ) else {
+    let gnome = content_root
+        .join("scripts")
+        .join("areas")
+        .join("area_gnome");
+    let Ok(script) = fs::read_to_string(gnome.join("scripts").join("spirit_tree.rs2")) else {
         return;
     };
-    let Ok(constants) = fs::read_to_string(
-        content_root
-            .join("scripts")
-            .join("areas")
-            .join("area_gnome")
-            .join("configs")
-            .join("spirit_tree.constant"),
-    ) else {
+    let Ok(constants) = fs::read_to_string(gnome.join("configs").join("spirit_tree.constant"))
+    else {
         return;
     };
     // Every destination uses this helper. Without its early members abort
     // there is no source proof that a live F2P player may take these edges.
-    let members_req = script
-        .split_once("[label,spirit_tree_tele](coord $dest)")
-        .and_then(|(_, body)| body.split("\n[").next())
-        .is_some_and(|body| {
-            body.lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .take(5)
-                .eq([
-                    "if(map_members = ^false) {",
-                    "if_close;",
-                    "mes(^mes_members_feature);",
-                    "return;",
-                    "}",
-                ])
-                && body.contains("p_telejump($dest);")
-        });
+    let members_req = spirit_tree_members_guard(&script);
     if !members_req {
         return;
     }
-    // `^name` → the tree's tile (`0_mx_mz_lx_lz`, decoded like every other
-    // coord literal).
+    let tree_dests = spirit_tree_destinations(&constants);
+    let all_consts = script_constants(content_root);
+    let varps = varp_ids_by_name(content_root);
+
+    for (op, name, body) in script_blocks(&script) {
+        if op != "oploc1" {
+            continue;
+        }
+        let Some(&loc_id) = ids.get(&name) else {
+            continue;
+        };
+        let Some(placements) = positions.get(&loc_id) else {
+            continue;
+        };
+        let dests = spirit_tree_block_dests(&body, &tree_dests);
+        if dests.is_empty() {
+            bump(skipped, SKIP_SPIRIT_NO_DEST, 1);
+            continue;
+        }
+        let route = SpiritTreeRoute {
+            loc_id,
+            dests,
+            varp_req: spirit_tree_varp_req(&body, &varps, &all_consts),
+            members_req,
+        };
+        for loc in placements {
+            push_tree_placement_edges(graph, gates, audit, &route, loc);
+        }
+    }
+}
+
+/// The `spirit_tree_tele` label's early members abort: its first five
+/// non-blank lines, then a `p_telejump($dest)` in the same block.
+fn spirit_tree_members_guard(script: &str) -> bool {
+    let Some((_, body)) = script.split_once("[label,spirit_tree_tele](coord $dest)") else {
+        return false;
+    };
+    let Some(body) = body.split("\n[").next() else {
+        return false;
+    };
+    let head: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(5)
+        .collect();
+    head == [
+        "if(map_members = ^false) {",
+        "if_close;",
+        "mes(^mes_members_feature);",
+        "return;",
+        "}",
+    ] && body.contains("p_telejump($dest);")
+}
+
+/// `^name` → the tree's tile (`0_mx_mz_lx_lz`, decoded like every other coord
+/// literal).
+fn spirit_tree_destinations(constants: &str) -> HashMap<String, WorldTile> {
     let mut tree_dests: HashMap<String, WorldTile> = HashMap::new();
     for raw in constants.lines() {
         let line = raw.trim();
@@ -83,75 +114,88 @@ pub(super) fn spirit_tree_edges(
             }
         }
     }
-    let all_consts = script_constants(content_root);
-    let varps = varp_ids_by_name(content_root);
+    tree_dests
+}
 
-    for (op, name, body) in script_blocks(&script) {
-        if op != "oploc1" {
-            continue;
+/// The destination tiles one spirit-tree block names, in declaration order.
+fn spirit_tree_block_dests(body: &str, tree_dests: &HashMap<String, WorldTile>) -> Vec<WorldTile> {
+    let mut dests = Vec::new();
+    for const_name in spirit_tree_dest_names(body) {
+        if let Some(to) = tree_dests.get(&const_name) {
+            dests.push(*to);
         }
-        let Some(&loc_id) = ids.get(&name) else {
-            continue;
-        };
-        let Some(placements) = positions.get(&loc_id) else {
-            continue;
-        };
-        let mut dests = Vec::new();
-        for const_name in spirit_tree_dest_names(&body) {
-            if let Some(to) = tree_dests.get(&const_name) {
-                dests.push(*to);
-            }
-        }
-        if dests.is_empty() {
-            bump(skipped, SKIP_SPIRIT_NO_DEST, 1);
-            continue;
-        }
-        let varp_req = spirit_tree_gate(&body)
-            .and_then(|(varp, complete)| {
-                let varp_id = varps.get(&varp)?;
-                let value = all_consts.get(&complete)?;
-                Some(vec![(*varp_id, *value)])
-            })
-            .unwrap_or_default();
-        for loc in placements {
-            let at = WorldTile {
-                x: loc.x,
-                z: loc.z,
-                level: loc.level,
-            };
-            for to in &dests {
-                gates.admit_edge(
-                    graph,
-                    TransportEdge {
-                        extra: None,
-                        takeoff: None,
-                        worn_all_req: Vec::new(),
-                        forbidden_held: Vec::new(),
-                        forbidden_worn: Vec::new(),
-                        kind: TransportKind::SpiritTree,
-                        player_delta: None,
-                        at,
-                        to: *to,
-                        loc_id,
-                        option: 1,
-                        ticks: SPIRIT_TREE_TICKS,
-                        dir: None,
-                        open_loc_id: None,
-                        skill_req: vec![],
-                        item_req: vec![],
-                        consumed_req: vec![],
-                        item_returns: vec![],
-                        quest_req: vec![],
-                        varp_req: varp_req.clone(),
-                        worn_req: vec![],
-                        members_req,
-                        wildy_cap: None,
-                        quest_gates: None,
-                    },
-                    audit,
-                );
-            }
-        }
+    }
+    dests
+}
+
+/// The varp requirement a gated spirit-tree block declares, if any.
+fn spirit_tree_varp_req(
+    body: &str,
+    varps: &HashMap<String, i32>,
+    all_consts: &HashMap<String, i32>,
+) -> Vec<(i32, i32)> {
+    spirit_tree_gate(body)
+        .and_then(|(varp, complete)| {
+            let varp_id = varps.get(&varp)?;
+            let value = all_consts.get(&complete)?;
+            Some(vec![(*varp_id, *value)])
+        })
+        .unwrap_or_default()
+}
+
+/// The facts one `[oploc1,<tree>]` block shares across its placements.
+struct SpiritTreeRoute {
+    loc_id: i32,
+    dests: Vec<WorldTile>,
+    varp_req: Vec<(i32, i32)>,
+    members_req: bool,
+}
+
+/// One edge per destination from one tree placement, each admitted through the
+/// observable gates.
+fn push_tree_placement_edges(
+    graph: &mut TransportGraph,
+    gates: &ObservableGates,
+    audit: &mut VarpGateAudit,
+    route: &SpiritTreeRoute,
+    loc: &Placement,
+) {
+    let at = WorldTile {
+        x: loc.x,
+        z: loc.z,
+        level: loc.level,
+    };
+    for to in &route.dests {
+        gates.admit_edge(
+            graph,
+            TransportEdge {
+                extra: None,
+                takeoff: None,
+                worn_all_req: Vec::new(),
+                forbidden_held: Vec::new(),
+                forbidden_worn: Vec::new(),
+                kind: TransportKind::SpiritTree,
+                player_delta: None,
+                at,
+                to: *to,
+                loc_id: route.loc_id,
+                option: 1,
+                ticks: SPIRIT_TREE_TICKS,
+                dir: None,
+                open_loc_id: None,
+                skill_req: vec![],
+                item_req: vec![],
+                consumed_req: vec![],
+                item_returns: vec![],
+                quest_req: vec![],
+                varp_req: route.varp_req.clone(),
+                worn_req: vec![],
+                members_req: route.members_req,
+                wildy_cap: None,
+                quest_gates: None,
+            },
+            audit,
+        );
     }
 }
 
