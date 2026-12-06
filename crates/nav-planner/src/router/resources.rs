@@ -3,6 +3,15 @@
 //! proof that no simple path can exhaust a stack.
 //! World tiles hash their scalar identity in one write. Metered labels include
 //! the balance in the same write, retaining the original scalar bytes.
+use super::compact::Leg;
+use super::edge_relax::edge_allowed;
+use super::edge_relax::Relax;
+use super::outcome::SearchCursorError;
+use super::search_options::CostModel;
+use super::sync::dedup_sorted_by_cooperative;
+use super::sync::sort_unstable_by_cooperative;
+use super::sync::work_unit;
+use super::sync::SYNCHRONOUS_WORK;
 use super::*;
 use std::hash::{Hash, Hasher};
 
@@ -213,14 +222,14 @@ fn write_tagged_link(id: u32, hash: u32, id_mask: u32) -> [u8; 3] {
     write_u24(((id + 1) & PACKED_ID_MASK) | packed_fingerprint(hash, id_mask))
 }
 
-pub(super) enum PackedLookup {
+pub(crate) enum PackedLookup {
     Found(u32),
     Vacant(u32),
 }
 
 const PACKED_LOOKUP_CACHE_SIZE: usize = 1024;
 
-pub(super) struct PackedSearchTable {
+pub(crate) struct PackedSearchTable {
     slots: SearchBuffer<PackedSearchSlot>,
     // Bucket heads and tagged next links share one allocation. A fingerprint
     // mismatch skips the record read without changing chain order.
@@ -1117,7 +1126,7 @@ pub(super) struct ResourceBudget {
     intern: HashMap<[i32; RESOURCE_LIMIT], u32>,
 }
 
-async fn can_carry<'a>(
+pub(crate) async fn can_carry<'a>(
     edge: EdgeFactsRef<'a>,
     state: &WorldState,
     returned: &HashSet<i32>,
@@ -1147,11 +1156,7 @@ impl ResourceBudget {
         if matches!(relax, Relax::CarryWorn | Relax::CarryWornUnknownQuest) {
             return Ok(None);
         }
-        let edges = || {
-            graph
-                .edges()
-                .chain(graph.teleports().filter(move |_| teleports))
-        };
+        let edges = || all_route_edges(graph, teleports);
         let mut has_paid_hop = false;
         for edge in edges() {
             work_unit().await;
@@ -1299,6 +1304,15 @@ impl ResourceBudget {
         )
     }
 }
+/// All route edges: walk edges plus, when `teleports` is set, teleport edges.
+fn all_route_edges(
+    graph: &TransportGraph,
+    teleports: bool,
+) -> impl Iterator<Item = EdgeRef<'_>> + '_ {
+    graph
+        .edges()
+        .chain(graph.teleports().filter(move |_| teleports))
+}
 
 pub(super) fn fixed_allowed<'a>(
     state: &WorldState,
@@ -1392,7 +1406,7 @@ impl Budget for ResourceBudget {
     }
 }
 
-pub(super) enum Predecessors {
+pub(crate) enum Predecessors {
     Tiles(PackedSearchTable),
     Resources {
         tree: PackedSearchTable,
