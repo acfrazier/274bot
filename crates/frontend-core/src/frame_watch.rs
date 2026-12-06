@@ -48,7 +48,10 @@ pub fn arm(frame: &'static str) {
     #[cfg(debug_assertions)]
     {
         production(frame).with(|watch| {
-            watch.get_or_init(|| FrameWatch::start_with_log(frame, FRAME_STALL, log_watchdog));
+            if watch.get().is_none() {
+                let started = FrameWatch::start_with_log(frame, FRAME_STALL, log_watchdog);
+                let _ = watch.set(started);
+            }
         });
     }
     #[cfg(not(debug_assertions))]

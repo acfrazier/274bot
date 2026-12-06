@@ -64,11 +64,12 @@ pub fn profile_id_at(
     names: &[String],
     index: usize,
 ) -> Option<ProfileIdentity> {
-    ids.get(index).copied().or_else(|| {
-        names
-            .get(index)
-            .map(|name| ProfileIdentity::synthetic(name))
-    })
+    if let Some(id) = ids.get(index).copied() {
+        return Some(id);
+    }
+    names
+        .get(index)
+        .map(|name| ProfileIdentity::synthetic(name))
 }
 
 /// The identity of the member called `name` (see [`profile_id_at`]); a
@@ -361,14 +362,13 @@ pub fn stop_marked<Io>(
 }
 
 pub(crate) fn profile_rows<Io>(core: &OperatorSession<Io>) -> Vec<(String, ProfileIdentity)> {
-    core.vault()
-        .map(|vault| {
-            vault
-                .profiles()
-                .map(|profile| (profile.username.clone(), ProfileIdentity::uid(profile.uid)))
-                .collect()
-        })
-        .unwrap_or_default()
+    let Some(vault) = core.vault() else {
+        return Vec::new();
+    };
+    vault
+        .profiles()
+        .map(|profile| (profile.username.clone(), ProfileIdentity::uid(profile.uid)))
+        .collect()
 }
 
 fn script_active<Io>(core: &OperatorSession<Io>, name: &str) -> bool {

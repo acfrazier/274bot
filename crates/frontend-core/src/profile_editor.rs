@@ -323,52 +323,71 @@ impl ProfileEditor {
             return Err(SaveRefused::StillSaving);
         }
         self.pending = None;
-        let refused = |editor: &mut Self, reason: String| {
-            editor.save.refused(reason);
-            Err(SaveRefused::Refused)
-        };
-        if !core.vault_open() {
-            return refused(self, "credentials: vault locked".to_string());
-        }
-        let Some(form_target) = self.target.as_deref() else {
-            return refused(self, "credentials: form is closed".to_string());
-        };
-        let username = self.draft.username().trim().to_string();
-        if username.is_empty() {
-            return refused(self, "credentials: username required".to_string());
-        }
-        let rename_from = (!form_target.is_empty() && form_target.trim() != username)
-            .then(|| form_target.to_string());
-        let creating = form_target.is_empty();
-        if creating != (command == OperatorCommand::CreateProfile) {
-            return refused(
-                self,
-                "credentials: wrong save row for this form".to_string(),
-            );
-        }
-        if creating && self.draft.password_is_empty() {
-            return refused(self, "credentials: password required".to_string());
-        }
-        let Some(profile) =
-            core.compose_profile(rename_from.as_deref(), &username, &self.draft, true)
-        else {
-            return refused(self, "credentials: vault locked".to_string());
+        let prepared = self.prepare_save(core, command)?;
+        let Some(profile) = core.compose_profile(
+            prepared.rename_from.as_deref(),
+            &prepared.username,
+            &self.draft,
+            true,
+        ) else {
+            return Err(self.refuse("credentials: vault locked"));
         };
         // A running slot learns the next-handshake settings once the write
         // is durable, and its running script the clue duel partner.
-        let live = rename_from
+        let live = prepared
+            .rename_from
             .is_none()
             .then(|| scripts.profile_save_live(core, &profile.username, &profile.settings))
             .flatten();
         core.stage_profile_write(StagedProfileWrite::new(
             profile,
-            rename_from,
-            creating,
+            prepared.rename_from,
+            prepared.creating,
             crate::ArmMirror::remember(live),
             "credentials",
         ));
-        let source = (!form_target.is_empty()).then(|| form_target.to_string());
-        Ok((source, username))
+        let source = (!prepared.form_target.is_empty()).then(|| prepared.form_target.clone());
+        Ok((source, prepared.username))
+    }
+
+    /// The form's validated save inputs, or the refusal that stopped the save
+    /// before anything was written.
+    fn prepare_save<Io>(
+        &mut self,
+        core: &OperatorSession<Io>,
+        command: OperatorCommand,
+    ) -> Result<PreparedSave, SaveRefused> {
+        if !core.vault_open() {
+            return Err(self.refuse("credentials: vault locked"));
+        }
+        let Some(form_target) = self.target.clone() else {
+            return Err(self.refuse("credentials: form is closed"));
+        };
+        let username = self.draft.username().trim().to_string();
+        if username.is_empty() {
+            return Err(self.refuse("credentials: username required"));
+        }
+        let rename_from = (!form_target.is_empty() && form_target.trim() != username)
+            .then(|| form_target.to_string());
+        let creating = form_target.is_empty();
+        if creating != (command == OperatorCommand::CreateProfile) {
+            return Err(self.refuse("credentials: wrong save row for this form"));
+        }
+        if creating && self.draft.password_is_empty() {
+            return Err(self.refuse("credentials: password required"));
+        }
+        Ok(PreparedSave {
+            username,
+            form_target,
+            rename_from,
+            creating,
+        })
+    }
+
+    /// Record `reason` on the form's notice and build the save refusal.
+    fn refuse(&mut self, reason: impl Into<String>) -> SaveRefused {
+        self.refused(reason);
+        SaveRefused::Refused
     }
 
     /// Register the form's accepted write with its operation.
@@ -411,6 +430,14 @@ impl ProfileEditor {
         }
         saved
     }
+}
+
+/// The form's validated save inputs, prepared before the profile is composed.
+struct PreparedSave {
+    username: String,
+    form_target: String,
+    rename_from: Option<String>,
+    creating: bool,
 }
 
 /// Why [`ProfileEditor::save`] wrote nothing.

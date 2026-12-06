@@ -99,20 +99,29 @@ pub fn parse_worlds_text(text: &str) -> Result<Vec<LaunchWorld>, String> {
     Ok(worlds)
 }
 
+fn parse_u16_field(value: &str, label: &str) -> Result<u16, String> {
+    value
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| format!("world {label} must be 1..=65535"))
+}
+
+fn parse_node_id(node: &str) -> Result<i32, String> {
+    node.trim()
+        .parse::<i32>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| "world node_id must be a positive integer".to_string())
+}
+
 fn parse_one_world(spec: &str) -> Result<LaunchWorld, String> {
     let parts: Vec<&str> = spec.split(':').collect();
-    let parse_u16 = |value: &str, label: &str| {
-        value
-            .trim()
-            .parse::<u16>()
-            .ok()
-            .filter(|n| *n > 0)
-            .ok_or_else(|| format!("world {label} must be 1..=65535"))
-    };
     match parts.as_slice() {
         [num, host, port] => {
-            let number = parse_u16(num, "number")?;
-            let port = parse_u16(port, "port")?;
+            let number = parse_u16_field(num, "number")?;
+            let port = parse_u16_field(port, "port")?;
             let host = host.trim().to_string();
             Ok(LaunchWorld {
                 number,
@@ -124,14 +133,9 @@ fn parse_one_world(spec: &str) -> Result<LaunchWorld, String> {
             })
         }
         [num, host, port, node] => {
-            let number = parse_u16(num, "number")?;
-            let port = parse_u16(port, "port")?;
-            let node_id = node
-                .trim()
-                .parse::<i32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| "world node_id must be a positive integer".to_string())?;
+            let number = parse_u16_field(num, "number")?;
+            let port = parse_u16_field(port, "port")?;
+            let node_id = parse_node_id(node)?;
             let host = host.trim().to_string();
             Ok(LaunchWorld {
                 number,
@@ -143,15 +147,10 @@ fn parse_one_world(spec: &str) -> Result<LaunchWorld, String> {
             })
         }
         [num, host, port, node, asset_host, asset_port] => {
-            let number = parse_u16(num, "number")?;
-            let port = parse_u16(port, "port")?;
-            let node_id = node
-                .trim()
-                .parse::<i32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| "world node_id must be a positive integer".to_string())?;
-            let asset_port = parse_u16(asset_port, "asset_port")?;
+            let number = parse_u16_field(num, "number")?;
+            let port = parse_u16_field(port, "port")?;
+            let node_id = parse_node_id(node)?;
+            let asset_port = parse_u16_field(asset_port, "asset_port")?;
             Ok(LaunchWorld {
                 number,
                 host: host.trim().to_string(),
@@ -188,28 +187,45 @@ pub fn parse_login_key_text(text: &str) -> Result<LoginKey, String> {
     if spec == "engine-dir" {
         return Ok(LoginKey::EngineDir { engine_dir: None });
     }
-    if let Some(path) = spec.strip_prefix("engine-dir:") {
-        let trimmed = path.trim();
-        let engine_dir = if trimmed.is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(trimmed))
-        };
-        return Ok(LoginKey::EngineDir { engine_dir });
+    if let Some(key) = parse_engine_dir(spec) {
+        return Ok(key);
     }
-    if let Some(rest) = spec.strip_prefix("inline:") {
-        let Some((modulus, exponent)) = rest.split_once(':') else {
-            return Err("inline login key requires inline:<modulus>:<exponent>".into());
-        };
-        if modulus.trim().is_empty() || exponent.trim().is_empty() {
-            return Err("inline login key requires nonempty modulus and exponent".into());
-        }
-        return Ok(LoginKey::Inline {
-            modulus: modulus.trim().to_string(),
-            exponent: exponent.trim().to_string(),
-        });
+    if let Some(key) = parse_inline(spec) {
+        return key;
     }
     Err(format!(
         "invalid login key {spec:?}; use served, engine-dir[:path], or inline:modulus:exponent"
     ))
+}
+
+/// The [`LoginKey::EngineDir`] `spec` names, if it carries the prefix.
+fn parse_engine_dir(spec: &str) -> Option<LoginKey> {
+    let path = spec.strip_prefix("engine-dir:")?;
+    let trimmed = path.trim();
+    let engine_dir = if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    };
+    Some(LoginKey::EngineDir { engine_dir })
+}
+
+/// The [`LoginKey::Inline`] `spec` names, if it carries the prefix; `None`
+/// when it does not, `Some(Err(..))` when it is malformed.
+fn parse_inline(spec: &str) -> Option<Result<LoginKey, String>> {
+    let rest = spec.strip_prefix("inline:")?;
+    let Some((modulus, exponent)) = rest.split_once(':') else {
+        return Some(Err(
+            "inline login key requires inline:<modulus>:<exponent>".into()
+        ));
+    };
+    if modulus.trim().is_empty() || exponent.trim().is_empty() {
+        return Some(Err(
+            "inline login key requires nonempty modulus and exponent".into(),
+        ));
+    }
+    Some(Ok(LoginKey::Inline {
+        modulus: modulus.trim().to_string(),
+        exponent: exponent.trim().to_string(),
+    }))
 }

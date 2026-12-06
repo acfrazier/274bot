@@ -37,13 +37,22 @@ impl ActionKind {
             Self::Remove => "Remove",
             Self::Login => "Log in",
             Self::Logout => "Log out",
+            Self::SaveProfile => "Save profile",
+            Self::DeleteProfile => "Delete profile",
+            Self::SyncSettings => "Apply to all",
+            script => script.script_label(),
+        }
+    }
+
+    /// The label of the four script actions; the caller has already excluded
+    /// every other kind, so the fallback is unreachable.
+    fn script_label(self) -> &'static str {
+        match self {
             Self::ScriptStart => "Start",
             Self::ScriptPause => "Pause",
             Self::ScriptResume => "Resume",
             Self::ScriptStop => "Stop",
-            Self::SaveProfile => "Save profile",
-            Self::DeleteProfile => "Delete profile",
-            Self::SyncSettings => "Apply to all",
+            _ => unreachable!("script_label is only called for the four script kinds"),
         }
     }
 }

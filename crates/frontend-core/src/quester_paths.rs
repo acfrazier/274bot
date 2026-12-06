@@ -277,18 +277,8 @@ impl ReloadPaths {
             .join()
             .map_err(|error| format!("Path reload worker: {error}"))
             .and_then(|result| result)
-            .and_then(|candidate| match candidate {
-                ReloadValue::Prepared(candidate) => {
-                    let registry =
-                        script::quester::registry::commit_snapshot(candidate, completed, current)
-                            .map_err(|error| compile_error_message(&error))?;
-                    Ok(registry.report().cloned().unwrap_or_else(|| {
-                        Arc::from(format!(
-                            "Reload Paths: bundled release registry active ({} rows)",
-                            registry.rows().len()
-                        ))
-                    }))
-                }
+            .and_then(|value| match value {
+                ReloadValue::Prepared(candidate) => finish_prepared(candidate, completed, current),
             });
         Some(result)
     }
@@ -296,6 +286,22 @@ impl ReloadPaths {
     fn is_running(&self) -> bool {
         self.worker.is_some() || self.pending.is_some()
     }
+}
+
+/// Commit the prepared registry and build the reload summary line.
+fn finish_prepared(
+    candidate: script::quester::registry::PreparedRegistry,
+    completed: WorkIdentity,
+    current: WorkIdentity,
+) -> Result<Arc<str>, String> {
+    let registry = script::quester::registry::commit_snapshot(candidate, completed, current)
+        .map_err(|error| compile_error_message(&error))?;
+    Ok(registry.report().cloned().unwrap_or_else(|| {
+        Arc::from(format!(
+            "Reload Paths: bundled release registry active ({} rows)",
+            registry.rows().len()
+        ))
+    }))
 }
 
 enum SubmissionError {
@@ -451,6 +457,20 @@ impl QuesterPathsController {
         selected: Option<Arc<api::game_data::SelectedGameData>>,
         nav: Option<NavLease>,
     ) {
+        self.settle_poll_result();
+        if self.reload_when_ready
+            && !self.reload.is_running()
+            && self.begin_ready_reload(selected, nav)
+        {
+            return;
+        }
+        if self.reload.worker.is_none() {
+            self.retry_pending_notice();
+        }
+    }
+
+    /// Settle a finished reload: record its outcome and show its notice.
+    fn settle_poll_result(&mut self) {
         if let Some(result) = self.reload.poll() {
             let outcome = match &result {
                 Ok(_) => Ok(()),
@@ -464,37 +484,46 @@ impl QuesterPathsController {
                 Err(error) => self.set_notice(Err(reload_error(error))),
             }
         }
-        if self.reload_when_ready && !self.reload.is_running() {
-            let waiting_for_navigation =
-                self.settings.enabled && selected.is_some() && nav.is_none();
-            if let Some(selected) = selected.filter(|_| !waiting_for_navigation) {
-                self.reload_when_ready = false;
-                self.profile_notice_due = false;
-                self.start_reload(selected, nav);
-                return;
-            }
-            if std::mem::take(&mut self.profile_notice_due) {
-                let reason = if waiting_for_navigation {
-                    "Wait for the navigation map before reloading quest Paths."
-                } else {
-                    "Load a profile before reloading quest Paths."
-                };
-                self.set_notice(Err(Arc::from(reason)));
-            }
+    }
+
+    /// Start a ready reload once game data is present. `true` when one
+    /// started, so the caller stops; otherwise show the waiting notice.
+    fn begin_ready_reload(
+        &mut self,
+        selected: Option<Arc<api::game_data::SelectedGameData>>,
+        nav: Option<NavLease>,
+    ) -> bool {
+        let waiting_for_navigation = self.settings.enabled && selected.is_some() && nav.is_none();
+        if let Some(selected) = selected.filter(|_| !waiting_for_navigation) {
+            self.reload_when_ready = false;
+            self.profile_notice_due = false;
+            self.start_reload(selected, nav);
+            return true;
         }
-        if self.reload.worker.is_none() {
-            let was_pending = self.reload.pending.is_some();
-            match self.reload.retry_pending() {
-                Ok(()) if was_pending && self.reload.pending.is_none() => {
-                    self.set_notice(Ok(Arc::from("Reloading quest Paths…")));
+        if std::mem::take(&mut self.profile_notice_due) {
+            let reason = if waiting_for_navigation {
+                "Wait for the navigation map before reloading quest Paths."
+            } else {
+                "Load a profile before reloading quest Paths."
+            };
+            self.set_notice(Err(Arc::from(reason)));
+        }
+        false
+    }
+
+    /// Retry a pending reload once no worker runs, and report the outcome.
+    fn retry_pending_notice(&mut self) {
+        let was_pending = self.reload.pending.is_some();
+        match self.reload.retry_pending() {
+            Ok(()) if was_pending && self.reload.pending.is_none() => {
+                self.set_notice(Ok(Arc::from("Reloading quest Paths…")));
+            }
+            Ok(()) => {}
+            Err(error) => {
+                if let Some(request) = self.reload_request.take() {
+                    self.settled_reload = Some((request, Err(error.clone())));
                 }
-                Ok(()) => {}
-                Err(error) => {
-                    if let Some(request) = self.reload_request.take() {
-                        self.settled_reload = Some((request, Err(error.clone())));
-                    }
-                    self.set_notice(Err(reload_error(error)));
-                }
+                self.set_notice(Err(reload_error(error)));
             }
         }
     }

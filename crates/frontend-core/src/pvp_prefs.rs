@@ -8,6 +8,7 @@
 use api::identity::{RequestId, Settlement};
 use host_play::local_state::Update;
 
+use crate::command::MemberReport;
 use crate::prefs::{PreferenceError, PreferencePatch, UiPreferences};
 use crate::OperatorSession;
 
@@ -180,10 +181,7 @@ impl PvpSettingView {
         let outcome = watched.and_then(|request| match core.commands().report(request) {
             Some(report) if !report.is_settled() => None,
             Some(report) => {
-                let failed = report
-                    .members()
-                    .iter()
-                    .any(|member| matches!(member.terminal(), Some(Settlement::Failed(_))));
+                let failed = report.members().iter().any(member_failed);
                 Some(if failed {
                     self.failed = Some(request);
                     PvpWrite::Failed
@@ -212,4 +210,9 @@ impl PvpSettingView {
             .and_then(|request| core.command_failure(request))
             .unwrap_or(REFUSED_TEXT)
     }
+}
+
+/// Whether a member's report ended in a failed settlement.
+fn member_failed(member: &MemberReport) -> bool {
+    matches!(member.terminal(), Some(Settlement::Failed(_)))
 }
