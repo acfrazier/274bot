@@ -24,7 +24,7 @@ pub(super) fn kiss_step(
     let targets = resolve_kiss_targets(env::var("KISS_PATHS").ok().as_deref());
     writeln!(
         log,
-        "== {}: {} --config {} check --lang rust ({})",
+        "== {}: {} --config {} check ({})",
         step.name,
         binary.display(),
         config.display(),
@@ -35,7 +35,7 @@ pub(super) fn kiss_step(
     process
         .arg("--config")
         .arg(&config)
-        .args(["check", "--lang", "rust"])
+        .arg("check")
         .current_dir(root);
     for prefix in KISS_IGNORE_PREFIXES {
         process.args(["--ignore", prefix]);
