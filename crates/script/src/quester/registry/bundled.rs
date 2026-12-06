@@ -3,7 +3,10 @@
 
 use super::*;
 
-pub(in super::super) fn bundled_path_for(revision: ClientRevision, id: &str) -> Option<&'static [u8]> {
+pub(in super::super) fn bundled_path_for(
+    revision: ClientRevision,
+    id: &str,
+) -> Option<&'static [u8]> {
     if revision != ClientRevision::R377 {
         return bundled_path(id);
     }
