@@ -56,28 +56,49 @@ impl Session {
         self.sync_sidecar_cadence();
         self.sync_render_focus();
         self.sync_nav_publish();
-        if let Some(owner) = self.audio.owner() {
-            if !self.core.slots().contains_key(&owner) {
-                self.audio.release(&owner);
-            }
-        }
+        self.sync_audio_owner();
         if !self.core.has_play() {
-            // A locked-down session still settles its profile writes and
-            // script catalog / Luau activation state.
-            self.core.poll_host();
-            self.surface_write_failures();
-            self.settle_profile_save();
-            self.poll_scripts();
+            self.settle_without_play();
             return;
         }
         // Start/Stop return before the isolate is up or reaped; the core resolves them for every
         // slot, then the panel commits the Starts that settled.
         self.core.poll_host();
         self.core.poll_map_demand(&mut self.map_desk);
+        self.settle_writes_and_scripts();
+        self.pump_play_status();
+    }
+
+    /// Release the speaker of a slot the core no longer knows.
+    fn sync_audio_owner(&mut self) {
+        if let Some(owner) = self.audio.owner() {
+            if !self.core.slots().contains_key(&owner) {
+                self.audio.release(&owner);
+            }
+        }
+    }
+
+    /// A locked-down session still settles its profile writes and
+    /// script catalog / Luau activation state.
+    fn settle_without_play(&mut self) {
+        self.core.poll_host();
+        self.surface_write_failures();
+        self.settle_profile_save();
+        self.poll_scripts();
+    }
+
+    /// Settle failed writes and the profile save, poll scripts and refresh
+    /// the displayed statuses.
+    fn settle_writes_and_scripts(&mut self) {
         self.surface_write_failures();
         self.settle_profile_save();
         self.poll_scripts();
         self.statuses.refresh(&self.core);
+    }
+
+    /// Pump the tutorial and the script-lifecycle lines for the playing
+    /// session, then settle the walk destination.
+    fn pump_play_status(&mut self) {
         let class = self.profile_class();
         if let Err(error) = self
             .core
@@ -115,13 +136,18 @@ impl Session {
             self.error = Some(failure.to_string());
         }
         if failed {
-            if let Some(lowmem) = self
-                .focused_name()
-                .and_then(|name| self.core.profile(&name).map(|profile| profile.lowmem()))
-            {
+            if let Some(lowmem) = self.focused_lowmem_after_write() {
                 self.ui.lowmem = lowmem;
             }
         }
+    }
+
+    /// The focused bot's profile low-memory mode, for the General config
+    /// display mirror after a write failure.
+    fn focused_lowmem_after_write(&self) -> Option<bool> {
+        let name = self.focused_name()?;
+        let profile = self.core.profile(&name)?;
+        Some(profile.lowmem())
     }
 
     /// The raw status rows for adapter-boundary tests.

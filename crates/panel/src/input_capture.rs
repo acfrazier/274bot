@@ -86,30 +86,22 @@ pub(crate) fn shifted_imgui_key(key: &WinitKey) -> Option<Key> {
     let WinitKey::Character(character) = key else {
         return None;
     };
-    match character.as_str() {
-        ")" => Some(Key::Key0),
-        "!" => Some(Key::Key1),
-        "@" => Some(Key::Key2),
-        "#" => Some(Key::Key3),
-        "$" => Some(Key::Key4),
-        "%" => Some(Key::Key5),
-        "^" => Some(Key::Key6),
-        "&" => Some(Key::Key7),
-        "*" => Some(Key::Key8),
-        "(" => Some(Key::Key9),
-        "~" => Some(Key::GraveAccent),
-        "_" => Some(Key::Minus),
-        "+" => Some(Key::Equal),
-        "{" => Some(Key::LeftBracket),
-        "}" => Some(Key::RightBracket),
-        "|" => Some(Key::Backslash),
-        ":" => Some(Key::Semicolon),
-        "\"" => Some(Key::Apostrophe),
-        "<" => Some(Key::Comma),
-        ">" => Some(Key::Period),
-        "?" => Some(Key::Slash),
-        _ => None,
+    shifted_capture_key(character)
+}
+
+/// The physical key a shifted printable character was produced from: the
+/// digit and punctuation capture tables' shifted columns.
+fn shifted_capture_key(character: &str) -> Option<Key> {
+    let mut chars = character.chars();
+    let ch = chars.next()?;
+    if chars.next().is_some() {
+        return None;
     }
+    CAPTURE_DIGITS
+        .iter()
+        .chain(CAPTURE_PUNCT.iter())
+        .find(|(_, _, shifted)| *shifted as char == ch)
+        .map(|&(key, _, _)| key)
 }
 
 /// Apply the adapter only where dear-imgui-winit does not already own the
@@ -155,21 +147,30 @@ fn physical_capture_key(logical_key: &WinitKey, location: KeyLocation) -> Option
         return None;
     }
     if location == KeyLocation::Numpad {
-        if ch.is_ascii_digit() {
-            return Some(CAPTURE_DIGITS[(ch as u8 - b'0') as usize].0);
-        }
-        return None;
+        return numpad_capture_key(ch);
     }
+    printable_capture_key(ch)
+}
+
+/// The numpad digit character's key, or `None` for anything else.
+fn numpad_capture_key(ch: char) -> Option<Key> {
+    ch.is_ascii_digit()
+        .then(|| CAPTURE_DIGITS[(ch as u8 - b'0') as usize].0)
+}
+
+/// The key a printable character belongs to: letters by position, digits
+/// and punctuation by their capture tables.
+fn printable_capture_key(ch: char) -> Option<Key> {
     if ch.is_ascii_alphabetic() {
         let i = (ch.to_ascii_uppercase() as u8 - b'A') as usize;
         return CAPTURE_LETTERS.get(i).copied();
     }
-    for &(key, unshifted, shifted) in &CAPTURE_DIGITS {
-        if ch == unshifted as char || ch == shifted as char {
-            return Some(key);
-        }
-    }
-    for &(key, unshifted, shifted) in &CAPTURE_PUNCT {
+    capture_table_key(ch, &CAPTURE_DIGITS).or_else(|| capture_table_key(ch, &CAPTURE_PUNCT))
+}
+
+/// The key whose capture table holds `ch` as its unshifted or shifted form.
+fn capture_table_key(ch: char, table: &[(Key, u8, u8)]) -> Option<Key> {
+    for &(key, unshifted, shifted) in table {
         if ch == unshifted as char || ch == shifted as char {
             return Some(key);
         }
@@ -193,19 +194,35 @@ fn produced_capture_ch(logical_key: &WinitKey, location: KeyLocation) -> Option<
 fn imgui_named_capture_key(logical_key: &WinitKey, location: KeyLocation) -> Option<Key> {
     match logical_key {
         WinitKey::Character(s) if s.as_str() == " " => Some(Key::Space),
-        WinitKey::Named(named) => match named {
-            NamedKey::ArrowLeft => Some(Key::LeftArrow),
-            NamedKey::ArrowRight => Some(Key::RightArrow),
-            NamedKey::ArrowUp => Some(Key::UpArrow),
-            NamedKey::ArrowDown => Some(Key::DownArrow),
-            NamedKey::Backspace => Some(Key::Backspace),
-            NamedKey::Delete => Some(Key::Delete),
-            NamedKey::Tab => Some(Key::Tab),
-            NamedKey::Enter if location != KeyLocation::Numpad => Some(Key::Enter),
-            NamedKey::Escape => Some(Key::Escape),
-            NamedKey::Space => Some(Key::Space),
-            _ => None,
-        },
+        WinitKey::Named(named) => named_capture_key(*named, location),
+        _ => None,
+    }
+}
+
+/// The ImGui key of a named winit key: the arrows, the ASCII controls,
+/// Escape and Space. Numpad Enter is owned by the backend's keypad mapping.
+fn named_capture_key(named: NamedKey, location: KeyLocation) -> Option<Key> {
+    match named {
+        NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::ArrowUp | NamedKey::ArrowDown => {
+            arrow_capture_key(named)
+        }
+        NamedKey::Backspace => Some(Key::Backspace),
+        NamedKey::Delete => Some(Key::Delete),
+        NamedKey::Tab => Some(Key::Tab),
+        NamedKey::Enter if location != KeyLocation::Numpad => Some(Key::Enter),
+        NamedKey::Escape => Some(Key::Escape),
+        NamedKey::Space => Some(Key::Space),
+        _ => None,
+    }
+}
+
+/// The arrow keys: Left, Right, Up and Down.
+fn arrow_capture_key(named: NamedKey) -> Option<Key> {
+    match named {
+        NamedKey::ArrowLeft => Some(Key::LeftArrow),
+        NamedKey::ArrowRight => Some(Key::RightArrow),
+        NamedKey::ArrowUp => Some(Key::UpArrow),
+        NamedKey::ArrowDown => Some(Key::DownArrow),
         _ => None,
     }
 }
@@ -502,49 +519,66 @@ impl PaintMouseGate {
         slot_is_live: &mut impl FnMut(&str, &Arc<SlotInput>) -> bool,
     ) {
         if button.down {
-            if let Some(PressOrigin::Game(owner)) = origin.take() {
-                if slot_is_live(&owner.slot, &owner.input) {
-                    let _ = map_desk.stage_captured_input_to(&owner.sender, InputEv::Up);
-                }
-            }
-            *origin = if frame.pointer_in_paint {
-                Some(PressOrigin::Paint)
-            } else if frame.image_hovered {
-                match (frame.target, frame.sender.as_ref(), frame.applet_point) {
-                    (Some(target), Some(sender), Some((x, y))) => {
-                        let owner = GameMouseOwner {
-                            slot: target.slot.to_owned(),
-                            input: Arc::clone(target.input),
-                            sender: sender.duplicate(),
-                        };
-                        let staged = map_desk.stage_captured_input_to(
-                            &owner.sender,
-                            InputEv::Down {
-                                button: button.button,
-                                x,
-                                y,
-                            },
-                        );
-                        Some(if staged {
-                            PressOrigin::Game(owner)
-                        } else {
-                            PressOrigin::Unowned
-                        })
-                    }
-                    _ => Some(PressOrigin::Unowned),
-                }
-            } else {
-                Some(PressOrigin::Unowned)
-            };
+            Self::release_game_press(map_desk, origin, slot_is_live);
+            *origin = Some(Self::down_origin(map_desk, frame, button));
         }
-        if button.up {
-            if let Some(PressOrigin::Game(owner)) = origin.take() {
-                if slot_is_live(&owner.slot, &owner.input) {
-                    let _ = map_desk.stage_captured_input_to(&owner.sender, InputEv::Up);
-                }
-            } else {
-                *origin = None;
+        if button.up && !Self::release_game_press(map_desk, origin, slot_is_live) {
+            *origin = None;
+        }
+    }
+
+    /// Release a game-owned press with an `Up` while its slot is still
+    /// live. Returns whether a game-owned press was held.
+    fn release_game_press(
+        map_desk: &mut MapDesk,
+        origin: &mut Option<PressOrigin>,
+        slot_is_live: &mut impl FnMut(&str, &Arc<SlotInput>) -> bool,
+    ) -> bool {
+        if let Some(PressOrigin::Game(owner)) = origin.take() {
+            if slot_is_live(&owner.slot, &owner.input) {
+                let _ = map_desk.stage_captured_input_to(&owner.sender, InputEv::Up);
             }
+            return true;
+        }
+        false
+    }
+
+    /// The origin a down click claims: the paint pane when the pointer is
+    /// in it, else the hovered game image (owned when its `Down` staged),
+    /// else unowned.
+    fn down_origin(
+        map_desk: &mut MapDesk,
+        frame: &MouseFrame<'_>,
+        button: MouseButtonInput,
+    ) -> PressOrigin {
+        if frame.pointer_in_paint {
+            return PressOrigin::Paint;
+        }
+        if !frame.image_hovered {
+            return PressOrigin::Unowned;
+        }
+        let (Some(target), Some(sender), Some((x, y))) =
+            (frame.target, frame.sender.as_ref(), frame.applet_point)
+        else {
+            return PressOrigin::Unowned;
+        };
+        let owner = GameMouseOwner {
+            slot: target.slot.to_owned(),
+            input: Arc::clone(target.input),
+            sender: sender.duplicate(),
+        };
+        let staged = map_desk.stage_captured_input_to(
+            &owner.sender,
+            InputEv::Down {
+                button: button.button,
+                x,
+                y,
+            },
+        );
+        if staged {
+            PressOrigin::Game(owner)
+        } else {
+            PressOrigin::Unowned
         }
     }
 

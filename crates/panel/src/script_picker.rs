@@ -141,11 +141,21 @@ pub fn chip_text_color(selected: bool) -> [f32; 4] {
     }
 }
 
+/// The mouse state a card's rect activation depends on.
+pub struct CardMouse {
+    /// Whether the pointer is over the painted card rect.
+    pub hovering: bool,
+    /// Whether the left mouse button was released this frame.
+    pub released: bool,
+    /// Whether a drag-scroll over the card is in progress.
+    pub dragging: bool,
+}
+
 /// Card bodies are nested text / desc children; `is_item_clicked` on the
 /// outer child only fires on leftover padding. Activate on mouse-up over
 /// the painted rect (WalkTo's `is_mouse_hovering_rect`), not a drag-scroll.
-pub fn card_rect_activated(hovering: bool, released: bool, dragging: bool) -> bool {
-    hovering && released && !dragging
+pub fn card_rect_activated(mouse: CardMouse) -> bool {
+    mouse.hovering && mouse.released && !mouse.dragging
 }
 
 #[cfg(feature = "js")]
@@ -254,21 +264,30 @@ pub fn dialog_rows(
 
 #[cfg(any(feature = "js", feature = "luau"))]
 pub fn sort_dialog_rows(rows: &mut [DialogRow], col: DialogSort, desc: bool) {
-    rows.sort_by(|a, b| {
-        let ord = match col {
-            DialogSort::Name => a
-                .is_dir
-                .cmp(&b.is_dir)
-                .reverse()
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            DialogSort::Date => a.mtime.cmp(&b.mtime).then_with(|| a.name.cmp(&b.name)),
-        };
-        if desc {
-            ord.reverse()
-        } else {
-            ord
-        }
-    });
+    rows.sort_by(|a, b| dialog_row_order(a, b, col, desc));
+}
+
+/// One row pair's ordering for `col`, reversed when `desc`.
+#[cfg(any(feature = "js", feature = "luau"))]
+fn dialog_row_order(
+    a: &DialogRow,
+    b: &DialogRow,
+    col: DialogSort,
+    desc: bool,
+) -> std::cmp::Ordering {
+    let ord = match col {
+        DialogSort::Name => a
+            .is_dir
+            .cmp(&b.is_dir)
+            .reverse()
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        DialogSort::Date => a.mtime.cmp(&b.mtime).then_with(|| a.name.cmp(&b.name)),
+    };
+    if desc {
+        ord.reverse()
+    } else {
+        ord
+    }
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -289,15 +308,25 @@ pub fn format_mtime(t: Option<SystemTime>) -> String {
     format!("{y:04}-{mo:02}-{day:02} {h:02}:{m:02}")
 }
 
+/// A date row's paint state.
 #[cfg(any(feature = "js", feature = "luau"))]
+pub enum DateRowState {
+    /// The selected/highlighted row (its fill is already dark).
+    Selected,
+    /// An unselected row on the odd `ROW_BG` light alt stripe.
+    AltStripe,
+    /// Any other unselected row.
+    Plain,
+}
+
 /// Load date-column color. Odd `ROW_BG` stripes are the light alt fill;
 /// disabled gray washes out there, so unselected dates are black.
 /// The selected/highlighted row keeps dim text (its fill is already dark).
-pub fn dialog_date_color(selected: bool, alt_row: bool) -> [f32; 4] {
-    if selected || !alt_row {
-        crate::theme::TEXT_DIM
-    } else {
-        [0.0, 0.0, 0.0, 1.0]
+#[cfg(any(feature = "js", feature = "luau"))]
+pub fn dialog_date_color(state: DateRowState) -> [f32; 4] {
+    match state {
+        DateRowState::Selected | DateRowState::Plain => crate::theme::TEXT_DIM,
+        DateRowState::AltStripe => [0.0, 0.0, 0.0, 1.0],
     }
 }
 
@@ -405,12 +434,18 @@ pub fn file_browser_home() -> PathBuf {
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
+/// The process working directory, when it is a directory.
+fn current_dir_if_valid() -> Option<PathBuf> {
+    std::env::current_dir().ok().filter(|p| p.is_dir())
+}
+
+#[cfg(any(feature = "js", feature = "luau"))]
 /// Default Load browser directory: last dir from prefs, else the process
 /// working directory, else the user's home.
 pub fn default_load_browse_dir(last: Option<&Path>) -> PathBuf {
     last.filter(|p| p.is_dir())
         .map(Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok().filter(|p| p.is_dir()))
+        .or_else(current_dir_if_valid)
         .or_else(|| {
             let home = file_browser_home();
             home.exists().then_some(home)

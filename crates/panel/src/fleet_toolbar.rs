@@ -19,22 +19,18 @@
 //! keeps its search text and card list ([`CardSearch`]), so a warm frame
 //! allocates nothing in any state the toolbar shows.
 
-#[cfg(feature = "js")]
-use std::path::PathBuf;
-
-use dear_imgui_rs::{ImString, ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui};
-#[cfg(feature = "js")]
-use frontend_core::scripts::CardSource;
-use frontend_core::scripts::{BrowseCard, ScriptChoice};
+use dear_imgui_rs::{ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui};
 use frontend_core::{
-    contains_ci, FleetAction, FleetCard, FleetModel, FleetOrder, MarkOp, MarkPredicate,
-    OperatorCommand, ReorderOp, ShownMarks, Targets, FOCUSED_CARD_LABEL, OWN_CARD_LABEL,
+    FleetAction, FleetModel, FleetOrder, MarkOp, MarkPredicate, OperatorCommand, ReorderOp,
+    ShownMarks, Targets,
 };
 
-use crate::script_picker::display_category;
 use crate::session::Session;
 use crate::theme::scale_px;
-use frontend_core::scripts::paths::resolve_category_order;
+
+mod cards;
+
+pub(crate) use cards::CardSearch;
 
 /// Where a toolbar is drawn. The three sites draw the same function with
 /// the same state; the site only names which card drop-down owns the open search.
@@ -169,59 +165,106 @@ impl FleetLabels {
 /// The tooltip of `action`'s button: what it does and over whom.
 fn action_tooltip(action: ToolbarAction, marked: bool) -> &'static str {
     use ToolbarAction::{Plan, SwitchWorld, Walk};
-    match (action, marked) {
-        (Plan(FleetAction::Start), true) => {
-            "start the fleet card on every marked bot (each bot's own card when that is picked)"
-        }
-        (Plan(FleetAction::Start), false) => {
-            "start the fleet card on every loaded bot shown, after asking first"
-        }
-        (Plan(FleetAction::Stop), true) => {
-            "stop every marked bot's script; a confirmation names the running ones"
-        }
-        (Plan(FleetAction::Stop), false) => "stop every loaded bot shown, after asking first",
-        (Plan(FleetAction::Assign), true) => {
-            "save the fleet card on every marked bot without starting it, so each bot's \
-             settings can be adjusted first"
-        }
-        (Plan(FleetAction::Assign), false) => {
-            "save the fleet card on every loaded bot shown, after asking first"
-        }
-        (Plan(FleetAction::AssignRestart), true) => {
-            "save the fleet card and start it on every marked bot; running scripts are \
-             stopped first (a confirmation names them)"
-        }
-        (Plan(FleetAction::AssignRestart), false) => {
-            "save the fleet card and start it on every loaded bot shown, after asking first"
-        }
-        (Plan(FleetAction::Login), true) => {
-            "log in every marked bot, loading the ones not loaded yet"
-        }
-        (Plan(FleetAction::Login), false) => "log in every loaded bot shown, after asking first",
-        (Plan(FleetAction::Logout), true) => "log out every marked bot",
-        (Plan(FleetAction::Logout), false) => "log out every loaded bot shown, after asking first",
-        (Plan(FleetAction::CopySettings), true) => {
-            "copy the focused bot's settings for the fleet card to the marked bots on that \
-             card; a confirmation names them first"
-        }
-        (Plan(FleetAction::CopySettings), false) => {
-            "copy the focused bot's settings for the fleet card to the loaded bots shown \
-             that are on that card, after asking first"
-        }
-        (Plan(FleetAction::SwitchWorld(_)) | SwitchWorld, true) => {
-            "move every marked bot to the world you pick; a confirmation names them first"
-        }
-        (Plan(FleetAction::SwitchWorld(_)) | SwitchWorld, false) => {
-            "move every loaded bot shown to the world you pick; a confirmation names them first"
-        }
-        (Walk, true) => {
-            "open WalkTo for the marked bots: pick a tile and every marked bot walks there \
-             from where it stands"
-        }
-        (Walk, false) => {
-            "open WalkTo for every loaded bot shown that can walk (WalkTo marks them): pick \
-             a tile and each walks there from where it stands"
-        }
+    match action {
+        Plan(FleetAction::Start) => start_tooltip(marked),
+        Plan(FleetAction::Stop) => stop_tooltip(marked),
+        Plan(FleetAction::Assign) => assign_tooltip(marked),
+        Plan(FleetAction::AssignRestart) => assign_restart_tooltip(marked),
+        Plan(FleetAction::Login) => login_tooltip(marked),
+        Plan(FleetAction::Logout) => logout_tooltip(marked),
+        Plan(FleetAction::CopySettings) => copy_settings_tooltip(marked),
+        Plan(FleetAction::SwitchWorld(_)) | SwitchWorld => switch_world_tooltip(marked),
+        Walk => walk_tooltip(marked),
+    }
+}
+
+/// Start's tooltip over the marked bots (`true`) or the loaded shown ones.
+fn start_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "start the fleet card on every marked bot (each bot's own card when that is picked)"
+    } else {
+        "start the fleet card on every loaded bot shown, after asking first"
+    }
+}
+
+/// Stop's tooltip over the marked bots (`true`) or the loaded shown ones.
+fn stop_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "stop every marked bot's script; a confirmation names the running ones"
+    } else {
+        "stop every loaded bot shown, after asking first"
+    }
+}
+
+/// Assign's tooltip over the marked bots (`true`) or the loaded shown ones.
+fn assign_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "save the fleet card on every marked bot without starting it, so each bot's \
+         settings can be adjusted first"
+    } else {
+        "save the fleet card on every loaded bot shown, after asking first"
+    }
+}
+
+/// Assign & restart's tooltip over the marked bots (`true`) or the loaded
+/// shown ones.
+fn assign_restart_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "save the fleet card and start it on every marked bot; running scripts are \
+         stopped first (a confirmation names them)"
+    } else {
+        "save the fleet card and start it on every loaded bot shown, after asking first"
+    }
+}
+
+/// Login's tooltip over the marked bots (`true`) or the loaded shown ones.
+fn login_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "log in every marked bot, loading the ones not loaded yet"
+    } else {
+        "log in every loaded bot shown, after asking first"
+    }
+}
+
+/// Logout's tooltip over the marked bots (`true`) or the loaded shown ones.
+fn logout_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "log out every marked bot"
+    } else {
+        "log out every loaded bot shown, after asking first"
+    }
+}
+
+/// Copy settings' tooltip over the marked bots (`true`) or the loaded shown
+/// ones.
+fn copy_settings_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "copy the focused bot's settings for the fleet card to the marked bots on that \
+         card; a confirmation names them first"
+    } else {
+        "copy the focused bot's settings for the fleet card to the loaded bots shown \
+         that are on that card, after asking first"
+    }
+}
+
+/// Switch world's tooltip over the marked bots (`true`) or the loaded shown
+/// ones.
+fn switch_world_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "move every marked bot to the world you pick; a confirmation names them first"
+    } else {
+        "move every loaded bot shown to the world you pick; a confirmation names them first"
+    }
+}
+
+/// Walk's tooltip over the marked bots (`true`) or the loaded shown ones.
+fn walk_tooltip(marked: bool) -> &'static str {
+    if marked {
+        "open WalkTo for the marked bots: pick a tile and every marked bot walks there \
+         from where it stands"
+    } else {
+        "open WalkTo for every loaded bot shown that can walk (WalkTo marks them): pick \
+         a tile and each walks there from where it stands"
     }
 }
 
@@ -250,7 +293,7 @@ pub(crate) fn body(ui: &Ui, session: &mut Session, site: Site, open: bool) {
         .fleet_model
         .sync_card_label(&session.scripts, &session.core);
     if open {
-        card_combo(ui, session, site);
+        cards::card_combo(ui, session, site);
         marks_row(ui, session);
         filter_row(ui, session);
         action_bar(ui, session);
@@ -273,241 +316,6 @@ fn folded_summary(ui: &Ui, session: &Session) {
         ui.same_line();
         ui.text_wrapped(filter);
     }
-}
-
-/// Stage `card` as the fleet card and commit it. Nothing else changes: no
-/// Browse pick, no assignment, no profile form, no Start.
-fn pick_card(session: &mut Session, card: FleetCard) {
-    session.fleet_model.stage_card(card);
-    session.submit(OperatorCommand::SetFleetCard, Targets::Application);
-}
-
-/// "Card:" and its drop-down to the edge: the card the Start, Assign,
-/// Assign & restart and Copy settings buttons use. Entries are each bot's
-/// own card, the focused bot's card, then every Browse card under its
-/// category in the Browse window's category order. While it is open a
-/// search field narrows the entries. The search belongs to the site whose
-/// drop-down is open: another toolbar on screen, whose drop-down is
-/// closed, leaves it alone (else it would reset the search and refocus
-/// the field every frame, and a click on an entry would be lost).
-fn card_combo(ui: &Ui, session: &mut Session, site: Site) {
-    ui.align_text_to_frame_padding();
-    ui.text("Card:");
-    ui.same_line();
-    ui.set_next_item_width(-1.0);
-    let combo = ui.begin_combo("##fleet-card", session.fleet_model.card_label());
-    let Some(_open) = combo else {
-        if session
-            .fleet_card_filter
-            .as_ref()
-            .is_some_and(|(owner, _)| *owner == site)
-        {
-            session.fleet_card_filter = None;
-        }
-        return;
-    };
-    let mut search = match session.fleet_card_filter.take() {
-        Some((owner, search)) if owner == site => search,
-        _ => {
-            ui.set_keyboard_focus_here();
-            CardSearch::new()
-        }
-    };
-    ui.set_next_item_width(-1.0);
-    ui.input_text_imstr("##fleet-card-filter", &mut search.text)
-        .hint("Filter cards")
-        .build();
-    ui.separator();
-    search
-        .menu
-        .sync(&session.scripts, &session.ui.script_category_order);
-    let picked = card_entries(ui, session, &search);
-    session.fleet_card_filter = Some((site, search));
-    if let Some(card) = picked {
-        pick_card(session, card);
-    }
-}
-
-/// The open card drop-down's search: the text its field edits in place and
-/// the Browse cards it narrows, kept while the drop-down stays open and
-/// dropped when it closes. A frame with the drop-down open edits, matches
-/// and draws; it allocates nothing until the text, the Browse cards or the
-/// category order change.
-#[derive(Debug)]
-pub(crate) struct CardSearch {
-    /// The search text (an `ImString`: ImGui edits it in place).
-    text: ImString,
-    /// The Browse cards in the drop-down's order.
-    menu: CardMenu,
-}
-
-impl CardSearch {
-    fn new() -> Self {
-        Self {
-            text: ImString::with_capacity(32),
-            menu: CardMenu::default(),
-        }
-    }
-}
-
-/// The Browse cards as the card drop-down lists them: the categories in the
-/// Browse window's order and, for each card in Browse order, its category's
-/// place in that order and its fleet card choice. It is built when the
-/// drop-down opens and again only when a Browse card or the saved category
-/// order changed, so an open drop-down's frame neither sorts the categories
-/// nor builds a choice (a file card's choice reads its canonical path).
-#[derive(Debug, Default)]
-struct CardMenu {
-    /// The saved category order `order` was resolved from.
-    saved: Vec<String>,
-    /// The categories of the Browse cards, in draw order.
-    order: Vec<String>,
-    /// One entry per Browse card, in Browse order.
-    cards: Vec<CardEntry>,
-}
-
-/// One Browse card of a [`CardMenu`].
-#[derive(Debug)]
-struct CardEntry {
-    /// The card's category, as its place in [`CardMenu::order`].
-    slot: usize,
-    /// Another card shows this card's name.
-    shared_name: bool,
-    /// The card as a fleet card choice.
-    choice: ScriptChoice,
-    #[cfg(feature = "js")]
-    /// A loaded card's source, name and file: what its choice was built
-    /// from (a compiled card's choice is its id).
-    loaded: Option<(CardSource, String, PathBuf)>,
-}
-
-impl CardEntry {
-    /// Whether `card` is still the card this entry was built from, under
-    /// category `category` of the menu.
-    fn describes(&self, card: BrowseCard<'_>, category: Option<&String>) -> bool {
-        #[cfg(feature = "js")]
-        let same_card = match (card.loaded(), &self.loaded) {
-            (None, None) => {
-                card.compiled_id().is_some() && card.compiled_id() == self.choice.compiled_id()
-            }
-            (Some(loaded), Some((source, name, path))) => {
-                loaded.source() == *source && loaded.name() == name && loaded.path() == path
-            }
-            _ => false,
-        };
-        #[cfg(not(feature = "js"))]
-        let same_card = card
-            .compiled_id()
-            .is_some_and(|id| Some(id) == self.choice.compiled_id());
-        same_card && category.is_some_and(|known| known == display_category(card.category()))
-    }
-}
-
-impl CardMenu {
-    /// Build the menu again when a Browse card or `saved` (the Browse
-    /// window's category order) changed since it was built.
-    fn sync(&mut self, scripts: &frontend_core::Scripts, saved: &[String]) {
-        let current = self.saved == saved
-            && scripts.browse_cards().count() == self.cards.len()
-            && scripts.browse_cards_marked().zip(&self.cards).all(
-                |((card, shared_name), entry)| {
-                    entry.shared_name == shared_name
-                        && entry.describes(card, self.order.get(entry.slot))
-                },
-            );
-        if current {
-            return;
-        }
-        let mut present: Vec<String> = Vec::new();
-        for card in scripts.browse_cards() {
-            let category = display_category(card.category());
-            if !present.iter().any(|known| known == category) {
-                present.push(category.to_owned());
-            }
-        }
-        self.order = resolve_category_order(saved, &present);
-        self.saved.clear();
-        self.saved.extend_from_slice(saved);
-        self.cards.clear();
-        for (card, shared_name) in scripts.browse_cards_marked() {
-            let category = display_category(card.category());
-            // The resolved order holds every present category.
-            let slot = match self.order.iter().position(|known| known == category) {
-                Some(slot) => slot,
-                None => {
-                    self.order.push(category.to_owned());
-                    self.order.len() - 1
-                }
-            };
-            self.cards.push(CardEntry {
-                slot,
-                shared_name,
-                choice: card.selection(),
-                #[cfg(feature = "js")]
-                loaded: card.loaded().map(|loaded| {
-                    (
-                        loaded.source(),
-                        loaded.name().to_owned(),
-                        loaded.path().to_path_buf(),
-                    )
-                }),
-            });
-        }
-    }
-}
-
-/// The open card drop-down's entries that match `search`; the one picked.
-fn card_entries(ui: &Ui, session: &Session, search: &CardSearch) -> Option<FleetCard> {
-    let filter = search.text.to_str();
-    let current = session.fleet_model.card();
-    let matches = |text: &str| filter.is_empty() || contains_ci(text, filter);
-    let entry = |label: &str, selected: bool| {
-        let clicked = ui.selectable_config(label).selected(selected).build();
-        if selected {
-            ui.set_item_default_focus();
-        }
-        clicked
-    };
-    let mut picked = None;
-    if matches(OWN_CARD_LABEL) && entry(OWN_CARD_LABEL, current.is_own()) {
-        picked = Some(FleetCard::OWN);
-    }
-    if matches(FOCUSED_CARD_LABEL) && entry(FOCUSED_CARD_LABEL, current.is_focused()) {
-        picked = Some(FleetCard::FOCUSED);
-    }
-    ui.separator();
-    let menu = &search.menu;
-    let mut any = false;
-    for (slot, category) in menu.order.iter().enumerate() {
-        let mut heading = false;
-        for (index, (card, card_entry)) in
-            session.scripts.browse_cards().zip(&menu.cards).enumerate()
-        {
-            if card_entry.slot != slot || !matches(card.display_name()) {
-                continue;
-            }
-            if !heading {
-                heading = true;
-                ui.text_disabled(category);
-            }
-            any = true;
-            let _id = ui.push_id(index);
-            let selected = current.pinned_card() == Some(&card_entry.choice);
-            // Two cards that show one name are told apart by provenance.
-            let label = if card_entry.shared_name {
-                std::borrow::Cow::Owned(format!("{} · {}", card.display_name(), card.provenance()))
-            } else {
-                std::borrow::Cow::Borrowed(card.display_name())
-            };
-            if entry(&label, selected) {
-                picked = Some(FleetCard::pinned(card_entry.choice.duplicate()));
-            }
-        }
-    }
-    if !any {
-        ui.text_disabled("no matching cards");
-    }
-    picked
 }
 
 /// A check box over the shown rows that also reads "some": a dash in the
@@ -557,7 +365,6 @@ fn marks_row(ui: &Ui, session: &mut Session) {
     let state = session.fleet_model.shown_marks();
     let no_rows = session.fleet_model.counts().shown() == 0;
     let mut op = None;
-    let mut move_to_top = false;
     {
         let _disabled = no_rows.then(|| ui.begin_disabled());
         if tri_state_box(ui, "##fleet-mark-all", state) {
@@ -570,45 +377,10 @@ fn marks_row(ui: &Ui, session: &mut Session) {
         ui.open_popup(MARKS_MENU_POPUP);
     }
     ui.set_item_tooltip("mark or unmark the shown bots, mark them by status, or reorder them");
-    if let Some(_menu) = ui.begin_popup(MARKS_MENU_POPUP) {
-        let item = |label: &str| ui.menu_item(label);
-        if item("Mark shown") {
-            op = Some(MarkOp::Shown);
-        }
-        if item("Unmark shown") {
-            op = Some(MarkOp::UnmarkShown);
-        }
-        if item("Invert shown") {
-            op = Some(MarkOp::InvertShown);
-        }
-        let by_status = ui.begin_menu("Mark by status");
-        if let Some(_status) = by_status {
-            for predicate in MarkPredicate::ALL {
-                if item(predicate.label()) {
-                    op = Some(MarkOp::Where(predicate));
-                }
-            }
-        }
-        ui.separator();
-        let load_order = session.fleet_model.order() == FleetOrder::LoadOrder;
-        let marked = session.fleet_labels.marked > 0;
-        let clicked = ui.menu_item_enabled_selected_no_shortcut(
-            MOVE_TO_TOP_LABEL,
-            false,
-            load_order && marked,
-        );
-        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.tooltip_text(if !load_order {
-                "choose Load order to reorder"
-            } else if !marked {
-                "mark profiles first"
-            } else {
-                "move the marked profiles to the top of the saved Load order, \
-                 keeping their relative order"
-            });
-        }
-        move_to_top |= clicked;
-    }
+    let move_to_top = match ui.begin_popup(MARKS_MENU_POPUP) {
+        Some(_menu) => marks_menu_popup(ui, session, &mut op),
+        None => false,
+    };
     ui.same_line();
     ui.text_wrapped(&session.fleet_labels.marks);
     if let Some(op) = op {
@@ -619,23 +391,93 @@ fn marks_row(ui: &Ui, session: &mut Session) {
     }
 }
 
+/// The Marks menu's items: the shown-row mark operations, the per-status
+/// marks, and Move marked to top. Stores the chosen mark operation and
+/// returns whether Move marked to top was clicked.
+fn marks_menu_popup(ui: &Ui, session: &Session, op: &mut Option<MarkOp>) -> bool {
+    let item = |label: &str| ui.menu_item(label);
+    if item("Mark shown") {
+        *op = Some(MarkOp::Shown);
+    }
+    if item("Unmark shown") {
+        *op = Some(MarkOp::UnmarkShown);
+    }
+    if item("Invert shown") {
+        *op = Some(MarkOp::InvertShown);
+    }
+    let by_status = ui.begin_menu("Mark by status");
+    if let Some(_status) = by_status {
+        for predicate in MarkPredicate::ALL {
+            if item(predicate.label()) {
+                *op = Some(MarkOp::Where(predicate));
+            }
+        }
+    }
+    ui.separator();
+    move_to_top_item(ui, session)
+}
+
+/// The Move marked to top menu item, enabled only in Load order with marks,
+/// with its reason as the tooltip while hovered. Returns whether it clicked.
+fn move_to_top_item(ui: &Ui, session: &Session) -> bool {
+    let load_order = session.fleet_model.order() == FleetOrder::LoadOrder;
+    let marked = session.fleet_labels.marked > 0;
+    let clicked =
+        ui.menu_item_enabled_selected_no_shortcut(MOVE_TO_TOP_LABEL, false, load_order && marked);
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.tooltip_text(if !load_order {
+            "choose Load order to reorder"
+        } else if !marked {
+            "mark profiles first"
+        } else {
+            "move the marked profiles to the top of the saved Load order, \
+             keeping their relative order"
+        });
+    }
+    clicked
+}
+
 /// The filter field and the sort drop-down: on one row while the field
 /// keeps [`MIN_FILTER_W`], else one above the other, each to the edge.
 fn filter_row(ui: &Ui, session: &mut Session) {
     let avail = ui.content_region_avail()[0];
     let spacing = ui.clone_style().item_spacing()[0];
-    let sort_w = FleetOrder::CHOICES
-        .into_iter()
-        .map(|order| label_width(ui, order.label()))
-        .fold(0.0, f32::max)
-        + ui.frame_height()
-        + 2.0 * ui.clone_style().frame_padding()[0];
+    let sort_w = sort_width(ui);
     let one_row = avail - sort_w - spacing >= scale_px(ui, MIN_FILTER_W);
     ui.set_next_item_width(if one_row {
         avail - sort_w - spacing
     } else {
         -1.0
     });
+    let edited = filter_field(ui, session);
+    if edited {
+        let staged = session.fleet_model.staged_filter_mut();
+        staged.clear();
+        staged.push_str(session.fleet_filter_edit.to_str());
+        session.submit(OperatorCommand::SetFleetFilter, Targets::Application);
+    }
+    if one_row {
+        ui.same_line();
+    }
+    sort_combo(ui, session);
+}
+
+/// The sort drop-down's width: the widest choice label plus frame height
+/// and padding.
+fn sort_width(ui: &Ui) -> f32 {
+    FleetOrder::CHOICES
+        .into_iter()
+        .map(|order| label_width(ui, order.label()))
+        .fold(0.0, f32::max)
+        + ui.frame_height()
+        + 2.0 * ui.clone_style().frame_padding()[0]
+}
+
+/// The filter field: it edits a buffer the session keeps (an `ImString`:
+/// ImGui edits it in place, so a frame allocates nothing) and follows the
+/// model's filter while no item is being edited. Returns whether the
+/// operator edited it this frame.
+fn filter_field(ui: &Ui, session: &mut Session) -> bool {
     // The field edits a buffer the session keeps (an `ImString`: ImGui
     // edits it in place, so a frame allocates nothing). It follows the
     // model's filter while no item is being edited.
@@ -652,15 +494,11 @@ fn filter_row(ui: &Ui, session: &mut Session) {
     ui.set_item_tooltip(
         "show the rows whose name, status or world (w3) holds every word; marks stay",
     );
-    if edited {
-        let staged = session.fleet_model.staged_filter_mut();
-        staged.clear();
-        staged.push_str(session.fleet_filter_edit.to_str());
-        session.submit(OperatorCommand::SetFleetFilter, Targets::Application);
-    }
-    if one_row {
-        ui.same_line();
-    }
+    edited
+}
+
+/// The sort drop-down: Load order (the saved order), Name or Status.
+fn sort_combo(ui: &Ui, session: &mut Session) {
     ui.set_next_item_width(-1.0);
     let order = session.fleet_model.order();
     let combo = ui.begin_combo("##fleet-sort", order.label());

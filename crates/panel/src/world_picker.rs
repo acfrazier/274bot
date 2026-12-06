@@ -73,14 +73,7 @@ impl Session {
         else {
             return false;
         };
-        let current = target
-            .and_then(|name| {
-                self.fleet_model
-                    .rows()
-                    .iter()
-                    .find(|row| row.name() == name)
-            })
-            .and_then(|row| row.world());
+        let current = target.and_then(|name| current_world_for(&self.fleet_model, name));
         let mut heading = String::new();
         match target {
             Some(name) => {
@@ -120,6 +113,15 @@ impl Session {
         });
         true
     }
+}
+
+/// The world the named fleet row is on, when that row is in the model.
+fn current_world_for(model: &frontend_core::FleetModel, name: &str) -> Option<u16> {
+    model
+        .rows()
+        .iter()
+        .find(|row| row.name() == name)
+        .and_then(|row| row.world())
 }
 
 /// Draw the picker while it is open. Call it once per frame from the frame's

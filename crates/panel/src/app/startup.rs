@@ -240,29 +240,65 @@ pub(super) fn drive_startup(
     state: &mut PanelState,
     startup: &mut StartupPreparation,
 ) -> Option<window::PanelError> {
-    if let Some(pass) = state.session.take_requested_unlock() {
-        if let Some(job) = startup
-            .validate
-            .as_mut()
-            .filter(|job| matches!(&job.boot, Boot::Unlock { .. }))
-        {
-            job.boot = Boot::Unlock { pass };
-        } else if let Some(pending) = startup
-            .validate_pending
-            .as_mut()
-            .filter(|pending| matches!(&pending.boot, Boot::Unlock { .. }))
-        {
-            pending.boot = Boot::Unlock { pass };
-        } else if startup
-            .pending_boot
-            .as_ref()
-            .is_none_or(|boot| matches!(boot, Boot::Unlock { .. }))
-        {
-            startup.pending_boot = Some(Boot::Unlock { pass });
-            startup.failed_generation = None;
-        }
+    apply_requested_unlock(state, startup);
+    reset_stale_preparation(state, startup);
+    let generation = state.session.profile_generation();
+    if let Some(error) = poll_prepared_profile(state, startup) {
+        return Some(error);
     }
+    match poll_validated_profile(state, startup) {
+        PhaseOutcome::Continue => {}
+        PhaseOutcome::Stop => return None,
+        PhaseOutcome::Failed(error) => return Some(error),
+    }
+    if let Some(error) = begin_profile_preparation(state, startup, generation) {
+        return Some(error);
+    }
+    if let Some(error) = begin_validation(state, startup, generation) {
+        return Some(error);
+    }
+    poll_validation_submission(state, startup)
+}
 
+/// The outcome of one startup phase: carry on to the next phase, end the
+/// startup drive without an error, or fail with a startup error.
+enum PhaseOutcome {
+    Continue,
+    Stop,
+    Failed(window::PanelError),
+}
+
+/// Route a requested vault unlock into the startup slot that will consume it:
+/// the in-flight unlock job, its pending replacement, or the pending boot.
+fn apply_requested_unlock(state: &mut PanelState, startup: &mut StartupPreparation) {
+    let Some(pass) = state.session.take_requested_unlock() else {
+        return;
+    };
+    if let Some(job) = startup
+        .validate
+        .as_mut()
+        .filter(|job| matches!(&job.boot, Boot::Unlock { .. }))
+    {
+        job.boot = Boot::Unlock { pass };
+    } else if let Some(pending) = startup
+        .validate_pending
+        .as_mut()
+        .filter(|pending| matches!(&pending.boot, Boot::Unlock { .. }))
+    {
+        pending.boot = Boot::Unlock { pass };
+    } else if startup
+        .pending_boot
+        .as_ref()
+        .is_none_or(|boot| matches!(boot, Boot::Unlock { .. }))
+    {
+        startup.pending_boot = Some(Boot::Unlock { pass });
+        startup.failed_generation = None;
+    }
+}
+
+/// Drop any preparation job whose profile generation no longer matches the
+/// session's current generation.
+fn reset_stale_preparation(state: &mut PanelState, startup: &mut StartupPreparation) {
     let generation = state.session.profile_generation();
     if startup
         .prepare
@@ -278,162 +314,206 @@ pub(super) fn drive_startup(
         startup.failed_generation = None;
         state.session.set_profile_preparing(false);
     }
+}
 
+/// Poll the finished profile-preparation job and install its template, or
+/// record the failure. Returns the startup error when the failure is fatal.
+fn poll_prepared_profile(
+    state: &mut PanelState,
+    startup: &mut StartupPreparation,
+) -> Option<window::PanelError> {
     let prepared = startup
         .prepare
         .as_ref()
         .is_some_and(PreparationJob::is_finished);
-    if prepared {
-        let job = startup.prepare.take().expect("polled preparation job");
-        let job_generation = job.generation();
-        let result = job.join();
-        match state
-            .session
-            .finish_profile_preparation(job_generation, result)
-        {
-            PreparationCompletion::Installed | PreparationCompletion::Stale => {
-                startup.failed_generation = None;
+    if !prepared {
+        return None;
+    }
+    let job = startup.prepare.take().expect("polled preparation job");
+    let job_generation = job.generation();
+    let result = job.join();
+    match state
+        .session
+        .finish_profile_preparation(job_generation, result)
+    {
+        PreparationCompletion::Installed | PreparationCompletion::Stale => {
+            startup.failed_generation = None;
+        }
+        PreparationCompletion::Failed => {
+            startup.failed_generation = Some(job_generation);
+            let fatal = startup
+                .pending_boot
+                .as_ref()
+                .is_some_and(boot_failure_is_fatal);
+            let error = state.session.error.clone().unwrap_or_default();
+            if let Some(error) = fail_startup(&mut state.session, fatal, error) {
+                return Some(error);
             }
-            PreparationCompletion::Failed => {
-                startup.failed_generation = Some(job_generation);
-                let fatal = startup
-                    .pending_boot
-                    .as_ref()
-                    .is_some_and(boot_failure_is_fatal);
-                let error = state.session.error.clone().unwrap_or_default();
-                if let Some(error) = fail_startup(&mut state.session, fatal, error) {
-                    return Some(error);
-                }
-                if !fatal {
-                    startup.pending_boot = None;
-                }
+            if !fatal {
+                startup.pending_boot = None;
             }
         }
     }
+    None
+}
 
+/// Poll the finished profile-validation job and execute its deferred boot.
+/// A generation mismatch ends the startup drive without an error; a fatal
+/// boot or install failure returns the startup error.
+fn poll_validated_profile(
+    state: &mut PanelState,
+    startup: &mut StartupPreparation,
+) -> PhaseOutcome {
     let validated = startup
         .validate
         .as_ref()
         .is_some_and(|job| job.job.is_finished());
-    if validated {
-        let job = startup.validate.take().expect("polled validation job");
-        let job_generation = job.job.generation();
-        let result = job.job.join();
-        state.session.set_profile_preparing(false);
-        if job_generation != state.session.profile_generation() {
-            return None;
-        }
-        let fatal = boot_failure_is_fatal(&job.boot);
-        match result.and_then(|ticket| state.session.install_validated_template(ticket)) {
-            Ok(()) => {
-                if let Err(error) = boot_execute(state, job.boot) {
-                    if let Some(error) = fail_startup(&mut state.session, fatal, error) {
-                        return Some(error);
-                    }
+    if !validated {
+        return PhaseOutcome::Continue;
+    }
+    let job = startup.validate.take().expect("polled validation job");
+    let job_generation = job.job.generation();
+    let result = job.job.join();
+    state.session.set_profile_preparing(false);
+    if job_generation != state.session.profile_generation() {
+        return PhaseOutcome::Stop;
+    }
+    let fatal = boot_failure_is_fatal(&job.boot);
+    match result.and_then(|ticket| state.session.install_validated_template(ticket)) {
+        Ok(()) => {
+            if let Err(error) = boot_execute(state, job.boot) {
+                if let Some(error) = fail_startup(&mut state.session, fatal, error) {
+                    return PhaseOutcome::Failed(error);
                 }
             }
-            Err(error) => {
-                if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string()) {
-                    return Some(error);
-                }
+        }
+        Err(error) => {
+            if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string()) {
+                return PhaseOutcome::Failed(error);
             }
         }
     }
+    PhaseOutcome::Continue
+}
 
-    if !state.session.profile_bound()
-        && startup.prepare.is_none()
-        && startup.failed_generation != Some(generation)
-    {
-        if startup.prepare_pending.is_none() {
-            match state.session.profile_preparation() {
-                Ok(preparation) => {
-                    state.session.clear_message();
-                    state.session.set_profile_preparing(true);
-                    startup.prepare_pending = Some(preparation);
-                }
-                Err(error) => {
-                    startup.failed_generation = Some(generation);
-                    let fatal = startup
-                        .pending_boot
-                        .as_ref()
-                        .is_some_and(boot_failure_is_fatal);
-                    if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string())
-                    {
-                        return Some(error);
-                    }
-                }
-            }
-        }
-
-        if let Some(pending) = startup.prepare_pending.as_ref() {
-            match pending.submit() {
-                Ok(job) => {
-                    startup.prepare_pending = None;
-                    startup.prepare = Some(job);
-                }
-                Err(error) if error.is_full() => {}
-                Err(error) => {
-                    startup.prepare_pending = None;
-                    startup.failed_generation = Some(generation);
-                    let fatal = startup
-                        .pending_boot
-                        .as_ref()
-                        .is_some_and(boot_failure_is_fatal);
-                    if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string())
-                    {
-                        return Some(error);
-                    }
-                }
-            }
-        }
-    }
-
+/// Start profile preparation when the profile is unbound and nothing is in
+/// flight: request the preparation, then submit any pending demand. Returns
+/// the startup error when a fatal failure is recorded.
+fn begin_profile_preparation(
+    state: &mut PanelState,
+    startup: &mut StartupPreparation,
+    generation: u64,
+) -> Option<window::PanelError> {
     if state.session.profile_bound()
-        && startup.validate.is_none()
-        && startup.validate_pending.is_none()
-        && startup.pending_boot.is_some()
+        || startup.prepare.is_some()
+        || startup.failed_generation == Some(generation)
     {
-        let boot = startup.pending_boot.take().expect("pending boot");
-        let fatal = boot_failure_is_fatal(&boot);
-        match state.session.template_for_validation() {
-            Ok(template) => {
+        return None;
+    }
+    if startup.prepare_pending.is_none() {
+        match state.session.profile_preparation() {
+            Ok(preparation) => {
                 state.session.clear_message();
                 state.session.set_profile_preparing(true);
-                startup.validate_pending = Some(ProfileValidatePending {
-                    boot,
-                    pending: ValidationPending::new(generation, template),
-                });
+                startup.prepare_pending = Some(preparation);
             }
             Err(error) => {
+                startup.failed_generation = Some(generation);
+                let fatal = startup
+                    .pending_boot
+                    .as_ref()
+                    .is_some_and(boot_failure_is_fatal);
                 if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string()) {
                     return Some(error);
                 }
             }
         }
     }
-
-    if let Some(pending) = startup.validate_pending.as_ref() {
-        match pending.pending.submit() {
+    if let Some(pending) = startup.prepare_pending.as_ref() {
+        match pending.submit() {
             Ok(job) => {
-                let pending = startup
-                    .validate_pending
-                    .take()
-                    .expect("validation demand retained");
-                startup.validate = Some(ProfileValidateJob {
-                    boot: pending.boot,
-                    job,
-                });
+                startup.prepare_pending = None;
+                startup.prepare = Some(job);
             }
             Err(error) if error.is_full() => {}
             Err(error) => {
-                let pending = startup
-                    .validate_pending
-                    .take()
-                    .expect("validation demand retained");
-                let fatal = boot_failure_is_fatal(&pending.boot);
+                startup.prepare_pending = None;
+                startup.failed_generation = Some(generation);
+                let fatal = startup
+                    .pending_boot
+                    .as_ref()
+                    .is_some_and(boot_failure_is_fatal);
                 if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string()) {
                     return Some(error);
                 }
+            }
+        }
+    }
+    None
+}
+
+/// Begin validation for the pending boot when the profile is bound and no
+/// validation is in flight: take the boot and queue its validation demand.
+/// Returns the startup error when the template lookup fails fatally.
+fn begin_validation(
+    state: &mut PanelState,
+    startup: &mut StartupPreparation,
+    generation: u64,
+) -> Option<window::PanelError> {
+    if !(state.session.profile_bound()
+        && startup.validate.is_none()
+        && startup.validate_pending.is_none()
+        && startup.pending_boot.is_some())
+    {
+        return None;
+    }
+    let boot = startup.pending_boot.take().expect("pending boot");
+    let fatal = boot_failure_is_fatal(&boot);
+    match state.session.template_for_validation() {
+        Ok(template) => {
+            state.session.clear_message();
+            state.session.set_profile_preparing(true);
+            startup.validate_pending = Some(ProfileValidatePending {
+                boot,
+                pending: ValidationPending::new(generation, template),
+            });
+        }
+        Err(error) => {
+            if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string()) {
+                return Some(error);
+            }
+        }
+    }
+    None
+}
+
+/// Submit the pending validation demand, promoting it to an in-flight job or
+/// recording a non-full submit failure. Returns the startup error on failure.
+fn poll_validation_submission(
+    state: &mut PanelState,
+    startup: &mut StartupPreparation,
+) -> Option<window::PanelError> {
+    let pending = startup.validate_pending.as_ref()?;
+    match pending.pending.submit() {
+        Ok(job) => {
+            let pending = startup
+                .validate_pending
+                .take()
+                .expect("validation demand retained");
+            startup.validate = Some(ProfileValidateJob {
+                boot: pending.boot,
+                job,
+            });
+        }
+        Err(error) if error.is_full() => {}
+        Err(error) => {
+            let pending = startup
+                .validate_pending
+                .take()
+                .expect("validation demand retained");
+            let fatal = boot_failure_is_fatal(&pending.boot);
+            if let Some(error) = fail_startup(&mut state.session, fatal, error.to_string()) {
+                return Some(error);
             }
         }
     }

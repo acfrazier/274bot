@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use winit::window::WindowId;
 
-use super::{PanelError, RedrawMode};
+use super::RedrawMode;
 
 const SCHEMA: &str = "render-s5-window-churn-v2";
 const PUMP_ID: &str = "ApplicationHandler::about_to_wait";
@@ -483,29 +483,6 @@ impl WindowDiagnostics {
 
     fn emit(&self, row: Value) {
         eprintln!("{row}");
-    }
-}
-
-pub(super) fn error_kind(error: &PanelError) -> &'static str {
-    match error {
-        PanelError::ServerProfile(_) => "server_profile",
-        PanelError::StateRootLock(_) => "state_root_lock",
-        PanelError::WindowCreation(_) => "native_window_creation",
-        PanelError::SurfaceCreation(_) => "surface_creation",
-        PanelError::AdapterUnavailable(_) => "adapter_unavailable",
-        PanelError::DeviceRequest(_) => "device_request",
-        PanelError::GpuThread(_) => "gpu_thread_start",
-        PanelError::GpuInitLost => "gpu_init_lost",
-        PanelError::Platform(_) => "platform",
-        PanelError::Dockspace(_) => "dockspace",
-        PanelError::RendererInit(_) => "renderer_init",
-        PanelError::FramePrepare(_) => "frame_prepare",
-        PanelError::Render(_) => "render",
-        PanelError::SurfaceValidation => "surface_validation",
-        PanelError::EventLoop(_) => "event_loop",
-        PanelError::LiveHarnessFailure(_) => "live_harness",
-        PanelError::MemoryRunFailure(_) => "memory_run",
-        PanelError::StartupFailure(_) => "startup",
     }
 }
 

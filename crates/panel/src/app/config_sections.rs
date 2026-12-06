@@ -37,27 +37,31 @@ pub(super) fn memory_relog_button(
 /// Sticky highmem/lowmem popup (click-away to close), opened by the mem
 /// button the same way Teles opens dests.
 fn mem_popup(ui: &Ui, session: &mut Session) {
-    ui.popup(MEM_POPUP, || {
-        ui.text_disabled("mem");
-        let low = session.focused_lowmem();
-        if inverted_button(ui, "highmem", !low, [0.0, 0.0]) {
-            session.request_focused_lowmem(false);
+    ui.popup(MEM_POPUP, || mem_popup_body(ui, session));
+}
+
+/// The sticky picker body: the highmem/lowmem pair, the next-login note,
+/// the focused memory notice's relog button, and the member feedback line.
+fn mem_popup_body(ui: &Ui, session: &mut Session) {
+    ui.text_disabled("mem");
+    let low = session.focused_lowmem();
+    if inverted_button(ui, "highmem", !low, [0.0, 0.0]) {
+        session.request_focused_lowmem(false);
+    }
+    gap_line(ui);
+    if inverted_button(ui, "lowmem", low, [0.0, 0.0]) {
+        session.request_focused_lowmem(true);
+    }
+    // Self-sized popups need an explicit wrap edge; do not let their
+    // short mode buttons determine the width of a multi-line notice.
+    popup_text(ui, frontend_core::MemoryNotice::NEXT_LOGIN_NOTE);
+    if let Some(notice) = session.focused_memory_notice().filter(|n| n.differs()) {
+        if notice.relog_pending {
+            popup_text(ui, notice.notice_text());
         }
-        gap_line(ui);
-        if inverted_button(ui, "lowmem", low, [0.0, 0.0]) {
-            session.request_focused_lowmem(true);
-        }
-        // Self-sized popups need an explicit wrap edge; do not let their
-        // short mode buttons determine the width of a multi-line notice.
-        popup_text(ui, frontend_core::MemoryNotice::NEXT_LOGIN_NOTE);
-        if let Some(notice) = session.focused_memory_notice().filter(|n| n.differs()) {
-            if notice.relog_pending {
-                popup_text(ui, notice.notice_text());
-            }
-            memory_relog_button(ui, session, notice);
-        }
-        panel_member_feedback_line(ui, session, &["lowmem"]);
-    });
+        memory_relog_button(ui, session, notice);
+    }
+    panel_member_feedback_line(ui, session, &["lowmem"]);
 }
 
 /// none / GPU / CPU row. Click the mem button (current highmem/lowmem) for
@@ -373,41 +377,60 @@ pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
         // "local-289 · revision 289"); don't repeat a second bare 289.
         ui.text_disabled("revision fixed for this session");
     } else {
-        let revision_preview = session
-            .revision_choice_label()
-            .unwrap_or_else(|error| format!("invalid: {error}"));
-        ui.text("Revision before session");
-        ui.set_next_item_width(-1.0);
-        if let Some(_open) = ui.begin_combo("##session_revision", &revision_preview) {
-            for revision in [274_u16, 289, 377] {
-                let selected = revision_preview == revision.to_string();
-                if ui
-                    .selectable_config(revision.to_string())
-                    .selected(selected)
-                    .build()
-                {
-                    session.error = session.set_server_revision(revision).err();
-                }
-                if selected {
-                    ui.set_item_default_focus();
-                }
-            }
-        }
-        ui.text_wrapped(
-            "Restart to apply a revision change; explicit CLI/environment selection still wins.",
-        );
-        panel_member_feedback_line(ui, session, &["server_revision"]);
+        server_revision_combo(ui, session);
     }
+    session_slot_row(ui, session);
+    global_capture_section(ui, session);
+    crate::log_pane::session_log_row(ui, session);
+    pvp_start_fights_row(ui, session);
+    luau_setting_row(ui, session);
+    cadence_rows(ui, session);
+    ui.spacing();
+    panel_heading_toggles(ui, session);
+}
+
+/// The Session row: the focused slot's name in the accent colour.
+fn session_slot_row(ui: &Ui, session: &mut Session) {
     ui.spacing();
     ui.text_colored(session.ui.chrome.accent_rgba(), "Session");
     ui.text_colored([1.0, 1.0, 1.0, 1.0], "Slot:");
     ui.same_line();
     let slot = session.focused_name().unwrap_or_else(|| "—".into());
     ui.text_colored(session.ui.chrome.accent_rgba(), slot);
-    global_capture_section(ui, session);
-    crate::log_pane::session_log_row(ui, session);
-    pvp_start_fights_row(ui, session);
-    luau_setting_row(ui, session);
+}
+
+/// The pre-session revision picker: the combo over the known revisions and
+/// its restart note.
+fn server_revision_combo(ui: &Ui, session: &mut Session) {
+    let revision_preview = session
+        .revision_choice_label()
+        .unwrap_or_else(|error| format!("invalid: {error}"));
+    ui.text("Revision before session");
+    ui.set_next_item_width(-1.0);
+    if let Some(_open) = ui.begin_combo("##session_revision", &revision_preview) {
+        for revision in [274_u16, 289, 377] {
+            let selected = revision_preview == revision.to_string();
+            if ui
+                .selectable_config(revision.to_string())
+                .selected(selected)
+                .build()
+            {
+                session.error = session.set_server_revision(revision).err();
+            }
+            if selected {
+                ui.set_item_default_focus();
+            }
+        }
+    }
+    ui.text_wrapped(
+        "Restart to apply a revision change; explicit CLI/environment selection still wins.",
+    );
+    panel_member_feedback_line(ui, session, &["server_revision"]);
+}
+
+/// The cadence rows: sidecar 50 fps, only-render-focused, the live run's
+/// full rate, and focused 50 fps.
+fn cadence_rows(ui: &Ui, session: &mut Session) {
     let mut sidecar = session.draw_shown(DrawSwitch::SidecarFullRate);
     if ui.checkbox("sidecar 50 fps", &mut sidecar) {
         session.set_sidecar_50(sidecar);
@@ -441,8 +464,6 @@ pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
     }
     setting_feedback_line(ui, session, Setting::Draw(DrawSwitch::FocusedFullRate));
     ui.text_wrapped("Game pane only; the focused client on the rail uses the rail cadence.");
-    ui.spacing();
-    panel_heading_toggles(ui, session);
 }
 
 #[cfg(feature = "luau")]
@@ -517,33 +538,7 @@ pub(super) fn luau_prompt_window(ui: &Ui, session: &mut Session) {
             SettingStatus::Pending
         );
     let mut open = true;
-    let draw = || {
-        ui.text_wrapped(body);
-        ui.spacing();
-        match prompt {
-            LuauPrompt::FirstEnable => setting_feedback_line(
-                ui,
-                session,
-                Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
-            ),
-            LuauPrompt::Disable => setting_feedback_line(ui, session, Setting::LuauRuntime),
-        }
-        let button_w = ui.content_region_avail()[0];
-        let confirm = {
-            let _pending = pending.then(|| ui.begin_disabled());
-            ui.button_with_size(action_label, [button_w, 0.0])
-        };
-        if confirm {
-            if let Some(action) = session.luau_setting.confirm() {
-                session.luau_confirmation_submitted = true;
-                submit_luau_action(session, action);
-            }
-        }
-        if !pending && ui.button_with_size("Cancel", [button_w, 0.0]) {
-            session.luau_setting.cancel();
-            session.luau_confirmation_submitted = false;
-        }
-    };
+    let draw = || luau_prompt_draw(ui, session, prompt, body, action_label, pending);
     let window = ui
         .window(frontend_core::luau_prefs::WARNING_TITLE)
         .flags(WindowFlags::NO_COLLAPSE)
@@ -556,6 +551,45 @@ pub(super) fn luau_prompt_window(ui: &Ui, session: &mut Session) {
             session.luau_setting.cancel();
             session.luau_confirmation_submitted = false;
         }
+    }
+}
+
+#[cfg(feature = "luau")]
+/// The prompt window body: the notice's feedback line, the confirm button
+/// (disabled while its setting is pending) and Cancel.
+fn luau_prompt_draw(
+    ui: &Ui,
+    session: &mut Session,
+    prompt: frontend_core::luau_prefs::LuauPrompt,
+    body: &str,
+    action_label: &str,
+    pending: bool,
+) {
+    use frontend_core::luau_prefs::LuauPrompt;
+    ui.text_wrapped(body);
+    ui.spacing();
+    match prompt {
+        LuauPrompt::FirstEnable => setting_feedback_line(
+            ui,
+            session,
+            Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
+        ),
+        LuauPrompt::Disable => setting_feedback_line(ui, session, Setting::LuauRuntime),
+    }
+    let button_w = ui.content_region_avail()[0];
+    let confirm = {
+        let _pending = pending.then(|| ui.begin_disabled());
+        ui.button_with_size(action_label, [button_w, 0.0])
+    };
+    if confirm {
+        if let Some(action) = session.luau_setting.confirm() {
+            session.luau_confirmation_submitted = true;
+            submit_luau_action(session, action);
+        }
+    }
+    if !pending && ui.button_with_size("Cancel", [button_w, 0.0]) {
+        session.luau_setting.cancel();
+        session.luau_confirmation_submitted = false;
     }
 }
 
@@ -572,49 +606,58 @@ pub(super) fn slot_render_section(ui: &Ui, session: &mut Session) {
 const AUTO_LOGIN_TOOLTIP: &str = "Log in as soon as this bot starts (after unlocking the vault or loading the profile), and log back in after a disconnect. Off: the bot waits at the login screen until you press Log in; a running script still logs in.";
 
 pub(super) fn slot_capture_section(ui: &Ui, session: &mut Session) {
+    auto_login_row(ui, session);
+    world_combo(ui, session);
+    ui.text_wrapped("this profile; handshake on spawn unless latched out");
+}
+
+/// The auto-login toggle: writing the draft also submits SetAutoLogin to
+/// the profile target when one is set, then saves the settings draft.
+fn auto_login_row(ui: &Ui, session: &mut Session) {
     let mut auto_cur = session.profile_editor.draft().settings().auto_login();
     // Label only: the saved setting stays `ProfileSettings.auto_login`.
     let toggled = ui.checkbox("Log in automatically", &mut auto_cur);
     ui.set_item_tooltip(AUTO_LOGIN_TOOLTIP);
-    if toggled {
-        *session
-            .profile_editor
-            .draft_mut()
-            .settings_mut()
-            .auto_login_mut() = auto_cur;
-        if let Some(name) = session
-            .profile_editor
-            .target()
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned)
-        {
-            if let Some(submitted) = session.submit(
-                OperatorCommand::SetAutoLogin(auto_cur),
-                Targets::Profile(&name),
-            ) {
-                session.error = session
-                    .core
-                    .command_failure(submitted.request())
-                    .map(|reason| reason.to_string());
-            }
-        }
-        let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
-            Targets::Application,
-        );
+    if !toggled {
+        return;
     }
+    *session
+        .profile_editor
+        .draft_mut()
+        .settings_mut()
+        .auto_login_mut() = auto_cur;
+    if let Some(name) = session
+        .profile_editor
+        .target()
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+    {
+        if let Some(submitted) = session.submit(
+            OperatorCommand::SetAutoLogin(auto_cur),
+            Targets::Profile(&name),
+        ) {
+            session.error = session
+                .core
+                .command_failure(submitted.request())
+                .map(|reason| reason.to_string());
+        }
+    }
+    let _ = session.submit(
+        OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+        Targets::Application,
+    );
+}
+
+/// The world combo for the next slot start: auto, or a public world number.
+/// A pick writes the draft and saves it.
+fn world_combo(ui: &Ui, session: &mut Session) {
     let mut world_changed = false;
     if let Some(worlds) = session
         .launcher
         .bound()
         .and_then(|p| p.public_world_numbers())
     {
-        let preview = session
-            .profile_editor
-            .draft()
-            .settings()
-            .world()
-            .map_or_else(|| "auto".to_string(), |number| format!("w{number}"));
+        let preview = world_preview(session);
         ui.text_disabled("world (next slot start)");
         ui.set_next_item_width(-1.0);
         if let Some(_open) = ui.begin_combo("##account-world", &preview) {
@@ -653,5 +696,15 @@ pub(super) fn slot_capture_section(ui: &Ui, session: &mut Session) {
             Targets::Application,
         );
     }
-    ui.text_wrapped("this profile; handshake on spawn unless latched out");
+}
+
+/// The world combo's preview label: the current world as `w<number>`, or
+/// auto when none is set.
+fn world_preview(session: &Session) -> String {
+    session
+        .profile_editor
+        .draft()
+        .settings()
+        .world()
+        .map_or_else(|| "auto".to_string(), |number| format!("w{number}"))
 }

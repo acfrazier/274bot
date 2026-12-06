@@ -119,12 +119,7 @@ impl Session {
         // Every profile-selection path converges here, including a repeated
         // selection of the current bot. Operator intent supersedes startup.
         self.cancel_startup_focus();
-        if self.persist_ui {
-            let focus = name.to_string();
-            self.ui.last_focus = Some(focus.clone());
-            let _ =
-                self.persist_panel_member(&["last_focus"], Some(serde_json::Value::String(focus)));
-        }
+        self.persist_last_focus(name);
         // The core owns selection and mirrors it onto the play;
         // `focus.focused` is the render mirror the slot threads read.
         // Destination is not a bot: switching focus keeps the pending tile.
@@ -151,6 +146,26 @@ impl Session {
         // The overlay follows the focused traveller: switching focus may
         // show a different (or no) route, so force a rebuild.
         self.route_gen += 1;
+        self.transfer_capture(old, capture, name);
+        // Detach before waking the outgoing worker: its first disabled
+        // drain releases held input even if the UI has not run ownership.
+        self.submit(OperatorCommand::Select, Targets::Profile(name));
+        self.mirror_profile_display(name);
+    }
+
+    /// Persist the last focused bot for the next startup.
+    fn persist_last_focus(&mut self, name: &str) {
+        if self.persist_ui {
+            let focus = name.to_string();
+            self.ui.last_focus = Some(focus.clone());
+            let _ =
+                self.persist_panel_member(&["last_focus"], Some(serde_json::Value::String(focus)));
+        }
+    }
+
+    /// Move capture input from the outgoing slot to the newly focused bot;
+    /// with capture off, the map desk's input sender is released.
+    fn transfer_capture(&mut self, old: Option<String>, capture: bool, name: &str) {
         if capture {
             if let Some(old) = old {
                 if let Some(slot) = self.core.slot_io(&old) {
@@ -161,11 +176,11 @@ impl Session {
         } else {
             self.map_desk.set_input_sender(None);
         }
-        // Detach before waking the outgoing worker: its first disabled
-        // drain releases held input even if the UI has not run ownership.
-        self.submit(OperatorCommand::Select, Targets::Profile(name));
-        // The General config mirrors the profile's raster/mem for display only; the profile
-        // editor's fields stay put.
+    }
+
+    /// The General config display-only mirror of the profile's raster/mem;
+    /// the profile editor's fields stay put.
+    fn mirror_profile_display(&mut self, name: &str) {
         if let Some(p) = self.core.profile(name) {
             self.ui.raster = p.raster();
             self.ui.lowmem = p.lowmem();

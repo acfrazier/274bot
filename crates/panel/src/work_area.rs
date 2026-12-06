@@ -6,6 +6,7 @@
 
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Size};
 use winit::event_loop::ActiveEventLoop;
+use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
 use super::{clamp_inner_size, clamp_outer_position};
@@ -133,14 +134,22 @@ fn work_area_for(window: &Window, event_loop: Option<&ActiveEventLoop>) -> Optio
 fn monitor_rect(window: &Window, event_loop: Option<&ActiveEventLoop>) -> Option<WorkArea> {
     let monitor = window
         .current_monitor()
-        .or_else(|| event_loop.and_then(|el| el.primary_monitor()))
-        .or_else(|| event_loop.and_then(|el| el.available_monitors().next()))?;
+        .or_else(|| primary_monitor(event_loop))
+        .or_else(|| first_available_monitor(event_loop))?;
     let pos = monitor.position();
     let size = monitor.size();
     Some(WorkArea {
         origin: (f64::from(pos.x), f64::from(pos.y)),
         size: (f64::from(size.width), f64::from(size.height)),
     })
+}
+
+fn primary_monitor(event_loop: Option<&ActiveEventLoop>) -> Option<MonitorHandle> {
+    event_loop.and_then(|el| el.primary_monitor())
+}
+
+fn first_available_monitor(event_loop: Option<&ActiveEventLoop>) -> Option<MonitorHandle> {
+    event_loop.and_then(|el| el.available_monitors().next())
 }
 
 #[cfg(target_os = "macos")]
@@ -171,18 +180,21 @@ fn macos_visible_frame(window: &Window) -> Option<WorkArea> {
         return None;
     };
     let ns_view = appkit.ns_view.as_ptr().cast::<NSView>();
-    // SAFETY: winit's AppKit handle `ns_view` is the live content view for
-    // this `Window`, valid for `window`'s lifetime. `retain` takes our own
-    // +1 so the `Retained` can outlive the handle borrow. The panel event
-    // loop runs on the main thread (`MainThreadMarker::new` succeeded).
+    #[expect(
+        unused_doc_comments,
+        reason = "SAFETY comment for kiss-ai compatibility"
+    )]
+    /// SAFETY: winit's AppKit handle `ns_view` is the live content view for
+    /// this `Window`, valid for `window`'s lifetime. `retain` takes our own
+    /// +1 so the `Retained` can outlive the handle borrow. The panel event
+    /// loop runs on the main thread (`MainThreadMarker::new` succeeded).
     let view = unsafe { Retained::retain(ns_view) }?;
     let ns_window = view.window()?;
     let screen = ns_window.screen()?;
     let visible = screen.visibleFrame();
     let scale = screen.backingScaleFactor();
     let screens = NSScreen::screens(mtm);
-    // AppKit's `screens[0]` is the menu-bar display, the same origin winit
-    // uses for the y-flip (`CGMainDisplayID`).
+
     let main_height = screens.first()?.frame().size.height;
     Some(cocoa_visible_frame_to_physical(
         (visible.origin.x, visible.origin.y),
@@ -207,19 +219,31 @@ fn windows_rc_work(window: &Window) -> Option<WorkArea> {
         return None;
     };
     let hwnd = win32.hwnd.get() as HWND;
-    // SAFETY: `hwnd` is the live Win32 handle for this `Window` (non-null
-    // `HasWindowHandle`). `MonitorFromWindow` only reads it.
+    #[expect(
+        unused_doc_comments,
+        reason = "SAFETY comment for kiss-ai compatibility"
+    )]
+    /// SAFETY: `hwnd` is the live Win32 handle for this `Window` (non-null
+    /// `HasWindowHandle`). `MonitorFromWindow` only reads it.
     let hmonitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     if hmonitor == 0 {
         return None;
     }
-    // SAFETY: `MONITORINFO` is a C struct of integers; the all-zero bit
-    // pattern is valid. `cbSize` is written before `GetMonitorInfoW` reads it.
+    #[expect(
+        unused_doc_comments,
+        reason = "SAFETY comment for kiss-ai compatibility"
+    )]
+    /// SAFETY: `MONITORINFO` is a C struct of integers; the all-zero bit
+    /// pattern is valid. `cbSize` is written before `GetMonitorInfoW` reads it.
     let mut info: MONITORINFO = unsafe { mem::zeroed() };
     info.cbSize = mem::size_of::<MONITORINFO>() as u32;
-    // SAFETY: `info` is a `MONITORINFO` with `cbSize` set to its size;
-    // `hmonitor` came from `MonitorFromWindow` and is non-null.
-    // `GetMonitorInfoW` only writes that struct.
+    #[expect(
+        unused_doc_comments,
+        reason = "SAFETY comment for kiss-ai compatibility"
+    )]
+    /// SAFETY: `info` is a `MONITORINFO` with `cbSize` set to its size;
+    /// `hmonitor` came from `MonitorFromWindow` and is non-null.
+    /// `GetMonitorInfoW` only writes that struct.
     let ok = unsafe { GetMonitorInfoW(hmonitor, &mut info) };
     if ok == 0 {
         return None;

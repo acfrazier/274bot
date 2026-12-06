@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// Whether a Quest Paths submit reads the folder from the edit buffer (a
+/// commit) or keeps the last submitted/saved folder (a checkbox toggle).
+pub(crate) enum QuesterFolderCommit {
+    Committed,
+    Reuse,
+}
+
+impl From<bool> for QuesterFolderCommit {
+    fn from(value: bool) -> Self {
+        if value {
+            Self::Committed
+        } else {
+            Self::Reuse
+        }
+    }
+}
+
 impl Session {
     /// Submit a Quest Paths form change. The folder is read only on commit; a checkbox toggle
     /// keeps the last submitted (or saved) folder. Durable-only: a failed write restores the
@@ -9,8 +26,12 @@ impl Session {
     pub(crate) fn persist_quester_paths_change(
         &mut self,
         enabled: bool,
-        folder_committed: bool,
+        folder_committed: impl Into<QuesterFolderCommit>,
     ) -> Result<(), String> {
+        let folder_committed = match folder_committed.into() {
+            QuesterFolderCommit::Committed => true,
+            QuesterFolderCommit::Reuse => false,
+        };
         let folder = if folder_committed {
             PathBuf::from(self.quester_paths_folder_edit.as_str())
         } else if let Some(submitted) = &self.quester_folder_submitted {

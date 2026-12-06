@@ -6,7 +6,7 @@ use super::*;
 /// identity, unique in this session), the member it changes, the value it
 /// asks for (`None` removes the member) and the view its feedback belongs to.
 #[derive(Clone)]
-pub(super) struct PanelPreferenceMember {
+pub(crate) struct PanelPreferenceMember {
     pub(super) request: u64,
     pub(super) path: Vec<String>,
     pub(super) value: Option<serde_json::Value>,
@@ -46,7 +46,7 @@ pub(super) fn under_prefix(path: &[String], prefix: &[&str]) -> bool {
     path.len() >= prefix.len() && path.iter().zip(prefix).all(|(a, b)| a == b)
 }
 
-pub(super) struct PanelPreferenceWrite {
+pub(crate) struct PanelPreferenceWrite {
     pub(super) update: Update,
     pub(super) members: Vec<PanelPreferenceMember>,
     /// What a remembered launch choice does once this write is durable.
@@ -100,7 +100,7 @@ impl LaunchEffect {
 /// preview). A raster or memory choice shows only while the bot it was made
 /// for is focused; the newest one for that bot wins.
 #[derive(Default)]
-pub(super) struct LaunchPreviews(Vec<(u64, LaunchEffect)>);
+pub(crate) struct LaunchPreviews(Vec<(u64, LaunchEffect)>);
 
 impl LaunchPreviews {
     pub(super) fn show(&mut self, request: u64, effect: LaunchEffect) {
@@ -144,7 +144,7 @@ impl LaunchPreviews {
 /// A failed panel-owned write kept at its setting, in the view it belongs
 /// to: the request that failed (a later request's success ends it, an older
 /// one's never does).
-pub(super) struct PanelWriteError {
+pub(crate) struct PanelWriteError {
     pub(super) path: Vec<String>,
     pub(super) owner: FeedbackOwner,
     pub(super) request: u64,
