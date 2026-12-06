@@ -1,24 +1,22 @@
 use super::super::run_with_template;
 use super::burst_frame::bank_pick_burst_frame;
 use super::burst_observe::{
-    bank_pick_burst_account_snapshots, bank_pick_burst_guest_json, bank_pick_burst_percentile,
-    observe_bank_pick_burst_full, sample_bank_pick_burst_owners, sample_bank_pick_burst_work,
-    GuestJsonFacts,
+    bank_pick_burst_account_snapshots, observe_bank_pick_burst_full, sample_bank_pick_burst_owners,
+    sample_bank_pick_burst_work,
 };
-use super::burst_script::{validate_bank_pick_burst_interaction, BankPickBurstScript};
+use super::burst_script::BankPickBurstScript;
 use super::burst_types::{
-    account_for_work_identity, BankPickBurstAdmission, BankPickBurstGuest, BankPickBurstPrep,
-    BANK_PICK_BURST_BANK, BANK_PICK_BURST_FULL_JOBS, BANK_PICK_BURST_GUESTS,
-    BANK_PICK_BURST_HOLDERS, BANK_PICK_BURST_ORIGIN, BANK_PICK_BURST_TIMEOUT,
+    BankPickBurstAdmission, BankPickBurstGuest, BankPickBurstPrep, BankPickBurstServiceSample,
+    BANK_PICK_BURST_BANK, BANK_PICK_BURST_GUESTS, BANK_PICK_BURST_HOLDERS, BANK_PICK_BURST_ORIGIN,
+    BANK_PICK_BURST_TIMEOUT,
 };
 use super::leg_types::{install_throwaway_home, live, post_relog_login};
 use super::teller_live::live_teller_profile;
-use super::teller_script::tile_tuple;
-use super::teller_types::TellerOutcome;
+use crate::{Play, ScriptStartHandle, SharedClientTemplate};
 use parking_lot::Mutex;
 use script::work_admission::WorkService;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -30,6 +28,25 @@ use vault::{Profile, ProfileSettings};
     ignore = "requires LIVE=1, BOT_LIVE_NAME_PREFIX, LIVE_EVIDENCE_DIR, local 289 assets and GATHERER_GAME_PORT/GATHERER_HTTP_PORT naming a local 289 engine (Engine A 44594/1080 by default)"
 )]
 pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
+    let holder_card = install_holder_card();
+    let env = assert_live_environment();
+    let home = install_throwaway_home();
+    let (_profile, template, selected, facts) = load_bank_fixture(&home.path);
+    let names = mint_guest_names(&env.prefix);
+    let (epoch, evidence_file) = evidence_file_for(&env, &names[0]);
+    let rig = start_burst_rig(template, selected, facts, names, holder_card);
+
+    let mut state = BurstLoopState::new();
+    run_burst_loop(&rig, &mut state);
+    let settled = settle_run(&rig);
+    let verdicts = Verdicts::derive(&rig, &state, &settled);
+    let evidence = burst_evidence(&rig, &env, &state, &settled, &verdicts, epoch);
+    write_evidence(&evidence_file, &evidence, rig.started);
+    assert_verdicts(&verdicts, &evidence);
+}
+
+/// Installs the Sherlock holder card when JS is compiled in; otherwise the native Gatherer card.
+fn install_holder_card() -> script::CompiledId {
     // Keep Sherlock as the full-build holder. Without JS, the real Gatherer
     // card's empty settings bag below supplies its compiled defaults.
     #[cfg(feature = "js")]
@@ -39,7 +56,10 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
     let holder_card = script::CompiledId("Sherlock");
     #[cfg(not(feature = "js"))]
     let holder_card = script::CompiledId("Gatherer");
-    let holder_card_name = holder_card.0;
+    holder_card
+}
+
+fn assert_live_environment() -> LiveEnvironment {
     assert!(
         live(),
         "live_ten_guest_shared_bank_pick_full_retry_burst requires LIVE=1"
@@ -67,9 +87,33 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
             .expect("ten-guest bank-pick burst requires LIVE_EVIDENCE_DIR"),
     );
     std::fs::create_dir_all(&evidence_root).expect("create ten-guest evidence root");
-    let home = install_throwaway_home();
-    let (_profile, template, selected, facts) =
-        live_teller_profile(&home.path).expect("load selected local 289 bank-pick facts");
+    LiveEnvironment {
+        prefix,
+        game_port,
+        http_port,
+        evidence_root,
+    }
+}
+
+/// Loads the selected local-289 profile, template, selected game data and bank facts.
+fn load_bank_fixture(
+    scratch: &Path,
+) -> (
+    Arc<super::super::ServerProfile>,
+    Arc<SharedClientTemplate>,
+    Arc<api::game_data::SelectedGameData>,
+    Arc<api::named_banks::NamedBankFacts>,
+) {
+    let (profile, template, selected, facts) =
+        live_teller_profile(scratch).expect("load selected local 289 bank-pick facts");
+    assert_selected_bank_geometry(&template, &facts);
+    (profile, template, selected, facts)
+}
+
+fn assert_selected_bank_geometry(
+    template: &Arc<SharedClientTemplate>,
+    facts: &api::named_banks::NamedBankFacts,
+) {
     let world = template
         .world()
         .expect("ten-guest native bank selection requires the selected navigation world");
@@ -86,10 +130,13 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
         target.routable,
         "Varrock West must have selected-content routing geometry"
     );
+}
+
+fn mint_guest_names(prefix: &str) -> Vec<String> {
     let names = super::super::mint_live_names(BANK_PICK_BURST_GUESTS);
     assert_eq!(names.len(), BANK_PICK_BURST_GUESTS);
     assert!(
-        names.iter().all(|name| name.starts_with(&prefix)),
+        names.iter().all(|name| name.starts_with(prefix)),
         "minted guest account names must use BOT_LIVE_NAME_PREFIX"
     );
     assert_eq!(
@@ -97,48 +144,94 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
         BANK_PICK_BURST_GUESTS,
         "ten fresh guest names must be unique"
     );
-    let interaction_account = names[0].clone();
+    names
+}
+
+/// Returns the wall-clock epoch stamp and the evidence file path for this run.
+fn evidence_file_for(env: &LiveEnvironment, first_account: &str) -> (u64, PathBuf) {
     let epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
-    let evidence_file = evidence_root.join(format!(
-        "bank_pick_ten_guest_{}_utc-{epoch}Z.json",
-        names[0]
+    let evidence_file = env.evidence_root.join(format!(
+        "bank_pick_ten_guest_{first_account}_utc-{epoch}Z.json"
     ));
+    (epoch, evidence_file)
+}
+
+fn start_burst_rig(
+    template: Arc<SharedClientTemplate>,
+    selected: Arc<api::game_data::SelectedGameData>,
+    facts: Arc<api::named_banks::NamedBankFacts>,
+    names: Vec<String>,
+    holder_card: script::CompiledId,
+) -> BurstRig {
+    let interaction_account = names[0].clone();
     let service =
         WorkService::shared().expect("shared WorkAdmission must be available before the burst");
-    {
-        let service = service.lock();
-        assert!(
-            service.worker_available() && service.health().is_none(),
-            "shared WorkAdmission must be healthy before the burst"
-        );
-        let capacity = service.capacity();
-        assert_eq!(
-            capacity,
-            api::work::WorkCapacity::EMPTY,
-            "ten-guest burst must start with no charged WorkAdmission jobs"
-        );
-    }
-
+    assert_admission_idle(&service);
     let started = Instant::now();
-    let guest_map = Arc::new(Mutex::new(
+    let guest_map = new_guest_map(&names);
+    let start_gate = Arc::new(AtomicBool::new(false));
+    let play = start_real_play(template, &names, &guest_map, started);
+    assert_eq!(
+        play.named_banks().banks(),
+        facts.banks(),
+        "Play and all native scripts must use the same selected bank roster"
+    );
+    let start = play.script_start_handle();
+    BurstRig {
+        play,
+        start,
+        service,
+        names,
+        interaction_account,
+        facts,
+        selected,
+        guest_map,
+        start_gate,
+        started,
+        holder_card,
+    }
+}
+
+fn assert_admission_idle(service: &Arc<Mutex<WorkService>>) {
+    let service = service.lock();
+    assert!(
+        service.worker_available() && service.health().is_none(),
+        "shared WorkAdmission must be healthy before the burst"
+    );
+    let capacity = service.capacity();
+    assert_eq!(
+        capacity,
+        api::work::WorkCapacity::EMPTY,
+        "ten-guest burst must start with no charged WorkAdmission jobs"
+    );
+}
+
+fn new_guest_map(names: &[String]) -> GuestMap {
+    Arc::new(Mutex::new(
         names
             .iter()
             .cloned()
             .map(|name| (name, Arc::new(Mutex::new(BankPickBurstGuest::new()))))
             .collect::<HashMap<_, _>>(),
-    ));
-    let start_gate = Arc::new(AtomicBool::new(false));
-    let frame_guests = Arc::clone(&guest_map);
-    let frame_started = started;
-    let entries = super::super::mint_live_entries(&names);
+    ))
+}
+
+fn start_real_play(
+    template: Arc<SharedClientTemplate>,
+    names: &[String],
+    guest_map: &GuestMap,
+    started: Instant,
+) -> Play {
+    let frame_guests = Arc::clone(guest_map);
+    let entries = super::super::mint_live_entries(names);
     assert_eq!(
         entries.len(),
         BANK_PICK_BURST_GUESTS,
         "mint ten unique login entries for the ten fresh accounts"
     );
-    let play = run_with_template(
+    run_with_template(
         template,
         true,
         entries
@@ -152,43 +245,64 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
             })
             .collect(),
         |_| (None, None),
-        move |client, account, _| {
-            bank_pick_burst_frame(client, account, &frame_guests, frame_started)
-        },
+        move |client, account, _| bank_pick_burst_frame(client, account, &frame_guests, started),
     )
-    .expect("start one real Play process with ten guest slots");
-    assert_eq!(
-        play.named_banks().banks(),
-        facts.banks(),
-        "Play and all native scripts must use the same selected bank roster"
-    );
+    .expect("start one real Play process with ten guest slots")
+}
 
-    let start = play.script_start_handle();
-    let mut run_keys = Vec::<(api::selected::RunKey, String)>::with_capacity(names.len());
-    let mut relog_posted = HashSet::<String>::new();
-    let mut attempted_start = false;
-    let mut gate_released = false;
-    let mut admission = BankPickBurstAdmission::default();
-    let mut saturation_holders = Vec::with_capacity(BANK_PICK_BURST_HOLDERS);
-    let mut holder_receipts = Vec::with_capacity(BANK_PICK_BURST_HOLDERS);
-    let mut holder_capacity = api::work::WorkCapacity::EMPTY;
-    let mut holders_released_at_ms = None;
-    let deadline = started + BANK_PICK_BURST_TIMEOUT;
+/// Drives the sampling loop until the full window settles, the preparation
+/// fails, or the deadline passes; then releases the gate and holders.
+fn run_burst_loop(rig: &BurstRig, state: &mut BurstLoopState) {
+    let deadline = rig.started + BANK_PICK_BURST_TIMEOUT;
     loop {
-        let sample = sample_bank_pick_burst_work(&service, &mut admission, started, &run_keys);
-        sample_bank_pick_burst_owners(
-            &play,
-            &mut admission,
-            sample.capacity_sequence,
-            started,
-            &run_keys,
+        let sample = sample_bank_pick_burst_work(
+            &rig.service,
+            &mut state.admission,
+            rig.started,
+            &state.run_keys,
         );
-        let snapshots = bank_pick_burst_account_snapshots(&names, &guest_map);
-        for (account, guest) in &snapshots {
-            if guest.phase == BankPickBurstPrep::WaitRelog && relog_posted.insert(account.clone()) {
-                post_relog_login(&play, account);
-            }
+        sample_bank_pick_burst_owners(
+            &rig.play,
+            &mut state.admission,
+            sample.capacity_sequence,
+            rig.started,
+            &state.run_keys,
+        );
+        let snapshots = bank_pick_burst_account_snapshots(&rig.names, &rig.guest_map);
+        post_relog_for_waiting(rig, state, &snapshots);
+        if !state.attempted_start && start_when_ready(rig, state, &snapshots) {
+            break;
         }
+        if state.attempted_start
+            && !state.gate_released
+            && state.run_keys.len() == BANK_PICK_BURST_GUESTS
+        {
+            saturate_and_release(rig, state);
+        }
+        let snapshots = bank_pick_burst_account_snapshots(&rig.names, &rig.guest_map);
+        if state.gate_released && observe_full_window(rig, state, &sample, &snapshots) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    state.saturation_holders.clear();
+
+    if !state.gate_released {
+        rig.start_gate.store(true, Ordering::Release);
+    }
+}
+
+fn post_relog_for_waiting(rig: &BurstRig, state: &mut BurstLoopState, snapshots: &GuestSnapshots) {
+    for (account, guest) in snapshots {
+        if guest.phase == BankPickBurstPrep::WaitRelog && state.relog_posted.insert(account.clone())
+        {
+            post_relog_login(&rig.play, account);
+        }
+    }
+}
 
         if !attempted_start {
             let all_ready = snapshots.len() == BANK_PICK_BURST_GUESTS
@@ -237,69 +351,106 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
                 break;
             }
         }
-
-        if attempted_start && !gate_released && run_keys.len() == BANK_PICK_BURST_GUESTS {
-            if saturation_holders.is_empty() {
-                let bag = Arc::new(script::native::SettingsBag::new());
-                for revision in 1..=BANK_PICK_BURST_HOLDERS as u64 {
-                    saturation_holders.push(
-                        play.script_prepare_config(holder_card, revision, Arc::clone(&bag))
-                            .expect("admit an actual native configuration preparation"),
-                    );
-                }
-            }
-            if saturation_holders.iter().all(|holder| holder.is_finished()) {
-                holder_capacity = service.lock().capacity();
-                assert_eq!(holder_capacity.jobs(), BANK_PICK_BURST_HOLDERS);
-                assert_eq!(holder_capacity.handles(), 0);
-                for holder in &saturation_holders {
-                    let identity = holder.identity();
-                    holder_receipts.push(serde_json::json!({
-                        "api": "Play::script_prepare_config",
-                        "card": holder_card_name,
-                        "family": "ProfilePreparation",
-                        "job_id": identity.job().get(),
-                        "identity": format!("{identity:?}"),
-                        "terminal_published_unconsumed_before_queries": true,
-                    }));
-                }
-                start_gate.store(true, Ordering::Release);
-                gate_released = true;
-            }
-        }
-
-        let snapshots = bank_pick_burst_account_snapshots(&names, &guest_map);
-        if gate_released {
-            observe_bank_pick_burst_full(&mut admission, &sample, &snapshots, &run_keys, started);
-            if admission.full_witness.is_some() && !saturation_holders.is_empty() {
-                for holder in saturation_holders.drain(..) {
-                    let _prepared = holder
-                        .join()
-                        .expect("consume the actual configuration preparation terminal")
-                        .expect("the native configuration preparation must succeed");
-                }
-                holders_released_at_ms = Some(started.elapsed().as_millis());
-            }
-            let all_terminal = snapshots.len() == BANK_PICK_BURST_GUESTS
-                && snapshots
-                    .iter()
-                    .all(|(_, guest)| guest.trace.outcome.is_some());
-            let capacity = sample.capacity;
-            let capacity_empty =
-                capacity.jobs() == 0 && capacity.bytes() == 0 && capacity.handles() == 0;
-            if all_terminal && capacity_empty {
-                break;
-            }
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+        false
+    } else {
+        prep_failed
     }
-    drop(saturation_holders);
+}
 
-    if !gate_released {
-        start_gate.store(true, Ordering::Release);
+fn start_guest_script(rig: &BurstRig, state: &mut BurstLoopState, account: &str) {
+    let guest = rig
+        .guest_map
+        .lock()
+        .get(account)
+        .cloned()
+        .expect("every minted account has a preparation owner");
+    let script = BankPickBurstScript::new(
+        account.to_owned(),
+        rig.interaction_account.clone(),
+        Arc::clone(&rig.facts),
+        guest.clone(),
+        Arc::clone(&rig.start_gate),
+        rig.started,
+    );
+    match rig
+        .start
+        .start_test_script(account, Box::new(script), Some(Arc::clone(&rig.selected)))
+    {
+        Ok(run) if rig.play.script_native_run(account) == Some(run) => {
+            state.run_keys.push((run, account.to_owned()));
+            rig.play.wake(account);
+        }
+        Ok(_) => guest.lock().fail(
+            "real Play did not publish the started bank-pick native run".into(),
+            rig.started,
+        ),
+        Err(error) => guest.lock().fail(
+            format!("real Play rejected the native bank-pick script: {error}"),
+            rig.started,
+        ),
+    }
+}
+
+/// Once all ten native scripts run, admits the saturating holder preparations
+/// and opens the start gate after the service confirms the saturation.
+fn saturate_and_release(rig: &BurstRig, state: &mut BurstLoopState) {
+    if state.saturation_holders.is_empty() {
+        let bag = Arc::new(script::native::SettingsBag::new());
+        for revision in 1..=BANK_PICK_BURST_HOLDERS as u64 {
+            state.saturation_holders.push(
+                rig.play
+                    .script_prepare_config(rig.holder_card, revision, Arc::clone(&bag))
+                    .expect("admit an actual native configuration preparation"),
+            );
+        }
+    }
+    if state
+        .saturation_holders
+        .iter()
+        .all(|holder| holder.is_finished())
+    {
+        state.holder_capacity = rig.service.lock().capacity();
+        assert_eq!(state.holder_capacity.jobs(), BANK_PICK_BURST_HOLDERS);
+        assert_eq!(state.holder_capacity.handles(), 0);
+        for holder in &state.saturation_holders {
+            let identity = holder.identity();
+            state.holder_receipts.push(serde_json::json!({
+                "api": "Play::script_prepare_config",
+                "card": rig.holder_card.0,
+                "family": "ProfilePreparation",
+                "job_id": identity.job().get(),
+                "identity": format!("{identity:?}"),
+                "terminal_published_unconsumed_before_queries": true,
+            }));
+        }
+        rig.start_gate.store(true, Ordering::Release);
+        state.gate_released = true;
+    }
+}
+
+/// Observes the full window once the gate is open. Returns `true` when every
+/// guest reached a terminal outcome and the service capacity drained to zero.
+fn observe_full_window(
+    rig: &BurstRig,
+    state: &mut BurstLoopState,
+    sample: &BankPickBurstServiceSample,
+    snapshots: &GuestSnapshots,
+) -> bool {
+    observe_bank_pick_burst_full(
+        &mut state.admission,
+        sample,
+        snapshots,
+        &state.run_keys,
+        rig.started,
+    );
+    if state.admission.full_witness.is_some() && !state.saturation_holders.is_empty() {
+        for holder in state.saturation_holders.drain(..) {
+            let _prepared = holder
+                .join()
+                .expect("consume the actual configuration preparation terminal")
+                .expect("the native configuration preparation must succeed");
+        }
+        state.holders_released_at_ms = Some(rig.started.elapsed().as_millis());
     }
     let (final_capacity, final_worker_available, final_health) = {
         let service = service.lock();
@@ -370,214 +521,4 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
             "retained_input_revision": witness.retained_revision.get(),
             "retained_job_charge_bytes": witness.retained_charge.total_bytes(),
         })
-    });
-    let retried_after_release = admission.full_witness.as_ref().is_some_and(|witness| {
-        admission.first_release_after_full.is_some()
-            && retried_accounts.contains(&witness.account)
-            && snapshots.iter().any(|(account, guest)| {
-                account == &witness.account
-                    && guest.burst.query_completed_at_ms.is_some()
-                    && guest.trace.selected_kind.as_deref() == Some("Reachable")
-            })
-    });
-    let all_prepared = snapshots.len() == BANK_PICK_BURST_GUESTS
-        && snapshots.iter().all(|(_, guest)| {
-            guest.burst.initial_scene2_at_ms.is_some()
-                && guest.burst.ready_scene2_at_ms.is_some()
-                && guest.burst.ready_tile == Some(tile_tuple(BANK_PICK_BURST_ORIGIN))
-                && guest.burst.ready_law_runes == Some(1)
-        });
-    let all_scripts_started = run_keys.len() == BANK_PICK_BURST_GUESTS;
-    let all_selected = snapshots.len() == BANK_PICK_BURST_GUESTS
-        && snapshots.iter().all(|(_, guest)| {
-            guest.burst.query_started_at_ms.is_some()
-                && guest.burst.query_submitted_at.is_some()
-                && guest.burst.query_completed_at_ms.is_some()
-                && guest.burst.query_from == Some(tile_tuple(BANK_PICK_BURST_ORIGIN))
-                && guest.trace.selected_bank.as_deref() == Some(BANK_PICK_BURST_BANK)
-                && guest.trace.selected_kind.as_deref() == Some("Reachable")
-        });
-    let interaction_guest = snapshots
-        .iter()
-        .find(|(account, _)| account == &interaction_account);
-    let interaction_passed = interaction_guest.is_some_and(|(_, guest)| {
-        validate_bank_pick_burst_interaction(&guest.trace, &guest.burst).is_ok()
-    });
-    let all_terminal = snapshots.len() == BANK_PICK_BURST_GUESTS
-        && snapshots
-            .iter()
-            .all(|(_, guest)| matches!(guest.trace.outcome, Some(TellerOutcome::Passed)));
-    let no_capacity_leaks = final_capacity == api::work::WorkCapacity::EMPTY;
-    let final_service_healthy = final_worker_available && final_health.is_none();
-    let reserve_evidence = admission.full_witness.as_ref().map(|witness| {
-        serde_json::json!({
-            "aggregate_reserved_bytes_for_two_actual_queries":
-                witness.capacity.bytes().checked_sub(holder_capacity.bytes()),
-            "per_query_reserved_bytes":
-                witness.capacity.bytes().checked_sub(holder_capacity.bytes()).map(|bytes| bytes / 2),
-            "total_declared_bytes_at_full": witness.capacity.bytes(),
-            "full_sized_query_inputs_identical": witness.full_sized_query_inputs_identical,
-            "actual_result_bytes": serde_json::Value::Null,
-            "actual_result_bytes_unavailable_via": "public WorkAdmission and bank owner publications",
-        })
-    });
-    let evidence = serde_json::json!({
-        "scenario": "live_ten_guest_shared_bank_pick_full_retry_burst",
-        "timestamp_unix_seconds": epoch,
-        "engine": {
-            "host": "127.0.0.1",
-            "game_port": game_port,
-            "http_port": http_port,
-            "profile": "local-289",
-        },
-        "required_environment": {
-            "LIVE": "1",
-            "BOT_LIVE_NAME_PREFIX": prefix,
-            "GATHERER_NAV_PACK": std::env::var("GATHERER_NAV_PACK").ok(),
-            "GATHERER_ENGINE_DIR": std::env::var("GATHERER_ENGINE_DIR").ok(),
-            "GATHERER_CATALOG_ROOT": std::env::var("GATHERER_CATALOG_ROOT").ok(),
-            "GATHERER_GAME_PORT": game_port.to_string(),
-            "GATHERER_HTTP_PORT": http_port.to_string(),
-            "LIVE_EVIDENCE_DIR": evidence_root.display().to_string(),
-        },
-        "account_names": names,
-        "common_readiness_gate_released": gate_released,
-        "all_ten_ready_ingame_scene2_before_query": all_prepared,
-        "all_ten_native_scripts_started": all_scripts_started,
-        "workload": {
-            "api": "production native script::bank::Select",
-            "explicit_bank": BANK_PICK_BURST_BANK,
-            "real_origin": tile_tuple(BANK_PICK_BURST_ORIGIN),
-            "query_settle_budget": nav_planner::router::NODE_BUDGET,
-            "result_policy": "all ten must return the selected bank with Reachable",
-        },
-        "selection_outcomes_observed": {
-            "Reachable": snapshots.iter().filter(|(_, guest)| {
-                guest.trace.selected_kind.as_deref() == Some("Reachable")
-            }).count(),
-            "AirFallback": snapshots.iter().filter(|(_, guest)| {
-                guest.trace.selected_kind.as_deref() == Some("AirFallback")
-            }).count(),
-        },
-        "admission": {
-            "job_limit": BANK_PICK_BURST_FULL_JOBS,
-            "real_product_terminal_holders": {
-                "count": holder_receipts.len(),
-                "started_after_all_ten_native_scripts": run_keys.len() == BANK_PICK_BURST_GUESTS,
-                "jobs": holder_receipts,
-                "capacity_before_queries": {
-                    "jobs": holder_capacity.jobs(),
-                    "bytes": holder_capacity.bytes(),
-                    "handles": holder_capacity.handles(),
-                },
-                "released_after_full_at_ms": holders_released_at_ms,
-                "successful_results_validated_on_release": holders_released_at_ms.is_some(),
-            },
-            "first_two_accepted": admission
-                .full_witness
-                .as_ref()
-                .is_some_and(|witness| witness.accepted_accounts.len() == 2),
-            "third_full_owner_witness": full_witness,
-            "first_capacity_release_after_full": admission.first_release_after_full,
-            "retry_after_capacity_publication": retried_after_release,
-            "work_identity_events": admission.work_events,
-            "capacity_snapshots": admission.capacity_snapshots,
-            "reservations": reserve_evidence,
-            "all_ten_selected": all_selected,
-            "final_capacity": {
-                "jobs": final_capacity.jobs(),
-                "bytes": final_capacity.bytes(),
-                "handles": final_capacity.handles(),
-            },
-            "final_service_healthy": final_service_healthy,
-            "final_health": final_health,
-            "no_leaked_charges_or_handles": no_capacity_leaks,
-            "ticket_retirement": "all ten native Select owners settled; zero charged WorkCapacity",
-        },
-        "timing_ms": {
-            "query_p50": bank_pick_burst_percentile(&query_latencies, 50),
-            "query_p99": bank_pick_burst_percentile(&query_latencies, 99),
-            "query_max": query_latencies.iter().copied().max(),
-            "wall_time": started.elapsed().as_millis(),
-        },
-        "script_caused_game_behavior": {
-            "account": interaction_account,
-            "passed": interaction_passed,
-            "initial_seed_is_not_success": true,
-            "required_observations": [
-                "native reachable selection",
-                "real movement to the selected bank access tile",
-                "loaded open bank session",
-                "law rune inventory changed from 1 to 0 on deposit",
-                "law rune inventory changed from 0 to 1 on withdrawal",
-                "bank session closed",
-            ],
-        },
-        "all_ten_terminal_outcomes_passed": all_terminal,
-        "guests": guest_evidence,
-        "limits": {
-            "actual_route_result_bytes": "not exposed by existing public WorkAdmission or bank owner publications",
-            "ticket_count": "not exposed; checked by all ten settled native Select owners and zero charged capacity",
-        },
-        "outcome": if all_prepared
-            && all_scripts_started
-            && admission.full_witness.is_some()
-            && retried_after_release
-            && all_selected
-            && interaction_passed
-            && all_terminal
-            && final_service_healthy
-        {
-            "passed"
-        } else {
-            "failed"
-        },
-    });
-    std::fs::write(
-        &evidence_file,
-        serde_json::to_vec_pretty(&evidence).expect("serialize ten-guest evidence JSON"),
-    )
-    .unwrap_or_else(|error| panic!("write {}: {error}", evidence_file.display()));
-    println!(
-        "ten-guest bank-pick evidence={} wall_ms={}",
-        evidence_file.display(),
-        started.elapsed().as_millis()
-    );
-
-    assert!(
-        all_prepared,
-        "not all ten guests reached scene-2 preparation: {evidence}"
-    );
-    assert!(
-        all_scripts_started,
-        "real Play did not start ten native script slots: {evidence}"
-    );
-    assert!(
-        admission.full_witness.is_some(),
-        "did not observe two accepted full-sized native bank-pick queries and the third Full refusal with its owner demand retained: {evidence}"
-    );
-    assert!(
-        retried_after_release,
-        "the retained third owner demand did not settle after a capacity publication: {evidence}"
-    );
-    assert!(
-        all_selected,
-        "not all ten real native Select demands returned the reachable Varrock West bank: {evidence}"
-    );
-    assert!(
-        interaction_passed,
-        "selected route did not cause the expected real movement and bank session/inventory changes: {evidence}"
-    );
-    assert!(
-        all_terminal,
-        "not all ten native scripts completed successfully: {evidence}"
-    );
-    assert!(
-        no_capacity_leaks,
-        "WorkAdmission capacity did not return to zero after all ten query terminals: {evidence}"
-    );
-    assert!(
-        final_service_healthy,
-        "shared WorkAdmission became unhealthy during the ten-guest burst: {evidence}"
-    );
 }

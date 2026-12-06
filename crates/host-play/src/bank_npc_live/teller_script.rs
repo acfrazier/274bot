@@ -2,7 +2,7 @@ use super::teller_types::{
     TellerLive, TellerOutcome, TellerStep, TellerTrace, LAW_RUNE_ID, MAGE_BANK_CHOICE,
     MAGE_BANK_NAME, MAGE_CELLAR, MAGE_NPC_NAME,
 };
-use api::named_banks::BankPreferences;
+use api::named_banks::{BankPreferences, NamedBank};
 use api::snapshot::WorldTile;
 use parking_lot::Mutex;
 use script::bank::{
@@ -10,6 +10,7 @@ use script::bank::{
     WithdrawArgs, Withdrawal,
 };
 use script::native::{ActionHandle, NativeTick, Script, ScriptFailure, ScriptFlow};
+use script::native_bank::SelectedBank;
 use std::sync::Arc;
 use std::task::Poll;
 use std::time::Instant;
@@ -59,28 +60,7 @@ impl TellerScript {
     }
     fn step_select(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         if self.select.is_none() {
-            let args = SelectArgs {
-                facts: Arc::clone(&self.facts),
-                from: MAGE_CELLAR,
-                preferences: BankPreferences {
-                    use_mage_bank: true,
-                    use_zanaris_bank: false,
-                },
-                options: script::native::WalkOptions {
-                    allow_wilderness: script::native::WalkBit::Allow,
-                    ..Default::default()
-                },
-                explicit: Some(Arc::from(MAGE_BANK_NAME)),
-                allow_air_fallback: false,
-                return_to: None,
-            };
-            match tick.actions.begin::<Select>(args, &mut tick.cx) {
-                Ok(handle) => self.select = Some(handle),
-                Err(error) => {
-                    return Ok(self.blocked(format!("native Select begin failed: {error:?}")));
-                }
-            }
-            return Ok(ScriptFlow::Continue);
+            return Ok(self.begin_select(tick));
         }
         let result = tick
             .actions
@@ -93,83 +73,103 @@ impl TellerScript {
             }
             Poll::Ready(Ok(selected)) => {
                 self.select = None;
-                let Some(bank) = self.facts.banks().get(selected.bank_index as usize) else {
-                    return Ok(self.blocked(format!(
-                        "native Select returned invalid bank index {}",
-                        selected.bank_index
-                    )));
-                };
-                let Some(access) = selected.access else {
-                    return Ok(self.blocked(format!(
-                        "native Select returned no production access metadata for {}",
-                        bank.name
-                    )));
-                };
-                let access_kind = access.kind.as_str().to_owned();
-                let access_npc = access.name.as_deref().map(str::to_owned);
-                let access_choice = access.choose.as_deref().map(str::to_owned);
-                let access_operation = bank
-                    .definition
-                    .and_then(|definition| definition.npc)
-                    .map(|operation| operation.op.to_owned());
-                let access_op_code = access.stand_op;
-                let access_tile = tile_tuple(selected.access_tile);
-                {
-                    let mut live = self.live.lock();
-                    live.trace.selected_bank = Some(bank.name.to_owned());
-                    live.trace.selected_kind = Some(format!("{:?}", selected.kind));
-                    live.trace.access_kind = Some(access_kind.clone());
-                    live.trace.access_npc.clone_from(&access_npc);
-                    live.trace.access_choice.clone_from(&access_choice);
-                    live.trace.access_operation.clone_from(&access_operation);
-                    live.trace.access_op_code = Some(access_op_code);
-                    live.trace.access_tile = Some(access_tile);
-                }
-                if bank.name != MAGE_BANK_NAME
-                    || selected.kind == script::bank::PickKind::NoCandidate
-                    || access.kind != AccessKind::Teller
-                    || access_npc.as_deref() != Some(MAGE_NPC_NAME)
-                    || access_choice.as_deref() != Some(MAGE_BANK_CHOICE)
-                    || access_operation.as_deref() != Some("Talk-to")
-                {
-                    return Ok(self.blocked(format!(
-                        "native Select did not resolve the Mage Arena teller metadata: bank={} kind={:?} access={access_kind:?} npc={access_npc:?} op={access_operation:?}/{access_op_code} choose={access_choice:?}",
-                        bank.name, selected.kind
-                    )));
-                }
-                self.access = Some(access);
-                self.step = TellerStep::Open;
-                Ok(ScriptFlow::Continue)
+                Ok(self.finish_select(selected))
             }
         }
     }
 
+    fn begin_select(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
+        let args = SelectArgs {
+            facts: Arc::clone(&self.facts),
+            from: MAGE_CELLAR,
+            preferences: BankPreferences {
+                use_mage_bank: true,
+                use_zanaris_bank: false,
+            },
+            options: script::native::WalkOptions {
+                allow_wilderness: script::native::WalkBit::Allow,
+                ..Default::default()
+            },
+            explicit: Some(Arc::from(MAGE_BANK_NAME)),
+            allow_air_fallback: false,
+            return_to: None,
+        };
+        match tick.actions.begin::<Select>(args, &mut tick.cx) {
+            Ok(handle) => {
+                self.select = Some(handle);
+                ScriptFlow::Continue
+            }
+            Err(error) => self.blocked(format!("native Select begin failed: {error:?}")),
+        }
+    }
+
+    fn finish_select(&mut self, selected: SelectedBank) -> ScriptFlow {
+        let Some(bank) = self.facts.banks().get(selected.bank_index as usize) else {
+            return self.blocked(format!(
+                "native Select returned invalid bank index {}",
+                selected.bank_index
+            ));
+        };
+        let Some(access) = selected.access.clone() else {
+            return self.blocked(format!(
+                "native Select returned no production access metadata for {}",
+                bank.name
+            ));
+        };
+        if let Err(message) = self.record_mage_select(bank, &selected, &access) {
+            return self.blocked(message);
+        }
+        self.access = Some(access);
+        self.step = TellerStep::Open;
+        ScriptFlow::Continue
+    }
+
+    /// Records the Select result into the live trace, then checks that it resolved
+    /// the Mage Arena teller access.
+    fn record_mage_select(
+        &self,
+        bank: &NamedBank,
+        selected: &SelectedBank,
+        access: &script::bank::BankStandAccess,
+    ) -> Result<(), String> {
+        let access_kind = access.kind.as_str().to_owned();
+        let access_npc = access.name.as_deref().map(str::to_owned);
+        let access_choice = access.choose.as_deref().map(str::to_owned);
+        let access_operation = bank
+            .definition
+            .and_then(|definition| definition.npc)
+            .map(|operation| operation.op.to_owned());
+        let access_op_code = access.stand_op;
+        let access_tile = tile_tuple(selected.access_tile);
+        {
+            let mut live = self.live.lock();
+            live.trace.selected_bank = Some(bank.name.to_owned());
+            live.trace.selected_kind = Some(format!("{:?}", selected.kind));
+            live.trace.access_kind = Some(access_kind.clone());
+            live.trace.access_npc.clone_from(&access_npc);
+            live.trace.access_choice.clone_from(&access_choice);
+            live.trace.access_operation.clone_from(&access_operation);
+            live.trace.access_op_code = Some(access_op_code);
+            live.trace.access_tile = Some(access_tile);
+        }
+        if bank.name != MAGE_BANK_NAME
+            || selected.kind == script::bank::PickKind::NoCandidate
+            || access.kind != AccessKind::Teller
+            || access_npc.as_deref() != Some(MAGE_NPC_NAME)
+            || access_choice.as_deref() != Some(MAGE_BANK_CHOICE)
+            || access_operation.as_deref() != Some("Talk-to")
+        {
+            return Err(format!(
+                "native Select did not resolve the Mage Arena teller metadata: bank={} kind={:?} access={access_kind:?} npc={access_npc:?} op={access_operation:?}/{access_op_code} choose={access_choice:?}",
+                bank.name, selected.kind
+            ));
+        }
+        Ok(())
+    }
+
     fn step_open(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         if self.open.is_none() {
-            let snapshot = tick.cx.snapshot();
-            let inventory = observed_item_count(
-                snapshot.inventory().map(|observed| observed.value),
-                LAW_RUNE_ID,
-            );
-            if inventory != Some(1) {
-                return Ok(self.blocked(format!(
-                    "Mage cellar Start lacks exactly one seeded law rune: inventory={inventory:?}"
-                )));
-            }
-            self.live.lock().trace.inventory_law_before = inventory;
-            let Some(access) = self.access.as_ref().cloned() else {
-                return Ok(self.blocked("native Open has no selected Teller access"));
-            };
-            match tick
-                .actions
-                .begin::<Open>(OpenArgs { access }, &mut tick.cx)
-            {
-                Ok(handle) => self.open = Some(handle),
-                Err(error) => {
-                    return Ok(self.blocked(format!("native Open begin failed: {error:?}")));
-                }
-            }
-            return Ok(ScriptFlow::Continue);
+            return Ok(self.begin_open(tick));
         }
         let result = tick
             .actions
@@ -182,27 +182,7 @@ impl TellerScript {
             }
             Poll::Ready(Ok(())) => {
                 self.open = None;
-                let snapshot = tick.cx.snapshot();
-                let loaded = snapshot.bank().is_some();
-                let bank = observed_item_count(
-                    snapshot.bank().map(|observed| observed.value),
-                    LAW_RUNE_ID,
-                );
-                let open = snapshot
-                    .bank_session()
-                    .is_some_and(|observed| observed.value.open);
-                {
-                    let mut live = self.live.lock();
-                    live.trace.open_loaded = loaded && open;
-                    live.trace.bank_law_before = bank;
-                }
-                if !loaded || !open || bank.is_none() {
-                    return Ok(self.blocked(format!(
-                        "native Open returned without an observed loaded bank: loaded={loaded} open={open} law_rune={bank:?}"
-                    )));
-                }
-                self.step = TellerStep::Deposit;
-                Ok(ScriptFlow::Continue)
+                Ok(self.finish_open(tick))
             }
         }
     }

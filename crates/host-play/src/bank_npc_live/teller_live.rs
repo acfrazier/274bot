@@ -59,18 +59,7 @@ fn teller_profile_options(
 }
 
 pub(super) fn live_teller_profile(scratch: &Path) -> Result<TellerProfile, String> {
-    let nav_pack = required_path("GATHERER_NAV_PACK")?;
-    let engine_dir = required_path("GATHERER_ENGINE_DIR")?;
-    let catalog_root = required_path("GATHERER_CATALOG_ROOT")?;
-    for (name, path) in [
-        ("GATHERER_NAV_PACK", &nav_pack),
-        ("GATHERER_ENGINE_DIR", &engine_dir),
-        ("GATHERER_CATALOG_ROOT", &catalog_root),
-    ] {
-        if !path.is_absolute() {
-            return Err(format!("{name} must be absolute: {}", path.display()));
-        }
-    }
+    let (nav_pack, engine_dir, catalog_root) = fixture_paths()?;
     let options = teller_profile_options(
         scratch,
         nav_pack,
@@ -100,6 +89,29 @@ pub(super) fn live_teller_profile(scratch: &Path) -> Result<TellerProfile, Strin
             .named_bank_facts()
             .ok_or("selected template has no bound named-bank facts")?,
     );
+    mage_teller_metadata(&facts)?;
+    Ok((profile, template, selected, facts))
+}
+
+/// The three absolute fixture paths the local 289 proof reads from the environment.
+fn fixture_paths() -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let nav_pack = required_path("GATHERER_NAV_PACK")?;
+    let engine_dir = required_path("GATHERER_ENGINE_DIR")?;
+    let catalog_root = required_path("GATHERER_CATALOG_ROOT")?;
+    for (name, path) in [
+        ("GATHERER_NAV_PACK", &nav_pack),
+        ("GATHERER_ENGINE_DIR", &engine_dir),
+        ("GATHERER_CATALOG_ROOT", &catalog_root),
+    ] {
+        if !path.is_absolute() {
+            return Err(format!("{name} must be absolute: {}", path.display()));
+        }
+    }
+    Ok((nav_pack, engine_dir, catalog_root))
+}
+
+/// Checks that the selected Mage Arena bank carries the teller NPC metadata the native script needs.
+fn mage_teller_metadata(facts: &api::named_banks::NamedBankFacts) -> Result<(), String> {
     let mage = facts
         .banks()
         .iter()
@@ -117,7 +129,7 @@ pub(super) fn live_teller_profile(scratch: &Path) -> Result<TellerProfile, Strin
             "unexpected Mage Arena teller metadata: npc={npc:?}"
         ));
     }
-    Ok((profile, template, selected, facts))
+    Ok(())
 }
 
 fn teller_evidence_dir(account: &str) -> PathBuf {
@@ -315,6 +327,30 @@ fn advance_teller_prep(
     now: Instant,
 ) {
     match live.phase {
+        TellerPrep::WaitLogin | TellerPrep::SkipTutorial | TellerPrep::Logout => {
+            advance_login(client, live, snapshot, now);
+        }
+        TellerPrep::WaitRelog | TellerPrep::Teleport => {
+            advance_relog_teleport(client, live, snapshot, now);
+        }
+        TellerPrep::WaitCellar | TellerPrep::ClearInventory | TellerPrep::WaitClear => {
+            advance_cellar(client, live, snapshot, now);
+        }
+        TellerPrep::SeedLawRune | TellerPrep::WaitSeed => {
+            advance_law_seed(client, live, snapshot, now);
+        }
+        TellerPrep::Ready | TellerPrep::Failed => {}
+    }
+}
+
+/// The login, tutorial skip and logout steps of the cellar setup.
+fn advance_login(
+    client: &mut Client,
+    live: &mut TellerLive,
+    snapshot: &GameSnapshot,
+    now: Instant,
+) {
+    match live.phase {
         TellerPrep::WaitLogin => {
             if client.ingame && client.scene_state == 2 && snapshot.local_player().is_some() {
                 live.phase = TellerPrep::SkipTutorial;
@@ -338,6 +374,18 @@ fn advance_teller_prep(
                 live.fail("tutorial relog logout interface was unavailable".into());
             }
         }
+        _ => {}
+    }
+}
+
+/// The relog and teleport steps of the cellar setup.
+fn advance_relog_teleport(
+    client: &mut Client,
+    live: &mut TellerLive,
+    snapshot: &GameSnapshot,
+    now: Instant,
+) {
+    match live.phase {
         TellerPrep::WaitRelog => {
             if !client.ingame {
                 live.offline_seen = true;
@@ -357,6 +405,18 @@ fn advance_teller_prep(
             live.last_action = now;
             live.phase = TellerPrep::WaitCellar;
         }
+        _ => {}
+    }
+}
+
+/// The bank-close, inventory-clear steps of the cellar setup.
+fn advance_cellar(
+    client: &mut Client,
+    live: &mut TellerLive,
+    snapshot: &GameSnapshot,
+    now: Instant,
+) {
+    match live.phase {
         TellerPrep::WaitCellar => {
             if snapshot.tile() == Some((MAGE_CELLAR.x, MAGE_CELLAR.z, MAGE_CELLAR.level))
                 && snapshot.bank_component_id() < 0
@@ -383,6 +443,18 @@ fn advance_teller_prep(
                 live.last_action = now;
             }
         }
+        _ => {}
+    }
+}
+
+/// The law-rune seed steps of the cellar setup.
+fn advance_law_seed(
+    client: &mut Client,
+    live: &mut TellerLive,
+    snapshot: &GameSnapshot,
+    now: Instant,
+) {
+    match live.phase {
         TellerPrep::SeedLawRune
             if now.duration_since(live.last_action) >= Duration::from_millis(400) =>
         {
@@ -404,13 +476,7 @@ fn advance_teller_prep(
                 live.phase = TellerPrep::Ready;
             }
         }
-        TellerPrep::Ready
-        | TellerPrep::Failed
-        | TellerPrep::SkipTutorial
-        | TellerPrep::Logout
-        | TellerPrep::Teleport
-        | TellerPrep::ClearInventory
-        | TellerPrep::SeedLawRune => {}
+        _ => {}
     }
 }
 
@@ -485,21 +551,33 @@ pub fn live_mage_teller_native_real_play_receipt() {
         .expect("mint one disposable Mage Arena teller account");
     let evidence_dir = teller_evidence_dir(&account);
     std::fs::create_dir_all(&evidence_dir).expect("create Mage Arena evidence directory");
+    let (play, state) = start_teller_play(template, &account, &evidence_dir, &facts);
+    run_teller_loop(&play, &account, &state, &facts, &selected, &evidence_dir);
+}
+
+/// Starts the real Play with the disposable teller account, wired to the shared
+/// live state the frame hook writes into.
+fn start_teller_play(
+    template: Arc<SharedClientTemplate>,
+    account: &str,
+    evidence_dir: &Path,
+    facts: &api::named_banks::NamedBankFacts,
+) -> (crate::Play, Arc<Mutex<TellerLive>>) {
     let writer = Arc::new(EvidenceWriter::new(
         super::super::evidence_writer::DEFAULT_QUEUE_BOUND,
     ));
     let state = Arc::new(Mutex::new(TellerLive::new(
-        evidence_dir.clone(),
+        evidence_dir.to_path_buf(),
         Arc::clone(&writer),
     )));
     let frame_state = Arc::clone(&state);
-    let frame_account = account.clone();
+    let frame_account = account.to_owned();
     let play = run_with_template(
         template,
         true,
         vec![Profile {
-            username: account.clone(),
-            password: account.clone().into(),
+            username: account.to_owned(),
+            password: account.to_owned().into(),
             uid: 274_279_004,
             settings: ProfileSettings::default(),
         }],
@@ -512,6 +590,19 @@ pub fn live_mage_teller_native_real_play_receipt() {
         facts.banks(),
         "Play and the native test script must use the same selected named-bank facts"
     );
+    (play, state)
+}
+
+/// Polls the teller setup and starts the native script once it is ready, until
+/// the verdict completes or a deadline fails the proof.
+fn run_teller_loop(
+    play: &crate::Play,
+    account: &str,
+    state: &Arc<Mutex<TellerLive>>,
+    facts: &Arc<api::named_banks::NamedBankFacts>,
+    selected: &Arc<api::game_data::SelectedGameData>,
+    evidence_dir: &Path,
+) {
     let deadline = Instant::now() + Duration::from_secs(210);
     let capture_deadline = deadline + Duration::from_secs(20);
     let mut script_started = false;
@@ -519,12 +610,12 @@ pub fn live_mage_teller_native_real_play_receipt() {
 
     loop {
         let now = Instant::now();
-        let ready = poll_teller_setup(&play, &account, &state, deadline, now, &mut relog_posted);
+        let ready = poll_teller_setup(play, account, state, deadline, now, &mut relog_posted);
         if ready && !script_started {
             script_started = true;
-            start_teller_script(&play, &account, &facts, &selected, &state);
+            start_teller_script(play, account, facts, selected, state);
         }
-        if completed_teller_verdict(&state, &evidence_dir, script_started) {
+        if completed_teller_verdict(state, evidence_dir, script_started) {
             return;
         }
         if now >= capture_deadline {

@@ -118,6 +118,25 @@ fn advance_street_prep(
 ) -> Result<(), String> {
     match guest.phase {
         BankPickBurstPrep::Teleport
+        | BankPickBurstPrep::WaitStreet
+        | BankPickBurstPrep::ClearInventory
+        | BankPickBurstPrep::WaitClear => advance_street_arrival(client, snapshot, guest, now),
+        BankPickBurstPrep::SeedLawRune | BankPickBurstPrep::WaitSeed => {
+            advance_street_seed(client, snapshot, guest, now, started)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The teleport, street-arrival and inventory-clear steps of the street preparation.
+fn advance_street_arrival(
+    client: &mut Client,
+    snapshot: &GameSnapshot,
+    guest: &mut BankPickBurstGuest,
+    now: Instant,
+) -> Result<(), String> {
+    match guest.phase {
+        BankPickBurstPrep::Teleport
             if now.duration_since(guest.last_action) >= Duration::from_millis(400) =>
         {
             send_bank_pick_burst_cheat(client, &tele_args(BANK_PICK_BURST_ORIGIN)).map(|()| {
@@ -160,6 +179,19 @@ fn advance_street_prep(
             }
             Ok(())
         }
+        _ => Ok(()),
+    }
+}
+
+/// The law-rune seed and ready-frame steps of the street preparation.
+fn advance_street_seed(
+    client: &mut Client,
+    snapshot: &GameSnapshot,
+    guest: &mut BankPickBurstGuest,
+    now: Instant,
+    started: Instant,
+) -> Result<(), String> {
+    match guest.phase {
         BankPickBurstPrep::SeedLawRune
             if now.duration_since(guest.last_action) >= Duration::from_millis(400) =>
         {

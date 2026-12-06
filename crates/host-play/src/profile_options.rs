@@ -122,24 +122,7 @@ pub fn parse_profile_args(
             options.rs2b2t = true;
             continue;
         }
-        if !matches!(
-            flag,
-            "--profile"
-                | "--revision"
-                | "--host"
-                | "--port"
-                | "--asset-host"
-                | "--http-port"
-                | "--engine"
-                | "--cache"
-                | "--unpack"
-                | "--nav-pack"
-                | "--nav-flags"
-                | "--content"
-                | "--vault"
-                | "--catalog"
-                | "--world-members"
-        ) {
+        if !is_value_flag(flag) {
             rest.push(flag.to_string());
             continue;
         }
@@ -148,43 +131,89 @@ pub fn parse_profile_args(
         if value.is_empty() || value.starts_with("--") {
             return Err(format!("{flag} needs a value"));
         }
-        let port = || {
-            value
-                .parse::<u16>()
-                .ok()
-                .filter(|p| *p != 0)
-                .ok_or_else(|| format!("{flag} needs a port from 1 to 65535"))
-        };
-        match flag {
-            "--profile" => options.profile = Some(value.into()),
-            "--revision" => {
-                parse_revision(value)?;
-                options.revision = Some(value.into());
-            }
-            "--host" => options.host = Some(value.into()),
-            "--port" => options.port = Some(port()?),
-            "--asset-host" => options.asset_host = Some(value.into()),
-            "--http-port" => options.http_port = Some(port()?),
-            "--engine" => options.engine_dir = Some(value.into()),
-            "--cache" => options.cache_dir = Some(value.into()),
-            "--unpack" => options.unpack_dir = Some(value.into()),
-            "--nav-pack" => options.nav_pack = Some(value.into()),
-            "--nav-flags" => options.nav_flags = Some(value.into()),
-            "--content" => options.content_dir = Some(value.into()),
-            #[cfg(feature = "test-support")]
-            "--vault" => options.vault_path = Some(value.into()),
-            "--catalog" => options.catalog_root = Some(value.into()),
-            "--world-members" => {
-                options.world_members = Some(match value {
-                    "true" => true,
-                    "false" => false,
-                    _ => return Err("--world-members needs true or false".into()),
-                });
-            }
-            _ => unreachable!(),
-        }
+        apply_value_flag(&mut options, flag, value)?;
     }
     Ok((options, rest))
+}
+
+/// Whether a shared flag consumes the following argument as its value.
+fn is_value_flag(flag: &str) -> bool {
+    matches!(
+        flag,
+        "--profile"
+            | "--revision"
+            | "--host"
+            | "--port"
+            | "--asset-host"
+            | "--http-port"
+            | "--engine"
+            | "--cache"
+            | "--unpack"
+            | "--nav-pack"
+            | "--nav-flags"
+            | "--content"
+            | "--vault"
+            | "--catalog"
+            | "--world-members"
+    )
+}
+
+/// Stores one value flag's value in `options`.
+fn apply_value_flag(options: &mut ProfileOptions, flag: &str, value: &str) -> Result<(), String> {
+    match flag {
+        "--revision" => {
+            parse_revision(value)?;
+            options.revision = Some(value.into());
+        }
+        "--port" => options.port = Some(parse_port(flag, value)?),
+        "--http-port" => options.http_port = Some(parse_port(flag, value)?),
+        "--world-members" => options.world_members = Some(parse_world_members(value)?),
+        _ => apply_name_or_path_flag(options, flag, value),
+    }
+    Ok(())
+}
+
+/// Stores the value of a flag whose value is a name or a path, taken as given.
+fn apply_name_or_path_flag(options: &mut ProfileOptions, flag: &str, value: &str) {
+    match flag {
+        "--profile" => options.profile = Some(value.into()),
+        "--host" => options.host = Some(value.into()),
+        "--asset-host" => options.asset_host = Some(value.into()),
+        "--engine" => options.engine_dir = Some(value.into()),
+        "--cache" => options.cache_dir = Some(value.into()),
+        "--unpack" => options.unpack_dir = Some(value.into()),
+        "--nav-pack" => options.nav_pack = Some(value.into()),
+        "--nav-flags" => options.nav_flags = Some(value.into()),
+        _ => apply_content_or_catalog_flag(options, flag, value),
+    }
+}
+
+/// Stores the value of the content, vault or catalog directory flag.
+fn apply_content_or_catalog_flag(options: &mut ProfileOptions, flag: &str, value: &str) {
+    match flag {
+        "--content" => options.content_dir = Some(value.into()),
+        #[cfg(feature = "test-support")]
+        "--vault" => options.vault_path = Some(value.into()),
+        "--catalog" => options.catalog_root = Some(value.into()),
+        _ => unreachable!(),
+    }
+}
+
+/// Parses a port flag's value: a number from 1 to 65535.
+fn parse_port(flag: &str, value: &str) -> Result<u16, String> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|p| *p != 0)
+        .ok_or_else(|| format!("{flag} needs a port from 1 to 65535"))
+}
+
+fn parse_world_members(value: &str) -> Result<bool, String> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err("--world-members needs true or false".into()),
+    }
 }
 
 /// Captured environment, injectable without mutating process settings in tests.

@@ -1,6 +1,5 @@
 use super::super::{
-    run_with_template, step_nav_bot, step_walk_arm_follow, tele_args, NavBot, PendingBankFetch,
-    SharedClientTemplate, WalkArm,
+    step_nav_bot, step_walk_arm_follow, tele_args, NavBot, PendingBankFetch, WalkArm,
 };
 use super::leg_types::{
     holding, install_throwaway_home, is_loc_op, is_npc_op, legs, live, live_profile, near,
@@ -13,12 +12,13 @@ use client::client::Client;
 use nav_planner::bank_fetch::{plan_bank_fetch, BankStep};
 use nav_planner::pack::BankAccess;
 use nav_planner::router::{FindOptions, Leg, MissingReq, Route};
-use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::Mutex;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use vault::{Profile, ProfileSettings};
+use std::time::{Duration, Instant};
+
+mod street_fetch;
+pub use street_fetch::live_bankbudget_fetch_from_the_street;
 
 fn drive(client: &mut Client, live: &Mutex<Live>) {
     let mut g = live.lock();
@@ -304,6 +304,17 @@ fn plan_seeded_leg(
         "live_bank_fetch: leg {leg} {} {:?} {:?} from={from:?} plan={:?}",
         BANKS[spec.bank].0, spec.access, spec.owner, fetch.steps
     );
+    arm_fetch_owner(g, spec, pending);
+    g.run = LegRun {
+        started: Some(now),
+        front: fetch.steps.first().cloned(),
+        ..LegRun::default()
+    };
+    g.phase = Phase::Run { leg };
+}
+
+/// Arms the planned fetch on the leg's owner: the script's nav bot, or the panel's walk arm.
+fn arm_fetch_owner(g: &mut Live, spec: LegSpec, pending: PendingBankFetch) {
     match spec.owner {
         Owner::Script => {
             let name = g.name.clone();
@@ -322,12 +333,6 @@ fn plan_seeded_leg(
             };
         }
     }
-    g.run = LegRun {
-        started: Some(now),
-        front: fetch.steps.first().cloned(),
-        ..LegRun::default()
-    };
-    g.phase = Phase::Run { leg };
 }
 
 fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: Instant) {
@@ -591,124 +596,3 @@ fn client_scene_to_world(client: &Client, sx: i32, sz: i32) -> (i32, i32) {
     (client.map_build_base_x + sx, client.map_build_base_z + sz)
 }
 
-#[cfg_attr(test, test)]
-#[cfg_attr(test, ignore = "requires LIVE=1 and the tunnelled local 289 engine")]
-pub fn live_bankbudget_fetch_from_the_street() {
-    assert!(
-        live(),
-        "live_bankbudget_fetch_from_the_street requires LIVE=1"
-    );
-    let scratch = install_throwaway_home();
-    let options = live_profile(&scratch.path);
-    let pack = options
-        .nav_pack
-        .clone()
-        .expect("baked 289 navpack for live BankBudget");
-    let bytes = std::fs::read(&pack).expect("read baked pack");
-    let full = Arc::new(NavWorld::from_bytes(&bytes).expect("load baked pack"));
-    let (collision, graph, stands) = nav_planner::pack::decode(&bytes).expect("decode baked pack");
-    drop(bytes);
-    let booths = Arc::new(NavWorld::from_parts(
-        collision,
-        graph,
-        stands
-            .into_iter()
-            .filter(|stand| matches!(stand.access, BankAccess::Booth { .. }))
-            .collect(),
-    ));
-    assert!(
-        full.banks().len() >= 64 && booths.banks().len() < full.banks().len(),
-        "live proof needs the real packed stand table, got {} ({} booths)",
-        full.banks().len(),
-        booths.banks().len()
-    );
-    println!(
-        "live_bank_fetch: port={:?} http={:?} cache={:?} stands={} booths={}",
-        options.port,
-        options.http_port,
-        options.cache_dir,
-        full.banks().len(),
-        booths.banks().len()
-    );
-    let profile = options
-        .resolve_preset(None)
-        .expect("live profile resolve")
-        .bind()
-        .expect("live profile bind");
-    let template =
-        SharedClientTemplate::load(Arc::clone(&profile)).expect("live template/world load");
-    let name = format!(
-        "f{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-            % 1_000_000_000
-    );
-    let profiles = vec![Profile {
-        username: name.clone(),
-        password: name.clone().into(),
-        uid: 274_279_003,
-        settings: ProfileSettings::default(),
-    }];
-    let account_name = name.clone();
-    let live_state = Arc::new(Mutex::new(Live {
-        phase: Phase::WaitReady,
-        last_cheat: Instant::now()
-            .checked_sub(Duration::from_secs(1))
-            .expect("instant arithmetic stays in the clock range"),
-        full,
-        booths,
-        snap: GameSnapshot::new(),
-        navs: Arc::default(),
-        statuses: Arc::default(),
-        arm: WalkArm::default(),
-        run: LegRun::default(),
-        name,
-        passed: Vec::new(),
-        tutorial_reseed: None,
-    }));
-    let hook_state = Arc::clone(&live_state);
-    let play = run_with_template(
-        template,
-        true,
-        profiles,
-        |_| (None, None),
-        move |c, _, _| drive(c, &hook_state),
-    )
-    .expect("live play starts");
-    let deadline = Instant::now() + LEG_TIMEOUT * legs().len() as u32 + Duration::from_secs(120);
-    let mut relog_posted = false;
-    loop {
-        let phase = live_state.lock().phase.clone();
-        if matches!(phase, Phase::WaitRelog) && !relog_posted {
-            relog_posted = true;
-            post_relog_login(&play, &account_name);
-        }
-        match phase {
-            Phase::Pass => {
-                let s = play.statuses();
-                assert!(
-                    s.iter().any(|row| row.ingame && row.scene_state == 2),
-                    "live bank fetch without ingame scene 2"
-                );
-                for line in &live_state.lock().passed {
-                    println!("live_bank_fetch: {line}");
-                }
-                println!("PASS: live_bankbudget_fetch_from_the_street");
-                return;
-            }
-            Phase::Fail(msg) => panic!("FAIL: live_bankbudget_fetch_from_the_street: {msg}"),
-            _ => {
-                if Instant::now() >= deadline {
-                    panic!(
-                        "FAIL: live_bankbudget_fetch_from_the_street timeout in {:?}; statuses={:?}",
-                        phase,
-                        play.statuses()
-                    );
-                }
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        }
-    }
-}

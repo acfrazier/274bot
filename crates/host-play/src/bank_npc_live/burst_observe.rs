@@ -83,6 +83,32 @@ pub(super) fn sample_bank_pick_burst_work(
         );
     }
 
+    sample_progress_publication(admission, &service, capacity_sequence, elapsed_ms, runs);
+    sample_terminal_publication(admission, &service, capacity_sequence, elapsed_ms, runs);
+    if admission.first_release_after_full.is_none() {
+        note_first_release(
+            admission,
+            capacity_sequence,
+            &published_capacity,
+            elapsed_ms,
+        );
+    }
+    BankPickBurstServiceSample {
+        capacity_sequence,
+        capacity: published_capacity,
+        worker_available,
+        health,
+    }
+}
+
+/// Samples the progress publication and records its identity once per sequence.
+fn sample_progress_publication(
+    admission: &mut BankPickBurstAdmission,
+    service: &WorkService,
+    capacity_sequence: u64,
+    elapsed_ms: u128,
+    runs: &[(api::selected::RunKey, String)],
+) {
     let (progress_sequence, progress) = service
         .publications()
         .progress()
@@ -110,6 +136,16 @@ pub(super) fn sample_bank_pick_burst_work(
             }));
         }
     }
+}
+
+/// Samples the terminal publication and records its identity once per sequence.
+fn sample_terminal_publication(
+    admission: &mut BankPickBurstAdmission,
+    service: &WorkService,
+    capacity_sequence: u64,
+    elapsed_ms: u128,
+    runs: &[(api::selected::RunKey, String)],
+) {
     let (terminal_sequence, terminal) = service
         .publications()
         .terminal()
@@ -126,20 +162,6 @@ pub(super) fn sample_bank_pick_burst_work(
                 runs,
             );
         }
-    }
-    if admission.first_release_after_full.is_none() {
-        note_first_release(
-            admission,
-            capacity_sequence,
-            &published_capacity,
-            elapsed_ms,
-        );
-    }
-    BankPickBurstServiceSample {
-        capacity_sequence,
-        capacity: published_capacity,
-        worker_available,
-        health,
     }
 }
 
