@@ -1,4 +1,17 @@
-use super::*;
+use super::field::{anchor, at_tile, chase_mode, hold_due, uses_safespot};
+use super::mode::Freeze;
+use super::observation::{observation, FightObservation};
+use super::projection::{parse_projection, refresh_projection, Area, Projection, Style};
+use super::protect::{protect_click_for, PendingProtect};
+use super::{alloc_token, remaining_from, token_of, unknown_token, Tile, HOLD_RUNTIMES, RETURN_MS};
+use crate::combat::tables::CombatTables;
+use crate::combat::threats::ThreatSet;
+use crate::hunt::InstantTaskClock;
+use crate::hunt::{Ended, Host, Kind as HuntKind};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HoldMode {
@@ -44,27 +57,12 @@ impl HoldRuntime {
         }
     }
 
-    fn protect_click(&mut self) -> Result<Option<i32>, ActionError> {
-        if !protect_observed() {
-            return Ok(None);
-        }
-        let tables = match self.tables.as_ref() {
-            Some(tables) => tables,
-            None => self.tables.insert(hunt_combat_tables()?),
-        };
-        Ok(protect_button(
-            &mut self.threats,
-            &mut self.pending_protect,
-            tables,
-        ))
-    }
-
     fn now(&self) -> Instant {
         self.clock.now()
     }
 
-    pub(super) fn apply_freeze(&mut self, paused: bool, held: bool) {
-        self.clock.set_freeze(paused, held);
+    pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
+        self.clock.set_freeze(freeze.paused, freeze.held);
     }
 
     fn emit(&self, mut v: Value) -> Value {
@@ -125,8 +123,11 @@ pub(super) fn walk_wait_settled(token: u64) -> bool {
 
 pub(super) fn reply_u64(reply: Option<&Value>, key: &str) -> Option<u64> {
     let v = reply?.get(key)?;
-    v.as_u64()
-        .or_else(|| v.as_i64().and_then(|i| u64::try_from(i).ok()))
+    v.as_u64().or_else(|| v.as_i64().and_then(u64_of_i64))
+}
+
+fn u64_of_i64(i: i64) -> Option<u64> {
+    u64::try_from(i).ok()
 }
 
 fn hold_rotate_index(proj: &Projection) -> i32 {
@@ -233,7 +234,7 @@ fn hold_next_effect(rt: &mut HoldRuntime, proj: &Projection, reply: Option<&Valu
     if matches!(effect["kind"].as_str(), Some("yield" | "aborted" | "wait")) {
         return effect;
     }
-    match rt.protect_click() {
+    match protect_click_for(&mut rt.tables, &mut rt.threats, &mut rt.pending_protect) {
         Ok(Some(component_id)) => {
             rt.deferred_effect = Some(effect);
             rt.emit(json!({ "kind": "if-button", "component_id": component_id }))
@@ -262,32 +263,8 @@ fn hold_next_mode_effect(rt: &mut HoldRuntime, proj: &Projection, reply: Option<
     match rt.mode {
         HoldMode::Idle => hold_start(rt, proj),
         HoldMode::NeedWalk => hold_emit_walk(rt, proj),
-        HoldMode::NeedAck => {
-            let queued = reply
-                .and_then(|r| r.get("queued"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let Some(walk_token) = reply_u64(reply, "walkToken") else {
-                if queued {
-                    return rt.aborted("unexpected queued");
-                }
-                return rt.aborted("missing walkToken");
-            };
-            rt.walk_token = Some(walk_token);
-            rt.mode = HoldMode::Waiting;
-            rt.after_sustain = false;
-            hold_poll_wait(rt, proj)
-        }
-        HoldMode::Waiting => {
-            let queued = reply
-                .and_then(|r| r.get("queued"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if queued {
-                return rt.aborted("unexpected queued");
-            }
-            hold_poll_wait(rt, proj)
-        }
+        HoldMode::NeedAck => hold_ack_need(rt, proj, reply),
+        HoldMode::Waiting => hold_ack_waiting(rt, proj, reply),
         HoldMode::RotateSet => {
             let index = rt.rotate_index.unwrap_or(proj.safespot_index);
             rt.mode = HoldMode::NeedYield;
@@ -296,6 +273,34 @@ fn hold_next_mode_effect(rt: &mut HoldRuntime, proj: &Projection, reply: Option<
         HoldMode::NeedYield => rt.yield_now(),
         HoldMode::Aborted => rt.aborted("aborted"),
     }
+}
+
+fn hold_ack_need(rt: &mut HoldRuntime, proj: &Projection, reply: Option<&Value>) -> Value {
+    let queued = reply
+        .and_then(|r| r.get("queued"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let Some(walk_token) = reply_u64(reply, "walkToken") else {
+        if queued {
+            return rt.aborted("unexpected queued");
+        }
+        return rt.aborted("missing walkToken");
+    };
+    rt.walk_token = Some(walk_token);
+    rt.mode = HoldMode::Waiting;
+    rt.after_sustain = false;
+    hold_poll_wait(rt, proj)
+}
+
+fn hold_ack_waiting(rt: &mut HoldRuntime, proj: &Projection, reply: Option<&Value>) -> Value {
+    let queued = reply
+        .and_then(|r| r.get("queued"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if queued {
+        return rt.aborted("unexpected queued");
+    }
+    hold_poll_wait(rt, proj)
 }
 
 fn hold_begin() -> Value {
@@ -335,16 +340,7 @@ pub fn hold_dispatch(input: &Value) -> Value {
 }
 
 pub fn hold_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_hold(token, |rt| {
-        rt.clock.deadline.map(|d| {
-            if d > rt.now() {
-                d.saturating_duration_since(rt.now()).as_millis() as i64
-            } else {
-                0
-            }
-        })
-    })
-    .flatten()
+    with_hold(token, |rt| remaining_from(rt.clock.deadline, rt.now())).flatten()
 }
 
 pub fn hold_token_alive(token: u64) -> bool {
@@ -387,11 +383,7 @@ impl HuntKind for HoldKind {
     }
 
     fn ensure(token: u64) {
-        HOLD_RUNTIMES.with(|m| {
-            m.borrow_mut()
-                .entry(token)
-                .or_insert_with(|| HoldRuntime::new(token));
-        });
+        HOLD_RUNTIMES.with(|m| ensure_runtime(&mut m.borrow_mut(), token));
     }
 
     fn renew(token: u64) {
@@ -405,4 +397,10 @@ impl HuntKind for HoldKind {
     fn validate(_token: u64, proj: &Projection) -> bool {
         hold_validate_inner(proj, &observation())
     }
+}
+
+fn ensure_runtime(runtimes: &mut HashMap<u64, HoldRuntime>, token: u64) {
+    runtimes
+        .entry(token)
+        .or_insert_with(|| HoldRuntime::new(token));
 }

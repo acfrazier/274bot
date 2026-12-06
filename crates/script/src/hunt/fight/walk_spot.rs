@@ -1,5 +1,16 @@
+use super::field::{anchor, at_tile, chase_mode, distance_to, nearest_spot};
 use super::hold::{reply_u64, spot_name, walk_wait_settled};
-use super::*;
+use super::mode::Freeze;
+use super::observation::{observation, FightObservation};
+use super::projection::{parse_projection, refresh_projection, Area, Projection};
+use super::{
+    alloc_token, remaining_from, token_of, unknown_token, Tile, APPROACH_MS, APPROACH_RADIUS,
+    WALK_RUNTIMES,
+};
+use crate::hunt::{Ended, Host, InstantTaskClock, Kind as HuntKind};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WalkMode {
@@ -50,8 +61,8 @@ impl WalkRuntime {
         self.clock.now()
     }
 
-    pub(super) fn apply_freeze(&mut self, paused: bool, held: bool) {
-        self.clock.set_freeze(paused, held);
+    pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
+        self.clock.set_freeze(freeze.paused, freeze.held);
     }
 
     fn emit(&self, mut v: Value) -> Value {
@@ -185,6 +196,26 @@ fn walk_advance_approach(rt: &mut WalkRuntime, proj: &Projection) -> Value {
     walk_pick_leg(rt, proj)
 }
 
+fn walk_poll_dest(
+    rt: &mut WalkRuntime,
+    proj: &Projection,
+    obs: &FightObservation,
+    dest: Tile,
+) -> Value {
+    if at_tile(obs, dest) {
+        return rt.yield_now();
+    }
+    let done = rt.walk_token.is_some_and(walk_wait_settled) || rt.clock.bound_reached();
+    if done {
+        let obs = observation();
+        if at_tile(&obs, dest) {
+            return rt.yield_now();
+        }
+        return walk_short_log(rt, proj);
+    }
+    walk_sustain(rt)
+}
+
 fn walk_poll(rt: &mut WalkRuntime, proj: &Projection) -> Value {
     let obs = observation();
     if obs.hold || obs.ours {
@@ -192,18 +223,7 @@ fn walk_poll(rt: &mut WalkRuntime, proj: &Projection) -> Value {
     }
     let dest = rt.dest.unwrap_or_else(|| anchor(proj));
     if rt.leg_kind == WalkLeg::Dest {
-        if at_tile(&obs, dest) {
-            return rt.yield_now();
-        }
-        let done = rt.walk_token.is_some_and(walk_wait_settled) || rt.clock.bound_reached();
-        if done {
-            let obs = observation();
-            if at_tile(&obs, dest) {
-                return rt.yield_now();
-            }
-            return walk_short_log(rt, proj);
-        }
-        return walk_sustain(rt);
+        return walk_poll_dest(rt, proj, &obs, dest);
     }
     let leg = rt.leg.unwrap_or(dest);
     let done = at_tile(&obs, leg)
@@ -234,6 +254,34 @@ fn walk_start(rt: &mut WalkRuntime, proj: &Projection) -> Value {
     rt.emit(json!({ "kind": "status", "message": "walking to the fight spot" }))
 }
 
+fn walk_ack_need(rt: &mut WalkRuntime, proj: &Projection, reply: Option<&Value>) -> Value {
+    let queued = reply
+        .and_then(|r| r.get("queued"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let Some(walk_token) = reply_u64(reply, "walkToken") else {
+        if queued {
+            return rt.aborted("unexpected queued");
+        }
+        return rt.aborted("missing walkToken");
+    };
+    rt.walk_token = Some(walk_token);
+    rt.mode = WalkMode::Waiting;
+    rt.after_sustain = false;
+    walk_poll(rt, proj)
+}
+
+fn walk_ack_waiting(rt: &mut WalkRuntime, proj: &Projection, reply: Option<&Value>) -> Value {
+    let queued = reply
+        .and_then(|r| r.get("queued"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if queued {
+        return rt.aborted("unexpected queued");
+    }
+    walk_poll(rt, proj)
+}
+
 fn walk_next_effect(rt: &mut WalkRuntime, proj: &Projection, reply: Option<&Value>) -> Value {
     if rt.mode == WalkMode::Aborted {
         return rt.aborted("aborted");
@@ -250,32 +298,8 @@ fn walk_next_effect(rt: &mut WalkRuntime, proj: &Projection, reply: Option<&Valu
     match rt.mode {
         WalkMode::Idle => walk_start(rt, proj),
         WalkMode::PickLeg => walk_pick_leg(rt, proj),
-        WalkMode::NeedAck => {
-            let queued = reply
-                .and_then(|r| r.get("queued"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let Some(walk_token) = reply_u64(reply, "walkToken") else {
-                if queued {
-                    return rt.aborted("unexpected queued");
-                }
-                return rt.aborted("missing walkToken");
-            };
-            rt.walk_token = Some(walk_token);
-            rt.mode = WalkMode::Waiting;
-            rt.after_sustain = false;
-            walk_poll(rt, proj)
-        }
-        WalkMode::Waiting => {
-            let queued = reply
-                .and_then(|r| r.get("queued"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if queued {
-                return rt.aborted("unexpected queued");
-            }
-            walk_poll(rt, proj)
-        }
+        WalkMode::NeedAck => walk_ack_need(rt, proj, reply),
+        WalkMode::Waiting => walk_ack_waiting(rt, proj, reply),
         WalkMode::NeedYield => rt.yield_now(),
         WalkMode::Aborted => rt.aborted("aborted"),
     }
@@ -318,16 +342,7 @@ pub fn walk_dispatch(input: &Value) -> Value {
 }
 
 pub fn walk_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_walk(token, |rt| {
-        rt.clock.deadline.map(|d| {
-            if d > rt.now() {
-                d.saturating_duration_since(rt.now()).as_millis() as i64
-            } else {
-                0
-            }
-        })
-    })
-    .flatten()
+    with_walk(token, |rt| remaining_from(rt.clock.deadline, rt.now())).flatten()
 }
 
 pub fn walk_token_alive(token: u64) -> bool {
@@ -374,11 +389,7 @@ impl HuntKind for WalkSpotKind {
     }
 
     fn ensure(token: u64) {
-        WALK_RUNTIMES.with(|m| {
-            m.borrow_mut()
-                .entry(token)
-                .or_insert_with(|| WalkRuntime::new(token));
-        });
+        WALK_RUNTIMES.with(|m| ensure_runtime(&mut m.borrow_mut(), token));
     }
 
     fn renew(token: u64) {
@@ -392,4 +403,10 @@ impl HuntKind for WalkSpotKind {
     fn validate(_token: u64, proj: &Projection) -> bool {
         walk_validate_inner(proj, &observation())
     }
+}
+
+fn ensure_runtime(runtimes: &mut HashMap<u64, WalkRuntime>, token: u64) {
+    runtimes
+        .entry(token)
+        .or_insert_with(|| WalkRuntime::new(token));
 }
