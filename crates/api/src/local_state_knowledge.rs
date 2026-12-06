@@ -160,6 +160,14 @@ pub fn validate_knowledge_payload(
     })
 }
 
+/// Where one knowledge fact is published: the account, the content scope and
+/// the store version the fact replaces.
+pub struct KnowledgeTarget {
+    pub account: AccountKey,
+    pub scope: ContentScope,
+    pub expected: StoreVersion,
+}
+
 /// One account fact in the `knowledge` domain: a general key with a per-fact payload
 /// that passed [`validate_knowledge_payload`] before publication.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,20 +189,19 @@ impl KnowledgeRecord {
     /// [`validate_knowledge_payload`] before publication) and observed
     /// `observed_at`. The identity domain is always
     /// [`LocalStateDomain::Knowledge`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one argument per persisted knowledge field; callers pass each explicitly"
-    )]
     pub fn try_new(
-        account: AccountKey,
-        scope: ContentScope,
-        expected: StoreVersion,
+        target: KnowledgeTarget,
         key: &str,
         provenance: KnowledgeProvenance,
         status: KnowledgeStatus,
         payload: ValidatedKnowledgePayload,
         observed_at: DurableTimestamp,
     ) -> Result<Self, ErrorCode> {
+        let KnowledgeTarget {
+            account,
+            scope,
+            expected,
+        } = target;
         let key = KnowledgeKey::try_new(key)?;
         let ValidatedKnowledgePayload {
             schema_version,

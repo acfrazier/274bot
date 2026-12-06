@@ -223,24 +223,36 @@ fn run_slot_worker(
             SlotFrameRunner::new(args, username, &mut script_tick, &mut login.last_relog_park);
         let probe_arm = Arc::clone(&args.arm);
         let ifaces_template = Arc::clone(&args.ifaces_template);
+        let observe = move |c: &mut Client,
+                            _ignored: &str,
+                            run_sends: u32,
+                            status: &host::RandomStatus,
+                            run_policy: &mut host::ScriptRunPolicy| {
+            runner.observe_frame(c, run_sends, status, run_policy)
+        };
+        let probe = move |c: &mut Client| {
+            super::title::slot_client_pump_should_exit(c, &ifaces_template, &probe_arm)
+        };
         run_policy = host::Host::run_client_with_event_policies(
             &mut client,
-            username,
-            args.profile.settings.clone(),
-            Arc::clone(&args.arm.random_events),
-            Arc::clone(&args.arm.lamp_auto),
-            Arc::clone(&args.arm.lamp_skill),
-            Arc::clone(&args.arm.random_event_policies),
-            slot_game_data(args),
-            Some(Arc::clone(&args.slot_input)),
-            args.slot_render.clone(),
-            park.clone(),
-            run_policy,
-            move |c, _ignored, run_sends, status, run_policy| {
-                runner.observe_frame(c, run_sends, status, run_policy)
+            host::ClientRun {
+                username: username.to_owned(),
+                settings: args.profile.settings.clone(),
+                random_events: Arc::clone(&args.arm.random_events),
+                lamp_auto: Arc::clone(&args.arm.lamp_auto),
+                lamp_skill: Arc::clone(&args.arm.lamp_skill),
+                input: Some(Arc::clone(&args.slot_input)),
+                render: args.slot_render.clone(),
+                ctl: park.clone(),
+                run_policy,
+                observe,
+                probe,
+                knock,
             },
-            move |c| super::title::slot_client_pump_should_exit(c, &ifaces_template, &probe_arm),
-            knock,
+            host::EventPolicyWiring {
+                random_event_policies: Arc::clone(&args.arm.random_event_policies),
+                game_data: slot_game_data(args),
+            },
         );
         if pump_had_session {
             finish_pumped_session(args, username);

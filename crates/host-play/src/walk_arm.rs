@@ -288,13 +288,15 @@ fn admit_arm(route: ArmRoute<'_>) -> AdmittedArm<'_> {
         },
         || {
             nav_planner::router::find_blocking_zones(
-                &route.world.collision,
-                &route.world.graph,
+                nav_planner::router::SearchEnv {
+                    collision: &route.world.collision,
+                    graph: &route.world.graph,
+                    state: route.state,
+                    avoid: &[],
+                },
                 from_w,
                 dest_w,
                 options,
-                route.state,
-                &[],
             )
         },
     );

@@ -12,7 +12,6 @@ use super::kernel::search_kernel;
 use super::reconstruct::reconstruct;
 use super::route_errors::TargetError;
 use super::route_errors::NODE_BUDGET;
-use super::search_options::AvoidRect;
 use super::search_options::CostModel;
 use super::search_options::FindOptions;
 use super::search_options::KernelLimits;
@@ -95,45 +94,28 @@ pub fn find_many_with<'a>(
     state: &WorldState,
 ) -> RoutesToTargets<'a> {
     find_many_with_avoid_bounded(
-        collision,
-        graph,
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid: &[],
+        },
         from,
         targets,
         opts,
-        state,
-        &[],
         NODE_BUDGET,
     )
 }
 
 /// Shared bounded search. Duplicate targets retain separate input rows.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Keeps collision, transports, targets, policy, and search limits separate."
-)]
 pub fn find_many_with_avoid_bounded<'a>(
-    collision: &WorldCollision,
-    graph: &'a TransportGraph,
+    env: SearchEnv<'a, '_>,
     from: WorldTile,
     targets: &'a [WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
     budget: usize,
 ) -> RoutesToTargets<'a> {
-    find_many_with_avoid_bounded_until(
-        SearchEnv {
-            collision,
-            graph,
-            state,
-            avoid,
-        },
-        from,
-        targets,
-        opts,
-        budget,
-        None,
-    )
+    find_many_with_avoid_bounded_until(env, from, targets, opts, budget, None)
 }
 
 /// As above, with a caller-supplied completion deadline. The wall-clock

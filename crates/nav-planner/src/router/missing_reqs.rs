@@ -54,27 +54,29 @@ pub fn find_missing_item_reqs(
     opts: FindOptions,
     state: &WorldState,
 ) -> Option<Vec<MissingReq>> {
-    find_missing_item_reqs_with_avoid(collision, graph, from, to, opts, state, &[])
+    find_missing_item_reqs_with_avoid(
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid: &[],
+        },
+        from,
+        to,
+        opts,
+    )
 }
 
 /// [`find_missing_item_reqs`] with the same avoidance semantics as
 /// [`find_with_avoid`].
 pub fn find_missing_item_reqs_with_avoid(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Option<Vec<MissingReq>> {
     find_missing_item_reqs_with_avoid_bounded(MissingReqsBounded {
-        env: SearchEnv {
-            collision,
-            graph,
-            state,
-            avoid,
-        },
+        env,
         from,
         to,
         opts,
@@ -158,14 +160,17 @@ pub fn find_missing_item_reqs_with_avoid_bounded(
 /// search may, never one diagnosis per goal. The `Unknown` stage-gate retry
 /// and the `None` cases are [`find_missing_item_reqs`]'s.
 pub fn find_first_missing_item_reqs_with_avoid(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     (targets, fallback): (&[WorldTile], &[WorldTile]),
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Option<Vec<MissingReq>> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
     let stage = MissingSearchStage {
         collision,
         graph,

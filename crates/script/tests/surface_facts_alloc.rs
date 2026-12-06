@@ -348,20 +348,7 @@ impl api::interact::Driver for NoPacketDriver {
         Err(api::interact::SendReason::MenuUnavailable)
     }
 
-    fn try_move(
-        &mut self,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: bool,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-    ) -> bool {
+    fn try_move(&mut self, _: api::interact::TryMoveRequest) -> bool {
         false
     }
 

@@ -85,12 +85,17 @@ fn ordinary_search_outcome(snapshot: &GameSnapshot) -> Option<&'static str> {
 mod ordinary_search_tests {
     use super::*;
     use api::obj_names::ItemDefView;
-    use api::snapshot::{ChatLineView, ItemActionFamily, ItemContainer, ItemView, StatView};
+    use api::snapshot::{
+        ChatLineView, ItemActionFamily, ItemContainer, ItemView, StatView, TransmissionReadiness,
+    };
 
     fn frame(pack: &[(i32, &str)]) -> GameSnapshot {
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);
-        snapshot.seed_transmission_ready(true, false);
+        snapshot.seed_transmission_ready(TransmissionReadiness {
+            inventory: true,
+            bank_side: false,
+        });
         snapshot.seed_inventory(
             pack.iter()
                 .enumerate()
@@ -179,9 +184,15 @@ mod ordinary_search_tests {
     #[test]
     fn rejects_an_unready_snapshot() {
         let mut snapshot = frame(&[(2681, "Clue scroll")]);
-        snapshot.seed_transmission_ready(false, false);
+        snapshot.seed_transmission_ready(TransmissionReadiness {
+            inventory: false,
+            bank_side: false,
+        });
         assert_eq!(ordinary_search_outcome(&snapshot), None);
-        snapshot.seed_transmission_ready(true, false);
+        snapshot.seed_transmission_ready(TransmissionReadiness {
+            inventory: true,
+            bank_side: false,
+        });
         snapshot.seed_ingame(1);
         assert_eq!(ordinary_search_outcome(&snapshot), None);
     }

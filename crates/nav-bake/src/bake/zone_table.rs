@@ -8,7 +8,8 @@ use std::path::Path;
 use api::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::zones::{
-    ThreatEnvelope, Zone, ZoneClass, ZoneGroup, ZoneKind, ZoneTable, NO_GROUP, NO_SHAPE,
+    ThreatEnvelope, Zone, ZoneClass, ZoneFootprint, ZoneGrid, ZoneGroup, ZoneKind, ZoneKindFlags,
+    ZoneTable, ZoneTableParts, NO_GROUP, NO_SHAPE,
 };
 
 use crate::services::StepStrategy;
@@ -170,8 +171,10 @@ fn build_zone_kinds(
             format!("{} (L{})", definition.display_name, definition.vislevel),
             definition.npc_id,
             vislevel,
-            definition.attack_styles.ap,
-            definition.vis_off,
+            ZoneKindFlags {
+                ap: definition.attack_styles.ap,
+                vis_off: definition.vis_off,
+            },
         ));
     }
     Ok((kinds, kind_indices))
@@ -385,7 +388,15 @@ fn stationary_melee_zone_pending(
     )?;
     Ok((
         Zone::shaped_npc(
-            plan.tile, width, width, plan.class, plan.cap, plan.kind, NO_SHAPE,
+            plan.tile,
+            ZoneFootprint {
+                width,
+                height: width,
+            },
+            plan.class,
+            plan.cap,
+            plan.kind,
+            NO_SHAPE,
         ),
         Some(bits),
         None,
@@ -622,7 +633,13 @@ fn append_hazards(
     for hazard in nav_planner::zones::curated::HAZARDS {
         let kind_index = u16::try_from(kinds.len())
             .map_err(|_| crate::GenerationError::ZoneKindCountOverflow)?;
-        kinds.push(ZoneKind::new(hazard.id, hazard.label, -1, 0, false, false));
+        kinds.push(ZoneKind::new(
+            hazard.id,
+            hazard.label,
+            -1,
+            0,
+            ZoneKindFlags::default(),
+        ));
         zones.push(Zone::hazard(hazard.rect, hazard.level, kind_index));
     }
     Ok(())
@@ -666,16 +683,21 @@ pub(super) fn derive_zone_table(
     let npc_kind_count = kinds.len();
     append_hazards(&mut kinds, &mut zones)?;
     let table = ZoneTable::from_parts(
-        zones,
-        kinds,
-        groups,
-        carves,
-        shapes,
-        collision.origin,
-        u32::try_from(collision.width)
-            .map_err(|_| crate::GenerationError::ZoneGridDimensionOverflow { axis: "width" })?,
-        u32::try_from(collision.height)
-            .map_err(|_| crate::GenerationError::ZoneGridDimensionOverflow { axis: "height" })?,
+        ZoneTableParts {
+            zones,
+            kinds,
+            groups,
+            carves,
+            shapes,
+        },
+        ZoneGrid {
+            origin: collision.origin,
+            cols: u32::try_from(collision.width)
+                .map_err(|_| crate::GenerationError::ZoneGridDimensionOverflow { axis: "width" })?,
+            rows: u32::try_from(collision.height).map_err(|_| {
+                crate::GenerationError::ZoneGridDimensionOverflow { axis: "height" }
+            })?,
+        },
         &graph.wilderness,
     )
     .and_then(|table| table.with_threat_envelopes(threats))

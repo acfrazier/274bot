@@ -26,17 +26,20 @@ use super::*;
 /// `NoPath`, and an all-zone-exempt search must find a route before its
 /// transitions can serve as the witness.
 pub fn find_blocking_zones(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Option<Vec<ZoneKey>> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
     let filter = zone_filter(graph, state, &[from, to], &opts.zones)?;
     if !matches!(
-        find_with_avoid(collision, graph, from, to, opts, state, avoid),
+        find_with_avoid(env, from, to, opts),
         Err(RouteError::NoPath)
     ) {
         return None;
@@ -98,17 +101,20 @@ pub fn find_blocking_zones(
 /// the selected target set, grouped by active destination zones. A goal's
 /// own zones allow arrival, never transit to targets outside those zones.
 pub fn find_first_blocking_zones(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     targets: &[WorldTile],
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Option<Vec<ZoneKey>> {
+    let SearchEnv {
+        collision,
+        graph,
+        state,
+        avoid,
+    } = env;
     let mut filter = zone_filter(graph, state, &[from], &opts.zones)?;
     if !matches!(
-        find_first_with_avoid(collision, graph, from, targets, opts, state, avoid).into_route(),
+        find_first_with_avoid(env, from, targets, opts).into_route(),
         Err(RouteError::NoPath)
     ) {
         return None;
@@ -117,7 +123,7 @@ pub fn find_first_blocking_zones(
         zones: ZoneExempt::all(),
         ..opts
     };
-    find_first_with_avoid(collision, graph, from, targets, relaxed, state, avoid)
+    find_first_with_avoid(env, from, targets, relaxed)
         .into_route()
         .ok()?;
     let mut partitions: std::collections::BTreeMap<Vec<u16>, Vec<WorldTile>> =

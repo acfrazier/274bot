@@ -387,13 +387,15 @@ fn main() -> Result<(), String> {
             // only records what the search reported.
             let refusal = search.route().err();
             let blocked = find_blocking_zones(
-                &world.collision,
-                &world.graph,
+                nav_planner::router::SearchEnv {
+                    collision: &world.collision,
+                    graph: &world.graph,
+                    state: &rich,
+                    avoid: &[],
+                },
                 from,
                 to,
                 FindOptions::default(),
-                &rich,
-                &[],
             );
             let mut names: Vec<_> = match (&blocked, world.graph.zones.as_ref()) {
                 (Some(keys), Some(table)) => keys.iter().map(|&key| table.name(key)).collect(),

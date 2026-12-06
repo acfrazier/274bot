@@ -1,5 +1,12 @@
 use super::*;
 
+/// The inventory and bank-side transmission readiness an offline fixture
+/// observes.
+pub struct TransmissionReadiness {
+    pub inventory: bool,
+    pub bank_side: bool,
+}
+
 impl GameSnapshot {
     /// Offline fixture seed for inventory rows.
     pub fn seed_inventory(&mut self, rows: Vec<ItemView>, size: i32) {
@@ -25,9 +32,9 @@ impl GameSnapshot {
     }
 
     /// Offline fixture observation of inventory and bank-side transmission readiness.
-    pub fn seed_transmission_ready(&mut self, inventory: bool, bank_side: bool) {
-        self.inventory_ready = inventory;
-        self.bank_side_ready = bank_side;
+    pub fn seed_transmission_ready(&mut self, readiness: TransmissionReadiness) {
+        self.inventory_ready = readiness.inventory;
+        self.bank_side_ready = readiness.bank_side;
     }
 
     /// Offline fixture observation of the equipment packet revision.

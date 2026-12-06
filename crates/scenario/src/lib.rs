@@ -81,7 +81,7 @@ pub(crate) use scenarios::script_basics::watch_send_noop;
 pub(crate) use scenarios::script_basics::watch_step;
 pub(crate) use scenarios::script_live_seed_steps;
 pub use scenarios::{duel_arena_completed_duel_step, thiever_sustained_scenario};
-pub use scenarios::{quester_stage, quester_stage_with_watch};
+pub use scenarios::{quester_stage, quester_stage_with_watch, QuesterStageSpec};
 pub use step_kind::StepKind;
 
 /// Verbose scenario/closer dumps (`BOT_DEBUG=1`). Cached once per process.

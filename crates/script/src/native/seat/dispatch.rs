@@ -113,15 +113,15 @@ impl<R> GameplaySeat<R> {
         let mut releases = [None; 18];
         let mut release_count = 0;
         for row in self.in_flight.drain(..) {
-            let decision = dispatch_disposition(
-                row.class,
-                row.authority.as_ref().and_then(CapturedAuthority::session),
+            let decision = dispatch_disposition(DispatchFacts {
+                class: row.class,
+                captured_session: row.authority.as_ref().and_then(CapturedAuthority::session),
                 foreground,
-                row.witness,
-                row.proof,
-                row.boundary,
-                false,
-            );
+                witness: row.witness,
+                proof: row.proof,
+                boundary: row.boundary,
+                guardian_held: false,
+            });
             if decision == DispatchDisposition::Dispatch {
                 if let Some(id) = row.walk {
                     self.walk_releases

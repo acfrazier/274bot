@@ -9,7 +9,7 @@ use client::config::{Cache, ObjType};
 use client::dash3d::client_entity::ClientEntity;
 use serde::Serialize;
 mod attack_marks;
-pub use attack_marks::{AttackActor, AttackMarks};
+pub use attack_marks::{AttackActor, AttackEvidence, AttackMarks, CombatWitness};
 mod views;
 pub use views::*;
 mod client_adapter_cache;
@@ -48,6 +48,7 @@ mod rebuild;
 mod seed_actors;
 mod seed_core;
 mod seed_inventory;
+pub use seed_inventory::TransmissionReadiness;
 mod seed_ui;
 
 /// Side root an open [`GameSnapshot::seed_bank_observation`] fixture raises.

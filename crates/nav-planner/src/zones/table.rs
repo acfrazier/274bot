@@ -42,6 +42,23 @@ pub struct ZoneIndexMetrics {
     pub entry_bytes: usize,
 }
 
+/// The row lists a [`ZoneTable`] is built from: zones, their kinds and groups,
+/// the rectangle carves, and the packed shape masks.
+pub struct ZoneTableParts {
+    pub zones: Vec<Zone>,
+    pub kinds: Vec<ZoneKind>,
+    pub groups: Vec<ZoneGroup>,
+    pub carves: Vec<(u16, AvoidRect)>,
+    pub shapes: Vec<u64>,
+}
+
+/// The grid a [`ZoneTable`] covers: its origin tile and its size in tiles.
+pub struct ZoneGrid {
+    pub origin: WorldTile,
+    pub cols: u32,
+    pub rows: u32,
+}
+
 /// A validated, immutable zone table and its shared spatial index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZoneTable {
@@ -96,19 +113,15 @@ impl ZoneTable {
     /// `wild` on every row is recomputed from the supplied packed Wilderness
     /// rectangles and the row's bounding geometry. Shape indices are
     /// canonicalized to zone order so the v12 wire has a stable row order.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Validates every packed zone table against its grid and Wilderness rules."
-    )]
     pub fn from_parts(
-        mut zones: Vec<Zone>,
-        kinds: Vec<ZoneKind>,
-        groups: Vec<ZoneGroup>,
-        mut carves: Vec<(u16, AvoidRect)>,
-        mut shapes: Vec<u64>,
-        origin: WorldTile,
-        cols: u32,
-        rows: u32,
+        ZoneTableParts {
+            mut zones,
+            kinds,
+            groups,
+            mut carves,
+            mut shapes,
+        }: ZoneTableParts,
+        ZoneGrid { origin, cols, rows }: ZoneGrid,
         wilderness: &WildernessRules,
     ) -> Result<Self, ZoneTableError> {
         if origin.level != 0

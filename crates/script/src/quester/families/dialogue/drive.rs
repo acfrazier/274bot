@@ -107,11 +107,18 @@ impl Dialogue {
         let landed = api::snapshot::AttackMarks::attack_landed(
             self.attack_baseline,
             local_attack_marks(cx),
-            self.fight_going,
-            attacker,
+            api::snapshot::AttackEvidence {
+                fight_going: self.fight_going,
+                attacker,
+            },
         );
-        self.fight_going =
-            api::snapshot::AttackMarks::fight_going(self.fight_going, signal.in_combat, attacker);
+        self.fight_going = api::snapshot::AttackMarks::fight_going(
+            self.fight_going,
+            api::snapshot::CombatWitness {
+                in_combat: signal.in_combat,
+                attacker,
+            },
+        );
         DialogueOutcome::combat_interrupted(crate::dialogue_outcome::CombatSignal {
             chat_open: page_open,
             in_combat: signal.in_combat,

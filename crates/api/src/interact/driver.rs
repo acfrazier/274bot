@@ -73,6 +73,29 @@ impl PacketCheckpoint {
     }
 }
 
+/// One client `tryMove` walk: the source tile, the walk delta, the location
+/// footprint it approaches and the move kind the client encodes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TryMoveRequest {
+    pub src_x: i32,
+    pub src_z: i32,
+    pub dx: i32,
+    pub dz: i32,
+    pub try_nearest: bool,
+    pub loc: TryMoveLoc,
+    pub forceapproach: i32,
+    pub move_type: i32,
+}
+
+/// The location footprint a `tryMove` walk approaches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TryMoveLoc {
+    pub width: i32,
+    pub length: i32,
+    pub angle: i32,
+    pub shape: i32,
+}
+
 /// The send-side driver the kernel writes through. `Client` implements it
 /// over `doAction`/`tryMove`/`out`; tests use a recording stub.
 pub trait Driver {
@@ -116,24 +139,7 @@ pub trait Driver {
         Err(SendReason::MenuUnavailable)
     }
     /// Queue a walk (the `tryMove` path). Returns true iff a route exists.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the client tryMove signature; every driver implements it"
-    )]
-    fn try_move(
-        &mut self,
-        src_x: i32,
-        src_z: i32,
-        dx: i32,
-        dz: i32,
-        try_nearest: bool,
-        loc_width: i32,
-        loc_length: i32,
-        loc_angle: i32,
-        loc_shape: i32,
-        forceapproach: i32,
-        r#type: i32,
-    ) -> bool;
+    fn try_move(&mut self, request: TryMoveRequest) -> bool;
     /// Emit the already-validated cardinal step after opening a door, without
     /// consulting local collision before the server's door update arrives.
     /// Revision 377 requires the native client's encoder; unbound drivers deny.
@@ -275,20 +281,23 @@ impl Driver for Client {
         native_menu::dispatch(self, snapshot, target)
     }
 
-    fn try_move(
-        &mut self,
-        src_x: i32,
-        src_z: i32,
-        dx: i32,
-        dz: i32,
-        try_nearest: bool,
-        loc_width: i32,
-        loc_length: i32,
-        loc_angle: i32,
-        loc_shape: i32,
-        forceapproach: i32,
-        r#type: i32,
-    ) -> bool {
+    fn try_move(&mut self, request: TryMoveRequest) -> bool {
+        let TryMoveRequest {
+            src_x,
+            src_z,
+            dx,
+            dz,
+            try_nearest,
+            loc:
+                TryMoveLoc {
+                    width: loc_width,
+                    length: loc_length,
+                    angle: loc_angle,
+                    shape: loc_shape,
+                },
+            forceapproach,
+            move_type: r#type,
+        } = request;
         #[cfg(feature = "test-support")]
         {
             driver_packet_scope_for_test(self, |client| {

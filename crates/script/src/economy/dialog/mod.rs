@@ -19,7 +19,7 @@ use crate::quester::families::dialogue::PageAcknowledgement;
 use crate::task::dialog::{pick_preferred, CHOICE_TICKS, CONTINUE_TICKS, PAGE_ACK_MS};
 use crate::task::{Start, Tick};
 use crate::travel::NpcLeg;
-use api::snapshot::AttackMarks;
+use api::snapshot::{AttackEvidence, AttackMarks, CombatWitness};
 use facts::Facts;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -156,7 +156,13 @@ impl Dialog {
             chat_seen: false,
             combat_close_seen: false,
             attack_baseline: facts.attack_marks,
-            fight_going: AttackMarks::fight_going(false, facts.in_combat, facts.attacker),
+            fight_going: AttackMarks::fight_going(
+                false,
+                CombatWitness {
+                    in_combat: facts.in_combat,
+                    attacker: facts.attacker,
+                },
+            ),
         };
         match dialog.start(&facts, host) {
             Tick::Done(ok) if dialog.log.is_none() => Start::Done(ok),
@@ -327,8 +333,13 @@ impl Dialog {
     /// (`crate::quester::families::dialogue`).
     fn note_facts(&mut self, facts: &Facts) {
         let landed = self.attack_after(facts);
-        self.fight_going =
-            AttackMarks::fight_going(self.fight_going, facts.in_combat, facts.attacker);
+        self.fight_going = AttackMarks::fight_going(
+            self.fight_going,
+            CombatWitness {
+                in_combat: facts.in_combat,
+                attacker: facts.attacker,
+            },
+        );
         if facts.dialog_ready() {
             self.chat_seen = true;
         } else if self.chat_seen
@@ -351,8 +362,10 @@ impl Dialog {
         AttackMarks::attack_landed(
             self.attack_baseline,
             facts.attack_marks,
-            self.fight_going,
-            facts.attacker,
+            AttackEvidence {
+                fight_going: self.fight_going,
+                attacker: facts.attacker,
+            },
         )
     }
 

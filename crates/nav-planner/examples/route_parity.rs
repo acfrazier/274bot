@@ -859,13 +859,15 @@ fn main() -> Result<(), String> {
         },
     ));
     let witness = find_blocking_zones(
-        &world.collision,
-        &world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &rich,
+            avoid: &[],
+        },
         tile(3222, 3218, 0),
         tile(2664, 3664, 0),
         FindOptions::default(),
-        &rich,
-        &[],
     );
     cases.last_mut().expect("refusal row")["zone_witness"] = json!(format!("{witness:?}"));
     cases.push(many(
@@ -1408,13 +1410,15 @@ fn main() -> Result<(), String> {
     let mut zone_witness_state = legends_started.clone();
     zone_witness_state.quest_evidence = None;
     let blockers = find_blocking_zones(
-        &world.collision,
-        &world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &zone_witness_state,
+            avoid: &[],
+        },
         legends_exit,
         sindarpos,
         FindOptions::default(),
-        &zone_witness_state,
-        &[],
     )
     .ok_or("Legends exit to Sindarpos has no blocking-zone witness")?;
     let zone_grants = ZoneExempt::named(&blockers)

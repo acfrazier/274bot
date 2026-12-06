@@ -29,6 +29,16 @@ pub struct ReachQueryView {
     pub canlight: Vec<u32>,
 }
 
+/// The scene window a posted reach view covers: its origin, level and size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReachWindow {
+    pub base_x: i32,
+    pub base_z: i32,
+    pub level: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
 impl ReachQueryView {
     /// Posted when `here` is missing or `scene.available` is false.
     /// Explicit unavailable, not an omitted table: omission would keep a
@@ -81,15 +91,25 @@ impl ReachQueryView {
             .saturating_add(self.rank_bytes())
     }
 
-    pub fn bit_at(
-        words: &[u32],
-        width: i32,
-        height: i32,
-        base_x: i32,
-        base_z: i32,
-        level: i32,
-        tile: WorldTile,
-    ) -> bool {
+    /// The scene window this view covers.
+    pub fn window(&self) -> ReachWindow {
+        ReachWindow {
+            base_x: self.base_x,
+            base_z: self.base_z,
+            level: self.level,
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    pub fn bit_at(words: &[u32], window: ReachWindow, tile: WorldTile) -> bool {
+        let ReachWindow {
+            base_x,
+            base_z,
+            level,
+            width,
+            height,
+        } = window;
         if tile.level != level {
             return false;
         }
@@ -220,16 +240,7 @@ impl ReachQueryView {
     /// Posted `walkable`: the tile is in the window on this level and its
     /// flags carry no `SQ_BLOCKED` bit (frozen `Reachability.walkable`).
     pub fn walkable(&self, tile: WorldTile) -> bool {
-        self.available
-            && Self::bit_at(
-                &self.walkable,
-                self.width,
-                self.height,
-                self.base_x,
-                self.base_z,
-                self.level,
-                tile,
-            )
+        self.available && Self::bit_at(&self.walkable, self.window(), tile)
     }
 
     /// Posted `probeable`: the tile lies in the flooded window on this

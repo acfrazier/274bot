@@ -16,9 +16,11 @@ mod zone;
 
 pub use exempt::{TooMany, ZoneExempt};
 pub use filter::{ZoneFilter, ZoneFilterOwned};
-pub use table::{ThreatEnvelope, ZoneAt, ZoneIndexMetrics, ZoneTable, ZoneTableError};
+pub use table::{
+    ThreatEnvelope, ZoneAt, ZoneGrid, ZoneIndexMetrics, ZoneTable, ZoneTableError, ZoneTableParts,
+};
 pub(crate) use validation::threat_word_count;
-pub use zone::{Zone, ZoneClass, ZoneGroup, ZoneKey, ZoneKind};
+pub use zone::{Zone, ZoneClass, ZoneFootprint, ZoneGroup, ZoneKey, ZoneKind, ZoneKindFlags};
 
 /// Sentinel for a zone which is not a member of a curated group.
 pub const NO_GROUP: u16 = u16::MAX;

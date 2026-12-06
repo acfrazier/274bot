@@ -4,7 +4,6 @@ use super::edge_relax::Relax;
 use super::kernel::find_bounded_impl;
 use super::route_errors::RouteError;
 use super::route_errors::NODE_BUDGET;
-use super::search_options::AvoidRect;
 use super::search_options::CostModel;
 use super::search_options::FindOptions;
 use super::search_options::KernelPolicy;
@@ -58,7 +57,17 @@ pub fn find_with(
     opts: FindOptions,
     state: &WorldState,
 ) -> Result<Route, RouteError> {
-    find_with_avoid(collision, graph, from, to, opts, state, &[])
+    find_with_avoid(
+        SearchEnv {
+            collision,
+            graph,
+            state,
+            avoid: &[],
+        },
+        from,
+        to,
+        opts,
+    )
 }
 
 /// [`find_with`] with inspect-local avoidance rectangles. Walk steps never
@@ -67,26 +76,12 @@ pub fn find_with(
 /// teleport, and essence-return landings follow the same outside-in rule;
 /// takeoff `at` tiles are not independently filtered.
 pub fn find_with_avoid(
-    collision: &WorldCollision,
-    graph: &TransportGraph,
+    env: SearchEnv<'_, '_>,
     from: WorldTile,
     to: WorldTile,
     opts: FindOptions,
-    state: &WorldState,
-    avoid: &[AvoidRect],
 ) -> Result<Route, RouteError> {
-    find_with_avoid_bounded(
-        SearchEnv {
-            collision,
-            graph,
-            state,
-            avoid,
-        },
-        from,
-        to,
-        opts,
-        NODE_BUDGET,
-    )
+    find_with_avoid_bounded(env, from, to, opts, NODE_BUDGET)
 }
 
 /// [`find_with_avoid`] with an injectable node-expansion cap. Production

@@ -23,20 +23,7 @@ impl Driver for HeldDriver {
     ) -> Result<(), api::interact::SendReason> {
         panic!("held bank walk dispatched a native menu action");
     }
-    fn try_move(
-        &mut self,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: bool,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-        _: i32,
-    ) -> bool {
+    fn try_move(&mut self, _: api::interact::TryMoveRequest) -> bool {
         panic!("held bank walk sent movement");
     }
     fn local_route(&self) -> Option<(i32, i32)> {

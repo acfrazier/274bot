@@ -4,7 +4,8 @@ use std::sync::Weak;
 
 use api::local_state::{
     validate_knowledge_payload, KnowledgeKey, KnowledgeProvenance, KnowledgeRecord,
-    KnowledgeRevocation, KnowledgeStatus, MAX_KNOWLEDGE_RECORDS, MAX_KNOWLEDGE_STORES,
+    KnowledgeRevocation, KnowledgeStatus, KnowledgeTarget, MAX_KNOWLEDGE_RECORDS,
+    MAX_KNOWLEDGE_STORES,
 };
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
@@ -343,9 +344,11 @@ impl LocalStateService {
         }
         let payload = validate_knowledge_payload(1, &[]).expect("empty current-schema payload");
         let record = KnowledgeRecord::try_new(
-            identity.account().clone(),
-            identity.scope().clone(),
-            expected,
+            KnowledgeTarget {
+                account: identity.account().clone(),
+                scope: identity.scope().clone(),
+                expected,
+            },
             key.as_str(),
             provenance,
             KnowledgeStatus::Unknown,
@@ -451,9 +454,11 @@ fn decode_fact(
     let validated = validate_knowledge_payload(schema, payload).map_err(|_| damaged())?;
     let at = DurableTimestamp::from_unix_seconds(stamp);
     let mut record = KnowledgeRecord::try_new(
-        identity.account().clone(),
-        identity.scope().clone(),
-        expected,
+        KnowledgeTarget {
+            account: identity.account().clone(),
+            scope: identity.scope().clone(),
+            expected,
+        },
         &key,
         source,
         state,

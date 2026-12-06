@@ -169,13 +169,15 @@ pub(super) fn resume_final_route(
         ..pending.opts
     };
     match find_with_avoid(
-        &world.collision,
-        &world.graph,
+        nav_planner::router::SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &state,
+            avoid: &pending.avoid,
+        },
         from,
         pending.dest,
         opts,
-        &state,
-        &pending.avoid,
     ) {
         Ok(route) => {
             log_walk_arm_bot(|| {
@@ -313,13 +315,15 @@ fn search_bank_access(
 ) -> crate::RouteOutcome {
     let fallback = || arm_access_fallback(w, from, dest, opts, state, &pending.avoid);
     match find_with_avoid(
-        &w.collision,
-        &w.graph,
+        nav_planner::router::SearchEnv {
+            collision: &w.collision,
+            graph: &w.graph,
+            state,
+            avoid: &pending.avoid,
+        },
         from,
         dest,
         opts,
-        state,
-        &pending.avoid,
     ) {
         Ok(route) => crate::RouteOutcome::Routed(route),
         Err(RouteError::BudgetExhausted) => match fallback() {

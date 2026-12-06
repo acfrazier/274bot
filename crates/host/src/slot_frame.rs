@@ -307,6 +307,15 @@ pub struct ClientRun<F, P, K> {
     pub knock: K,
 }
 
+/// The live random-event policy map and the selected game data a slot's run
+/// loop shares beyond its [`ClientRun`].
+pub struct EventPolicyWiring {
+    /// The shared live random-event policy map.
+    pub random_event_policies: Arc<Mutex<BTreeMap<String, RandomEventPolicy>>>,
+    /// Selected game data from the bound connection profile, if any.
+    pub game_data: Option<Arc<SelectedGameData>>,
+}
+
 impl Host {
     /// Spawn one slot thread. Builds a `Client` from the shared cache/iface
     /// template (see [`crate::prepare_client`]), then drives `mainloop` via
@@ -334,77 +343,45 @@ impl Host {
         P: FnMut(&mut Client) -> bool,
         K: RandomClaimSource,
     {
-        let ClientRun {
-            username,
-            settings,
-            random_events,
-            lamp_auto,
-            lamp_skill,
-            input,
-            render,
-            ctl,
-            run_policy,
-            observe,
-            probe,
-            knock,
-        } = run;
-        let random_event_policies = Arc::new(Mutex::new(settings.random_event_policies.clone()));
-        Self::run_client_with_event_policies(
-            client,
-            &username,
-            settings,
-            random_events,
-            lamp_auto,
-            lamp_skill,
-            random_event_policies,
-            None,
-            input,
-            render,
-            ctl,
-            run_policy,
-            observe,
-            probe,
-            knock,
-        )
+        let wiring = EventPolicyWiring {
+            random_event_policies: Arc::new(Mutex::new(run.settings.random_event_policies.clone())),
+            game_data: None,
+        };
+        Self::run_client_with_event_policies(client, run, wiring)
     }
 
     /// Like [`Host::run_client`], with a shared live policy map and selected
     /// game data from host-play's bound connection profile.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the login loop threads every collaborator explicitly; a bundle struct would only rename the arguments"
-    )]
     pub fn run_client_with_event_policies<F, P, K>(
         client: &mut Client,
-        username: &str,
-        settings: ProfileSettings,
-        random_events: Arc<AtomicBool>,
-        lamp_auto: Arc<AtomicBool>,
-        lamp_skill: Arc<Mutex<String>>,
-        random_event_policies: Arc<Mutex<BTreeMap<String, RandomEventPolicy>>>,
-        game_data: Option<Arc<SelectedGameData>>,
-        input: Option<Arc<SlotInput>>,
-        render: Option<SlotRender>,
-        ctl: Option<Arc<SlotPark>>,
-        run_policy: ScriptRunPolicy,
-        mut observe: F,
-        mut probe: P,
-        mut knock: K,
+        run: ClientRun<F, P, K>,
+        wiring: EventPolicyWiring,
     ) -> ScriptRunPolicy
     where
         F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
         P: FnMut(&mut Client) -> bool,
         K: RandomClaimSource,
     {
+        let ClientRun {
+            username,
+            input,
+            render,
+            ctl,
+            mut observe,
+            mut probe,
+            mut knock,
+            ..
+        } = run;
+        let username = username.as_str();
         let mut slot = SlotLoop::with_settings(SlotLoopWiring {
-            settings,
-            random_events,
-            lamp_auto,
-            lamp_skill,
-            run_policy,
-            random_event_policies,
+            settings: run.settings,
+            random_events: run.random_events,
+            lamp_auto: run.lamp_auto,
+            lamp_skill: run.lamp_skill,
+            run_policy: run.run_policy,
+            random_event_policies: wiring.random_event_policies,
         });
-        slot.game_data = game_data;
+        slot.game_data = wiring.game_data;
         if let Some(input) = &input {
             input.bind_outbound_observer(client);
         }

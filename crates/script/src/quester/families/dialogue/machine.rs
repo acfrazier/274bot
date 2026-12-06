@@ -143,8 +143,10 @@ impl NativeMachine for Dialogue {
             attack_baseline: local_attack_marks(cx),
             fight_going: api::snapshot::AttackMarks::fight_going(
                 false,
-                local_in_combat(cx),
-                attacker_visible(cx, -1),
+                api::snapshot::CombatWitness {
+                    in_combat: local_in_combat(cx),
+                    attacker: attacker_visible(cx, -1),
+                },
             ),
             last_send: None,
             modal_wait: None,
