@@ -35,13 +35,14 @@ struct NpcInArea {
 
 impl NpcInArea {
     fn contains(&self, npcs: &[api::snapshot::NpcView]) -> bool {
-        npcs.iter().any(|npc| {
-            npc.r#type == Some(self.npc as usize)
-                && self
-                    .boxes
-                    .iter()
-                    .any(|area| super::super::path::box_contains(*area, npc.network))
-        })
+        npcs.iter()
+            .any(|npc| npc.r#type == Some(self.npc as usize) && self.in_a_box(npc))
+    }
+
+    fn in_a_box(&self, npc: &api::snapshot::NpcView) -> bool {
+        self.boxes
+            .iter()
+            .any(|area| super::super::path::box_contains(*area, npc.network))
     }
 }
 

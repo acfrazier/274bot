@@ -166,15 +166,26 @@ pub struct AcquireRequest {
     pub required_after: EvidenceStamp,
 }
 
+/// How an authored bank sequence ends: whether its bank must be open, and
+/// whether a partial fill is accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BankSequence {
+    pub required: bool,
+    pub partial_ok: bool,
+}
+
 impl AcquireRequest {
     /// An authored bank sequence keeps the bank open for the next step.
     pub fn bank_actions(
         bank: Option<NamedBank>,
-        required: bool,
+        sequence: BankSequence,
         actions: Arc<[BankAction]>,
-        partial_ok: bool,
         required_after: EvidenceStamp,
     ) -> Self {
+        let BankSequence {
+            required,
+            partial_ok,
+        } = sequence;
         Self {
             needs: Arc::from([]),
             deposit: None,

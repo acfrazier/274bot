@@ -644,12 +644,7 @@ impl<'de> serde::Deserialize<'de> for InspectAvoidWire {
         let Some(obj) = value.as_object() else {
             return Ok(Self::Unsupported);
         };
-        let coord = |camel: &str, snake: &str| {
-            obj.get(camel)
-                .or_else(|| obj.get(snake))
-                .and_then(serde_json::Value::as_i64)
-                .and_then(|n| i32::try_from(n).ok())
-        };
+        let coord = |camel: &str, snake: &str| wire_coord(obj, camel, snake);
         let (Some(min_x), Some(max_x), Some(min_z), Some(max_z)) = (
             coord("minX", "min_x"),
             coord("maxX", "max_x"),
@@ -667,6 +662,19 @@ impl<'de> serde::Deserialize<'de> for InspectAvoidWire {
             level,
         })
     }
+}
+
+/// One integer field of a wire object, read under its camel-case name, then
+/// its snake-case name; `None` when absent or outside `i32`.
+fn wire_coord(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    camel: &str,
+    snake: &str,
+) -> Option<i32> {
+    obj.get(camel)
+        .or_else(|| obj.get(snake))
+        .and_then(serde_json::Value::as_i64)
+        .and_then(|n| i32::try_from(n).ok())
 }
 
 fn deserialize_js_f64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {

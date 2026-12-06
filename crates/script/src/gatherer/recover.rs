@@ -1,5 +1,9 @@
 //! Verified recovery sequencing; bank and walk work remains in the shared machines.
 use super::*;
+use crate::gatherer::oneop::{OneOp, OneOpArgs};
+use crate::gatherer::RecoveryState;
+use crate::native::NativeTick;
+use std::sync::Arc;
 use std::time::Duration;
 
 impl Gatherer {
@@ -85,13 +89,17 @@ impl Gatherer {
         };
         if held == 0
             || !crate::combat::policy::eats_food(
-                hp.effective,
-                hp.base,
+                crate::combat::policy::EatInputs {
+                    hp: hp.effective,
+                    hp_max: hp.base,
+                    danger: Some(0),
+                    burst: Some(0),
+                    poison_fire: 0,
+                    eat_floor: below,
+                    tick: 0,
+                    top_up: false,
+                },
                 heal,
-                Some(0),
-                Some(0),
-                0,
-                below,
             )
             || !self.fence.reserve(1)
         {
@@ -113,123 +121,140 @@ impl Gatherer {
             return;
         };
         if step == 1 {
-            let deadline = *self
-                .respawn_deadline
-                .get_or_insert_with(|| tick.cx.active_now() + Duration::from_secs(20));
-            let snapshot = tick.cx.snapshot();
-            let respawned = snapshot
-                .here()
-                .is_some_and(|here| crate::native::death::RESPAWN_SQUARE.contains(here.value))
-                && snapshot.stats().is_some_and(|stats| {
-                    stats.value.iter().any(|stat| {
-                        stat.name.eq_ignore_ascii_case("hitpoints")
-                            && stat.base > 0
-                            && stat.effective == stat.base
-                    })
-                });
-            if self.respawn_settle.is_none() && respawned {
-                self.respawn_settle = Some(tick.cx.evidence().tick.saturating_add(3));
-                self.set_event("respawn observed; settling");
-            }
-            if self
-                .respawn_settle
-                .is_some_and(|until| tick.cx.evidence().tick >= until)
-            {
-                // observe_death has examined every eligible frame, including
-                // this one: retain its current watermark, never a fresh latch.
-                self.advance_recovery(RecoveryState::Pending { step: 2 }, tick);
-            } else if self.respawn_settle.is_none() && tick.cx.active_now() >= deadline {
-                self.fail(
-                    "respawn-not-observed",
-                    "restored HP at the respawn square was not observed",
-                );
-            }
+            self.poll_respawn(tick);
             return;
         }
+        if self.recovery_held(tick) {
+            return;
+        }
+        self.recovery_step(step, tick);
+    }
+
+    /// Observes the respawn: restored HP on the respawn square, then a settle.
+    fn poll_respawn(&mut self, tick: &mut NativeTick<'_>) {
+        let deadline = *self
+            .respawn_deadline
+            .get_or_insert_with(|| tick.cx.active_now() + Duration::from_secs(20));
+        let snapshot = tick.cx.snapshot();
+        let respawned = snapshot
+            .here()
+            .is_some_and(|here| crate::native::death::RESPAWN_SQUARE.contains(here.value))
+            && snapshot
+                .stats()
+                .is_some_and(|stats| hitpoints_restored(stats.value));
+        if self.respawn_settle.is_none() && respawned {
+            self.respawn_settle = Some(tick.cx.evidence().tick.saturating_add(3));
+            self.set_event("respawn observed; settling");
+        }
+        if self
+            .respawn_settle
+            .is_some_and(|until| tick.cx.evidence().tick >= until)
+        {
+            // observe_death has examined every eligible frame, including
+            // this one: retain its current watermark, never a fresh latch.
+            self.advance_recovery(RecoveryState::Pending { step: 2 }, tick);
+        } else if self.respawn_settle.is_none() && tick.cx.active_now() >= deadline {
+            self.fail(
+                "respawn-not-observed",
+                "restored HP at the respawn square was not observed",
+            );
+        }
+    }
+
+    /// True while an owner, the settings, validation or a failure holds the
+    /// recovery step this frame.
+    fn recovery_held(&mut self, tick: &mut NativeTick<'_>) -> bool {
         if !self.active_matches_none() {
             self.poll_active(tick);
-            return;
+            return true;
         }
         if self.fence.sealed {
             self.set_event("waiting for the next tick");
-            return;
+            return true;
         }
         if let Some(revision) = self.apply_pending(false) {
             tick.output.settings_applied(revision);
         }
         if self.needs_validate {
             match self.validate(&mut tick.cx) {
-                Validation::Pending => return,
+                Validation::Pending => return true,
                 Validation::Ready => self.needs_validate = false,
             }
         }
         if self.failure.is_some() {
-            return;
+            return true;
         }
-        if self.active_matches_none() && self.begin_recovery_eat(tick) {
-            return;
-        }
+        self.active_matches_none() && self.begin_recovery_eat(tick)
+    }
+
+    fn recovery_step(&mut self, step: u8, tick: &mut NativeTick<'_>) {
         match step {
             2 => self.advance_recovery(RecoveryState::Pending { step: 3 }, tick),
-            3 => {
-                if self.trip != TripStep::Idle {
-                    self.begin_trip(tick);
-                    return;
-                }
-                let snapshot = tick.cx.snapshot();
-                let (Some(_), Some(_), Some(_), Some(_)) = (
-                    snapshot.stats(),
-                    snapshot.inventory(),
-                    snapshot.equipment(),
-                    snapshot.inventory_capacity(),
-                ) else {
-                    return;
-                };
-                // The same admission as a live boundary (N7): a known
-                // shortage parks. A Hint or an unknown bank earns one scan.
-                if self.admit_supply(&tick.cx) {
-                    return;
-                }
-                if snapshot
-                    .bank_session()
-                    .is_some_and(|session| session.value.open)
-                {
-                    // Recreation can observe a completed withdrawal before
-                    // the previous instance closed its bank modal.
-                    self.scratch.needs = Some(Arc::from([]));
-                    self.advance_trip(TripStep::Supply {
-                        return_to_work: false,
-                        deposit_products: false,
-                    });
-                } else {
-                    self.advance_recovery(RecoveryState::Pending { step: 4 }, tick);
-                    self.needs_validate = true;
-                }
-            }
-            4 => {
-                if self.trip != TripStep::Idle {
-                    if self.recovery_reprovisions != 0 {
-                        self.fail("supply-missing", "supply-missing:tool after reprovision");
-                        return;
-                    }
-                    self.recovery_reprovisions += 1;
-                    // A supply deficit re-observed at validation retries the
-                    // same shared supply sequence, not a normal return trip.
-                    self.advance_recovery(RecoveryState::Pending { step: 3 }, tick);
-                } else {
-                    self.advance_recovery(RecoveryState::Pending { step: 5 }, tick);
-                }
-            }
-            5 => {
-                if self.poll_walk_recovery(tick) {
-                    return;
-                }
-                self.return_to_resources(tick);
-                if matches!(self.active, Active::Walk(_)) {
-                    self.set_event("returning after death");
-                }
-            }
+            3 => self.recovery_supply(tick),
+            4 => self.recovery_reprovision(tick),
+            5 => self.recovery_return(tick),
             _ => unreachable!("invalid retained Gatherer recovery step"),
+        }
+    }
+
+    /// Step 3: the same admission as a live boundary (N7). A known
+    /// shortage parks; a Hint or an unknown bank earns one scan.
+    fn recovery_supply(&mut self, tick: &mut NativeTick<'_>) {
+        if self.trip != TripStep::Idle {
+            self.begin_trip(tick);
+            return;
+        }
+        let snapshot = tick.cx.snapshot();
+        let (Some(_), Some(_), Some(_), Some(_)) = (
+            snapshot.stats(),
+            snapshot.inventory(),
+            snapshot.equipment(),
+            snapshot.inventory_capacity(),
+        ) else {
+            return;
+        };
+        if self.admit_supply(&tick.cx) {
+            return;
+        }
+        if snapshot
+            .bank_session()
+            .is_some_and(|session| session.value.open)
+        {
+            // Recreation can observe a completed withdrawal before
+            // the previous instance closed its bank modal.
+            self.scratch.needs = Some(Arc::from([]));
+            self.advance_trip(TripStep::Supply {
+                return_to_work: false,
+                deposit_products: false,
+            });
+        } else {
+            self.advance_recovery(RecoveryState::Pending { step: 4 }, tick);
+            self.needs_validate = true;
+        }
+    }
+
+    fn recovery_reprovision(&mut self, tick: &mut NativeTick<'_>) {
+        if self.trip == TripStep::Idle {
+            self.advance_recovery(RecoveryState::Pending { step: 5 }, tick);
+            return;
+        }
+        if self.recovery_reprovisions != 0 {
+            self.fail("supply-missing", "supply-missing:tool after reprovision");
+            return;
+        }
+        self.recovery_reprovisions += 1;
+        // A supply deficit re-observed at validation retries the
+        // same shared supply sequence, not a normal return trip.
+        self.advance_recovery(RecoveryState::Pending { step: 3 }, tick);
+    }
+
+    fn recovery_return(&mut self, tick: &mut NativeTick<'_>) {
+        if self.poll_walk_recovery(tick) {
+            return;
+        }
+        self.return_to_resources(tick);
+        if matches!(self.active, Active::Walk(_)) {
+            self.set_event("returning after death");
         }
     }
 
@@ -248,4 +273,11 @@ impl Gatherer {
         self.needs_validate = true;
         self.set_event("returned; proving fresh product and XP");
     }
+}
+
+/// Whether the hitpoints stat is restored to its base at the respawn.
+fn hitpoints_restored(stats: &[StatView]) -> bool {
+    stats.iter().any(|stat| {
+        stat.name.eq_ignore_ascii_case("hitpoints") && stat.base > 0 && stat.effective == stat.base
+    })
 }

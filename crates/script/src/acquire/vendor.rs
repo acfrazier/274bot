@@ -6,9 +6,22 @@
 
 use super::{Looked, VendorOutcome, VendorTried};
 use api::game_data::SelectedGameData;
-use api::service_pick::{ResolvedShopKeeper, ShopKeeperFacts};
+use api::service_pick::{ResolvedShopKeeper, ServiceCandidate, ShopKeeperFacts};
 use api::snapshot::WorldTile;
 use std::sync::Arc;
+
+/// The placements of `item_id` that `allowed` admits, in the routed order.
+fn allowed_candidates<'a>(
+    facts: &'a ShopKeeperFacts,
+    data: &'a SelectedGameData,
+    item_id: i32,
+    members: bool,
+    allowed: &'a impl Fn(&ResolvedShopKeeper) -> bool,
+) -> impl Iterator<Item = ServiceCandidate<'a>> + 'a {
+    facts
+        .candidates_for(data, item_id, members)
+        .filter(|candidate| allowed(&facts.rows()[usize::from(candidate.index)]))
+}
 
 /// Build the one retained index list for a vendor request.
 ///
@@ -26,13 +39,8 @@ pub fn eligible_indices(
     from: WorldTile,
     allowed: impl Fn(&ResolvedShopKeeper) -> bool,
 ) -> Arc<[u16]> {
-    let candidates = || {
-        facts
-            .candidates_for(data, item_id, members)
-            .filter(|candidate| allowed(&facts.rows()[usize::from(candidate.index)]))
-    };
-    let count = candidates().count();
-    let mut candidates = candidates();
+    let count = allowed_candidates(facts, data, item_id, members, &allowed).count();
+    let mut candidates = allowed_candidates(facts, data, item_id, members, &allowed);
     let mut indices: Arc<[u16]> = (0..count)
         .map(|_| candidates.next().expect("counted vendor candidate").index)
         .collect();
@@ -65,6 +73,14 @@ pub(crate) fn exclude_placements(eligible: &[u16], excluded: &[u16]) -> Arc<[u16
         .collect()
 }
 
+/// The keeper type of the placement at `index`, when the row is posted.
+fn keeper_at(facts: &ShopKeeperFacts, index: u16) -> Option<i32> {
+    facts
+        .rows()
+        .get(usize::from(index))
+        .map(|row| row.keeper.keeper_id)
+}
+
 pub(super) fn record_domain(
     facts: &ShopKeeperFacts,
     eligible: &[u16],
@@ -76,12 +92,10 @@ pub(super) fn record_domain(
             continue;
         };
         let keeper_id = row.keeper.keeper_id;
-        if eligible[..position].iter().any(|&prior| {
-            facts
-                .rows()
-                .get(usize::from(prior))
-                .is_some_and(|row| row.keeper.keeper_id == keeper_id)
-        }) {
+        if eligible[..position]
+            .iter()
+            .any(|&prior| keeper_at(facts, prior) == Some(keeper_id))
+        {
             continue;
         }
         record_vendor(looked, keeper_id, outcome);

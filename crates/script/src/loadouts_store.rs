@@ -23,6 +23,14 @@ use std::sync::Arc;
 use api::loadout::{CarryEntry, Loadout, WornSlot};
 use api::local_state::{LoadoutOp, StoreVersion};
 
+mod options;
+mod projection;
+mod resolution;
+
+pub use options::*;
+pub use projection::*;
+pub use resolution::*;
+
 /// One asynchronous Start readback. Polling never waits for disk or a worker.
 /// The slot drops this owner on Stop, so a late result cannot reach another run.
 pub trait StartLoadouts: Send {
@@ -325,11 +333,7 @@ const NOT_BOUND: &str = "loadouts are not bound to the local-state service";
 fn edits_between(base: &[Loadout], rows: &[Loadout], origins: &[Option<String>]) -> Vec<LoadoutOp> {
     let mut ops: Vec<LoadoutOp> = base
         .iter()
-        .filter(|old| {
-            !origins
-                .iter()
-                .any(|origin| origin.as_ref() == Some(&old.name))
-        })
+        .filter(|old| !is_origin(origins, &old.name))
         .map(|old| LoadoutOp::Remove {
             name: old.name.clone(),
         })
@@ -337,17 +341,12 @@ fn edits_between(base: &[Loadout], rows: &[Loadout], origins: &[Option<String>])
     let mut renames: Vec<(&String, &Loadout)> = rows
         .iter()
         .zip(origins)
-        .filter_map(|(row, origin)| {
-            origin
-                .as_ref()
-                .filter(|from| **from != row.name)
-                .map(|from| (from, row))
-        })
+        .filter_map(|(row, origin)| rename_of(row, origin))
         .collect();
     while !renames.is_empty() {
         let ready = renames
             .iter()
-            .position(|(_, row)| !renames.iter().any(|(from, _)| **from == row.name))
+            .position(|(_, row)| !is_pending_source(&renames, &row.name))
             .unwrap_or(0);
         let (from, row) = renames.remove(ready);
         ops.push(LoadoutOp::Rename {
@@ -358,15 +357,41 @@ fn edits_between(base: &[Loadout], rows: &[Loadout], origins: &[Option<String>])
     ops.extend(
         rows.iter()
             .zip(origins)
-            .filter(|(row, origin)| match origin {
-                None => true,
-                Some(from) => {
-                    *from == row.name && base.iter().find(|old| old.name == row.name) != Some(*row)
-                }
-            })
+            .filter(|(row, origin)| upsert_needed(base, row, origin))
             .map(|(row, _)| LoadoutOp::Upsert(row.clone())),
     );
     ops
+}
+
+/// Whether some base row's name is the origin of a row `origin` names.
+fn is_origin(origins: &[Option<String>], name: &str) -> bool {
+    origins.iter().any(|origin| origin.as_deref() == Some(name))
+}
+
+/// The rename a row makes: its origin's name when that differs from the row's.
+fn rename_of<'a>(
+    row: &'a Loadout,
+    origin: &'a Option<String>,
+) -> Option<(&'a String, &'a Loadout)> {
+    origin
+        .as_ref()
+        .filter(|from| **from != row.name)
+        .map(|from| (from, row))
+}
+
+/// Whether a pending rename still starts from `name`, so `name` is not free yet.
+fn is_pending_source(renames: &[(&String, &Loadout)], name: &str) -> bool {
+    renames.iter().any(|(from, _)| from.as_str() == name)
+}
+
+/// Whether a row is written: it is new, or it keeps its name and changed.
+fn upsert_needed(base: &[Loadout], row: &Loadout, origin: &Option<String>) -> bool {
+    match origin {
+        None => true,
+        Some(from) => {
+            *from == row.name && base.iter().find(|old| old.name == row.name) != Some(row)
+        }
+    }
 }
 
 pub fn unique_loadout_name(existing: &[Loadout], base: &str) -> String {
@@ -403,18 +428,7 @@ pub fn copy_equipment_preserving_supplies(
         if trimmed.is_empty() {
             continue;
         }
-        let slot = data.and_then(|facts| {
-            facts
-                .item_by_id(*id)
-                .and_then(api::game_data::GameItem::loadout_slot)
-                .or_else(|| {
-                    facts.items().iter().find_map(|item| {
-                        (item.name.as_deref() == Some(trimmed) && !item.is_certificate())
-                            .then(|| item.loadout_slot())
-                            .flatten()
-                    })
-                })
-        });
+        let slot = observed_slot(data, *id, trimmed);
         match slot {
             Some(slot) if !worn.contains_key(slot) => {
                 worn.insert(slot.to_string(), trimmed.to_string());
@@ -426,509 +440,27 @@ pub fn copy_equipment_preserving_supplies(
     loadout.unassigned = unassigned;
 }
 
-/// Combo values and identity labels in the same order. Labels fall back to
-/// values when the source does not supply a distinct identity string.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ResolvedSettingOptions {
-    pub values: Vec<String>,
-    pub labels: Vec<String>,
+/// The worn slot of an observed item: the slot of its id when the facts know
+/// that id, else the slot of a non-certificate item with that name.
+fn observed_slot(
+    data: Option<&api::game_data::SelectedGameData>,
+    id: i32,
+    name: &str,
+) -> Option<&'static str> {
+    let facts = data?;
+    facts
+        .item_by_id(id)
+        .and_then(api::game_data::GameItem::loadout_slot)
+        .or_else(|| named_item_slot(facts, name))
 }
 
-impl ResolvedSettingOptions {
-    fn from_values(values: Vec<String>) -> Self {
-        let labels = values.clone();
-        Self { values, labels }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
-    }
-
-    pub fn label_for<'a>(&'a self, value: &'a str) -> &'a str {
-        self.values
-            .iter()
-            .position(|v| v == value)
-            .and_then(|i| self.labels.get(i))
-            .map(String::as_str)
-            .unwrap_or(value)
-    }
-}
-
-/// Combo options for a setting: inline `options` win; `optionsFrom: 'loadouts'`
-/// pulls names from the store; high-alchemy item specs and generated food
-/// options resolve from borrowed selected facts without mutating the schema.
-/// Recognized imported catalog tables are a last-resort host metadata lookup.
-/// W1c equipment idents resolve from borrowed `equipment_names` facts; `AXES`
-/// / `DROP_DB` stay empty. `gather:<skill>` resolves from the selected
-/// `gather_resources` slice; named banks, bank locations and cook locations use
-/// their typed API catalogues. `gatherer-teleports` combines a literal `Off` with available selected spell facts.
-pub fn resolve_setting_options(
-    def: &crate::card::SettingDef,
-    loadouts: &LoadoutsStore,
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> Result<Vec<String>, api::selected::FactError> {
-    Ok(resolve_setting_options_with_labels(def, loadouts, game_data)?.values)
-}
-
-/// Like [`resolve_setting_options`], with parallel identity labels for UI.
-pub fn resolve_setting_options_with_labels(
-    def: &crate::card::SettingDef,
-    loadouts: &LoadoutsStore,
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> Result<ResolvedSettingOptions, api::selected::FactError> {
-    let mixed_equipment_options = def.options.last().is_some_and(|s| s == "Other")
-        && def.options_from.as_deref().is_some_and(|from| {
-            from.split(',')
-                .all(|ident| crate::card::w1c_equipment_option_families(ident).is_some())
-        });
-    if !def.options.is_empty()
-        && !mixed_equipment_options
-        && !matches!(
-            def.options_from.as_deref(),
-            Some("named-banks" | "gatherer-teleports")
-        )
-    {
-        return Ok(inline_setting_options(def));
-    }
-    if def.options_from.as_deref() == Some("loadouts") {
-        return Ok(ResolvedSettingOptions::from_values(loadouts.names()));
-    }
-    if let Some(spec) = def.item_option_spec.as_ref() {
-        return Ok(resolve_item_option_spec(spec, game_data));
-    }
-    if let Some(from) = def.options_from.as_deref() {
-        if from
-            .split(',')
-            .all(|ident| crate::card::w1c_equipment_option_families(ident).is_some())
-        {
-            let mut resolved = ResolvedSettingOptions::default();
-            for family in from.split(',') {
-                let part = resolve_w1c_equipment_options(family, game_data);
-                resolved.values.extend(part.values);
-                resolved.labels.extend(part.labels);
-            }
-            for literal in &def.options {
-                resolved.values.push(literal.clone());
-                resolved.labels.push(literal.clone());
-            }
-            return Ok(resolved);
-        }
-        if from == "FOOD_OPTIONS" {
-            return Ok(resolve_food_options(game_data));
-        }
-        if from == "gatherer-food" {
-            return Ok(resolve_gatherer_food_options(game_data));
-        }
-        if crate::card::is_revision_fact_option_ident(from) {
-            return Ok(resolve_w1c_equipment_options(from, game_data));
-        }
-        if from == "gather:sites" {
-            // Site eligibility depends on the settings bag, owned by frontend-core.
-            return Ok(ResolvedSettingOptions::default());
-        }
-        if let Some(skill) = from.strip_prefix("gather:") {
-            return Ok(resolve_gather_options(skill, game_data));
-        }
-        if from == "named-banks" {
-            let mut values = def.options.clone();
-            values.extend(
-                api::named_banks::bank_catalog()?
-                    .iter()
-                    .map(|bank| bank.name.to_owned()),
-            );
-            return Ok(ResolvedSettingOptions::from_values(values));
-        }
-        if from == "gatherer-teleports" {
-            let mut values = def.options.clone();
-            if let Some(data) = game_data {
-                for spell in data.teleports().iter().filter(|spell| spell.available()) {
-                    if !values
-                        .iter()
-                        .any(|value| value.eq_ignore_ascii_case(&spell.name))
-                    {
-                        values.push(spell.name.clone());
-                    }
-                }
-            }
-            return Ok(ResolvedSettingOptions::from_values(values));
-        }
-        if let Some(table) = crate::card::catalog_option_table(from)? {
-            return Ok(ResolvedSettingOptions::from_values(table.to_vec()));
-        }
-    }
-    Ok(ResolvedSettingOptions::default())
-}
-
-fn inline_setting_options(def: &crate::card::SettingDef) -> ResolvedSettingOptions {
-    ResolvedSettingOptions {
-        values: def.options.clone(),
-        labels: if def.option_labels.len() == def.options.len() {
-            def.option_labels.clone()
+/// The worn slot of the first non-certificate item called `name`.
+fn named_item_slot(facts: &api::game_data::SelectedGameData, name: &str) -> Option<&'static str> {
+    facts.items().iter().find_map(|item| {
+        if item.name.as_deref() == Some(name) && !item.is_certificate() {
+            item.loadout_slot()
         } else {
-            def.options.clone()
-        },
-    }
-}
-
-fn equipment_row_is_selectable(row: &api::game_data::EquipmentNameEntry) -> bool {
-    row.disposition == "resolved"
-        && row.id.is_some()
-        && row
-            .alias
-            .as_ref()
-            .is_some_and(|alias| !alias.trim().is_empty())
-}
-fn resolve_food_options(
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> ResolvedSettingOptions {
-    let Some(data) = game_data else {
-        return ResolvedSettingOptions::default();
-    };
-    ResolvedSettingOptions::from_values(
-        data.fixed_food_options_best_first()
-            .into_iter()
-            .map(str::to_string)
-            .collect(),
-    )
-}
-fn resolve_gatherer_food_options(
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> ResolvedSettingOptions {
-    let Some(data) = game_data else {
-        return ResolvedSettingOptions::default();
-    };
-    let mut values = vec![String::new()];
-    let mut labels = vec!["None".to_string()];
-    for name in data.fixed_food_options_best_first() {
-        if !values.iter().any(|value| value.eq_ignore_ascii_case(name)) {
-            values.push(name.to_string());
-            labels.push(name.to_string());
+            None
         }
-    }
-    ResolvedSettingOptions { values, labels }
-}
-
-fn resolve_w1c_equipment_options(
-    ident: &str,
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> ResolvedSettingOptions {
-    let Some(families) = crate::card::w1c_equipment_option_families(ident) else {
-        return ResolvedSettingOptions::default();
-    };
-    let Some(data) = game_data else {
-        return ResolvedSettingOptions::default();
-    };
-    let Some(facts) = data.equipment_names() else {
-        return ResolvedSettingOptions::default();
-    };
-    let mut values = Vec::new();
-    let mut labels = Vec::new();
-    for family in families {
-        let Some(rows) = facts.family(family) else {
-            continue;
-        };
-        for row in rows {
-            if !equipment_row_is_selectable(row) {
-                continue;
-            }
-            let key = row.requested_name.clone();
-            let label = row
-                .selected_name
-                .as_deref()
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&key)
-                .to_string();
-            values.push(key);
-            labels.push(label);
-        }
-    }
-    ResolvedSettingOptions { values, labels }
-}
-
-/// Pinned gather options for one skill (`gather:<skill>`): values are the
-/// selectable keys (resource keys for woodcutting/mining, grouped keys for
-/// fishing) in generator order with parallel display labels. Refused rows stay
-/// visible with their admission gap code; Start refuses them. Empty without
-/// borrowed selected facts.
-fn resolve_gather_options(
-    skill: &str,
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> ResolvedSettingOptions {
-    let Some(data) = game_data else {
-        return ResolvedSettingOptions::default();
-    };
-    let mut values = Vec::new();
-    let mut labels = Vec::new();
-    for row in data.gather_resources_for(skill) {
-        values.push(row.key.clone());
-        if row.selectable {
-            labels.push(row.label.clone());
-        } else if let Some(gap) = row.gap.as_deref() {
-            labels.push(format!("{} ({gap})", row.label));
-        } else {
-            labels.push(row.label.clone());
-        }
-    }
-    ResolvedSettingOptions { values, labels }
-}
-
-fn resolve_item_option_spec(
-    spec: &crate::card::ItemOptionSpec,
-    game_data: Option<&api::game_data::SelectedGameData>,
-) -> ResolvedSettingOptions {
-    let mut values = spec.prefix.clone();
-    let mut labels = spec.prefix.clone();
-    let Some(data) = game_data else {
-        return ResolvedSettingOptions { values, labels };
-    };
-    struct Row {
-        key: String,
-        label: String,
-        alch: i32,
-    }
-    let mut rows = Vec::new();
-    for candidate in &spec.candidates {
-        let Some(item) = data.item_by_alias(&candidate.key) else {
-            continue;
-        };
-        let Some(name) = item.name.as_deref().filter(|n| !n.is_empty()) else {
-            continue;
-        };
-        let label = candidate
-            .label
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(name)
-            .to_string();
-        let alch = (f64::from(item.cost) * 0.6).floor() as i32;
-        rows.push(Row {
-            key: candidate.key.clone(),
-            label,
-            alch,
-        });
-    }
-    if spec.sort_keys_by_label {
-        rows.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.key.cmp(&b.key)));
-    } else {
-        rows.sort_by(|a, b| b.alch.cmp(&a.alch).then_with(|| a.label.cmp(&b.label)));
-    }
-    for row in rows {
-        values.push(row.key);
-        labels.push(row.label);
-    }
-    ResolvedSettingOptions { values, labels }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LoadoutResolutionError {
-    NoLoadouts {
-        requested: String,
-    },
-    Unknown {
-        requested: String,
-        available: Vec<String>,
-    },
-    Ambiguous {
-        requested: String,
-        matching: Vec<String>,
-        available: Vec<String>,
-    },
-}
-
-impl std::fmt::Display for LoadoutResolutionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NoLoadouts { requested } => write!(
-                f,
-                "The saved loadout setting {requested:?} cannot select a loadout because no loadouts exist. Available loadouts: []"
-            ),
-            Self::Unknown {
-                requested,
-                available,
-            } => write!(
-                f,
-                "The saved loadout setting {requested:?} does not match a loadout. Available loadouts: {available:?}"
-            ),
-            Self::Ambiguous {
-                requested,
-                matching,
-                available,
-            } => write!(
-                f,
-                "The saved loadout setting {requested:?} is ambiguous after trimming and ignoring ASCII case. Matching loadouts: {matching:?}. Available loadouts: {available:?}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for LoadoutResolutionError {}
-
-/// Resolve the saved script setting without changing exact Quester Path lookup.
-/// Exact names win; blank uses the first row; other names need one unique
-/// trimmed, ASCII case-insensitive match.
-pub fn resolve_script_loadout<'a>(
-    rows: &'a [Loadout],
-    wanted: &str,
-) -> Result<&'a Loadout, LoadoutResolutionError> {
-    if rows.is_empty() {
-        return Err(LoadoutResolutionError::NoLoadouts {
-            requested: wanted.to_string(),
-        });
-    }
-
-    if let Some(row) = rows.iter().find(|row| row.name == wanted) {
-        return Ok(row);
-    }
-    let trimmed = wanted.trim();
-    if trimmed.is_empty() {
-        return rows
-            .first()
-            .ok_or_else(|| LoadoutResolutionError::NoLoadouts {
-                requested: wanted.to_string(),
-            });
-    }
-    let mut matching = rows
-        .iter()
-        .filter(|row| row.name.trim().eq_ignore_ascii_case(trimmed));
-    let Some(row) = matching.next() else {
-        return Err(LoadoutResolutionError::Unknown {
-            requested: wanted.to_string(),
-            available: rows.iter().map(|row| row.name.clone()).collect(),
-        });
-    };
-    if matching.next().is_some() {
-        return Err(LoadoutResolutionError::Ambiguous {
-            requested: wanted.to_string(),
-            matching: rows
-                .iter()
-                .filter(|row| row.name.trim().eq_ignore_ascii_case(trimmed))
-                .map(|row| row.name.clone())
-                .collect(),
-            available: rows.iter().map(|row| row.name.clone()).collect(),
-        });
-    }
-    Ok(row)
-}
-
-/// Resolve a configured `loadout` field; scripts without that setting are not
-/// made dependent on operator loadouts.
-pub fn resolve_script_loadout_setting<'a>(
-    rows: &'a [Loadout],
-    wanted: Option<&str>,
-) -> Result<Option<&'a Loadout>, LoadoutResolutionError> {
-    wanted
-        .map(|wanted| resolve_script_loadout(rows, wanted))
-        .transpose()
-}
-/// Resolve the compat JS loadout setting. A blank setting keeps the first
-/// saved row when one exists, but an empty store means no selection so the
-/// script can use its own defaults. Explicit names retain strict resolution.
-pub fn resolve_compat_script_loadout_setting<'a>(
-    rows: &'a [Loadout],
-    wanted: Option<&str>,
-) -> Result<Option<&'a Loadout>, LoadoutResolutionError> {
-    if rows.is_empty() && wanted.is_some_and(|wanted| wanted.trim().is_empty()) {
-        return Ok(None);
-    }
-    resolve_script_loadout_setting(rows, wanted)
-}
-
-/// Exact case-sensitive lookup for Quester Path loadout names.
-pub(crate) fn select_loadout<'a>(
-    rows: impl IntoIterator<Item = &'a Loadout>,
-    wanted: &str,
-) -> Option<&'a Loadout> {
-    rows.into_iter().find(|row| row.name == wanted)
-}
-
-/// Hat-first worn names, then unassigned, after trim and empty filter.
-pub fn project_gear<'a, I>(worn: impl Fn(&str) -> Option<&'a str>, unassigned: I) -> Vec<String>
-where
-    I: IntoIterator<Item = &'a str>,
-{
-    let mut out = Vec::new();
-    for slot in WornSlot::ALL {
-        if let Some(item) = worn(slot.id())
-            .map(str::trim)
-            .filter(|item| !item.is_empty())
-        {
-            out.push(item.to_string());
-        }
-    }
-    for item in unassigned {
-        let item = item.trim();
-        if !item.is_empty() {
-            out.push(item.to_string());
-        }
-    }
-    out
-}
-
-/// Trimmed righthand, otherwise the caller fallback (including empty).
-pub fn project_weapon(righthand: Option<&str>, fallback: Option<&str>) -> Option<String> {
-    if let Some(name) = righthand.map(str::trim).filter(|name| !name.is_empty()) {
-        return Some(name.to_string());
-    }
-    fallback.map(str::to_string)
-}
-
-/// One carry row after trim. Empty item names are dropped.
-pub fn carry_entry(item: &str, qty: u32) -> Option<CarryEntry> {
-    let item = item.trim();
-    if item.is_empty() {
-        None
-    } else {
-        Some(CarryEntry::new(item, qty))
-    }
-}
-
-pub fn gear_of(loadout: &serde_json::Value) -> Vec<String> {
-    if loadout.is_null() {
-        return Vec::new();
-    }
-    let worn = loadout.get("worn").and_then(|v| v.as_object());
-    let unassigned = loadout
-        .get("unassigned")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row.as_str());
-    project_gear(
-        |slot| worn.and_then(|map| map.get(slot).and_then(|v| v.as_str())),
-        unassigned,
-    )
-}
-
-pub fn supplies_of(loadout: &serde_json::Value) -> Vec<CarryEntry> {
-    if loadout.is_null() {
-        return Vec::new();
-    }
-    loadout
-        .get("carry")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|row| {
-            let item = row.get("item").and_then(|v| v.as_str())?;
-            let qty = row
-                .get("qty")
-                .and_then(|v| v.as_u64())
-                .filter(|n| *n > 0)
-                .unwrap_or(1) as u32;
-            carry_entry(item, qty)
-        })
-        .collect()
-}
-
-pub fn weapon_of(loadout: &serde_json::Value, fallback: Option<&str>) -> serde_json::Value {
-    match project_weapon(
-        loadout
-            .get("worn")
-            .and_then(|v| v.get("righthand"))
-            .and_then(|v| v.as_str()),
-        fallback,
-    ) {
-        Some(name) => serde_json::Value::String(name),
-        None => serde_json::Value::Null,
-    }
+    })
 }

@@ -62,3 +62,12 @@ impl InstantTaskClock {
         self.deadline.is_some_and(|deadline| self.now() >= deadline)
     }
 }
+
+/// A deadline as remaining milliseconds, clamped at zero.
+pub(super) fn deadline_ms(d: Instant, now: Instant) -> i64 {
+    if d > now {
+        d.saturating_duration_since(now).as_millis() as i64
+    } else {
+        0
+    }
+}

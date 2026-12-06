@@ -1,6 +1,7 @@
 //! Random-event claims and guardian hold surface.
 
 use super::*;
+use api::random::{DetectedRandom, FightOffer, FightRead, FightReason, FightToken, RandomClaim};
 
 impl SlotScript {
     pub fn state(&self) -> RunState {
@@ -65,11 +66,12 @@ impl SlotScript {
         if self.incarnation == 0 {
             return Err(FightReason::NoService);
         }
-        let protected = self.compiled.as_ref().and_then(|run| {
-            catch_unwind(AssertUnwindSafe(|| run.script.protected_items()))
+        let protected = match self.compiled.as_ref() {
+            Some(run) => catch_unwind(AssertUnwindSafe(|| run.script.protected_items()))
                 .ok()
-                .flatten()
-        });
+                .flatten(),
+            None => None,
+        };
         let run = crate::combat::guardian::child_run(
             self.incarnation,
             offer.token.serial,

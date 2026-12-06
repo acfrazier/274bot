@@ -110,30 +110,28 @@ impl IsolatedEnv {
     /// rest of the thread (cargo reuses test threads). Catalog tests that
     /// need a clean empty home still call [`IsolatedEnv::enter`].
     pub fn ensure_thread() {
-        THREAD_PIN.with(|pin| {
-            if pin.borrow().is_some() {
-                restore_thread_pin();
-                return;
+        if THREAD_PIN.with(|pin| pin.borrow().is_some()) {
+            restore_thread_pin();
+            return;
+        }
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("274bot-test-thread-{}-{n}", std::process::id()));
+        let home = dir.join("home");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&home)
+            .expect("temp dir is writable; unique scratch home must be creatable");
+        HOME_OVERRIDE.with(|c| {
+            if c.borrow().is_none() {
+                *c.borrow_mut() = Some(home.clone());
             }
-            let n = SEQ.fetch_add(1, Ordering::Relaxed);
-            let dir =
-                std::env::temp_dir().join(format!("274bot-test-thread-{}-{n}", std::process::id()));
-            let home = dir.join("home");
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&home)
-                .expect("temp dir is writable; unique scratch home must be creatable");
-            HOME_OVERRIDE.with(|c| {
-                if c.borrow().is_none() {
-                    *c.borrow_mut() = Some(home.clone());
-                }
-            });
-            RS2B0T_OVERRIDE.with(|c| {
-                if c.borrow().is_none() {
-                    *c.borrow_mut() = Some(Rs2b0tOverride::Cleared);
-                }
-            });
-            *pin.borrow_mut() = Some(ThreadPin { dir, home });
         });
+        RS2B0T_OVERRIDE.with(|c| {
+            if c.borrow().is_none() {
+                *c.borrow_mut() = Some(Rs2b0tOverride::Cleared);
+            }
+        });
+        THREAD_PIN.with(|pin| *pin.borrow_mut() = Some(ThreadPin { dir, home }));
     }
 
     pub fn enter(label: &str) -> Self {
@@ -179,19 +177,21 @@ impl Drop for IsolatedEnv {
 }
 
 fn restore_thread_pin() {
-    THREAD_PIN.with(|pin| {
-        let Some(home) = pin.borrow().as_ref().map(|pin| pin.home.clone()) else {
-            return;
-        };
-        HOME_OVERRIDE.with(|c| {
-            if c.borrow().is_none() {
-                *c.borrow_mut() = Some(home);
-            }
-        });
-        RS2B0T_OVERRIDE.with(|c| {
-            if c.borrow().is_none() {
-                *c.borrow_mut() = Some(Rs2b0tOverride::Cleared);
-            }
-        });
+    let Some(home) = THREAD_PIN.with(|pin| pin.borrow().as_ref().map(home_of)) else {
+        return;
+    };
+    HOME_OVERRIDE.with(|c| {
+        if c.borrow().is_none() {
+            *c.borrow_mut() = Some(home);
+        }
     });
+    RS2B0T_OVERRIDE.with(|c| {
+        if c.borrow().is_none() {
+            *c.borrow_mut() = Some(Rs2b0tOverride::Cleared);
+        }
+    });
+}
+
+fn home_of(pin: &ThreadPin) -> PathBuf {
+    pin.home.clone()
 }

@@ -119,114 +119,135 @@ impl ReturnToAnchor {
     /// rejected.
     pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<()> {
         if host.user_move_intent_interrupted() {
-            match &self.leg {
-                Leg::Start => {}
-                Leg::Long(long) => {
-                    if let Some(stop) = long.release() {
-                        host.emit(stop);
-                    }
-                }
-                Leg::Opening(opening) => opening.abort_walk(host),
-                Leg::WalkTo(walk) => walk.abort(host),
-            }
+            self.abort_leg(host);
             return Poll::Done(());
         }
         if threw {
             return Poll::Fail;
         }
         loop {
-            if let Some(line) = self.logs.pop_front() {
-                if host.has(LOG) {
-                    return Poll::Log(line);
+            if let Some(poll) = self.next_step(host) {
+                return poll;
+            }
+        }
+    }
+
+    /// Stops the leg in flight when the user's move intent interrupts the task.
+    fn abort_leg(&self, host: &mut dyn Host) {
+        match &self.leg {
+            Leg::Start => {}
+            Leg::Long(long) => {
+                if let Some(stop) = long.release() {
+                    host.emit(stop);
                 }
-                continue;
             }
-            if self.done {
-                return Poll::Done(());
-            }
-            if std::mem::take(&mut self.waiting) {
-                self.pumped = false;
-                return Poll::Wait;
-            }
-            if !self.pumped && host.has(SUSTAIN) {
-                self.pumped = true;
-                return Poll::Sustain;
-            }
-            if self.advance(host) {
-                self.done = true;
-            } else if self.logs.is_empty() {
-                self.pumped = false;
-                return Poll::Wait;
-            } else {
-                self.waiting = true;
-            }
+            Leg::Opening(opening) => opening.abort_walk(host),
+            Leg::WalkTo(walk) => walk.abort(host),
+        }
+    }
+
+    /// One pass of the poll loop: `Some` ends this poll with that result, `None`
+    /// runs the loop again.
+    fn next_step(&mut self, host: &mut dyn Host) -> Option<Poll<()>> {
+        if let Some(line) = self.logs.pop_front() {
+            return host.has(LOG).then_some(Poll::Log(line));
+        }
+        if self.done {
+            return Some(Poll::Done(()));
+        }
+        if std::mem::take(&mut self.waiting) {
+            self.pumped = false;
+            return Some(Poll::Wait);
+        }
+        if !self.pumped && host.has(SUSTAIN) {
+            self.pumped = true;
+            return Some(Poll::Sustain);
+        }
+        if self.advance(host) {
+            self.done = true;
+            None
+        } else if self.logs.is_empty() {
+            self.pumped = false;
+            Some(Poll::Wait)
+        } else {
+            self.waiting = true;
+            None
         }
     }
 
     /// `true` once the frozen `execute` returned.
     fn advance(&mut self, host: &mut dyn Host) -> bool {
         match std::mem::replace(&mut self.leg, Leg::Start) {
-            Leg::Start => {
-                let far = here().is_some_and(|me| {
-                    self.long_range_tiles > 0
-                        && distance_to(self.anchor, me) > self.long_range_tiles
-                });
-                if !far {
-                    return self.approach(host);
-                }
-                let long = Resilient::new(
-                    self.anchor,
-                    self.arrive_radius,
-                    self.timeout_ms,
-                    None,
-                    false,
-                );
-                match long.start(host) {
-                    Ok(long) => {
-                        self.leg = Leg::Long(long);
-                        false
-                    }
-                    Err(_) => self.after_long(host),
-                }
-            }
-            Leg::Long(mut long) => {
-                let out = long.step(host);
-                while let Some(line) = long.pop_log() {
-                    self.logs.push_back(format!("  {line}"));
-                }
-                if out.is_none() {
-                    self.leg = Leg::Long(long);
-                    return false;
-                }
-                self.after_long(host)
-            }
-            Leg::Opening(mut opening) => {
-                let out = opening.advance(host);
-                while let Some(line) = opening.pop_log() {
-                    self.logs.push_back(line);
-                }
-                if out.is_none() {
-                    self.leg = Leg::Opening(opening);
-                    return false;
-                }
-                true
-            }
-            Leg::WalkTo(walk) => {
-                // Frozen `followPath` yields to a pending event
-                // (`WalkExecutor.ts:845–847, 360–363`).
-                if interrupted(host) {
-                    walk.abort(host);
-                    self.logs
-                        .push_back("  walk interrupted — a random event is being handled".into());
-                    return true;
-                }
-                if walk.step(host).is_none() {
-                    self.leg = Leg::WalkTo(walk);
-                    return false;
-                }
-                true
-            }
+            Leg::Start => self.advance_start(host),
+            Leg::Long(long) => self.advance_long(long, host),
+            Leg::Opening(opening) => self.advance_opening(opening, host),
+            Leg::WalkTo(walk) => self.advance_walk(walk, host),
         }
+    }
+
+    /// The first leg: a long walk when the anchor is past `longRangeTiles`,
+    /// otherwise the local approach.
+    fn advance_start(&mut self, host: &mut dyn Host) -> bool {
+        let far = here().is_some_and(|me| {
+            self.long_range_tiles > 0 && distance_to(self.anchor, me) > self.long_range_tiles
+        });
+        if !far {
+            return self.approach(host);
+        }
+        let long = Resilient::new(
+            self.anchor,
+            self.arrive_radius,
+            self.timeout_ms,
+            None,
+            false,
+        );
+        match long.start(host) {
+            Ok(long) => {
+                self.leg = Leg::Long(long);
+                false
+            }
+            Err(_) => self.after_long(host),
+        }
+    }
+
+    fn advance_long(&mut self, mut long: Resilient, host: &mut dyn Host) -> bool {
+        let out = long.step(host);
+        while let Some(line) = long.pop_log() {
+            self.logs.push_back(format!("  {line}"));
+        }
+        if out.is_none() {
+            self.leg = Leg::Long(long);
+            return false;
+        }
+        self.after_long(host)
+    }
+
+    fn advance_opening(&mut self, mut opening: WalkOpening, host: &mut dyn Host) -> bool {
+        let out = opening.advance(host);
+        while let Some(line) = opening.pop_log() {
+            self.logs.push_back(line);
+        }
+        if out.is_none() {
+            self.leg = Leg::Opening(opening);
+            return false;
+        }
+        true
+    }
+
+    fn advance_walk(&mut self, walk: Walk, host: &mut dyn Host) -> bool {
+        // Frozen `followPath` yields to a pending event
+        // (`WalkExecutor.ts:845–847, 360–363`).
+        if interrupted(host) {
+            walk.abort(host);
+            self.logs
+                .push_back("  walk interrupted — a random event is being handled".into());
+            return true;
+        }
+        if walk.step(host).is_none() {
+            self.leg = Leg::WalkTo(walk);
+            return false;
+        }
+        true
     }
 
     /// Frozen `Anchor.ts:116–119`: the long leg that landed in the disk ends

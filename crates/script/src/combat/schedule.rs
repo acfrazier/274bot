@@ -121,18 +121,7 @@ impl Schedule {
         effect: InputEffect<'_>,
     ) {
         let index = kind.index();
-        let delay = match kind {
-            OpKind::Eat => match effect {
-                InputEffect::Food(food) => food.eat_delay_arg.map(|arg| arg.wrapping_add(1) as u16),
-                _ => unreachable!("food admission requires its immutable timing fact"),
-            },
-            OpKind::Drink | OpKind::Prayer => Some(3),
-            OpKind::Wear | OpKind::Retaliate | OpKind::Style | OpKind::Pickup => Some(2),
-            OpKind::Attack => Some(
-                u16::from(rate.max(1)) + u16::from(!matches!(effect, InputEffect::RangedAttack)),
-            ),
-            OpKind::Cast => Some(5),
-        };
+        let delay = admission_delay(kind, rate, effect);
         if kind != OpKind::Prayer || matches!(effect, InputEffect::PrayerOn) {
             if let Some(delay) = delay {
                 self.earliest[index] = tick.wrapping_add(delay);
@@ -141,73 +130,78 @@ impl Schedule {
         }
         self.pending_mask |= 1 << index;
         match kind {
-            OpKind::Eat => {
-                let InputEffect::Food(food) = effect else {
-                    unreachable!("food admission requires its immutable timing fact")
-                };
-                if self.cycle.known {
-                    if let Some(arg) = food.skill_delay_arg {
-                        self.cycle.deadline = self.cycle.deadline.wrapping_add(arg as u16);
-                    }
-                }
-                let wait = if let Some(arg) = food.message_delay {
-                    let delay = arg.wrapping_add(2) as u16;
-                    self.input_lock = tick.wrapping_add(delay);
-                    self.lock_valid = true;
-                    delay
-                } else {
-                    1
-                };
-                self.clear(tick, wait, fight);
-            }
-            OpKind::Drink => {
-                if matches!(effect, InputEffect::CureFruit) {
-                    // consume.rs2:122-127 rejects while %eat_delay >= map_clock,
-                    // then sets it to map_clock + the content delay. The first
-                    // next-food click accepted after T is therefore at T+3.
-                    let eat = OpKind::Eat.index();
-                    self.earliest[eat] =
-                        tick.wrapping_add(STRANGE_FRUIT_EAT_DELAY_ARG.wrapping_add(1) as u16);
-                    self.ready_mask |= 1 << eat;
-                    if self.cycle.known {
-                        self.cycle.deadline = self
-                            .cycle
-                            .deadline
-                            .wrapping_add(STRANGE_FRUIT_SKILL_DELAY_ARG);
-                    }
-                }
-                self.input_lock = tick.wrapping_add(3);
-                self.lock_valid = true;
-                self.clear(tick, 3, fight);
-            }
-            OpKind::Wear => {
-                let elemental_shield = matches!(effect, InputEffect::ElementalShield);
-                if elemental_shield {
-                    self.input_lock = tick.wrapping_add(2);
-                    self.lock_valid = true;
-                }
-                self.clear(tick, if elemental_shield { 2 } else { 1 }, fight);
-            }
+            OpKind::Eat => self.admit_eat(tick, effect, fight),
+            OpKind::Drink => self.admit_drink(tick, effect, fight),
+            OpKind::Wear => self.admit_wear(tick, effect, fight),
             OpKind::Prayer | OpKind::Retaliate | OpKind::Style | OpKind::Pickup => {
                 self.clear(tick, 1, fight)
             }
-            OpKind::Attack => {
-                self.last_attack = tick;
-                self.attack_valid = true;
-                self.restore_owed = false;
-                self.interaction = Interaction::Unknown;
-            }
-            OpKind::Cast => {
-                self.last_attack = tick;
-                self.attack_valid = true;
-                self.restore_owed = false;
-                self.cycle = Cycle {
-                    deadline: tick.wrapping_add(5),
-                    known: true,
-                };
-                self.interaction = Interaction::Unknown;
+            OpKind::Attack => self.admit_attack(tick),
+            OpKind::Cast => self.admit_cast(tick),
+        }
+    }
+    fn admit_eat(&mut self, tick: u16, effect: InputEffect<'_>, fight: bool) {
+        let InputEffect::Food(food) = effect else {
+            unreachable!("food admission requires its immutable timing fact")
+        };
+        if self.cycle.known {
+            if let Some(arg) = food.skill_delay_arg {
+                self.cycle.deadline = self.cycle.deadline.wrapping_add(arg as u16);
             }
         }
+        let wait = if let Some(arg) = food.message_delay {
+            let delay = arg.wrapping_add(2) as u16;
+            self.input_lock = tick.wrapping_add(delay);
+            self.lock_valid = true;
+            delay
+        } else {
+            1
+        };
+        self.clear(tick, wait, fight);
+    }
+    fn admit_drink(&mut self, tick: u16, effect: InputEffect<'_>, fight: bool) {
+        if matches!(effect, InputEffect::CureFruit) {
+            // consume.rs2:122-127 rejects while %eat_delay >= map_clock,
+            // then sets it to map_clock + the content delay. The first
+            // next-food click accepted after T is therefore at T+3.
+            let eat = OpKind::Eat.index();
+            self.earliest[eat] =
+                tick.wrapping_add(STRANGE_FRUIT_EAT_DELAY_ARG.wrapping_add(1) as u16);
+            self.ready_mask |= 1 << eat;
+            if self.cycle.known {
+                self.cycle.deadline = self
+                    .cycle
+                    .deadline
+                    .wrapping_add(STRANGE_FRUIT_SKILL_DELAY_ARG);
+            }
+        }
+        self.input_lock = tick.wrapping_add(3);
+        self.lock_valid = true;
+        self.clear(tick, 3, fight);
+    }
+    fn admit_wear(&mut self, tick: u16, effect: InputEffect<'_>, fight: bool) {
+        let elemental_shield = matches!(effect, InputEffect::ElementalShield);
+        if elemental_shield {
+            self.input_lock = tick.wrapping_add(2);
+            self.lock_valid = true;
+        }
+        self.clear(tick, if elemental_shield { 2 } else { 1 }, fight);
+    }
+    fn admit_attack(&mut self, tick: u16) {
+        self.last_attack = tick;
+        self.attack_valid = true;
+        self.restore_owed = false;
+        self.interaction = Interaction::Unknown;
+    }
+    fn admit_cast(&mut self, tick: u16) {
+        self.last_attack = tick;
+        self.attack_valid = true;
+        self.restore_owed = false;
+        self.cycle = Cycle {
+            deadline: tick.wrapping_add(5),
+            known: true,
+        };
+        self.interaction = Interaction::Unknown;
     }
     pub fn clear(&mut self, tick: u16, wait: u16, fight: bool) {
         self.interaction = Interaction::Cleared;
@@ -256,5 +250,21 @@ impl Schedule {
     }
     pub fn terminal(&mut self) {
         self.restore_owed = false;
+    }
+}
+
+/// The admitted delay that paces the next `kind` op, or `None` when it does not pace.
+fn admission_delay(kind: OpKind, rate: u8, effect: InputEffect<'_>) -> Option<u16> {
+    match kind {
+        OpKind::Eat => match effect {
+            InputEffect::Food(food) => food.eat_delay_arg.map(|arg| arg.wrapping_add(1) as u16),
+            _ => unreachable!("food admission requires its immutable timing fact"),
+        },
+        OpKind::Drink | OpKind::Prayer => Some(3),
+        OpKind::Wear | OpKind::Retaliate | OpKind::Style | OpKind::Pickup => Some(2),
+        OpKind::Attack => {
+            Some(u16::from(rate.max(1)) + u16::from(!matches!(effect, InputEffect::RangedAttack)))
+        }
+        OpKind::Cast => Some(5),
     }
 }

@@ -89,9 +89,13 @@ impl NpcSighting {
 }
 
 fn pack(tile: api::WorldTile) -> Option<u32> {
-    let axis = |value: i32| u32::try_from(value).ok().filter(|v| *v <= AXIS_MASK);
     let level = u32::try_from(tile.level).ok().filter(|level| *level < 4)?;
-    Some(axis(tile.x)? | axis(tile.z)? << AXIS_BITS | level << LEVEL_SHIFT)
+    Some(axis_field(tile.x)? | axis_field(tile.z)? << AXIS_BITS | level << LEVEL_SHIFT)
+}
+
+/// One packed axis: a non-negative coordinate that fits the axis mask.
+fn axis_field(value: i32) -> Option<u32> {
+    u32::try_from(value).ok().filter(|v| *v <= AXIS_MASK)
 }
 
 fn axis_gap(a: u32, b: u32, shift: u32) -> i32 {

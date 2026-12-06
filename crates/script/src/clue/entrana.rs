@@ -4,6 +4,9 @@
 use super::*;
 use std::ops::ControlFlow;
 
+mod verbs;
+pub(super) use verbs::*;
+
 /// The monk's restriction from `content/scripts/areas/area_port_sarim/scripts/monk_of_entrana.rs2:26-50`.
 /// Categories at lines 27–49 apply to both the pack and worn equipment;
 /// the `cannon_parts` category at line 50 applies to the pack alone.
@@ -166,33 +169,12 @@ pub(super) fn make_room_row(
 ) -> Option<String> {
     let facts = selected?.trails()?;
     let mut found = None;
-    pages.for_each_inv(&mut |row| {
-        let Some(name) = row.name else {
-            return ControlFlow::Continue(());
-        };
-        let Some(id) = row.id else {
-            return ControlFlow::Continue(());
-        };
-        if !row.count.is_some_and(|count| count > 0) {
-            return ControlFlow::Continue(());
+    pages.for_each_inv(&mut |row| match bankable_name(row, facts, listed, tried) {
+        Some(name) => {
+            found = Some(name.to_string());
+            ControlFlow::Break(())
         }
-        if listed
-            .iter()
-            .any(|listed| listed.eq_ignore_ascii_case(name))
-        {
-            return ControlFlow::Continue(());
-        }
-        if tried.iter().any(|tried| tried.eq_ignore_ascii_case(name)) {
-            return ControlFlow::Continue(());
-        }
-        if facts.rows.iter().any(|row| row.id == id) {
-            return ControlFlow::Continue(());
-        }
-        if facts.challenge_answers.iter().any(|row| row.id == id) {
-            return ControlFlow::Continue(());
-        }
-        found = Some(name.to_string());
-        ControlFlow::Break(())
+        None => ControlFlow::Continue(()),
     });
     found
 }
@@ -203,10 +185,7 @@ pub(super) fn make_room_row(
 pub(super) fn pack_holds_name(pages: &dyn Pages, name: &str) -> bool {
     let mut found = false;
     pages.for_each_inv(&mut |row| {
-        found = row
-            .name
-            .is_some_and(|posted| posted.eq_ignore_ascii_case(name))
-            && row.count.is_some_and(|count| count > 0);
+        found = posted_named(row.name, name) && positive_count(row.count);
         if found {
             ControlFlow::Break(())
         } else {
@@ -221,9 +200,7 @@ pub(super) fn pack_holds_name(pages: &dyn Pages, name: &str) -> bool {
 pub(super) fn worn_name(pages: &dyn Pages, name: &str) -> bool {
     let mut found = false;
     pages.for_each_worn(&mut |row| {
-        found = row
-            .name
-            .is_some_and(|posted| posted.eq_ignore_ascii_case(name));
+        found = posted_named(row.name, name);
         if found {
             ControlFlow::Break(())
         } else {
@@ -231,6 +208,43 @@ pub(super) fn worn_name(pages: &dyn Pages, name: &str) -> bool {
         }
     });
     found
+}
+
+/// Whether `names` lists `name`, ignoring ASCII case.
+fn contains_name(names: &[String], name: &str) -> bool {
+    names.iter().any(|listed| listed.eq_ignore_ascii_case(name))
+}
+
+/// Whether a posted display name is `name`, ignoring ASCII case.
+fn posted_named(posted: Option<&str>, name: &str) -> bool {
+    posted.is_some_and(|posted| posted.eq_ignore_ascii_case(name))
+}
+
+/// A listed name that the posted pages show neither worn nor held.
+fn missing_name(pages: &dyn Pages, name: &str) -> bool {
+    !worn_name(pages, name) && !pack_holds_name(pages, name)
+}
+
+/// The display name of a posted pack row this room-making deposit may bank: a
+/// named, counted, identified row that is neither listed for reclaim, nor tried
+/// already, nor owned by the trail's own facts.
+fn bankable_name<'a>(
+    row: ItemRef<'a>,
+    facts: &api::game_data::TrailFacts,
+    listed: &[String],
+    tried: &[String],
+) -> Option<&'a str> {
+    let name = row.name?;
+    let id = row.id?;
+    if !row.count.is_some_and(|count| count > 0) {
+        return None;
+    }
+    if contains_name(listed, name) || contains_name(tried, name) {
+        return None;
+    }
+    let owned_by_trail = facts.rows.iter().any(|trail| trail.id == id)
+        || facts.challenge_answers.iter().any(|answer| answer.id == id);
+    (!owned_by_trail).then_some(name)
 }
 
 /// This call's posted bank interface. Only a posted `true` is an open one: an
@@ -255,86 +269,19 @@ pub(super) fn booth_arrival(booth: &BoothRef<'_>, pages: &dyn Pages) -> Arrival 
     }
 }
 
-/// The landed `unequip` step: the host's worn-row `Remove` by resolved display
-/// name, which is the only verb that can take a worn restricted row off. The
-/// landed `wear` resolves inventory rows alone, so it can put a name back on
-/// and can never take one off. No row id and no slot: the host resolves the
-/// name it is handed.
-pub(super) fn unequip_verb(name: &str, token: u64) -> Value {
-    json!({ "kind": "unequip", "token": token, "name": name })
-}
-
-/// The landed `wear` step: the landed equip-from-pack verb the shim's own
-/// `Equipment.equip` queues, and the one the restore's wear-back rides. No row
-/// id and no slot: the host resolves the name it is handed.
-pub(super) fn wear_verb(name: &str, token: u64) -> Value {
-    json!({ "kind": "wear", "token": token, "name": name })
-}
-
-/// The landed `deposit` step, one restricted name at a time: the first posted
-/// pack row with a positive count whose selected category is restricted under
-/// the monk's rule — whether this strip just unequipped it or the player
-/// already carried it — and never the ordinary loot deposit.
-pub(super) fn deposit_verb(name: &str, token: u64) -> Value {
-    json!({ "kind": "deposit", "token": token, "name": name })
-}
-
-/// The landed `withdraw` step for one missing listed name: the frozen
-/// `Bank.withdraw(name, 'Withdraw-1')`, one chunk of one.
-pub(super) fn withdraw_verb(name: &str, token: u64) -> Value {
-    json!({ "kind": "withdraw", "token": token, "name": name, "action": WITHDRAW_ONE })
-}
-
-/// The landed `walk-nearest-bank` step: Rust picks the stand from the packed
-/// world, so this machine sends no tile of its own and never a frozen one.
-pub(super) fn walk_nearest_bank_verb(token: u64) -> Value {
-    json!({ "kind": "walk-nearest-bank", "token": token })
-}
-
-fn bank_stand_walk_verb(tile: Tile, token: u64) -> Value {
-    json!({
-        "kind": "walk",
-        "token": token,
-        "x": tile.x,
-        "z": tile.z,
-        "level": tile.level,
-    })
-}
-
-/// The landed `close` step: the open bank interface's own close, once the
-/// strip's deposit or the restore's claim is done with it.
-pub(super) fn close_verb(token: u64) -> Value {
-    json!({ "kind": "close", "token": token })
-}
-
-/// The landed `open-booth` step over the posted booth: its own tile, id and —
-/// when the page posted them — name and action, the way the landed bank
-/// helpers enqueue it. Nothing about it is invented and no stand is picked
-/// here.
-pub(super) fn open_booth_verb(booth: &BoothRef<'_>, token: u64) -> Value {
-    let mut step = json!({
-        "kind": "open-booth",
-        "token": token,
-        "x": booth.x,
-        "z": booth.z,
-        "level": booth.level,
-        "id": booth.id,
-    });
-    if let Some(name) = booth.name {
-        step["name"] = json!(name);
-    }
-    if let Some(action) = booth.action {
-        step["action"] = json!(action);
-    }
-    step
-}
-
 /// The frozen `could not re-equip … — will retry` line, named the way the caps
 /// do (`restore-incomplete`): a log through `callback.log`, never a machine
 /// kind, and the names it carries stay listed.
 pub(super) fn restore_incomplete(names: &str) -> String {
     format!("{RESTORE_INCOMPLETE}: could not re-equip {names} — will retry")
 }
+/// One call's verdict on a bounded attempt: the value it returns, and whether
+/// the attempt's state carries on to the next call.
+struct Step {
+    value: Option<Value>,
+    carry: bool,
+}
+
 impl ClueRuntime {
     /// The Entrana restore the collect's exit owes while `strippedGear` is
     /// non-empty: the frozen `restoreStrippedGear`, one verb per call over this
@@ -381,76 +328,119 @@ impl ClueRuntime {
                 Restore::default()
             }
         };
-        // The wear pass: a listed name absent from the posted worn page but
-        // held in the posted pack goes back on now, one per call. Wear is
-        // accepted with the bank open; 289 closes the bank as it equips.
-        // A wear verb the page never settles is the whole attempt's window
-        // running out: the frozen `could not re-equip … — will retry` over the
-        // names that are still not back on.
-        if let Some(name) = self
-            .stripped
-            .iter()
-            .find(|name| !worn_name(pages, name) && pack_holds_name(pages, name))
-            .cloned()
-        {
-            if self.clock.bound_reached() {
-                return Some(self.incomplete(pages));
-            }
+        let step = self.restore_step(selected, pages, &mut state);
+        if step.carry {
             self.restore = Some(state);
-            return Some(wear_verb(&name, self.token));
         }
+        step.value
+    }
+
+    /// One call of the restore attempt: the wear pass first, then the claims.
+    fn restore_step(
+        &mut self,
+        selected: Option<&SelectedGameData>,
+        pages: &dyn Pages,
+        state: &mut Restore,
+    ) -> Step {
+        if let Some(step) = self.wear_step(pages) {
+            return step;
+        }
+        Self::settle_sent(pages, state);
         // The claims: the names this call's posted pack page does not hold
         // either. One in flight at a time — a claim this call no longer reads as
         // missing has landed, and one that is still missing was not observed to
         // land, so this attempt gives up on that name. The next attempt starts
         // with an empty tried list and claims it again.
-        let missing = |name: &String| !worn_name(pages, name) && !pack_holds_name(pages, name);
-        if let Some(sent) = state.sent.clone() {
-            if !missing(&sent) {
-                state.sent = None;
-            } else {
-                state.tried.push(sent);
-                state.sent = None;
-            }
-        }
         let claim = self
             .stripped
             .iter()
-            .find(|name| missing(name) && !state.tried.contains(name))
+            .find(|name| missing_name(pages, name) && !state.tried.contains(name))
             .cloned();
         match claim {
-            Some(name) => {
-                // The bank this claim needs is the shared approach: the walk to
-                // the nearest stand, the posted booth's own open, and then the
-                // claim itself.
-                if let Some(step) = self.bank_approach(&mut state.bank, pages) {
-                    if step.get("kind").and_then(Value::as_str) != Some("aborted") {
-                        self.restore = Some(state);
-                    }
-                    return Some(step);
-                }
-                // The frozen make-room deposit, between the open bank and the
-                // claim: a pack that cannot take the withdrawn name banks what
-                // the frozen predicate takes first, so a pack that filled up
-                // over the trail does not make the reclaim wait forever.
-                if let Some(step) = self.make_room(selected, &mut state, pages) {
-                    self.restore = Some(state);
-                    return Some(step);
-                }
-                state.sent = Some(name.clone());
-                self.restore = Some(state);
-                Some(withdraw_verb(&name, self.token))
-            }
+            Some(name) => self.claim_step(selected, pages, state, name),
             None if bank_open(pages) => {
                 // Nothing left to claim and the interface is still up: the close
                 // is this call's verb, and the names that did not come back are
                 // read on the call after it.
-                self.restore = Some(state);
-                Some(close_verb(self.token))
+                Step {
+                    value: Some(close_verb(self.token)),
+                    carry: true,
+                }
             }
             // Nothing left to claim with the interface down: the attempt is
             // over and the names that are still missing are the named log.
-            None => Some(self.incomplete(pages)),
+            None => Step {
+                value: Some(self.incomplete(pages)),
+                carry: false,
+            },
+        }
+    }
+
+    /// The wear pass: a listed name absent from the posted worn page but held in
+    /// the posted pack goes back on now, one per call. Wear is accepted with the
+    /// bank open; 289 closes the bank as it equips. A wear verb the page never
+    /// settles is the whole attempt's window running out: the frozen `could not
+    /// re-equip … — will retry` over the names that are still not back on.
+    fn wear_step(&mut self, pages: &dyn Pages) -> Option<Step> {
+        let name = self
+            .stripped
+            .iter()
+            .find(|name| !worn_name(pages, name) && pack_holds_name(pages, name))
+            .cloned()?;
+        if self.clock.bound_reached() {
+            return Some(Step {
+                value: Some(self.incomplete(pages)),
+                carry: false,
+            });
+        }
+        Some(Step {
+            value: Some(wear_verb(&name, self.token)),
+            carry: true,
+        })
+    }
+
+    /// Settles the claim the previous call sent: a name the page still reads as
+    /// missing was not observed to land, so this attempt gives up on it.
+    fn settle_sent(pages: &dyn Pages, state: &mut Restore) {
+        if let Some(sent) = state.sent.take() {
+            if missing_name(pages, &sent) {
+                state.tried.push(sent);
+            }
+        }
+    }
+
+    /// Claims one listed name the posted pack does not hold. The bank approach
+    /// and the make-room deposit come first; the claim itself goes out last.
+    fn claim_step(
+        &mut self,
+        selected: Option<&SelectedGameData>,
+        pages: &dyn Pages,
+        state: &mut Restore,
+        name: String,
+    ) -> Step {
+        // The bank this claim needs is the shared approach: the walk to
+        // the nearest stand, the posted booth's own open, and then the
+        // claim itself.
+        if let Some(step) = self.bank_approach(&mut state.bank, pages) {
+            return Step {
+                carry: step.get("kind").and_then(Value::as_str) != Some("aborted"),
+                value: Some(step),
+            };
+        }
+        // The frozen make-room deposit, between the open bank and the
+        // claim: a pack that cannot take the withdrawn name banks what
+        // the frozen predicate takes first, so a pack that filled up
+        // over the trail does not make the reclaim wait forever.
+        if let Some(step) = self.make_room(selected, state, pages) {
+            return Step {
+                value: Some(step),
+                carry: true,
+            };
+        }
+        state.sent = Some(name.clone());
+        Step {
+            value: Some(withdraw_verb(&name, self.token)),
+            carry: true,
         }
     }
 
@@ -561,56 +551,98 @@ impl ClueRuntime {
                 Strip::default()
             }
         };
-        if state.settled {
+        let step = self.strip_step(selected, pages, &mut state);
+        if step.carry {
             self.strip = Some(state);
-            return None;
+        }
+        step.value
+    }
+
+    /// One call of the strip: the unequip pass, then the deposit pass, then the
+    /// exit. A settled strip is a fall-through.
+    fn strip_step(
+        &mut self,
+        selected: Option<&SelectedGameData>,
+        pages: &dyn Pages,
+        state: &mut Strip,
+    ) -> Step {
+        if state.settled {
+            return Step {
+                value: None,
+                carry: true,
+            };
         }
         // The unequip pass. The verb repeats while the row stays on the posted
         // page — the host fails closed on an item that is already gone — and a
         // whole window of that is the frozen `still holding …` line with a
         // fresh attempt behind it.
         if let Some(worn) = pick_worn(selected, pages) {
-            if self.clock.bound_reached() {
-                self.clock.arm(ENTRANA_WAIT_MS);
-                return Some(json!({
-                    "kind": "callback.log",
-                    "token": self.token,
-                    "message": STILL_HOLDING,
-                }));
-            }
-            self.list(&worn);
-            self.strip = Some(state);
-            return Some(unequip_verb(worn.name, self.token));
+            return self.unequip_step(&worn);
         }
         // The deposit pass selects every posted pack row in a restricted
         // category, whether it was just unequipped or was already carried.
         if let Some(name) = pick_pack_restricted(selected, pages) {
-            if let Some(step) = self.bank_approach(&mut state.bank, pages) {
-                if step.get("kind").and_then(Value::as_str) != Some("aborted") {
-                    self.strip = Some(state);
-                }
-                return Some(step);
-            }
-            if self.clock.bound_reached() {
-                self.clock.arm(ENTRANA_WAIT_MS);
-                return Some(json!({
-                    "kind": "callback.log",
-                    "token": self.token,
-                    "message": STILL_HOLDING,
-                }));
-            }
-            self.strip = Some(state);
-            return Some(deposit_verb(&name, self.token));
+            return self.deposit_step(pages, &name, state);
         }
         // The exit: the interface closes once while it is up, and then the row's
         // own arms run for the rest of the step.
         if bank_open(pages) {
-            self.strip = Some(state);
-            return Some(close_verb(self.token));
+            return Step {
+                value: Some(close_verb(self.token)),
+                carry: true,
+            };
         }
         state.settled = true;
-        self.strip = Some(state);
-        None
+        Step {
+            value: None,
+            carry: true,
+        }
+    }
+
+    /// Unequips one restricted worn item and lists it for reclaim.
+    fn unequip_step(&mut self, worn: &Worn<'_>) -> Step {
+        if self.clock.bound_reached() {
+            return Step {
+                value: Some(self.still_holding()),
+                carry: false,
+            };
+        }
+        self.list(worn);
+        Step {
+            value: Some(unequip_verb(worn.name, self.token)),
+            carry: true,
+        }
+    }
+
+    /// Banks one restricted pack row, approaching the bank first.
+    fn deposit_step(&mut self, pages: &dyn Pages, name: &str, state: &mut Strip) -> Step {
+        if let Some(step) = self.bank_approach(&mut state.bank, pages) {
+            return Step {
+                carry: step.get("kind").and_then(Value::as_str) != Some("aborted"),
+                value: Some(step),
+            };
+        }
+        if self.clock.bound_reached() {
+            return Step {
+                value: Some(self.still_holding()),
+                carry: false,
+            };
+        }
+        Step {
+            value: Some(deposit_verb(name, self.token)),
+            carry: true,
+        }
+    }
+
+    /// The strip's bounded window ran out: the frozen `still holding …` line, with
+    /// a fresh attempt behind it.
+    fn still_holding(&mut self) -> Value {
+        self.clock.arm(ENTRANA_WAIT_MS);
+        json!({
+            "kind": "callback.log",
+            "token": self.token,
+            "message": STILL_HOLDING,
+        })
     }
 
     /// One bounded Entrana bank approach shared by strip and restore. This
@@ -659,30 +691,46 @@ impl ClueRuntime {
             return Some(self.emit("wait"));
         }
         if let Some(booth) = booth {
-            if booth.approach_present {
-                if let Some(approach) = booth.approach {
-                    if approach.can_operate {
-                        bank.open_issued = true;
-                        self.clock.arm(crate::bank::compat::BANK_READY_MS);
-                        return Some(open_booth_verb(&booth, self.token));
-                    }
-                    if let Some(dest) = approach.dest {
-                        if bank.approach_dest != Some(dest) {
-                            bank.approach_dest = Some(dest);
-                            return Some(bank_stand_walk_verb(dest, self.token));
-                        }
-                    }
-                }
-            } else if booth_arrival(&booth, pages) == Arrival::Arrived {
-                // Older compatibility pages do not carry the native-only
-                // approach projection. Keep their existing admission rule,
-                // but still latch and bound the one open request.
-                bank.open_issued = true;
-                self.clock.arm(crate::bank::compat::BANK_READY_MS);
-                return Some(open_booth_verb(&booth, self.token));
+            if let Some(verb) = self.approach_verb(bank, &booth, pages) {
+                return Some(verb);
             }
         }
         Some(self.emit("wait"))
+    }
+
+    /// The open or the stand walk for the posted booth's approach, when the
+    /// approach is present; the compatibility open when it is not.
+    fn approach_verb(
+        &mut self,
+        bank: &mut BankApproach,
+        booth: &BoothRef<'_>,
+        pages: &dyn Pages,
+    ) -> Option<Value> {
+        if booth.approach_present {
+            if let Some(approach) = booth.approach {
+                if approach.can_operate {
+                    bank.open_issued = true;
+                    self.clock.arm(crate::bank::compat::BANK_READY_MS);
+                    return Some(open_booth_verb(booth, self.token));
+                }
+                if let Some(dest) = approach.dest {
+                    if bank.approach_dest != Some(dest) {
+                        bank.approach_dest = Some(dest);
+                        return Some(bank_stand_walk_verb(dest, self.token));
+                    }
+                }
+            }
+            None
+        } else if booth_arrival(booth, pages) == Arrival::Arrived {
+            // Older compatibility pages do not carry the native-only
+            // approach projection. Keep their existing admission rule,
+            // but still latch and bound the one open request.
+            bank.open_issued = true;
+            self.clock.arm(crate::bank::compat::BANK_READY_MS);
+            Some(open_booth_verb(booth, self.token))
+        } else {
+            None
+        }
     }
 
     /// List one stripped item's display name for reclaim, never twice under a

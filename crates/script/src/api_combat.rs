@@ -14,6 +14,11 @@ use api::gather_methods::SceneRegionInput;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
+mod report;
+mod resolve;
+use report::abort_reason;
+pub use report::ReportEnd;
+
 /// The live combat session page has the gather page's shape and wire table.
 pub type CombatPage = crate::api_gather::GatherPage;
 
@@ -198,6 +203,21 @@ fn target(value: &Value) -> Result<TargetSpec, CombatRequestError> {
     let Value::Object(object) = value else {
         return Err(CombatRequestError::InvalidSettings);
     };
+    single_target_key(object)?;
+    if let Some(value) = object.get("npc") {
+        return name_list(value, "target").map(TargetSpec::Names);
+    }
+    if let Some(value) = object.get("npcId") {
+        return npc_ids(value).map(TargetSpec::Ids);
+    }
+    if let Some(value) = object.get("player") {
+        return player_name(value).map(TargetSpec::Player);
+    }
+    attackers_target(object)
+}
+
+/// A target object names exactly one of its known keys.
+fn single_target_key(object: &Map<String, Value>) -> Result<(), CombatRequestError> {
     if object
         .keys()
         .any(|key| !matches!(key.as_str(), "npc" | "npcId" | "attackers" | "player"))
@@ -205,45 +225,50 @@ fn target(value: &Value) -> Result<TargetSpec, CombatRequestError> {
         return Err(CombatRequestError::InvalidSettings);
     }
     match object.len() {
-        0 => return Err(setting("target", "required")),
-        1 => {}
-        _ => return Err(setting("target", "ambiguous")),
+        0 => Err(setting("target", "required")),
+        1 => Ok(()),
+        _ => Err(setting("target", "ambiguous")),
     }
-    if let Some(value) = object.get("npc") {
-        return name_list(value, "target").map(TargetSpec::Names);
+}
+
+/// Npc type ids: one or many, each a distinct non-negative integer.
+fn npc_ids(value: &Value) -> Result<Box<[i32]>, CombatRequestError> {
+    let items = one_or_many(value)?;
+    if items.is_empty() {
+        return Err(setting("target", "empty"));
     }
-    if let Some(value) = object.get("npcId") {
-        let items = one_or_many(value)?;
-        if items.is_empty() {
-            return Err(setting("target", "empty"));
-        }
-        if items.len() > MAX_TARGETS {
-            return Err(setting("target", "too-many"));
-        }
-        let mut ids = Vec::with_capacity(items.len());
-        for item in items {
-            let id = integer(item)?;
-            let id = i32::try_from(id)
-                .ok()
-                .filter(|id| *id >= 0)
-                .ok_or_else(|| setting("target", "invalid-id"))?;
-            if ids.contains(&id) {
-                return Err(setting("target", "duplicate"));
-            }
-            ids.push(id);
-        }
-        return Ok(TargetSpec::Ids(ids.into_boxed_slice()));
+    if items.len() > MAX_TARGETS {
+        return Err(setting("target", "too-many"));
     }
-    if let Some(value) = object.get("player") {
-        let name = text(value)?.trim();
-        if name.is_empty() {
-            return Err(setting("target", "empty"));
+    let mut ids = Vec::with_capacity(items.len());
+    for item in items {
+        let id = integer(item)?;
+        let id = i32::try_from(id)
+            .ok()
+            .filter(|id| *id >= 0)
+            .ok_or_else(|| setting("target", "invalid-id"))?;
+        if ids.contains(&id) {
+            return Err(setting("target", "duplicate"));
         }
-        if name.len() > MAX_NAME_BYTES {
-            return Err(setting("target", "too-long"));
-        }
-        return Ok(TargetSpec::Player(Arc::from(name)));
+        ids.push(id);
     }
+    Ok(ids.into_boxed_slice())
+}
+
+/// One named player to fight: trimmed, nonblank and within the name limit.
+fn player_name(value: &Value) -> Result<Arc<str>, CombatRequestError> {
+    let name = text(value)?.trim();
+    if name.is_empty() {
+        return Err(setting("target", "empty"));
+    }
+    if name.len() > MAX_NAME_BYTES {
+        return Err(setting("target", "too-long"));
+    }
+    Ok(Arc::from(name))
+}
+
+/// The `attackers` target: whoever is already attacking the player.
+fn attackers_target(object: &Map<String, Value>) -> Result<TargetSpec, CombatRequestError> {
     let attackers = object.get("attackers").expect("one known key");
     let (npcs, players) = match text(attackers)? {
         "npcs" => (true, false),
@@ -252,6 +277,98 @@ fn target(value: &Value) -> Result<TargetSpec, CombatRequestError> {
         _ => return Err(setting("target", "unsupported")),
     };
     Ok(TargetSpec::Attackers { npcs, players })
+}
+
+/// The object's value under `key`, when it is present and not null.
+fn present<'a>(object: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    object.get(key).filter(|value| !value.is_null())
+}
+
+/// The style word: melee, ranged or magic.
+fn style_of(value: &Value) -> Result<Style, CombatRequestError> {
+    Ok(match text(value)? {
+        "melee" => Style::Melee,
+        "ranged" => Style::Ranged,
+        "magic" => Style::Mage,
+        _ => return Err(setting("style", "unsupported")),
+    })
+}
+
+/// The pick word of an npc target.
+fn pick_of(value: &Value) -> Result<Pick, CombatRequestError> {
+    Ok(match text(value)? {
+        "nearest" => Pick::Nearest,
+        "random" => Pick::Random,
+        "lowestHealth" => Pick::LowestHealth,
+        _ => return Err(setting("pick", "unsupported")),
+    })
+}
+
+/// The melee mode word.
+fn melee_mode_of(value: &Value) -> Result<MeleeMode, CombatRequestError> {
+    Ok(match text(value)? {
+        "accurate" => MeleeMode::Accurate,
+        "aggressive" => MeleeMode::Aggressive,
+        "defensive" => MeleeMode::Defensive,
+        "controlled" => MeleeMode::Controlled,
+        _ => return Err(setting("meleeMode", "unsupported")),
+    })
+}
+
+/// The ranged mode word.
+fn ranged_mode_of(value: &Value) -> Result<RangedMode, CombatRequestError> {
+    Ok(match text(value)? {
+        "accurate" => RangedMode::Accurate,
+        "rapid" => RangedMode::Rapid,
+        "longRange" => RangedMode::LongRange,
+        _ => return Err(setting("rangedMode", "unsupported")),
+    })
+}
+
+/// The search boxes of a request: one or many, within the box limit.
+fn area_boxes(value: &Value) -> Result<Box<[[i32; 5]]>, CombatRequestError> {
+    let boxes = one_or_many(value)?;
+    if boxes.is_empty() {
+        return Err(setting("area", "empty"));
+    }
+    if boxes.len() > MAX_AREA_BOXES {
+        return Err(setting("area", "too-many"));
+    }
+    let boxes = boxes
+        .into_iter()
+        .map(area_box)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(boxes.into_boxed_slice())
+}
+
+/// A name list is nonempty, within `max`, and each name passes [`name_ok`]
+/// against the names before it.
+fn names_ok(names: &[Arc<str>], max: usize) -> bool {
+    !names.is_empty()
+        && names.len() <= max
+        && names
+            .iter()
+            .enumerate()
+            .all(|(index, name)| name_ok(name, &names[..index]))
+}
+
+/// A name is nonblank, within the byte limit, and not a case-insensitive repeat
+/// of a name before it.
+fn name_ok(name: &str, earlier: &[Arc<str>]) -> bool {
+    !name.trim().is_empty()
+        && name.len() <= MAX_NAME_BYTES
+        && !earlier.iter().any(|other| other.eq_ignore_ascii_case(name))
+}
+
+/// A search box lies in the world's coordinate and level ranges, with its
+/// minimum corner first.
+fn area_ok(&[min_x, min_z, max_x, max_z, level]: &[i32; 5]) -> bool {
+    [min_x, min_z, max_x, max_z]
+        .iter()
+        .all(|value| (0..=16383).contains(value))
+        && (0..=3).contains(&level)
+        && min_x <= max_x
+        && min_z <= max_z
 }
 
 fn area_box(value: &Value) -> Result<[i32; 5], CombatRequestError> {
@@ -307,139 +424,134 @@ impl CombatSessionRequest {
         if object.keys().any(|key| !KEYS.contains(&key.as_str())) {
             return Err(CombatRequestError::InvalidSettings);
         }
-        let mut request = Self::default();
-        let get = |key: &str| object.get(key).filter(|value| !value.is_null());
-        request.target = match get("target") {
+        let target = match present(object, "target") {
             Some(value) => target(value)?,
             None => return Err(setting("target", "required")),
         };
-        if let Some(value) = get("style") {
-            request.style = match text(value)? {
-                "melee" => Style::Melee,
-                "ranged" => Style::Ranged,
-                "magic" => Style::Mage,
-                _ => return Err(setting("style", "unsupported")),
-            };
+        let mut request = Self {
+            target,
+            ..Self::default()
+        };
+        if let Some(value) = present(object, "style") {
+            request.style = style_of(value)?;
         }
         let npc_target = matches!(request.target, TargetSpec::Names(_) | TargetSpec::Ids(_));
-        if let Some(value) = get("pick") {
-            request.pick = match text(value)? {
-                "nearest" => Pick::Nearest,
-                "random" => Pick::Random,
-                "lowestHealth" => Pick::LowestHealth,
-                _ => return Err(setting("pick", "unsupported")),
-            };
+        request.read_pick_and_area(object, npc_target)?;
+        request.read_modes(object)?;
+        request.read_flags(object)?;
+        Ok(request)
+    }
+
+    /// The pick, the not-targeting-others flag, the search boxes and the engage
+    /// radii. The pick and the flag need an npc target.
+    fn read_pick_and_area(
+        &mut self,
+        object: &Map<String, Value>,
+        npc_target: bool,
+    ) -> Result<(), CombatRequestError> {
+        if let Some(value) = present(object, "pick") {
+            self.pick = pick_of(value)?;
             if !npc_target {
                 return Err(setting("pick", "requires-npc-target"));
             }
         }
-        if let Some(value) = get("notTargetingOthers") {
-            request.not_targeting_others = boolean(value)?;
+        if let Some(value) = present(object, "notTargetingOthers") {
+            self.not_targeting_others = boolean(value)?;
             if !npc_target {
                 return Err(setting("notTargetingOthers", "requires-npc-target"));
             }
         }
-        if let Some(value) = get("area") {
-            let boxes = one_or_many(value)?;
-            if boxes.is_empty() {
-                return Err(setting("area", "empty"));
-            }
-            if boxes.len() > MAX_AREA_BOXES {
-                return Err(setting("area", "too-many"));
-            }
-            request.area = boxes
-                .into_iter()
-                .map(area_box)
-                .collect::<Result<Vec<_>, _>>()?
-                .into_boxed_slice();
+        if let Some(value) = present(object, "area") {
+            self.area = area_boxes(value)?;
         }
-        if let Some(value) = get("radius") {
-            request.radius = ranged_u8(value, "radius")?;
+        if let Some(value) = present(object, "radius") {
+            self.radius = ranged_u8(value, "radius")?;
         }
-        if let Some(value) = get("lostRadius") {
-            request.lost_radius = ranged_u8(value, "lostRadius")?;
+        if let Some(value) = present(object, "lostRadius") {
+            self.lost_radius = ranged_u8(value, "lostRadius")?;
         }
-        if let Some(value) = get("meleeMode") {
-            request.melee_mode = Some(match text(value)? {
-                "accurate" => MeleeMode::Accurate,
-                "aggressive" => MeleeMode::Aggressive,
-                "defensive" => MeleeMode::Defensive,
-                "controlled" => MeleeMode::Controlled,
-                _ => return Err(setting("meleeMode", "unsupported")),
-            });
-            if request.style != Style::Melee {
+        Ok(())
+    }
+
+    /// The melee, ranged and magic options, each allowed only with its own style.
+    fn read_modes(&mut self, object: &Map<String, Value>) -> Result<(), CombatRequestError> {
+        if let Some(value) = present(object, "meleeMode") {
+            self.melee_mode = Some(melee_mode_of(value)?);
+            if self.style != Style::Melee {
                 return Err(setting("meleeMode", "requires-melee"));
             }
         }
-        if let Some(value) = get("rangedMode") {
-            request.ranged_mode = match text(value)? {
-                "accurate" => RangedMode::Accurate,
-                "rapid" => RangedMode::Rapid,
-                "longRange" => RangedMode::LongRange,
-                _ => return Err(setting("rangedMode", "unsupported")),
-            };
-            if request.style != Style::Ranged {
+        if let Some(value) = present(object, "rangedMode") {
+            self.ranged_mode = ranged_mode_of(value)?;
+            if self.style != Style::Ranged {
                 return Err(setting("rangedMode", "requires-ranged"));
             }
         }
-        if let Some(value) = get("spells") {
-            let Value::Array(items) = value else {
-                return Err(CombatRequestError::InvalidSettings);
-            };
-            if items.is_empty() {
-                return Err(setting("spells", "empty"));
-            }
-            if items.len() > MAX_SPELLS {
-                return Err(setting("spells", "too-many"));
-            }
-            request.spells = Some(name_list(value, "spells")?);
-            if request.style != Style::Mage {
-                return Err(setting("spells", "requires-magic"));
-            }
+        if let Some(value) = present(object, "spells") {
+            self.read_spells(value)?;
         }
-        if let Some(value) = get("fallbackSpells") {
-            request.fallback_spells = boolean(value)?;
-            if request.style != Style::Mage {
+        if let Some(value) = present(object, "fallbackSpells") {
+            self.fallback_spells = boolean(value)?;
+            if self.style != Style::Mage {
                 return Err(setting("fallbackSpells", "requires-magic"));
             }
         }
+        Ok(())
+    }
+
+    /// The spell names of a magic request: a nonempty list, only with magic style.
+    fn read_spells(&mut self, value: &Value) -> Result<(), CombatRequestError> {
+        let Value::Array(items) = value else {
+            return Err(CombatRequestError::InvalidSettings);
+        };
+        if items.is_empty() {
+            return Err(setting("spells", "empty"));
+        }
+        if items.len() > MAX_SPELLS {
+            return Err(setting("spells", "too-many"));
+        }
+        self.spells = Some(name_list(value, "spells")?);
+        if self.style != Style::Mage {
+            return Err(setting("spells", "requires-magic"));
+        }
+        Ok(())
+    }
+
+    /// The allowances, the budget and the PvP opt-in.
+    fn read_flags(&mut self, object: &Map<String, Value>) -> Result<(), CombatRequestError> {
         for (key, slot) in [
-            ("prayer", &mut request.prayer),
-            ("food", &mut request.food),
-            ("potions", &mut request.potions),
-            ("retaliate", &mut request.retaliate),
+            ("prayer", &mut self.prayer),
+            ("food", &mut self.food),
+            ("potions", &mut self.potions),
+            ("retaliate", &mut self.retaliate),
         ] {
-            if let Some(value) = get(key) {
+            if let Some(value) = present(object, key) {
                 *slot = boolean(value)?;
             }
         }
-        if let Some(value) = get("budgetTicks") {
+        if let Some(value) = present(object, "budgetTicks") {
             let ticks = integer(value)?;
-            request.budget_ticks = u16::try_from(ticks)
+            self.budget_ticks = u16::try_from(ticks)
                 .ok()
                 .filter(|ticks| *ticks != 0)
                 .ok_or_else(|| setting("budgetTicks", "out-of-range"))?;
         }
-        if let Some(value) = get("pvp") {
-            request.pvp = boolean(value)?;
+        if let Some(value) = present(object, "pvp") {
+            self.pvp = boolean(value)?;
         }
-        Ok(request)
+        Ok(())
     }
 
     /// The invariants every admitted request holds; the host re-checks a
     /// decoded wire request with this before it resolves it.
     pub fn check(&self) -> Result<(), CombatRequestError> {
-        let names_ok = |names: &[Arc<str>], max: usize| {
-            !names.is_empty()
-                && names.len() <= max
-                && names.iter().enumerate().all(|(index, name)| {
-                    !name.trim().is_empty()
-                        && name.len() <= MAX_NAME_BYTES
-                        && !names[..index]
-                            .iter()
-                            .any(|other| other.eq_ignore_ascii_case(name))
-                })
-        };
+        self.check_target_and_area()?;
+        self.check_ranges()?;
+        self.check_modes()
+    }
+
+    /// The target and the search boxes.
+    fn check_target_and_area(&self) -> Result<(), CombatRequestError> {
         let target_ok = match &self.target {
             TargetSpec::Names(names) => names_ok(names, MAX_TARGETS),
             TargetSpec::Ids(ids) => {
@@ -456,17 +568,14 @@ impl CombatSessionRequest {
         if !target_ok {
             return Err(setting("target", "invalid"));
         }
-        let box_ok = |&[min_x, min_z, max_x, max_z, level]: &[i32; 5]| {
-            [min_x, min_z, max_x, max_z]
-                .iter()
-                .all(|value| (0..=16383).contains(value))
-                && (0..=3).contains(&level)
-                && min_x <= max_x
-                && min_z <= max_z
-        };
-        if self.area.len() > MAX_AREA_BOXES || !self.area.iter().all(box_ok) {
+        if self.area.len() > MAX_AREA_BOXES || !self.area.iter().all(area_ok) {
             return Err(setting("area", "invalid-box"));
         }
+        Ok(())
+    }
+
+    /// The engage, lost and budget ranges, each nonzero.
+    fn check_ranges(&self) -> Result<(), CombatRequestError> {
         if self.radius == 0 {
             return Err(setting("radius", "out-of-range"));
         }
@@ -476,6 +585,11 @@ impl CombatSessionRequest {
         if self.budget_ticks == 0 {
             return Err(setting("budgetTicks", "out-of-range"));
         }
+        Ok(())
+    }
+
+    /// The melee, spell and fallback options, each with its own style.
+    fn check_modes(&self) -> Result<(), CombatRequestError> {
         if self.melee_mode.is_some() && self.style != Style::Melee {
             return Err(setting("meleeMode", "requires-melee"));
         }
@@ -488,220 +602,6 @@ impl CombatSessionRequest {
             return Err(setting("fallbackSpells", "requires-magic"));
         }
         Ok(())
-    }
-
-    /// Resolve names against the slot's selected game data into the native
-    /// request. A refusal is the keyed setting error the host reports as
-    /// `invalid-setting:<field>:<code>`.
-    pub fn resolve(&self, tables: &CombatTables) -> Result<CombatRequest, ConfigError> {
-        let target = match &self.target {
-            TargetSpec::Names(names) => {
-                let mut types: Vec<i32> = Vec::with_capacity(names.len());
-                for name in names.iter() {
-                    let before = types.len();
-                    resolve_name(tables, name, &mut types);
-                    if types.len() == before {
-                        return Err(refuse("target", "unknown-npc"));
-                    }
-                }
-                npc_target(tables, types, self)?
-            }
-            TargetSpec::Ids(ids) => {
-                if ids.iter().any(|id| tables.npc(*id).is_none()) {
-                    return Err(refuse("target", "unknown-npc"));
-                }
-                npc_target(tables, ids.to_vec(), self)?
-            }
-            TargetSpec::Attackers { npcs, players } => Target::Attacker {
-                npcs: *npcs,
-                players: *players,
-            },
-            TargetSpec::Player(name) => Target::Player {
-                name: Arc::clone(name),
-            },
-        };
-        let spells = match &self.spells {
-            None => None,
-            Some(names) => Some(
-                names
-                    .iter()
-                    .map(|name| {
-                        let index = crate::combat::style::magic::spell_index(tables, name)
-                            .ok_or_else(|| refuse("spells", "unknown-spell"))?;
-                        Ok(SpellRef {
-                            alias: Arc::from(
-                                tables.selected().spells()[usize::from(index)]
-                                    .source_row
-                                    .as_str(),
-                            ),
-                        })
-                    })
-                    .collect::<Result<Arc<[SpellRef]>, ConfigError>>()?,
-            ),
-        };
-        if self.style == Style::Mage && tables.selected().spells().is_empty() {
-            return Err(refuse("style", "unavailable"));
-        }
-        Ok(CombatRequest {
-            target,
-            style: self.style,
-            melee_mode: self.melee_mode,
-            ranged_style: self.ranged_mode,
-            spells,
-            fallback_spells: self.fallback_spells,
-            search_bounds: (!self.area.is_empty()).then(|| {
-                self.area
-                    .iter()
-                    .map(|&[min_x, min_z, max_x, max_z, level]| SceneRegionInput {
-                        min_x,
-                        min_z,
-                        max_x,
-                        max_z,
-                        level,
-                    })
-                    .collect()
-            }),
-            engage_radius: self.radius,
-            lost_radius: self.lost_radius,
-            budget_ticks: self.budget_ticks,
-            allow: Allowances {
-                prayer: self.prayer,
-                food: self.food,
-                potions: self.potions,
-                ..Allowances::default()
-            },
-            retaliate: self.retaliate,
-            pvp: self.pvp,
-            ..CombatRequest::default()
-        })
-    }
-}
-
-/// A config name matches exactly; otherwise every npc with that display name
-/// (ASCII case-insensitive) that has combat facts.
-fn resolve_name(tables: &CombatTables, name: &str, types: &mut Vec<i32>) {
-    let selected = tables.selected();
-    if let Some(row) = selected.npc_by_config(name) {
-        if !types.contains(&row.id) {
-            types.push(row.id);
-        }
-        return;
-    }
-    let Some(names) = selected.npc_names() else {
-        return;
-    };
-    for row in &names.rows {
-        if row
-            .display
-            .as_deref()
-            .is_some_and(|display| display.eq_ignore_ascii_case(name))
-            && tables.npc_fact(row.id).is_some_and(|fact| fact.attackable)
-            && !types.contains(&row.id)
-        {
-            types.push(row.id);
-        }
-    }
-}
-
-fn npc_target(
-    tables: &CombatTables,
-    types: Vec<i32>,
-    request: &CombatSessionRequest,
-) -> Result<Target, ConfigError> {
-    if types.len() > MAX_TARGETS {
-        return Err(refuse("target", "too-many"));
-    }
-    if !types
-        .iter()
-        .any(|id| tables.npc_fact(*id).is_some_and(|fact| fact.attackable))
-    {
-        return Err(refuse("target", "unattackable"));
-    }
-    Ok(Target::Npc {
-        types: Arc::from(types),
-        pick: request.pick,
-        not_targeting_others: request.not_targeting_others,
-    })
-}
-
-fn refuse(field: &str, code: &str) -> ConfigError {
-    ConfigError::new(field, code, "combat request")
-}
-
-/// How the Combat machine reported a settled fight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReportEnd {
-    Killed,
-    TargetGone,
-    NoTarget,
-    Budget,
-    Died,
-    Aborted,
-}
-
-impl ReportEnd {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Killed => "killed",
-            Self::TargetGone => "target-gone",
-            Self::NoTarget => "no-target",
-            Self::Budget => "budget",
-            Self::Died => "died",
-            Self::Aborted => "aborted",
-        }
-    }
-
-    pub fn code(self) -> u8 {
-        match self {
-            Self::Killed => 1,
-            Self::TargetGone => 2,
-            Self::NoTarget => 3,
-            Self::Budget => 4,
-            Self::Died => 5,
-            Self::Aborted => 6,
-        }
-    }
-
-    pub fn from_code(code: u8) -> Option<Self> {
-        Some(match code {
-            1 => Self::Killed,
-            2 => Self::TargetGone,
-            3 => Self::NoTarget,
-            4 => Self::Budget,
-            5 => Self::Died,
-            6 => Self::Aborted,
-            _ => return None,
-        })
-    }
-}
-
-fn abort_reason(reason: AbortReason) -> &'static str {
-    match reason {
-        AbortReason::Unprotected(Unprotected::NoFood) => "no-food",
-        AbortReason::Unprotected(Unprotected::Dragonfire) => "dragonfire",
-        AbortReason::Unprotected(Unprotected::NoAmmo) => "no-ammo",
-        AbortReason::Unprotected(Unprotected::NoRunes) => "no-runes",
-        AbortReason::Unattackable => "unattackable",
-        AbortReason::SafespotBroken => "safespot-broken",
-        AbortReason::Retreated => "retreated",
-        AbortReason::RetreatFailed => "retreat-failed",
-        AbortReason::PrepFailed(PrepItem::Weapon) => "prep-failed:weapon",
-        AbortReason::PrepFailed(PrepItem::Shield) => "prep-failed:shield",
-        AbortReason::PrepFailed(PrepItem::Ammo) => "prep-failed:ammo",
-        AbortReason::PrepFailed(PrepItem::Staff) => "prep-failed:staff",
-        AbortReason::PrepFailed(PrepItem::Arm) => "prep-failed:arm",
-        AbortReason::PrepReadiness(PrepReadiness::CombatRootMissing) => {
-            "prep-readiness:combat-root-missing"
-        }
-        AbortReason::PrepReadiness(PrepReadiness::CombatRootWrong) => {
-            "prep-readiness:combat-root-wrong"
-        }
-        AbortReason::PrepReadiness(PrepReadiness::StyleEchoMissing) => {
-            "prep-readiness:style-echo-missing"
-        }
-        AbortReason::Unresponsive => "unresponsive",
-        AbortReason::SingleWayBlocked => "single-way-blocked",
-        AbortReason::PvpRefused(refusal) => refusal.code(),
     }
 }
 

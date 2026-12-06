@@ -7,7 +7,8 @@ use std::sync::{Arc, Weak};
 use api::identity::{Cancellation, WorkIdentity};
 use api::work::{CancelOutcome, InputRevision, LedgerError, WorkFamilySpec, WorkTicket};
 
-use super::{maybe_release, request_cancel, JobEntry, WorkService, WorkerShared};
+use super::worker::{maybe_release, request_cancel};
+use super::{JobEntry, WorkService, WorkerShared};
 
 /// Identity-bound cancellation custody for one accepted job.
 ///

@@ -2,6 +2,25 @@
 
 use super::*;
 
+mod candidate;
+mod tested;
+use self::tested::tested_stats_warning;
+use super::failure::stop_step_id;
+use crate::native::{
+    ActionError, Interrupt, Script, ScriptFailure, ScriptStatus, StatusValue, StopReason,
+};
+use crate::preparation::PreparedTask;
+use crate::quester::{
+    provision::{BankCloser, Closed},
+    queue::QueueStatus,
+    registry::PathSource,
+};
+use crate::CompiledId;
+use api::identity::Cancellation;
+use api::selected::Knowledge;
+use api::{DetectedRandom, RandomClaim};
+use std::task::Poll;
+
 /// Queue ownership stays outside the active executor: folder snapshots share
 /// validated bytes, and only the active compiled Path is retained per run.
 pub struct QueuedQuester {
@@ -141,9 +160,8 @@ impl QueuedQuester {
     /// Keeps the lease in the slot's retained cell, so an automatic restart
     /// can close the bank. Operator Stop discards that cell.
     fn sync_bank_lease(&self, tick: &mut NativeTick<'_>) {
-        tick.cx.retained().quester().bank_lease = self
-            .owed_bank
-            .or_else(|| self.active.as_ref().and_then(|active| active.bank_lease()));
+        let active_lease = self.active.as_ref().and_then(|active| active.bank_lease());
+        tick.cx.retained().quester().bank_lease = self.owed_bank.or(active_lease);
     }
 
     fn refresh_fields(&mut self) {
@@ -164,6 +182,21 @@ impl QueuedQuester {
                 value: StatusValue::Integer(i64::from(self.deaths)),
             },
         ];
+        self.path_fields(&mut fields);
+        self.draft_and_block_fields(&mut fields);
+        if self.active.is_none() {
+            fields.extend_from_slice(&self.gate_fields);
+        }
+        self.fields = fields.into();
+        if let Some(active) = self.active.as_mut() {
+            active.queue_fields = Arc::clone(&self.fields);
+            active.dirty = true;
+        }
+        self.dirty = true;
+    }
+
+    /// The Path's validation report and, for the active row, where it came from.
+    fn path_fields(&self, fields: &mut Vec<StatusField>) {
         if let Some(report) = self.queue.path_report() {
             fields.push(StatusField {
                 key: "path_validation",
@@ -187,6 +220,11 @@ impl QueuedQuester {
                 });
             }
         }
+    }
+
+    /// The untested-draft status of the active row, and the queue's block reason:
+    /// the active row's own, else the first picked row's.
+    fn draft_and_block_fields(&self, fields: &mut Vec<StatusField>) {
         if self.active.is_some()
             && self
                 .active_index
@@ -200,34 +238,24 @@ impl QueuedQuester {
                 value: StatusValue::Text(Arc::clone(&DRAFT_STATUS)),
             });
         }
-
-        if let Some(reason) = self
-            .active_index
-            .and_then(|index| self.queue.reason(index))
-            .or_else(|| {
-                self.queue
-                    .rows()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, row)| row.picked && !row.skipped)
-                    .find_map(|(index, _)| self.queue.reason(index))
-            })
-        {
+        let mut reason = self.active_index.and_then(|index| self.queue.reason(index));
+        if reason.is_none() {
+            for (index, row) in self.queue.rows().iter().enumerate() {
+                if row.picked && !row.skipped {
+                    reason = self.queue.reason(index);
+                    if reason.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(reason) = reason {
             fields.push(StatusField {
                 key: "block_reason",
                 label: "Queue block reason",
                 value: StatusValue::Text(Arc::from(reason)),
             });
         }
-        if self.active.is_none() {
-            fields.extend_from_slice(&self.gate_fields);
-        }
-        self.fields = fields.into();
-        if let Some(active) = self.active.as_mut() {
-            active.queue_fields = Arc::clone(&self.fields);
-            active.dirty = true;
-        }
-        self.dirty = true;
     }
 
     fn publish(&mut self, output: &mut dyn NativeOutput, phase: NativePhase) {
@@ -243,55 +271,7 @@ impl QueuedQuester {
         });
         let failure = (phase == NativePhase::Blocked).then(|| self.blocked());
         if let Some(failure) = &failure {
-            if !fields.iter().any(|field| field.key == "block_reason") {
-                fields.push(StatusField {
-                    key: "block_reason",
-                    label: "Queue block reason",
-                    value: StatusValue::Text(Arc::clone(&failure.message)),
-                });
-            }
-            // The active executor is gone by now. The row keeps where it
-            // stopped, so a Blocked status names the quest, stage and step
-            // instead of only the queue reason.
-            if let Some(parked) = self
-                .blocked_row()
-                .and_then(|index| self.queue.parked(index))
-            {
-                static UNKNOWN_STAGE: std::sync::LazyLock<Arc<str>> =
-                    std::sync::LazyLock::new(|| Arc::from("unknown"));
-                static BLOCKED_ACTION: std::sync::LazyLock<Arc<str>> =
-                    std::sync::LazyLock::new(|| Arc::from("blocked"));
-                fields.extend([
-                    StatusField {
-                        key: "stage",
-                        label: "Stage",
-                        value: StatusValue::Text(match &parked.stage {
-                            Some(stage) => Arc::clone(stage),
-                            None => Arc::clone(&UNKNOWN_STAGE),
-                        }),
-                    },
-                    StatusField {
-                        key: "quest_id",
-                        label: "Quest ID",
-                        value: StatusValue::Text(Arc::clone(&parked.quest)),
-                    },
-                    StatusField {
-                        key: "step_id",
-                        label: "Step",
-                        value: StatusValue::Text(Arc::clone(&parked.step)),
-                    },
-                    StatusField {
-                        key: "last_failure",
-                        label: "Last failure",
-                        value: StatusValue::Text(Arc::clone(&parked.failure)),
-                    },
-                    StatusField {
-                        key: "action_state",
-                        label: "Action",
-                        value: StatusValue::Text(Arc::clone(&BLOCKED_ACTION)),
-                    },
-                ]);
-            }
+            self.blocked_fields(&mut fields, failure);
         }
         if phase == NativePhase::Waiting {
             fields.push(StatusField {
@@ -319,6 +299,60 @@ impl QueuedQuester {
                 }),
             failure,
         });
+    }
+
+    /// The fields of a Blocked status: the block reason, and the parked row's
+    /// quest, stage and step when the row kept where it stopped.
+    fn blocked_fields(&self, fields: &mut Vec<StatusField>, failure: &ScriptFailure) {
+        if !fields.iter().any(|field| field.key == "block_reason") {
+            fields.push(StatusField {
+                key: "block_reason",
+                label: "Queue block reason",
+                value: StatusValue::Text(Arc::clone(&failure.message)),
+            });
+        }
+        // The active executor is gone by now. The row keeps where it
+        // stopped, so a Blocked status names the quest, stage and step
+        // instead of only the queue reason.
+        if let Some(parked) = self
+            .blocked_row()
+            .and_then(|index| self.queue.parked(index))
+        {
+            static UNKNOWN_STAGE: std::sync::LazyLock<Arc<str>> =
+                std::sync::LazyLock::new(|| Arc::from("unknown"));
+            static BLOCKED_ACTION: std::sync::LazyLock<Arc<str>> =
+                std::sync::LazyLock::new(|| Arc::from("blocked"));
+            fields.extend([
+                StatusField {
+                    key: "stage",
+                    label: "Stage",
+                    value: StatusValue::Text(match &parked.stage {
+                        Some(stage) => Arc::clone(stage),
+                        None => Arc::clone(&UNKNOWN_STAGE),
+                    }),
+                },
+                StatusField {
+                    key: "quest_id",
+                    label: "Quest ID",
+                    value: StatusValue::Text(Arc::clone(&parked.quest)),
+                },
+                StatusField {
+                    key: "step_id",
+                    label: "Step",
+                    value: StatusValue::Text(Arc::clone(&parked.step)),
+                },
+                StatusField {
+                    key: "last_failure",
+                    label: "Last failure",
+                    value: StatusValue::Text(Arc::clone(&parked.failure)),
+                },
+                StatusField {
+                    key: "action_state",
+                    label: "Action",
+                    value: StatusValue::Text(Arc::clone(&BLOCKED_ACTION)),
+                },
+            ]);
+        }
     }
 
     /// The row `blocked()` reports: the first picked, unskipped row with a
@@ -424,35 +458,7 @@ impl QueuedQuester {
                 // stays in the slot's retained cell until this clears it.
                 active.new_npc_scope(tick);
                 active.required_vs_live = skill_status_fields(&result.skill_gates);
-                active.tested_stats_warning = match active.path.tested_stats.as_deref() {
-                    None => Arc::from("No qualified stats recorded"),
-                    Some(tested) => {
-                        let stats = tick.cx.snapshot().stats();
-                        tested
-                            .iter()
-                            .filter_map(|minimum| {
-                                let live = stats.as_ref().and_then(|stats| {
-                                    stats.value.iter().find(|stat| {
-                                        stat.used && stat.index == i32::from(minimum.skill)
-                                    })
-                                });
-                                match live {
-                                    Some(stat) if stat.base >= i32::from(minimum.level) => None,
-                                    Some(stat) => Some(format!(
-                                        "{}: live {} below tested {}",
-                                        stat.name, stat.base, minimum.level
-                                    )),
-                                    None => Some(format!(
-                                        "skill {}: live unobserved, tested {}",
-                                        minimum.skill, minimum.level
-                                    )),
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                            .into()
-                    }
-                };
+                active.tested_stats_warning = tested_stats_warning(&active.path, tick);
                 self.active = Some(Box::new(active));
             }
         }
@@ -502,19 +508,13 @@ impl QueuedQuester {
     }
 }
 
-impl Script for QueuedQuester {
-    fn pair_settings(&self) -> Option<super::super::pair::PairSettings> {
-        Some(super::super::pair::PairSettings {
-            partner: self.queue.partner_account.clone(),
-            gang: self.queue.gang,
-        })
-    }
-    fn pair_binding(&self) -> Option<super::super::pair::PairBinding<'_>> {
-        self.active
-            .as_ref()
-            .and_then(|active| active.pair_binding())
-    }
-    fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
+impl QueuedQuester {
+    /// The run's bookkeeping, and the ineligible or closing turns that end the
+    /// tick before any quest is advanced.
+    fn tick_prologue(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<Option<ScriptFlow>, ScriptFailure> {
         if self.run != tick.cx.run() {
             self.run = tick.cx.run();
             self.gang_reader.cancel();
@@ -528,7 +528,7 @@ impl Script for QueuedQuester {
                 active.watchdog = Watchdog::default();
             }
             self.publish(tick.output, NativePhase::Waiting);
-            return Ok(ScriptFlow::Continue);
+            return Ok(Some(ScriptFlow::Continue));
         }
         // Baseline old chat once at Start, before the off-pump Path compile.
         // A recreated card instead keeps the prior watermark, including deaths
@@ -542,8 +542,16 @@ impl Script for QueuedQuester {
         self.sync_bank_lease(tick);
         if closing {
             self.publish(tick.output, NativePhase::Waiting);
-            return Ok(ScriptFlow::Continue);
+            return Ok(Some(ScriptFlow::Continue));
         }
+        Ok(None)
+    }
+
+    /// The active quest's tick, and the settle of its outcome when it ends.
+    fn tick_active(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<Option<ScriptFlow>, ScriptFailure> {
         if let Some(active) = self.active.as_mut() {
             let flow = active.tick(tick)?;
             self.anchor = active.anchor;
@@ -551,11 +559,11 @@ impl Script for QueuedQuester {
             self.reclaim_bank();
             self.sync_bank_lease(tick);
             match &flow {
-                ScriptFlow::Continue => return Ok(ScriptFlow::Continue),
+                ScriptFlow::Continue => return Ok(Some(ScriptFlow::Continue)),
                 ScriptFlow::Blocked(failure)
                     if matches!(failure.code.as_ref(), "manual-movement" | "max-deaths") =>
                 {
-                    return Ok(flow);
+                    return Ok(Some(flow));
                 }
                 ScriptFlow::Complete | ScriptFlow::Blocked(_) => {
                     let active = self.active.take().expect("active quest");
@@ -577,18 +585,7 @@ impl Script for QueuedQuester {
                                 super::super::queue::ParkedRun {
                                     quest: Arc::clone(&active.path.id.0),
                                     stage: active.stage.as_ref().map(|stage| Arc::clone(&stage.0)),
-                                    step: active
-                                        .parked_step
-                                        .as_ref()
-                                        .map(|parked| Arc::clone(&parked.id))
-                                        .or_else(|| {
-                                            active.current_step().map(|step| Arc::clone(&step.id.0))
-                                        })
-                                        .unwrap_or_else(|| {
-                                            static EMPTY_STEP: std::sync::LazyLock<Arc<str>> =
-                                                std::sync::LazyLock::new(|| Arc::from(""));
-                                            Arc::clone(&EMPTY_STEP)
-                                        }),
+                                    step: stop_step_id(&active),
                                     failure: Arc::clone(&failure.message),
                                 },
                             );
@@ -600,6 +597,14 @@ impl Script for QueuedQuester {
                 }
             }
         }
+        Ok(None)
+    }
+
+    /// The queue's rows, and the quest-list wait before a candidate is admitted.
+    fn tick_rows(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<Option<ScriptFlow>, ScriptFailure> {
         if !self
             .queue
             .rows()
@@ -607,7 +612,7 @@ impl Script for QueuedQuester {
             .any(|row| row.picked && !row.skipped)
         {
             self.publish(tick.output, NativePhase::Blocked);
-            return Ok(ScriptFlow::Blocked(self.blocked()));
+            return Ok(Some(ScriptFlow::Blocked(self.blocked())));
         }
         // Login publishes the quest-list family separately from the scene.
         // Unknown evidence is not an ineligible quest: retain admission until
@@ -622,14 +627,23 @@ impl Script for QueuedQuester {
             if now.saturating_sub(since) >= QUEUE_QUEST_STATUS_WAIT {
                 self.dirty = true;
                 self.publish(tick.output, NativePhase::Blocked);
-                return Ok(ScriptFlow::Blocked(self.blocked()));
+                return Ok(Some(ScriptFlow::Blocked(self.blocked())));
             }
             self.publish(tick.output, NativePhase::Waiting);
-            return Ok(ScriptFlow::Continue);
+            return Ok(Some(ScriptFlow::Continue));
         }
         if self.quest_status_since.take().is_some() {
             self.refresh_fields();
         }
+        Ok(None)
+    }
+
+    /// The Path being compiled off the pump: its activation, its failure, or
+    /// the wait while it compiles.
+    fn tick_preparing(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<Option<ScriptFlow>, ScriptFailure> {
         if self
             .preparing
             .as_ref()
@@ -650,135 +664,19 @@ impl Script for QueuedQuester {
                 }
             }
             self.publish(tick.output, NativePhase::Working);
-            return Ok(ScriptFlow::Continue);
+            return Ok(Some(ScriptFlow::Continue));
         }
         if self.preparing.is_some() {
             self.publish(tick.output, NativePhase::Preparing);
-            return Ok(ScriptFlow::Continue);
+            return Ok(Some(ScriptFlow::Continue));
         }
-        if let Some(index) = self.queue.next_candidate() {
-            let paired = super::super::pair::PairQuest::from_path(
-                self.queue.id(index).expect("selected queue row"),
-            )
-            .is_some();
-            let gang = if paired {
-                match self.prepare_pair_role(index, tick) {
-                    Poll::Pending => {
-                        self.publish(tick.output, NativePhase::Waiting);
-                        return Ok(ScriptFlow::Continue);
-                    }
-                    Poll::Ready(Ok(gang)) => Some(gang),
-                    Poll::Ready(Err(error)) => {
-                        self.queue.mark_blocked(
-                            index,
-                            Arc::from(format!("partner admission: {error:?}")),
-                        );
-                        self.refresh_fields();
-                        return Ok(ScriptFlow::Continue);
-                    }
-                }
-            } else {
-                None
-            };
-            let id: Arc<str> = Arc::from(self.queue.id(index).expect("selected queue row"));
-            // The operator's rows are leased here, on the slot thread, from
-            // the bound state capability; the compile runs off the pump
-            // with that immutable snapshot. A cold domain waits a tick; a
-            // refused loadouts file does not repair itself on a tick, so the
-            // Path is blocked with the reason instead.
-            let operator = match tick.operator_loadouts() {
-                Ok(operator) => operator,
-                Err(code @ api::local_state::ErrorCode::NotReady { .. }) => {
-                    tick.output.log(
-                        api::hostlog::Level::Info,
-                        &format!("quester queue: Path {id} waits for operator loadouts: {code}"),
-                    );
-                    self.publish(tick.output, NativePhase::Waiting);
-                    return Ok(ScriptFlow::Continue);
-                }
-                Err(code) => {
-                    self.queue
-                        .mark_blocked(index, Arc::from(format!("operator loadouts: {code}")));
-                    self.refresh_fields();
-                    return Ok(ScriptFlow::Continue);
-                }
-            };
-            let bytes = self.queue.path_bytes(index);
-            let selected = Arc::clone(&self.selected);
-            let quests = Arc::clone(&self.quests);
-            let nav = tick.frame().compiled().nav.cloned();
-            self.active_index = Some(index);
-            let input = PreparationInput::new(
-                self.run.run,
-                bytes.as_ref().map_or(0, |source| source.as_ref().len()),
-                2 * 1024 * 1024,
-                2 * 1024 * 1024,
-            );
-            let slot = SlotKey::from_incarnation(self.run.slot);
-            let worker = match (input, slot) {
-                (Ok(input), Some(slot)) => preparation::submit(
-                    PreparationKind::Profile,
-                    Scope::Slot(slot),
-                    input.with_quester_progress_compile(),
-                    move |cap| {
-                        let bytes = bytes
-                            .ok_or_else(|| Arc::<str>::from(format!("Path {id} is unavailable")))?;
-                        let compiled = super::super::compile::compile_path_for_gang(
-                            bytes.as_ref(),
-                            &selected,
-                            &quests,
-                            cap,
-                            gang,
-                            &operator,
-                            nav.as_ref()
-                                .and_then(nav_planner::contract::NavLease::zones),
-                        );
-                        compiled.map_err(|error| {
-                            let detail =
-                                error.detail.as_deref().unwrap_or("Path compilation failed");
-                            Arc::from(match &error.step {
-                                Some(step) => format!("{} [{}]: {detail}", error.code, step.0),
-                                None => format!("{}: {detail}", error.code),
-                            })
-                        })
-                    },
-                ),
-                (Err(error), _) => Err(error.into()),
-                (_, None) => {
-                    self.queue
-                        .mark_blocked(index, "Path preparation: slot not bound".into());
-                    self.refresh_fields();
-                    self.dirty = true;
-                    self.publish(tick.output, NativePhase::Preparing);
-                    return Ok(ScriptFlow::Continue);
-                }
-            };
-            match worker {
-                Ok(worker) => {
-                    tick.output.log(
-                        api::hostlog::Level::Info,
-                        &format!(
-                            "quester queue: preparing next Path {}",
-                            self.queue.id(index).expect("selected queue row")
-                        ),
-                    );
-                    self.preparing = Some(worker);
-                }
-                Err(preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full)) => {
-                    // No Path failed. The bounded queue retains this candidate
-                    // and the next game tick retries admission without blocking.
-                    self.active_index = None;
-                }
-                Err(error) => {
-                    self.queue
-                        .mark_blocked(index, Arc::from(format!("Path preparation: {error}")));
-                    self.refresh_fields();
-                }
-            }
-            self.dirty = true;
-            self.publish(tick.output, NativePhase::Preparing);
-            return Ok(ScriptFlow::Continue);
-        }
+        Ok(None)
+    }
+
+    /// The next candidate: its pair role, its operator loadouts, and its compile
+    /// submitted off the pump.
+    /// Every candidate has run: the quest completes, or the queue stays blocked.
+    fn tick_done(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         self.dirty = true;
         if self.queue.all_done() {
             self.publish(tick.output, NativePhase::Complete);
@@ -790,6 +688,38 @@ impl Script for QueuedQuester {
             self.publish(tick.output, NativePhase::Blocked);
             Ok(ScriptFlow::Blocked(self.blocked()))
         }
+    }
+}
+
+impl Script for QueuedQuester {
+    fn pair_settings(&self) -> Option<super::super::pair::PairSettings> {
+        Some(super::super::pair::PairSettings {
+            partner: self.queue.partner_account.clone(),
+            gang: self.queue.gang,
+        })
+    }
+    fn pair_binding(&self) -> Option<super::super::pair::PairBinding<'_>> {
+        self.active
+            .as_ref()
+            .and_then(|active| active.pair_binding())
+    }
+    fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
+        if let Some(flow) = self.tick_prologue(tick)? {
+            return Ok(flow);
+        }
+        if let Some(flow) = self.tick_active(tick)? {
+            return Ok(flow);
+        }
+        if let Some(flow) = self.tick_rows(tick)? {
+            return Ok(flow);
+        }
+        if let Some(flow) = self.tick_preparing(tick)? {
+            return Ok(flow);
+        }
+        if let Some(flow) = self.tick_candidate(tick)? {
+            return Ok(flow);
+        }
+        self.tick_done(tick)
     }
 
     fn interrupt(&mut self, event: Interrupt) {

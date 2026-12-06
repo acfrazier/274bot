@@ -1,4 +1,13 @@
-use super::*;
+use super::inventory::{
+    eq_name, equip_has_name, food_forms, is_food_name, name_count, needs_shield, real_slot,
+    slotted, slotted_has_name,
+};
+use super::replies::{i32_of, strings};
+use super::scene::BankObservation;
+use super::{AMMO_WITHDRAW, ESCAPE_STOCK, RUNE_BUFFER, RUNE_CASTS, SHIELD};
+use crate::hunt::fight::{Area, Tile};
+use crate::hunt::wire::{parse_boxes, string_field};
+use serde_json::Value;
 
 #[derive(Clone, Debug)]
 pub(super) struct KeyItem {
@@ -92,56 +101,42 @@ pub(super) fn opt_i32(input: &Value, key: &str) -> Option<i32> {
 
 /// Frozen `[...(opts.potions ?? []).map(asFlask), ...(opts.flasks ?? [])]`.
 pub(super) fn parse_flasks(input: &Value) -> Vec<FlaskPlan> {
-    let rows = |key: &str| {
-        input
-            .get(key)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    let potions = rows("potions").into_iter().map(|plan| FlaskPlan {
-        name: plan
-            .get("flask")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        want: opt_i32(&plan, "want").unwrap_or(0),
-        doses: plan
-            .get("potion")
-            .map(|p| strings(p, "doses"))
-            .unwrap_or_default(),
-    });
-    let flasks = rows("flasks").into_iter().map(|plan| FlaskPlan {
-        name: plan
-            .get("flask")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        want: opt_i32(&plan, "want").unwrap_or(0),
-        doses: strings(&plan, "doses"),
-    });
-    potions
-        .chain(flasks)
+    array_rows(input, "potions")
+        .iter()
+        .map(potion_plan)
+        .chain(array_rows(input, "flasks").iter().map(flask_plan))
         .filter(|plan| !plan.name.is_empty())
         .collect()
 }
 
-pub(super) fn parse_boxes(input: &Value) -> Vec<SiteBox> {
+/// The posted rows under one key, as owned values.
+fn array_rows(input: &Value, key: &str) -> Vec<Value> {
     input
-        .get("boxes")
+        .get(key)
         .and_then(Value::as_array)
-        .map(|rows| {
-            rows.iter()
-                .map(|row| SiteBox {
-                    min_x: i32_of(row.get("minX")),
-                    max_x: i32_of(row.get("maxX")),
-                    min_z: i32_of(row.get("minZ")),
-                    max_z: i32_of(row.get("maxZ")),
-                    level: i32_of(row.get("level")),
-                })
-                .collect()
-        })
+        .cloned()
         .unwrap_or_default()
+}
+
+/// One `potions` row: its dose forms live under `potion`.
+fn potion_plan(plan: &Value) -> FlaskPlan {
+    FlaskPlan {
+        name: string_field(plan, "flask"),
+        want: opt_i32(plan, "want").unwrap_or(0),
+        doses: plan
+            .get("potion")
+            .map(|p| strings(p, "doses"))
+            .unwrap_or_default(),
+    }
+}
+
+/// One `flasks` row: its dose forms live under `doses`.
+fn flask_plan(plan: &Value) -> FlaskPlan {
+    FlaskPlan {
+        name: string_field(plan, "flask"),
+        want: opt_i32(plan, "want").unwrap_or(0),
+        doses: strings(plan, "doses"),
+    }
 }
 
 pub(super) fn parse_tile(v: Option<&Value>) -> Option<Tile> {
@@ -157,79 +152,62 @@ pub(super) fn parse_tile(v: Option<&Value>) -> Option<Tile> {
 }
 
 pub(super) fn parse_proj(input: &Value) -> BankProj {
-    let key_item = match input.get("keyItem") {
-        None | Some(Value::Null) => None,
-        Some(item) => Some(KeyItem {
-            id: i32_of(item.get("id")),
-            name: item
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-        }),
-    };
-    let heal_to = input.get("healTo").and_then(Value::as_f64).unwrap_or(0.9);
-    let coins = input
-        .get("coins")
-        .and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok());
+    let (rune_casts, rune_buffer, escape_stock) = rune_fields(input);
     BankProj {
         bank: parse_tile(input.get("bank")),
-        key_item,
+        key_item: parse_key_item(input),
         area: Area::of(parse_boxes(input)),
-        coins,
-        fire_at_range: input.get("fireAtRange").and_then(Value::as_bool) == Some(true),
-        withdraw_food: input.get("withdrawFood").and_then(Value::as_bool) == Some(true),
-        heal_to,
+        coins: opt_i32(input, "coins"),
+        fire_at_range: bool_field(input, "fireAtRange"),
+        withdraw_food: bool_field(input, "withdrawFood"),
+        heal_to: input.get("healTo").and_then(Value::as_f64).unwrap_or(0.9),
         wear: strings(input, "wear"),
         carry: strings(input, "carry"),
-        has_pick_weapon: input.get("hasPickWeapon").and_then(Value::as_bool) == Some(true),
-        food_name: input
-            .get("foodName")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        has_pick_weapon: bool_field(input, "hasPickWeapon"),
+        food_name: string_field(input, "foodName"),
         food_want: i32_of(input.get("foodWant")),
-        style: input
-            .get("style")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        weapon: input
-            .get("weapon")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        ammo: input
-            .get("ammo")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        style: string_field(input, "style"),
+        weapon: string_field(input, "weapon"),
+        ammo: string_field(input, "ammo"),
         // Frozen `BankOpts.ammo` is the withdraw count; the ammo's name is
         // the host's `ammoName()`.
         ammo_want: opt_i32(input, "ammo").unwrap_or(AMMO_WITHDRAW),
-        spell: input
-            .get("spell")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        spell: string_field(input, "spell"),
         keep_extra: strings(input, "keepExtra"),
-        rune_casts: opt_i32(input, "runeCasts").unwrap_or(RUNE_CASTS),
-        rune_buffer: opt_i32(input, "runeBuffer").unwrap_or(RUNE_BUFFER),
-        escape_stock: opt_i32(input, "escapeStock").unwrap_or(ESCAPE_STOCK),
-        escape_id: input
-            .get("escapeTeleportId")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        rune_casts,
+        rune_buffer,
+        escape_stock,
+        escape_id: string_field(input, "escapeTeleportId"),
         flasks: parse_flasks(input),
-        target: input
-            .get("target")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        acquire: input.get("acquire").and_then(Value::as_bool) == Some(true),
+        target: string_field(input, "target"),
+        acquire: bool_field(input, "acquire"),
     }
+}
+
+/// A posted boolean flag, true only when posted as `true`.
+fn bool_field(input: &Value, key: &str) -> bool {
+    input.get(key).and_then(Value::as_bool) == Some(true)
+}
+
+/// The posted key item, absent when the card carries none.
+fn parse_key_item(input: &Value) -> Option<KeyItem> {
+    match input.get("keyItem") {
+        None | Some(Value::Null) => None,
+        Some(item) => Some(KeyItem {
+            id: i32_of(item.get("id")),
+            name: string_field(item, "name"),
+        }),
+    }
+}
+
+/// The rune and escape-stock counts the card posts, each at its frozen
+/// default when absent.
+fn rune_fields(input: &Value) -> (i32, i32, i32) {
+    (
+        opt_i32(input, "runeCasts").unwrap_or(RUNE_CASTS),
+        opt_i32(input, "runeBuffer").unwrap_or(RUNE_BUFFER),
+        opt_i32(input, "escapeStock").unwrap_or(ESCAPE_STOCK),
+    )
 }
 
 /// Names of the worn items (frozen `wieldedNames()`).
@@ -294,17 +272,22 @@ pub(super) fn escape_fact(proj: &BankProj) -> Option<crate::escape_runes::Escape
 
 /// Frozen `count * (escapeStock + 1)` per escape rune.
 pub(super) fn escape_targets(proj: &BankProj) -> Vec<NamedCount> {
-    escape_fact(proj)
-        .map(|esc| {
-            esc.runes
-                .into_iter()
-                .map(|rune| NamedCount {
-                    name: rune.rune,
-                    count: rune.count.saturating_mul(proj.escape_stock + 1),
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    match escape_fact(proj) {
+        Some(esc) => esc
+            .runes
+            .into_iter()
+            .map(|rune| named_rune(rune, proj.escape_stock))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// One escape rune at the card's stack depth.
+fn named_rune(rune: crate::escape_runes::RuneCost, stock: i32) -> NamedCount {
+    NamedCount {
+        name: rune.rune,
+        count: rune.count.saturating_mul(stock + 1),
+    }
 }
 
 pub(super) fn classify_key(obs: &BankObservation, item: &KeyItem) -> KeyArm {
@@ -367,32 +350,13 @@ pub(super) fn keep_names(proj: &BankProj, obs: &BankObservation) -> Vec<String> 
         if !item.name.is_empty() {
             keep.push(item.name.clone());
         }
-        for row in obs
-            .bank
-            .iter()
-            .chain(obs.bank_side.iter())
-            .chain(obs.inv.iter())
-        {
-            if row.id == item.id && !row.name.is_empty() {
-                keep.push(row.name.clone());
-            }
-        }
+        keep.extend(key_item_names(obs, item));
     }
     if proj.coins.is_some() {
         keep.push("Coins".to_string());
     }
-    if !proj.weapon.is_empty() {
-        keep.push(proj.weapon.clone());
-    }
-    if proj.style.eq_ignore_ascii_case("range") && !proj.ammo.is_empty() {
-        keep.push(proj.ammo.clone());
-    }
-    for rune in rune_targets(proj, obs) {
-        keep.push(rune.name);
-    }
-    for rune in escape_targets(proj) {
-        keep.push(rune.name);
-    }
+    keep.extend(gear_keeps(proj));
+    keep.extend(rune_keeps(proj, obs));
     keep.extend(proj.keep_extra.iter().cloned());
     for name in proj.wear.iter().chain(proj.carry.iter()) {
         if !name.is_empty() {
@@ -404,6 +368,38 @@ pub(super) fn keep_names(proj: &BankProj, obs: &BankObservation) -> Vec<String> 
     // flask the card does not keep deposits and the flask stage draws the
     // full form. Keeping every dose form here would strand the partial.
     keep
+}
+
+/// The key item's display name where the bank or inventory shows one.
+fn key_item_names(obs: &BankObservation, item: &KeyItem) -> Vec<String> {
+    obs.bank
+        .iter()
+        .chain(obs.bank_side.iter())
+        .chain(obs.inv.iter())
+        .filter(|row| row.id == item.id && !row.name.is_empty())
+        .map(|row| row.name.clone())
+        .collect()
+}
+
+/// The gear names the plan keeps: weapon, and range ammo when posted.
+fn gear_keeps(proj: &BankProj) -> Vec<String> {
+    let mut keep = Vec::new();
+    if !proj.weapon.is_empty() {
+        keep.push(proj.weapon.clone());
+    }
+    if proj.style.eq_ignore_ascii_case("range") && !proj.ammo.is_empty() {
+        keep.push(proj.ammo.clone());
+    }
+    keep
+}
+
+/// The rune and escape-rune names the plan keeps.
+fn rune_keeps(proj: &BankProj, obs: &BankObservation) -> Vec<String> {
+    rune_targets(proj, obs)
+        .into_iter()
+        .chain(escape_targets(proj))
+        .map(|rune| rune.name)
+        .collect()
 }
 
 pub(super) fn kept(keep: &[String], name: &str) -> bool {

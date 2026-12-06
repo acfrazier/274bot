@@ -128,38 +128,11 @@ impl KindRisk {
         let style = npc_style(row);
         let attack_roll = npc_attack_roll(row);
 
-        let unknown = if row.poison_severity.is_none() {
-            UnknownKind::MissingFacts
-        } else if range.is_none()
-            || attack_roll.is_none()
-            || poison.is_none()
-            || max_hit.is_none() && row.forced_max_hit.is_some()
-        {
-            UnknownKind::Overflow
-        } else if row.dragonfire.is_some() {
-            UnknownKind::Dragonfire
-        } else if row.counter_protect {
-            UnknownKind::CounterProtect
-        } else if row.attack_kind == Some(NpcAttackKind::Magic) {
-            UnknownKind::Magic
-        } else if row.attack_kind == Some(NpcAttackKind::Mixed) {
-            UnknownKind::Mixed
-        } else if max_hit.is_none() && row.bespoke {
-            UnknownKind::Bespoke
-        } else if max_hit.is_none() && missing_main_stat(row) {
-            UnknownKind::MissingStat
-        } else if max_hit.is_none() {
-            UnknownKind::Overflow
-        } else if rate == 0 {
-            UnknownKind::ZeroRate
-        } else if row.attack_kind == Some(NpcAttackKind::Ranged)
-            && flight_ticks(row.attackrange)
-                .is_none_or(|flight| i32::from(flight) > super::consts::PROJ_LAG || rate <= flight)
-        {
-            UnknownKind::FlightRate
-        } else {
-            UnknownKind::Known
-        };
+        let unknown = structural_unknown(row, max_hit, range, attack_roll, poison)
+            .or_else(|| attack_form_unknown(row))
+            .or_else(|| max_hit_unknown(row, max_hit))
+            .or_else(|| rate_unknown(row, rate))
+            .unwrap_or(UnknownKind::Known);
 
         let (r, reach) = range.unwrap_or((0, 0));
         Self::new(KindRiskSpec {
@@ -256,6 +229,69 @@ impl KindRisk {
             ap: false,
             hazard: true,
         })
+    }
+}
+
+/// Missing or unrepresentable numeric facts, checked before any content form.
+fn structural_unknown(
+    row: &NpcNameRow,
+    max_hit: Option<u8>,
+    range: Option<(u8, u8)>,
+    attack_roll: Option<u32>,
+    poison: Option<u8>,
+) -> Option<UnknownKind> {
+    if row.poison_severity.is_none() {
+        return Some(UnknownKind::MissingFacts);
+    }
+    if range.is_none()
+        || attack_roll.is_none()
+        || poison.is_none()
+        || max_hit.is_none() && row.forced_max_hit.is_some()
+    {
+        return Some(UnknownKind::Overflow);
+    }
+    None
+}
+
+/// Attack forms that the content model does not reproduce.
+fn attack_form_unknown(row: &NpcNameRow) -> Option<UnknownKind> {
+    if row.dragonfire.is_some() {
+        Some(UnknownKind::Dragonfire)
+    } else if row.counter_protect {
+        Some(UnknownKind::CounterProtect)
+    } else if row.attack_kind == Some(NpcAttackKind::Magic) {
+        Some(UnknownKind::Magic)
+    } else if row.attack_kind == Some(NpcAttackKind::Mixed) {
+        Some(UnknownKind::Mixed)
+    } else {
+        None
+    }
+}
+
+/// Hit-size facts that a bespoke or underspecified NPC does not supply.
+fn max_hit_unknown(row: &NpcNameRow, max_hit: Option<u8>) -> Option<UnknownKind> {
+    if max_hit.is_some() {
+        None
+    } else if row.bespoke {
+        Some(UnknownKind::Bespoke)
+    } else if missing_main_stat(row) {
+        Some(UnknownKind::MissingStat)
+    } else {
+        Some(UnknownKind::Overflow)
+    }
+}
+
+/// A zero attack rate, or a ranged NPC whose projectile flight outlasts its rate.
+fn rate_unknown(row: &NpcNameRow, rate: u8) -> Option<UnknownKind> {
+    if rate == 0 {
+        Some(UnknownKind::ZeroRate)
+    } else if row.attack_kind == Some(NpcAttackKind::Ranged)
+        && flight_ticks(row.attackrange)
+            .is_none_or(|flight| i32::from(flight) > super::consts::PROJ_LAG || rate <= flight)
+    {
+        Some(UnknownKind::FlightRate)
+    } else {
+        None
     }
 }
 

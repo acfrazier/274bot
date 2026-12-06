@@ -227,324 +227,409 @@ impl NativeMachine for MakeMachine {
     }
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
-        let tick = cx.evidence().tick;
         let now_held = held(cx, self.request.product_id);
         let current = now_held.unwrap_or(0);
-        let remaining_processes = process_count_for_items(
-            self.request.qty.saturating_sub(current),
-            self.request.items_per_process,
-        );
-        'phases: loop {
-            if now_held.is_some_and(|count| count >= self.request.qty) {
-                let make_x_pending =
-                    self.phase == Phase::MakeX && self.make_x.phase() != MakeXPhase::Select;
-                let main_make_pending = self.phase == Phase::Product
-                    && self.surface == Some(Surface::MainMake)
-                    && (tick < self.main_make_ready_tick
-                        || now_held.is_some_and(|count| count > self.last_held));
-                if !make_x_pending && !main_make_pending {
-                    return Poll::Ready(Ok(MakeReceipt { held: current }));
-                }
+        loop {
+            if self.target_reached(now_held, cx.evidence().tick) {
+                return Poll::Ready(Ok(MakeReceipt { held: current }));
             }
-
-            match self.phase {
-                Phase::MakeX => {
-                    let snapshot = cx.snapshot();
-                    let products = snapshot.make_products();
-                    let selection = if self.make_x.phase() == MakeXPhase::Select {
-                        let mut next_core = self.make_x;
-                        let selection = next_core.select(
-                            products.as_ref().map(|rows| rows.value),
-                            self.request.menu_id,
-                            Some(remaining_processes),
-                        );
-                        Some((selection, next_core))
-                    } else {
-                        None
-                    };
-                    let count_dialog_open =
-                        snapshot.count_dialog_open().is_some_and(|open| open.value);
-                    let make_menu_open =
-                        products.as_ref().is_some_and(|rows| !rows.value.is_empty());
-                    if let Some((selection, next_core)) = selection {
-                        match selection {
-                            MakeXSelection::MenuMissing => {}
-                            MakeXSelection::MissingButton => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "make menu has no Make-X button",
-                                ))));
-                            }
-                            MakeXSelection::InvalidCount => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "make quantity must be positive",
-                                ))));
-                            }
-                            MakeXSelection::Click { component_id } => {
-                                std::task::ready!(crate::native::defer_budget(
-                                    cx.emit(InteractReq::IfButton { component_id })
-                                ))?;
-                                self.make_x = next_core;
-                                self.surface = Some(Surface::Chat);
-                                self.active_target = item_target(
-                                    current,
-                                    remaining_processes,
-                                    self.request.items_per_process,
-                                );
-                                self.last_held = current;
-                                self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
-                                return Poll::Pending;
-                            }
-                        }
-                    }
-                    let mut next_core = self.make_x;
-                    match next_core.step(
-                        count_dialog_open,
-                        make_menu_open,
-                        tick >= self.deadline_tick,
-                    ) {
-                        MakeXStep::Wait => return Poll::Pending,
-                        MakeXStep::AnswerCount { value } => {
-                            std::task::ready!(crate::native::defer_budget(
-                                cx.emit(InteractReq::AnswerCount { value })
-                            ))?;
-                            self.make_x = next_core;
-                            self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
-                            return Poll::Pending;
-                        }
-                        MakeXStep::WaitMenuClose => {
-                            self.make_x = next_core;
-                            self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
-                            return Poll::Pending;
-                        }
-                        MakeXStep::Complete => {
-                            self.make_x = MakeXCore::new();
-                            self.phase = Phase::Product;
-                            self.surface = Some(Surface::MakeX);
-                            self.active_target = item_target(
-                                current,
-                                remaining_processes,
-                                self.request.items_per_process,
-                            );
-                            self.last_held = current;
-                            if now_held.is_some_and(|count| count >= self.request.qty) {
-                                return Poll::Ready(Ok(MakeReceipt { held: current }));
-                            }
-                            self.deadline_tick = tick.saturating_add(MAKE_X_PRODUCT_PROGRESS_TICKS);
-                            continue 'phases;
-                        }
-                        MakeXStep::TimedOut(phase) => {
-                            let message = match phase {
-                                MakeXPhase::Select => "make menu did not expose the product",
-                                MakeXPhase::WaitCountOpen => "Make-X count dialog did not open",
-                                MakeXPhase::WaitCountClose => "Make-X count dialog did not close",
-                                MakeXPhase::WaitMenuClose => "Make-X menu did not close",
-                            };
-                            return Poll::Ready(Err(ActionError::Failed(Arc::from(message))));
-                        }
-                    }
-                }
-                Phase::FixedMenu => {
-                    let snapshot = cx.snapshot();
-                    let chat = snapshot.make_products();
-                    let main_make = snapshot.main_make();
-                    let chat_rows = chat.as_ref().map(|rows| rows.value).unwrap_or(&[]);
-                    let main_make_rows = main_make.as_ref().map(|rows| rows.value).unwrap_or(&[]);
-                    if chat.is_none() && main_make.is_none() {
-                        if tick >= self.deadline_tick {
-                            return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                "production menu did not expose the product",
-                            ))));
-                        }
-                        return Poll::Pending;
-                    }
-                    let remaining_processes = process_count_for_items(
-                        self.request.qty.saturating_sub(current),
-                        self.request.items_per_process,
-                    );
-                    let chat_has_row = chat_rows
-                        .iter()
-                        .any(|row| row.object_id == self.request.menu_id);
-                    let main_make_has_row = main_make_rows
-                        .iter()
-                        .any(|row| row.def.id == self.request.menu_id);
-                    if chat_has_row && main_make_has_row {
-                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                            "production product is ambiguous across open menus",
-                        ))));
-                    }
-                    if chat_has_row {
-                        match self.make_x.select_fixed(
-                            Some(chat_rows),
-                            self.request.menu_id,
-                            remaining_processes,
-                        ) {
-                            MakeFixedSelection::Select {
-                                action:
-                                    MakeFixedAction::ChatButton {
-                                        component_id,
-                                        quantity,
-                                    },
-                            } => {
-                                std::task::ready!(crate::native::defer_budget(
-                                    cx.emit(InteractReq::IfButton { component_id })
-                                ))?;
-                                self.phase = Phase::Product;
-                                self.surface = Some(Surface::Chat);
-                                self.active_target =
-                                    item_target(current, quantity, self.request.items_per_process);
-                                self.last_held = current;
-                                self.deadline_tick = tick.saturating_add(PRODUCT_PROGRESS_TICKS);
-                                return Poll::Pending;
-                            }
-                            MakeFixedSelection::Select {
-                                action: MakeFixedAction::MainMake { .. },
-                            } => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "chat make row exposed a main-make operation",
-                                ))));
-                            }
-                            MakeFixedSelection::MenuMissing => {}
-                            MakeFixedSelection::InvalidCount => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "make quantity must be positive",
-                                ))));
-                            }
-                            MakeFixedSelection::MissingButton => {
-                                if !self.request.make_x {
-                                    return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                        "make menu has no fixed-quantity button for remaining target",
-                                    ))));
-                                }
-                                let mut next_core = MakeXCore::new();
-                                match next_core.select(
-                                    Some(chat_rows),
-                                    self.request.menu_id,
-                                    Some(remaining_processes),
-                                ) {
-                                    MakeXSelection::Click { component_id } => {
-                                        std::task::ready!(crate::native::defer_budget(
-                                            cx.emit(InteractReq::IfButton { component_id })
-                                        ))?;
-                                        self.phase = Phase::MakeX;
-                                        self.make_x = next_core;
-                                        self.surface = Some(Surface::Chat);
-                                        self.active_target = item_target(
-                                            current,
-                                            remaining_processes,
-                                            self.request.items_per_process,
-                                        );
-                                        self.last_held = current;
-                                        self.deadline_tick =
-                                            tick.saturating_add(MAKE_X_SIGNAL_TICKS);
-                                        return Poll::Pending;
-                                    }
-                                    MakeXSelection::MenuMissing
-                                    | MakeXSelection::MissingButton
-                                    | MakeXSelection::InvalidCount => {
-                                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                            "make menu has no exact fixed-quantity or Make-X action",
-                                        ))));
-                                    }
-                                }
-                            }
-                        }
-                    } else if main_make_has_row {
-                        match self.make_x.select_fixed_at_most(
-                            Some(main_make_rows),
-                            self.request.menu_id,
-                            remaining_processes,
-                        ) {
-                            MakeFixedSelection::Select {
-                                action:
-                                    MakeFixedAction::MainMake {
-                                        item_id,
-                                        slot,
-                                        component_id,
-                                        operation,
-                                        quantity,
-                                    },
-                            } => {
-                                std::task::ready!(crate::native::defer_budget(cx.emit(
-                                    InteractReq::MakePanel {
-                                        id: item_id,
-                                        slot,
-                                        component: component_id,
-                                        operation,
-                                    }
-                                )))?;
-                                self.phase = Phase::Product;
-                                self.surface = Some(Surface::MainMake);
-                                self.active_target =
-                                    item_target(current, quantity, self.request.items_per_process);
-                                self.deadline_tick = tick.saturating_add(PRODUCT_PROGRESS_TICKS);
-                                return Poll::Pending;
-                            }
-                            MakeFixedSelection::Select {
-                                action: MakeFixedAction::ChatButton { .. },
-                            } => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "main-make row exposed a chat button",
-                                ))));
-                            }
-                            MakeFixedSelection::MenuMissing => {}
-                            MakeFixedSelection::MissingButton => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "main-make row has no fixed operation at or below remaining process target",
-                                ))));
-                            }
-                            MakeFixedSelection::InvalidCount => {
-                                return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                                    "make quantity must be positive",
-                                ))));
-                            }
-                        }
-                    }
-                    if tick >= self.deadline_tick {
-                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                            "production menu did not expose the product",
-                        ))));
-                    }
-                    return Poll::Pending;
-                }
-                Phase::Product => {
-                    if current > self.last_held {
-                        self.last_held = current;
-                        self.deadline_tick =
-                            tick.saturating_add(if self.surface == Some(Surface::MakeX) {
-                                MAKE_X_PRODUCT_PROGRESS_TICKS
-                            } else {
-                                PRODUCT_PROGRESS_TICKS
-                            });
-                        if self.surface == Some(Surface::MainMake) {
-                            self.main_make_ready_tick = tick.saturating_add(MAIN_MAKE_RETURN_TICKS);
-                        }
-                    }
-                    if now_held.is_some_and(|count| count >= self.request.qty) {
-                        if self.surface == Some(Surface::MainMake)
-                            && tick < self.main_make_ready_tick
-                        {
-                            return Poll::Pending;
-                        }
-                        return Poll::Ready(Ok(MakeReceipt { held: current }));
-                    }
-                    if self.surface == Some(Surface::MainMake)
-                        && current >= self.active_target
-                        && tick >= self.main_make_ready_tick
-                    {
-                        return Poll::Ready(Ok(MakeReceipt { held: current }));
-                    }
-                    if tick >= self.deadline_tick {
-                        return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                            "production did not reach the held target",
-                        ))));
-                    }
-                    return Poll::Pending;
-                }
+            let step = match self.phase {
+                Phase::MakeX => self.make_x_step(cx, now_held, current),
+                Phase::FixedMenu => self.fixed_menu_step(cx, current),
+                Phase::Product => self.product_step(cx, now_held, current),
+            };
+            if let Some(poll) = step {
+                return poll;
             }
         }
     }
 
     fn cancel(&mut self) {}
+}
+
+impl MakeMachine {
+    fn remaining_processes(&self, current: i32) -> i32 {
+        process_count_for_items(
+            self.request.qty.saturating_sub(current),
+            self.request.items_per_process,
+        )
+    }
+
+    /// Whether the held target is met and no Make-X or main-make work is pending.
+    fn target_reached(&self, now_held: Option<i32>, tick: u64) -> bool {
+        if !now_held.is_some_and(|count| count >= self.request.qty) {
+            return false;
+        }
+        let make_x_pending =
+            self.phase == Phase::MakeX && self.make_x.phase() != MakeXPhase::Select;
+        let main_make_pending = self.phase == Phase::Product
+            && self.surface == Some(Surface::MainMake)
+            && (tick < self.main_make_ready_tick
+                || now_held.is_some_and(|count| count > self.last_held));
+        !make_x_pending && !main_make_pending
+    }
+
+    /// One Make-X step: selects the menu row, answers the count, or waits.
+    fn make_x_step(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now_held: Option<i32>,
+        current: i32,
+    ) -> Step {
+        if let Some(step) = self.make_x_select(cx, current) {
+            return Some(step);
+        }
+        let tick = cx.evidence().tick;
+        let snapshot = cx.snapshot();
+        let count_dialog_open = snapshot.count_dialog_open().is_some_and(|open| open.value);
+        let make_menu_open = snapshot
+            .make_products()
+            .is_some_and(|rows| !rows.value.is_empty());
+        let mut next_core = self.make_x;
+        let outcome = next_core.step(crate::production::MakeXView {
+            count_dialog_open,
+            make_menu_open,
+            timed_out: tick >= self.deadline_tick,
+        });
+        self.make_x_outcome(cx, now_held, current, next_core, outcome)
+    }
+
+    /// Applies one Make-X core outcome: wait, answer the count, or hand over.
+    fn make_x_outcome(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now_held: Option<i32>,
+        current: i32,
+        next_core: MakeXCore,
+        outcome: MakeXStep,
+    ) -> Step {
+        let tick = cx.evidence().tick;
+        match outcome {
+            MakeXStep::Wait => Some(Poll::Pending),
+            MakeXStep::AnswerCount { value } => {
+                match crate::native::defer_budget(cx.emit(InteractReq::AnswerCount { value })) {
+                    Poll::Pending => Some(Poll::Pending),
+                    Poll::Ready(Err(error)) => Some(Poll::Ready(Err(error))),
+                    Poll::Ready(Ok(_)) => {
+                        self.make_x = next_core;
+                        self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
+                        Some(Poll::Pending)
+                    }
+                }
+            }
+            MakeXStep::WaitMenuClose => {
+                self.make_x = next_core;
+                self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
+                Some(Poll::Pending)
+            }
+            MakeXStep::Complete => self.make_x_complete(cx, now_held, current),
+            MakeXStep::TimedOut(phase) => Some(failed(Self::make_x_timeout_reason(phase))),
+        }
+    }
+
+    fn make_x_timeout_reason(phase: MakeXPhase) -> &'static str {
+        match phase {
+            MakeXPhase::Select => "make menu did not expose the product",
+            MakeXPhase::WaitCountOpen => "Make-X count dialog did not open",
+            MakeXPhase::WaitCountClose => "Make-X count dialog did not close",
+            MakeXPhase::WaitMenuClose => "Make-X menu did not close",
+        }
+    }
+
+    /// Selects the product row while Make-X is at its Select phase. `None` when
+    /// the core is past Select or the menu is missing; `Some` ends the step.
+    fn make_x_select(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        current: i32,
+    ) -> Option<Poll<Result<MakeReceipt, ActionError>>> {
+        if self.make_x.phase() != MakeXPhase::Select {
+            return None;
+        }
+        let remaining = self.remaining_processes(current);
+        let snapshot = cx.snapshot();
+        let products = snapshot.make_products();
+        let mut next_core = self.make_x;
+        let selection = next_core.select(
+            products.as_ref().map(|rows| rows.value),
+            self.request.menu_id,
+            Some(remaining),
+        );
+        match selection {
+            MakeXSelection::MenuMissing => None,
+            MakeXSelection::MissingButton => Some(failed("make menu has no Make-X button")),
+            MakeXSelection::InvalidCount => Some(failed("make quantity must be positive")),
+            MakeXSelection::Click { component_id } => {
+                Some(self.make_x_click(cx, component_id, next_core, current))
+            }
+        }
+    }
+
+    /// Presses the selected Make-X row's button and waits for the count dialog.
+    fn make_x_click(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        component_id: i32,
+        next_core: MakeXCore,
+        current: i32,
+    ) -> Poll<Result<MakeReceipt, ActionError>> {
+        let tick = cx.evidence().tick;
+        std::task::ready!(crate::native::defer_budget(
+            cx.emit(InteractReq::IfButton { component_id })
+        ))?;
+        self.make_x = next_core;
+        self.surface = Some(Surface::Chat);
+        self.active_target = item_target(
+            current,
+            self.remaining_processes(current),
+            self.request.items_per_process,
+        );
+        self.last_held = current;
+        self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
+        Poll::Pending
+    }
+
+    /// The Make-X run produced its quantity: the product phase takes over.
+    fn make_x_complete(
+        &mut self,
+        cx: &ActionContext<'_>,
+        now_held: Option<i32>,
+        current: i32,
+    ) -> Step {
+        self.make_x = MakeXCore::new();
+        self.phase = Phase::Product;
+        self.surface = Some(Surface::MakeX);
+        self.active_target = item_target(
+            current,
+            self.remaining_processes(current),
+            self.request.items_per_process,
+        );
+        self.last_held = current;
+        if now_held.is_some_and(|count| count >= self.request.qty) {
+            return Some(Poll::Ready(Ok(MakeReceipt { held: current })));
+        }
+        self.deadline_tick = cx
+            .evidence()
+            .tick
+            .saturating_add(MAKE_X_PRODUCT_PROGRESS_TICKS);
+        None
+    }
+
+    /// The fixed-quantity menus: the chat make menu or the main make panel.
+    fn fixed_menu_step(&mut self, cx: &mut ActionContext<'_>, current: i32) -> Step {
+        let tick = cx.evidence().tick;
+        let snapshot = cx.snapshot();
+        let chat = snapshot.make_products();
+        let main_make = snapshot.main_make();
+        if chat.is_none() && main_make.is_none() {
+            if tick >= self.deadline_tick {
+                return Some(failed("production menu did not expose the product"));
+            }
+            return Some(Poll::Pending);
+        }
+        let chat_has_row = chat
+            .as_ref()
+            .map(|rows| rows.value)
+            .unwrap_or(&[])
+            .iter()
+            .any(|row| row.object_id == self.request.menu_id);
+        let main_make_has_row = main_make
+            .as_ref()
+            .map(|rows| rows.value)
+            .unwrap_or(&[])
+            .iter()
+            .any(|row| row.def.id == self.request.menu_id);
+        if chat_has_row && main_make_has_row {
+            return Some(failed("production product is ambiguous across open menus"));
+        }
+        let fixed = if chat_has_row {
+            self.chat_fixed(cx, current)
+        } else if main_make_has_row {
+            self.main_make_fixed(cx, current)
+        } else {
+            None
+        };
+        if fixed.is_some() {
+            return fixed;
+        }
+        if tick >= self.deadline_tick {
+            return Some(failed("production menu did not expose the product"));
+        }
+        Some(Poll::Pending)
+    }
+
+    /// The chat make menu's fixed-quantity row. `None` when the menu is missing.
+    fn chat_fixed(&mut self, cx: &mut ActionContext<'_>, current: i32) -> Step {
+        let snapshot = cx.snapshot();
+        let chat = snapshot.make_products();
+        let chat_rows = chat.as_ref().map(|rows| rows.value).unwrap_or(&[]);
+        let remaining = self.remaining_processes(current);
+        match self
+            .make_x
+            .select_fixed(Some(chat_rows), self.request.menu_id, remaining)
+        {
+            MakeFixedSelection::Select {
+                action:
+                    MakeFixedAction::ChatButton {
+                        component_id,
+                        quantity,
+                    },
+            } => Some(self.chat_button(cx, component_id, quantity, current)),
+            MakeFixedSelection::Select {
+                action: MakeFixedAction::MainMake { .. },
+            } => Some(failed("chat make row exposed a main-make operation")),
+            MakeFixedSelection::MenuMissing => None,
+            MakeFixedSelection::InvalidCount => Some(failed("make quantity must be positive")),
+            MakeFixedSelection::MissingButton => Some(self.make_x_fallback(cx, current)),
+        }
+    }
+
+    /// Presses a chat row's fixed-quantity button and starts the product phase.
+    fn chat_button(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        component_id: i32,
+        quantity: i32,
+        current: i32,
+    ) -> Poll<Result<MakeReceipt, ActionError>> {
+        let tick = cx.evidence().tick;
+        std::task::ready!(crate::native::defer_budget(
+            cx.emit(InteractReq::IfButton { component_id })
+        ))?;
+        self.phase = Phase::Product;
+        self.surface = Some(Surface::Chat);
+        self.active_target = item_target(current, quantity, self.request.items_per_process);
+        self.last_held = current;
+        self.deadline_tick = tick.saturating_add(PRODUCT_PROGRESS_TICKS);
+        Poll::Pending
+    }
+
+    /// The chat row lacks an exact fixed-quantity button: Make-X takes the rest.
+    fn make_x_fallback(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        current: i32,
+    ) -> Poll<Result<MakeReceipt, ActionError>> {
+        if !self.request.make_x {
+            return failed("make menu has no fixed-quantity button for remaining target");
+        }
+        let tick = cx.evidence().tick;
+        let remaining = self.remaining_processes(current);
+        let snapshot = cx.snapshot();
+        let chat = snapshot.make_products();
+        let mut next_core = MakeXCore::new();
+        match next_core.select(
+            chat.as_ref().map(|rows| rows.value),
+            self.request.menu_id,
+            Some(remaining),
+        ) {
+            MakeXSelection::Click { component_id } => {
+                std::task::ready!(crate::native::defer_budget(
+                    cx.emit(InteractReq::IfButton { component_id })
+                ))?;
+                self.phase = Phase::MakeX;
+                self.make_x = next_core;
+                self.surface = Some(Surface::Chat);
+                self.active_target =
+                    item_target(current, remaining, self.request.items_per_process);
+                self.last_held = current;
+                self.deadline_tick = tick.saturating_add(MAKE_X_SIGNAL_TICKS);
+                Poll::Pending
+            }
+            MakeXSelection::MenuMissing
+            | MakeXSelection::MissingButton
+            | MakeXSelection::InvalidCount => {
+                failed("make menu has no exact fixed-quantity or Make-X action")
+            }
+        }
+    }
+
+    /// The main make panel's fixed operation at or below the remaining target.
+    fn main_make_fixed(&mut self, cx: &mut ActionContext<'_>, current: i32) -> Step {
+        let tick = cx.evidence().tick;
+        let remaining = self.remaining_processes(current);
+        let snapshot = cx.snapshot();
+        let main_make = snapshot.main_make();
+        let rows = main_make.as_ref().map(|rows| rows.value).unwrap_or(&[]);
+        match self
+            .make_x
+            .select_fixed_at_most(Some(rows), self.request.menu_id, remaining)
+        {
+            MakeFixedSelection::Select {
+                action:
+                    MakeFixedAction::MainMake {
+                        item_id,
+                        slot,
+                        component_id,
+                        operation,
+                        quantity,
+                    },
+            } => {
+                match crate::native::defer_budget(cx.emit(InteractReq::MakePanel {
+                    id: item_id,
+                    slot,
+                    component: component_id,
+                    operation,
+                })) {
+                    Poll::Pending => Some(Poll::Pending),
+                    Poll::Ready(Err(error)) => Some(Poll::Ready(Err(error))),
+                    Poll::Ready(Ok(_)) => {
+                        self.phase = Phase::Product;
+                        self.surface = Some(Surface::MainMake);
+                        self.active_target =
+                            item_target(current, quantity, self.request.items_per_process);
+                        self.deadline_tick = tick.saturating_add(PRODUCT_PROGRESS_TICKS);
+                        Some(Poll::Pending)
+                    }
+                }
+            }
+            MakeFixedSelection::Select {
+                action: MakeFixedAction::ChatButton { .. },
+            } => Some(failed("main-make row exposed a chat button")),
+            MakeFixedSelection::MenuMissing => None,
+            MakeFixedSelection::MissingButton => Some(failed(
+                "main-make row has no fixed operation at or below remaining process target",
+            )),
+            MakeFixedSelection::InvalidCount => Some(failed("make quantity must be positive")),
+        }
+    }
+
+    /// Waits for the product count to move, then checks the held target.
+    fn product_step(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        now_held: Option<i32>,
+        current: i32,
+    ) -> Step {
+        let tick = cx.evidence().tick;
+        if current > self.last_held {
+            self.last_held = current;
+            self.deadline_tick = tick.saturating_add(if self.surface == Some(Surface::MakeX) {
+                MAKE_X_PRODUCT_PROGRESS_TICKS
+            } else {
+                PRODUCT_PROGRESS_TICKS
+            });
+            if self.surface == Some(Surface::MainMake) {
+                self.main_make_ready_tick = tick.saturating_add(MAIN_MAKE_RETURN_TICKS);
+            }
+        }
+        if now_held.is_some_and(|count| count >= self.request.qty) {
+            if self.surface == Some(Surface::MainMake) && tick < self.main_make_ready_tick {
+                return Some(Poll::Pending);
+            }
+            return Some(Poll::Ready(Ok(MakeReceipt { held: current })));
+        }
+        if self.surface == Some(Surface::MainMake)
+            && current >= self.active_target
+            && tick >= self.main_make_ready_tick
+        {
+            return Some(Poll::Ready(Ok(MakeReceipt { held: current })));
+        }
+        if tick >= self.deadline_tick {
+            return Some(failed("production did not reach the held target"));
+        }
+        Some(Poll::Pending)
+    }
 }
 
 fn process_count_for_items(remaining_items: i32, items_per_process: i32) -> i32 {
@@ -562,4 +647,11 @@ fn item_target(current: i32, processes: i32, items_per_process: i32) -> i32 {
 
 fn held(cx: &ActionContext<'_>, id: i32) -> Option<i32> {
     cx.snapshot().stock().held(id)
+}
+
+/// One step of the make poll: `None` re-enters the phase loop.
+type Step = Option<Poll<Result<MakeReceipt, ActionError>>>;
+
+fn failed(reason: &'static str) -> Poll<Result<MakeReceipt, ActionError>> {
+    Poll::Ready(Err(ActionError::Failed(Arc::from(reason))))
 }

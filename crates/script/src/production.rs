@@ -119,6 +119,15 @@ pub enum MakeXSelection {
     },
 }
 
+/// One observation of the Make-X dialogue, read by [`MakeXCore::step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MakeXView {
+    pub count_dialog_open: bool,
+    pub make_menu_open: bool,
+    /// The current phase's adapter-owned clock has run out.
+    pub timed_out: bool,
+}
+
 /// Shared fixed-quantity/Make-X selection and count-dialog sequencing.
 /// Runtime adapters supply their row view, count semantics and clock.
 /// `Default` uses the same unselected state as [`Self::new`].
@@ -158,9 +167,7 @@ impl MakeXCore {
         if self.phase != MakeXPhase::Select {
             return MakeXSelection::MenuMissing;
         }
-        let Some(product) =
-            products.and_then(|rows| rows.iter().find(|row| row.object_id() == object_id))
-        else {
+        let Some(product) = product_row(products, object_id) else {
             return MakeXSelection::MenuMissing;
         };
         let Some(component_id) = product.make_x_component_id() else {
@@ -207,9 +214,7 @@ impl MakeXCore {
         if quantity < 1 {
             return MakeFixedSelection::InvalidCount;
         }
-        let Some(product) =
-            products.and_then(|rows| rows.iter().find(|row| row.object_id() == object_id))
-        else {
+        let Some(product) = product_row(products, object_id) else {
             return MakeFixedSelection::MenuMissing;
         };
         let action = if at_most {
@@ -225,41 +230,41 @@ impl MakeXCore {
 
     /// Advance the frozen open → one answer → close → menu-close order.
     /// `timed_out` belongs to the current phase's adapter-owned clock.
-    pub fn step(
-        &mut self,
-        count_dialog_open: bool,
-        make_menu_open: bool,
-        timed_out: bool,
-    ) -> MakeXStep {
+    pub fn step(&mut self, view: MakeXView) -> MakeXStep {
+        let MakeXView {
+            count_dialog_open,
+            make_menu_open,
+            timed_out,
+        } = view;
         match self.phase {
-            MakeXPhase::Select => {
-                if timed_out {
-                    MakeXStep::TimedOut(MakeXPhase::Select)
-                } else {
-                    MakeXStep::Wait
-                }
-            }
+            MakeXPhase::Select => wait_or_time_out(timed_out, MakeXPhase::Select),
             MakeXPhase::WaitCountOpen if count_dialog_open => {
                 self.phase = MakeXPhase::WaitCountClose;
                 MakeXStep::AnswerCount { value: self.count }
             }
-            MakeXPhase::WaitCountOpen if timed_out => {
-                MakeXStep::TimedOut(MakeXPhase::WaitCountOpen)
-            }
-            MakeXPhase::WaitCountOpen => MakeXStep::Wait,
+            MakeXPhase::WaitCountOpen => wait_or_time_out(timed_out, MakeXPhase::WaitCountOpen),
             MakeXPhase::WaitCountClose if !count_dialog_open => {
                 self.phase = MakeXPhase::WaitMenuClose;
                 MakeXStep::WaitMenuClose
             }
-            MakeXPhase::WaitCountClose if timed_out => {
-                MakeXStep::TimedOut(MakeXPhase::WaitCountClose)
-            }
-            MakeXPhase::WaitCountClose => MakeXStep::Wait,
+            MakeXPhase::WaitCountClose => wait_or_time_out(timed_out, MakeXPhase::WaitCountClose),
             MakeXPhase::WaitMenuClose if !make_menu_open => MakeXStep::Complete,
-            MakeXPhase::WaitMenuClose if timed_out => {
-                MakeXStep::TimedOut(MakeXPhase::WaitMenuClose)
-            }
-            MakeXPhase::WaitMenuClose => MakeXStep::Wait,
+            MakeXPhase::WaitMenuClose => wait_or_time_out(timed_out, MakeXPhase::WaitMenuClose),
         }
+    }
+}
+
+/// The posted row whose object identity is `object_id`.
+fn product_row<P: MakeXProduct>(products: Option<&[P]>, object_id: i32) -> Option<&P> {
+    let rows = products?;
+    rows.iter().find(|row| row.object_id() == object_id)
+}
+
+/// The wait step for a phase, or its timeout when the adapter clock has run out.
+fn wait_or_time_out(timed_out: bool, phase: MakeXPhase) -> MakeXStep {
+    if timed_out {
+        MakeXStep::TimedOut(phase)
+    } else {
+        MakeXStep::Wait
     }
 }

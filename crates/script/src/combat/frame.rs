@@ -51,17 +51,11 @@ impl<'a> Frame<'a> {
         let hitmarks = snapshot.hitmarks()?.value;
         let prayers = snapshot.prayers_active()?.value;
         let varps = snapshot.varps()?.value;
-        let combat_tab = snapshot.side_tabs().and_then(|tabs| {
-            tabs.value
-                .iter()
-                .find(|tab| tab.index == 0 && tab.available)
-                .map(|tab| tab.root_component_id)
-        });
         let in_combat = snapshot.in_combat()?.value;
         let reach = snapshot.reach().map(|observed| observed.value);
         Some(Self {
             here,
-            combat_tab,
+            combat_tab: combat_tab(&snapshot),
             tick,
             stats,
             inventory,
@@ -95,4 +89,13 @@ impl<'a> Frame<'a> {
     pub fn me(&self) -> usize {
         self.local.player.index
     }
+}
+
+/// Root component of the available side tab at index 0, the combat tab.
+fn combat_tab(snapshot: &SnapshotView<'_>) -> Option<i32> {
+    let tabs = snapshot.side_tabs()?;
+    tabs.value
+        .iter()
+        .find(|tab| tab.index == 0 && tab.available)
+        .map(|tab| tab.root_component_id)
 }

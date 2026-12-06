@@ -92,15 +92,75 @@ impl SlotScript {
             self.native_runtime.clear_note_progress();
             return WatchdogAction::None;
         }
-        let frozen = frozen
-            || self.compiled.as_ref().is_some_and(|run| {
-                run.output.status.as_ref().is_some_and(|status| {
-                    status.phase == crate::native::NativePhase::Blocked && status.failure.is_some()
-                })
-            });
+        let frozen = frozen || self.compiled_blocked();
         let freeze_action = self.watchdog.set_frozen(frozen, now);
-        if frozen
-            || !running
+        let live = running && !frozen;
+        self.clear_idle_waits(live, here);
+        if matches!(freeze_action, WatchdogAction::AbortWalk) {
+            return freeze_action;
+        }
+        if self.surface_active() {
+            self.resume_fight_pen_if_clear(now, here);
+        }
+        let previous_gameplay = self.watchdog.gameplay_stamp();
+        self.stamp_native_progress(now);
+        if let Some(reply) = self.apply_lifecycle(now, lifecycle) {
+            return self.anchor_action(now, here, reply);
+        }
+        if let Some((x, z, level)) = here {
+            let arrived = self.watchdog.on_tile(now, WatchdogTile { x, z, level });
+            if arrived != WatchdogAction::None {
+                return arrived;
+            }
+        }
+        self.watchdog.on_xp(now, xp);
+        if self.watchdog.gameplay_stamp() != previous_gameplay {
+            self.report_gameplay_progress(now);
+        }
+        let waiting = self.wait_pending(live, here);
+        let action = self.watchdog.observe_with_pair_wait(
+            now,
+            crate::watchdog::PairObservation {
+                running: running && self.want_run,
+                waiting,
+            },
+        );
+        if action == WatchdogAction::RequestAnchor {
+            if let Some(action) = self.request_anchor(now, here) {
+                return action;
+            }
+        }
+        self.log_watchdog_warning(action);
+        action
+    }
+
+    /// Queue the log line that a warning decision carries, if it has one.
+    fn log_watchdog_warning(&mut self, action: WatchdogAction) {
+        match action {
+            WatchdogAction::WarnHungLoop => self
+                .pending_logs
+                .push("watchdog: hung loop (10s, no scheduler progress)".into()),
+            WatchdogAction::WarnNoGamePackets => self
+                .pending_logs
+                .push("watchdog: no game packets for 10 s".into()),
+            _ => {}
+        }
+    }
+
+    /// Whether the compiled run has reported a blocked status with a failure.
+    pub(super) fn compiled_blocked(&self) -> bool {
+        let Some(run) = self.compiled.as_ref() else {
+            return false;
+        };
+        let Some(status) = run.output.status.as_ref() else {
+            return false;
+        };
+        status.phase == crate::native::NativePhase::Blocked && status.failure.is_some()
+    }
+
+    /// Forget an evidence wait while the run cannot be waiting on evidence.
+    fn clear_idle_waits(&mut self, live: bool, here: Option<(i32, i32, i32)>) {
+        if !live
             || self.state != RunState::Running
             || !self.want_run
             || here.is_none()
@@ -112,21 +172,20 @@ impl SlotScript {
             self.evidence_wait_run = None;
             self.native_runtime.clear_note_progress();
         }
-        if matches!(freeze_action, WatchdogAction::AbortWalk) {
-            return freeze_action;
-        }
+    }
 
-        if self.surface_active() {
-            if let (Some(anchor), Some((x, z, level))) =
-                (self.watchdog.held_fight_pen_anchor(), here)
-            {
-                let player = WatchdogTile { x, z, level };
-                if !Self::duel_fight_pen_anchor_unreachable(player, anchor) {
-                    self.watchdog.resume_after_fight_pen(now);
-                }
+    /// Resume a held fight pen once the recovery anchor is reachable again.
+    fn resume_fight_pen_if_clear(&mut self, now: Instant, here: Option<(i32, i32, i32)>) {
+        if let (Some(anchor), Some((x, z, level))) = (self.watchdog.held_fight_pen_anchor(), here) {
+            let player = WatchdogTile { x, z, level };
+            if !Self::duel_fight_pen_anchor_unreachable(player, anchor) {
+                self.watchdog.resume_after_fight_pen(now);
             }
         }
-        let previous_gameplay = self.watchdog.gameplay_stamp();
+    }
+
+    /// Stamp note progress from the native run, or drop it when none is pending.
+    fn stamp_native_progress(&mut self, now: Instant) {
         if self
             .native_run()
             .is_some_and(|run| self.native_runtime.take_note_progress(run))
@@ -135,6 +194,15 @@ impl SlotScript {
         } else {
             self.native_runtime.clear_note_progress();
         }
+    }
+
+    /// Apply this tick's lifecycle requests; returns the recovery-anchor reply
+    /// when one arrived (`Some(None)` when the reply is "no anchor").
+    fn apply_lifecycle(
+        &mut self,
+        now: Instant,
+        lifecycle: &[crate::interact::InteractReq],
+    ) -> Option<Option<WatchdogTile>> {
         use crate::interact::InteractReq;
         let mut anchor_reply = None;
         for op in lifecycle {
@@ -154,26 +222,34 @@ impl SlotScript {
                 _ => {}
             }
         }
-        if let Some(reply) = anchor_reply {
-            let player = here.map(|(x, z, level)| WatchdogTile { x, z, level });
+        anchor_reply
+    }
 
-            if let Some(action) = self.hold_fight_pen_recovery_if_needed(player, reply) {
-                return action;
-            }
-            return self.watchdog.on_anchor(now, player, reply);
+    /// The watchdog's decision for a recovery anchor, holding a fight-pen recovery
+    /// whose anchor lies outside the pen.
+    fn anchor_action(
+        &mut self,
+        now: Instant,
+        here: Option<(i32, i32, i32)>,
+        reply: Option<WatchdogTile>,
+    ) -> WatchdogAction {
+        let player = here.map(|(x, z, level)| WatchdogTile { x, z, level });
+        if let Some(action) = self.hold_fight_pen_recovery_if_needed(player, reply) {
+            return action;
         }
-        if let Some((x, z, level)) = here {
-            let arrived = self.watchdog.on_tile(now, WatchdogTile { x, z, level });
-            if arrived != WatchdogAction::None {
-                return arrived;
-            }
+        self.watchdog.on_anchor(now, player, reply)
+    }
+
+    /// Report gameplay progress to the quest pairs bound to this run's evidence.
+    fn report_gameplay_progress(&self, now: Instant) {
+        if let (Some(pairs), Some(evidence)) = (&self.quest_pairs, self.pair_evidence) {
+            pairs.gameplay_progress(evidence.run, evidence, now);
         }
-        self.watchdog.on_xp(now, xp);
-        if self.watchdog.gameplay_stamp() != previous_gameplay {
-            if let (Some(pairs), Some(evidence)) = (&self.quest_pairs, self.pair_evidence) {
-                pairs.gameplay_progress(evidence.run, evidence, now);
-            }
-        }
+    }
+
+    /// Whether the quest pair or the live evidence wait holds the watchdog. A
+    /// stale evidence wait is dropped here.
+    fn wait_pending(&mut self, live: bool, here: Option<(i32, i32, i32)>) -> bool {
         let current_run = self.native_run();
         let pair_wait = self
             .quest_pairs
@@ -181,8 +257,7 @@ impl SlotScript {
             .zip(current_run)
             .is_some_and(|(pairs, run)| pairs.waiting(run));
         let evidence_wait = current_run.is_some_and(|run| self.evidence_wait_run == Some(run))
-            && running
-            && !frozen
+            && live
             && !self.watchdog.frozen()
             && self.dispatch_open()
             && here.is_some()
@@ -194,54 +269,39 @@ impl SlotScript {
         if !evidence_wait {
             self.evidence_wait_run = None;
         }
-        let action = self.watchdog.observe_with_pair_wait(
-            now,
-            running && self.want_run,
-            pair_wait || evidence_wait,
-        );
-        if action == WatchdogAction::RequestAnchor {
-            if let Some(run) = &self.compiled {
-                let anchor = match catch_unwind(AssertUnwindSafe(|| run.script.recovery_anchor())) {
-                    Ok(anchor) => anchor.map(|tile| WatchdogTile {
-                        x: tile.x,
-                        z: tile.z,
-                        level: tile.level,
-                    }),
-                    Err(payload) => {
-                        self.fail_compiled(ScriptFailure {
-                            code: "recovery-anchor-panic".into(),
-                            message: panic_message(&payload).into(),
-                        });
-                        return WatchdogAction::None;
-                    }
-                };
-                return self.watchdog.on_anchor(
-                    now,
-                    here.map(|(x, z, level)| WatchdogTile { x, z, level }),
-                    anchor,
-                );
-            }
+        pair_wait || evidence_wait
+    }
 
-            // `api.gather` has a separate recovery-anchor path; keep its
-            // Duel Arena fight-pen check consistent with lifecycle anchors.
-            if let Some(anchor) = self.api_recovery_anchor() {
-                let player = here.map(|(x, z, level)| WatchdogTile { x, z, level });
-                if let Some(action) = self.hold_fight_pen_recovery_if_needed(player, anchor) {
-                    return action;
+    /// Answer a `RequestAnchor` decision from the compiled run's recovery anchor
+    /// or, without a compiled run, from the `api.gather` anchor. `None` leaves
+    /// the decision unchanged.
+    fn request_anchor(
+        &mut self,
+        now: Instant,
+        here: Option<(i32, i32, i32)>,
+    ) -> Option<WatchdogAction> {
+        if let Some(run) = &self.compiled {
+            let anchor = match catch_unwind(AssertUnwindSafe(|| run.script.recovery_anchor())) {
+                Ok(anchor) => anchor.map(|tile| WatchdogTile {
+                    x: tile.x,
+                    z: tile.z,
+                    level: tile.level,
+                }),
+                Err(payload) => {
+                    self.fail_compiled(ScriptFailure {
+                        code: "recovery-anchor-panic".into(),
+                        message: panic_message(&payload).into(),
+                    });
+                    return Some(WatchdogAction::None);
                 }
-                return self.watchdog.on_anchor(now, player, anchor);
-            }
+            };
+            let player = here.map(|(x, z, level)| WatchdogTile { x, z, level });
+            return Some(self.watchdog.on_anchor(now, player, anchor));
         }
-        match action {
-            WatchdogAction::WarnHungLoop => self
-                .pending_logs
-                .push("watchdog: hung loop (10s, no scheduler progress)".into()),
-            WatchdogAction::WarnNoGamePackets => self
-                .pending_logs
-                .push("watchdog: no game packets for 10 s".into()),
-            _ => {}
-        }
-        action
+        // `api.gather` has a separate recovery-anchor path; keep its
+        // Duel Arena fight-pen check consistent with lifecycle anchors.
+        let anchor = self.api_recovery_anchor()?;
+        Some(self.anchor_action(now, here, anchor))
     }
 
     /// Recreate the active execution kind from its effective identity.
@@ -252,11 +312,7 @@ impl SlotScript {
         if self.watchdog.frozen() {
             return Err("watchdog restart cancelled: frozen".into());
         }
-        if self.compiled.as_ref().is_some_and(|run| {
-            run.output.status.as_ref().is_some_and(|status| {
-                status.phase == crate::native::NativePhase::Blocked && status.failure.is_some()
-            })
-        }) {
+        if self.compiled_blocked() {
             return Err("watchdog restart cancelled: blocked".into());
         }
         if self.compiled.is_some() {

@@ -60,11 +60,7 @@ pub fn combat_keep_names(data: &SelectedGameData, options: &CombatKeepOptions) -
 fn parent_alias<'a>(items: &'a [GameItem], key: &str) -> Option<&'a str> {
     let alias = items
         .iter()
-        .find(|item| {
-            item.name
-                .as_deref()
-                .is_some_and(|name| name.eq_ignore_ascii_case(key))
-        })?
+        .find(|item| is_named(item, key))?
         .alias
         .as_deref()?;
     let is_form = ["partial_", "half_", "cert_"]
@@ -72,6 +68,13 @@ fn parent_alias<'a>(items: &'a [GameItem], key: &str) -> Option<&'a str> {
         .any(|prefix| alias.starts_with(prefix))
         || alias.ends_with("_slice");
     (!is_form).then_some(alias)
+}
+
+/// Whether `item` is named `key` (ASCII case-insensitive).
+fn is_named(item: &GameItem, key: &str) -> bool {
+    item.name
+        .as_deref()
+        .is_some_and(|name| name.eq_ignore_ascii_case(key))
 }
 
 /// Frozen `FOOD_FORMS` (`api/combat/food.ts:7-17`) by the selected aliases:

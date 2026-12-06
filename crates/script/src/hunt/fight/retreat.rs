@@ -1,4 +1,15 @@
-use super::*;
+use super::field::{at_tile, retreat_aim, retreat_due};
+use super::mode::Freeze;
+use super::observation::{observation, FightObservation};
+use super::projection::{parse_projection, refresh_projection, Area, Projection};
+use super::{
+    alloc_token, remaining_from, token_of, unknown_token, Tile, RETREAT_HOPS, RETREAT_HOP_MS,
+    RETREAT_RETRY_MS, RETREAT_RUNTIMES,
+};
+use crate::hunt::{Ended, Host, InstantTaskClock, Kind as HuntKind};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RetreatMode {
@@ -45,8 +56,8 @@ impl RetreatRuntime {
         self.clock.now()
     }
 
-    pub(super) fn apply_freeze(&mut self, paused: bool, held: bool) {
-        self.clock.set_freeze(paused, held);
+    pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
+        self.clock.set_freeze(freeze.paused, freeze.held);
     }
 
     fn emit(&self, mut v: Value) -> Value {
@@ -220,26 +231,25 @@ fn retreat_fail_log(rt: &mut RetreatRuntime, proj: &Projection) -> Value {
     }))
 }
 
+fn retreat_hop_or_fail(rt: &mut RetreatRuntime, proj: &Projection) -> Value {
+    if rt.attempts_left > 0 {
+        retreat_emit_hop(rt)
+    } else {
+        retreat_fail_log(rt, proj)
+    }
+}
+
 fn retreat_poll_wait(rt: &mut RetreatRuntime, proj: &Projection) -> Value {
     let obs = observation();
     let dest = match rt.dest {
         Some(d) => d,
         None => return rt.yield_clear(),
     };
-    if proj.died {
-        return rt.yield_clear();
-    }
-    if at_tile(&obs, dest) {
-        return rt.yield_clear();
-    }
-    if rt.hop_issued && (obs.hold || obs.ours) {
+    if proj.died || at_tile(&obs, dest) || (rt.hop_issued && (obs.hold || obs.ours)) {
         return rt.yield_clear();
     }
     if rt.clock.bound_reached() {
-        if rt.attempts_left > 0 {
-            return retreat_emit_hop(rt);
-        }
-        return retreat_fail_log(rt, proj);
+        return retreat_hop_or_fail(rt, proj);
     }
     if !rt.after_sustain {
         rt.after_sustain = true;
@@ -249,21 +259,42 @@ fn retreat_poll_wait(rt: &mut RetreatRuntime, proj: &Projection) -> Value {
     rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
 }
 
+fn retreat_unexpected_reply(reply: Option<&Value>) -> Option<&'static str> {
+    if reply.is_some_and(|r| r.get("eatOk").is_some()) {
+        return Some("unexpected eatOk");
+    }
+    if reply.is_some_and(|r| r.get("queued").is_some()) {
+        return Some("unexpected queued");
+    }
+    if reply.is_some_and(|r| r.get("walkToken").is_some()) {
+        return Some("unexpected walkToken");
+    }
+    None
+}
+
+fn retreat_fail_set(rt: &mut RetreatRuntime) -> Value {
+    rt.rotated = Some(rt.next);
+    rt.clock.arm(RETREAT_RETRY_MS);
+    rt.mode = RetreatMode::NeedYield;
+    rt.emit(json!({ "kind": "set-safespot", "index": rt.next }))
+}
+
+fn retreat_pre_effect(rt: &mut RetreatRuntime, reply: Option<&Value>) -> Option<Value> {
+    if let Some(reason) = retreat_unexpected_reply(reply) {
+        return Some(rt.aborted(reason));
+    }
+    if rt.clock.frozen() {
+        return Some(rt.emit(json!({ "kind": "wait" })));
+    }
+    None
+}
+
 fn retreat_next_effect(rt: &mut RetreatRuntime, proj: &Projection, reply: Option<&Value>) -> Value {
     if rt.mode == RetreatMode::Aborted {
         return rt.aborted("aborted");
     }
-    if reply.is_some_and(|r| r.get("eatOk").is_some()) {
-        return rt.aborted("unexpected eatOk");
-    }
-    if reply.is_some_and(|r| r.get("queued").is_some()) {
-        return rt.aborted("unexpected queued");
-    }
-    if reply.is_some_and(|r| r.get("walkToken").is_some()) {
-        return rt.aborted("unexpected walkToken");
-    }
-    if rt.clock.frozen() {
-        return rt.emit(json!({ "kind": "wait" }));
+    if let Some(v) = retreat_pre_effect(rt, reply) {
+        return v;
     }
     match rt.mode {
         RetreatMode::Idle => retreat_start(rt, proj),
@@ -271,12 +302,7 @@ fn retreat_next_effect(rt: &mut RetreatRuntime, proj: &Projection, reply: Option
         RetreatMode::EmitStatus => retreat_emit_log(rt, proj),
         RetreatMode::MaybeHop => retreat_maybe_hop(rt, proj),
         RetreatMode::Waiting => retreat_poll_wait(rt, proj),
-        RetreatMode::FailSet => {
-            rt.rotated = Some(rt.next);
-            rt.clock.arm(RETREAT_RETRY_MS);
-            rt.mode = RetreatMode::NeedYield;
-            rt.emit(json!({ "kind": "set-safespot", "index": rt.next }))
-        }
+        RetreatMode::FailSet => retreat_fail_set(rt),
         RetreatMode::NeedYield => rt.yield_keep(),
         RetreatMode::Aborted => rt.aborted("aborted"),
     }
@@ -319,16 +345,7 @@ pub fn retreat_dispatch(input: &Value) -> Value {
 }
 
 pub fn retreat_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_retreat(token, |rt| {
-        rt.clock.deadline.map(|d| {
-            if d > rt.now() {
-                d.saturating_duration_since(rt.now()).as_millis() as i64
-            } else {
-                0
-            }
-        })
-    })
-    .flatten()
+    with_retreat(token, |rt| remaining_from(rt.clock.deadline, rt.now())).flatten()
 }
 
 pub fn retreat_token_alive(token: u64) -> bool {
@@ -370,11 +387,7 @@ impl HuntKind for RetreatKind {
     }
 
     fn ensure(token: u64) {
-        RETREAT_RUNTIMES.with(|m| {
-            m.borrow_mut()
-                .entry(token)
-                .or_insert_with(|| RetreatRuntime::new(token));
-        });
+        RETREAT_RUNTIMES.with(|m| ensure_runtime(&mut m.borrow_mut(), token));
     }
 
     fn renew(token: u64) {
@@ -389,4 +402,10 @@ impl HuntKind for RetreatKind {
         let obs = observation();
         with_retreat(token, |rt| retreat_validate_inner(rt, proj, &obs)).unwrap_or(false)
     }
+}
+
+fn ensure_runtime(runtimes: &mut HashMap<u64, RetreatRuntime>, token: u64) {
+    runtimes
+        .entry(token)
+        .or_insert_with(|| RetreatRuntime::new(token));
 }

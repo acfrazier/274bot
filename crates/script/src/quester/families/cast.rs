@@ -24,7 +24,8 @@ use super::{
     DialogueDocument, ResolvedUseOnTarget, UseOnPlan, UseOnTarget,
 };
 use crate::cast::CastSource;
-use api::game_data::CastAim;
+use api::game_data::{CastAim, CastSpell};
+use api::WorldTile;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -75,46 +76,12 @@ pub(super) fn compile_cast(
         .ok_or_else(|| CompileError::code("unresolved-spell").with_detail(args.spell.as_str()))?;
     let source = Arc::new(CastSource::new(&spell, cx.selected));
     let Some(target) = &args.target else {
-        if !spell.aims.is_empty() {
-            return Err(CompileError::code("cast-target-required").with_detail(spell.name));
-        }
-        if args.anchor.is_some() || args.radius != 0 || args.dialogue.is_some() {
-            return Err(CompileError::code("invalid-args"));
-        }
-        return Ok(prompt::self_cast_plan(source));
+        return self_cast(&args, &spell, source);
     };
-    if [
-        target.npc.is_some(),
-        target.loc.is_some(),
-        target.item.is_some(),
-        target.ground.is_some(),
-    ]
-    .into_iter()
-    .filter(|set| *set)
-    .count()
-        != 1
-        || args.radius < 0
-    {
-        return Err(CompileError::code("invalid-args"));
-    }
+    check_target_selectors(target, args.radius)?;
     let resolved = resolve_use_on_target(target, cx)?;
-    let aim = match resolved.kind {
-        "npc" => CastAim::Npc,
-        "loc" => CastAim::Loc,
-        "item" => CastAim::HeldItem,
-        _ => CastAim::GroundItem,
-    };
-    if !spell.aims.contains(&aim) {
-        return Err(CompileError::code("cast-target-mismatch").with_detail(spell.name));
-    }
-    let target_tile = match target.tile {
-        Some(tile) if matches!(resolved.kind, "loc" | "obj") => anchor_tile(Some(&AnchorArg {
-            tile,
-            source: target.source.clone().unwrap_or_default(),
-        }))?,
-        Some(_) => return Err(CompileError::code("invalid-args")),
-        None => None,
-    };
+    check_aim(&spell, resolved.kind)?;
+    let target_tile = cast_target_tile(target, resolved.kind)?;
     let tile = anchor_tile(args.anchor.as_ref())?;
     let ResolvedUseOnTarget {
         kind,
@@ -122,26 +89,7 @@ pub(super) fn compile_cast(
         name,
         npc_ids,
     } = resolved;
-    // A pinned loc with no anchor is chosen around the player, as `interact`
-    // does for its pinned loc. A ground item is served from the approach range
-    // (below), so with no anchor it is chosen within that range of the player;
-    // pinned to a tile (radius 0, the area's "anywhere") the tile names it, and
-    // the walk into range is the step's.
-    let radius = match (kind, target_tile, tile) {
-        ("loc", Some(_), None) => args.radius.max(reach::PROBE_RADIUS),
-        ("obj", Some(_), None) => args.radius,
-        ("obj", None, None) => args.radius.max(reach::PROBE_RADIUS),
-        _ => args.radius.max(1),
-    };
-    // A spell on a ground item is served from the engine's approach range with
-    // line of sight (`[apobjt,magic:telekinetic_grab]`,
-    // `skill_magic/scripts/spells/telegrab.rs2:2`; no `p_aprange` call, so the
-    // default range), never from a stand beside the item.
-    let approach = if kind == "obj" {
-        reach::ApproachMode::Always(reach::APPROACH_RANGE as u8)
-    } else {
-        reach::ApproachMode::Never
-    };
+    let radius = cast_radius(kind, target_tile, tile, args.radius);
     Ok(Arc::new(UseOnPlan {
         item: Arc::from(""),
         item_id: -1,
@@ -158,7 +106,98 @@ pub(super) fn compile_cast(
         target_tile,
         default_dialogue: args.dialogue.is_none(),
         dialogue_options: compile_dialogue(args.dialogue)?,
-        approach,
+        approach: cast_approach(kind),
         cast: Some(source),
     }))
+}
+
+/// A spell cast on the player: one press of its component, with no target arguments.
+fn self_cast(
+    args: &CastArgs,
+    spell: &CastSpell<'_>,
+    source: Arc<CastSource>,
+) -> Result<Arc<dyn StepPlan>, CompileError> {
+    if !spell.aims.is_empty() {
+        return Err(CompileError::code("cast-target-required").with_detail(spell.name));
+    }
+    if args.anchor.is_some() || args.radius != 0 || args.dialogue.is_some() {
+        return Err(CompileError::code("invalid-args"));
+    }
+    Ok(prompt::self_cast_plan(source))
+}
+
+/// Exactly one target selector, and a non-negative radius.
+fn check_target_selectors(target: &UseOnTarget, radius: i32) -> Result<(), CompileError> {
+    if [
+        target.npc.is_some(),
+        target.loc.is_some(),
+        target.item.is_some(),
+        target.ground.is_some(),
+    ]
+    .into_iter()
+    .filter(|set| *set)
+    .count()
+        != 1
+        || radius < 0
+    {
+        return Err(CompileError::code("invalid-args"));
+    }
+    Ok(())
+}
+
+/// The spell must aim at the kind of target the request resolved to.
+fn check_aim(spell: &CastSpell<'_>, kind: &str) -> Result<(), CompileError> {
+    let aim = match kind {
+        "npc" => CastAim::Npc,
+        "loc" => CastAim::Loc,
+        "item" => CastAim::HeldItem,
+        _ => CastAim::GroundItem,
+    };
+    if !spell.aims.contains(&aim) {
+        return Err(CompileError::code("cast-target-mismatch").with_detail(spell.name));
+    }
+    Ok(())
+}
+
+/// The authored pinned tile of a `loc` or `obj` target, when one is given.
+fn cast_target_tile(target: &UseOnTarget, kind: &str) -> Result<Option<WorldTile>, CompileError> {
+    match target.tile {
+        Some(tile) if matches!(kind, "loc" | "obj") => anchor_tile(Some(&AnchorArg {
+            tile,
+            source: target.source.clone().unwrap_or_default(),
+        })),
+        Some(_) => Err(CompileError::code("invalid-args")),
+        None => Ok(None),
+    }
+}
+
+fn cast_radius(
+    kind: &str,
+    target_tile: Option<WorldTile>,
+    tile: Option<WorldTile>,
+    radius: i32,
+) -> i32 {
+    // A pinned loc with no anchor is chosen around the player, as `interact`
+    // does for its pinned loc. A ground item is served from the approach range
+    // (below), so with no anchor it is chosen within that range of the player;
+    // pinned to a tile (radius 0, the area's "anywhere") the tile names it, and
+    // the walk into range is the step's.
+    match (kind, target_tile, tile) {
+        ("loc", Some(_), None) => radius.max(reach::PROBE_RADIUS),
+        ("obj", Some(_), None) => radius,
+        ("obj", None, None) => radius.max(reach::PROBE_RADIUS),
+        _ => radius.max(1),
+    }
+}
+
+fn cast_approach(kind: &str) -> reach::ApproachMode {
+    // A spell on a ground item is served from the engine's approach range with
+    // line of sight (`[apobjt,magic:telekinetic_grab]`,
+    // `skill_magic/scripts/spells/telegrab.rs2:2`; no `p_aprange` call, so the
+    // default range), never from a stand beside the item.
+    if kind == "obj" {
+        reach::ApproachMode::Always(reach::APPROACH_RANGE as u8)
+    } else {
+        reach::ApproachMode::Never
+    }
 }

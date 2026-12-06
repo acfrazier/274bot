@@ -281,29 +281,48 @@ impl ThieveCore {
         if enforce_deadline && now >= self.deadline {
             return Decision::Failed(Failure::Deadline);
         }
-        if let Some(attempt) = self.pending {
-            if self.require_receipt && attempt.accepted.is_none() {
-                return if now.saturating_sub(attempt.started) >= RECEIPT_DEADLINE {
-                    Decision::Failed(Failure::ReceiptTimeout)
-                } else {
-                    Decision::Wait
-                };
-            }
-            if attempt.accepted == Some(false) {
-                return Decision::Failed(Failure::DispatchRejected);
-            }
+        if let Some(decision) = self.pending_receipt_decision(now) {
+            return decision;
         }
-        if self
-            .goal_qty
-            .is_some_and(|qty| observation.target_count.is_some_and(|count| count >= qty))
-        {
-            return Decision::Complete {
+        if let Some(decision) = self.observed_terminal(now, &observation) {
+            return decision;
+        }
+        match self.pending {
+            Some(attempt) => self.poll_pending(now, &observation, attempt),
+            None => self.poll_idle(now, &observation),
+        }
+    }
+
+    /// A pending attempt whose receipt is missing or refused decides before anything else.
+    fn pending_receipt_decision(&self, now: Duration) -> Option<Decision> {
+        let attempt = self.pending?;
+        if self.require_receipt && attempt.accepted.is_none() {
+            return Some(if now.saturating_sub(attempt.started) >= RECEIPT_DEADLINE {
+                Decision::Failed(Failure::ReceiptTimeout)
+            } else {
+                Decision::Wait
+            });
+        }
+        if attempt.accepted == Some(false) {
+            return Some(Decision::Failed(Failure::DispatchRejected));
+        }
+        None
+    }
+
+    /// Goal reached, a level refusal, or a stun: the observation settles the run or the attempt.
+    fn observed_terminal(&mut self, now: Duration, observation: &Observation) -> Option<Decision> {
+        let goal_met = match (self.goal_qty, observation.target_count) {
+            (Some(qty), Some(count)) => count >= qty,
+            _ => false,
+        };
+        if goal_met {
+            return Some(Decision::Complete {
                 held: observation.target_count.unwrap_or_default(),
-            };
+            });
         }
         if observation.chat.level_refusal {
             self.pending = None;
-            return Decision::Failed(Failure::Level);
+            return Some(Decision::Failed(Failure::Level));
         }
         if observation.chat.stunned {
             self.stun_lock = Some(StunLock {
@@ -312,81 +331,80 @@ impl ThieveCore {
             });
             self.next_attempt = now;
             self.pending = None;
-            return Decision::Stunned;
+            return Some(Decision::Stunned);
         }
+        None
+    }
 
-        if let Some(attempt) = self.pending {
-            if observation.chat.failure && !attempt.failure_observed {
-                // Generic failures still have p_delay(0) calls before the stun.
-                // Keep this attempt pending until that real line arrives.
-                self.pending = Some(Attempt {
-                    started: now,
-                    failure_observed: true,
-                    ..attempt
-                });
-                return if self.attempts_left == Some(0) {
-                    Decision::Failed(Failure::Attempts)
-                } else {
-                    Decision::AttemptFailed
-                };
-            }
-            if attempt.failure_observed {
-                if now.saturating_sub(attempt.started) < ATTEMPT_WINDOW {
-                    return Decision::Wait;
-                }
-                self.pending = None;
-                self.next_attempt = now.saturating_add(RETRY_GAP);
-                return Decision::AttemptTimedOut;
-            }
-            let new_dialogue = observation.chat_dialog_open
-                && (!attempt.before_chat_dialog_open
-                    || observation.chat_dialog_fingerprint
-                        != attempt.before_chat_dialog_fingerprint);
-            if new_dialogue {
-                self.pending = None;
-                self.next_attempt = now.saturating_add(RETRY_GAP);
-                return Decision::Dialogue;
-            }
-            let experience_changed = observation
-                .experience
-                .zip(attempt.before_experience)
-                .is_some_and(|(after, before)| after > before);
-            let inventory_changed = observation
-                .inventory_used
-                .zip(attempt.before_inventory_used)
-                .is_some_and(|(after, before)| after > before);
-            let target_changed = observation
-                .target_count
-                .zip(attempt.before_target_count)
-                .is_some_and(|(after, before)| after > before);
-            if experience_changed
-                || inventory_changed
-                || target_changed
-                || observation.chat.response
-            {
-                self.pending = None;
-                self.next_attempt = now.saturating_add(RETRY_GAP);
-                return Decision::AttemptResolved;
-            }
-            if now.saturating_sub(attempt.started) >= ATTEMPT_WINDOW {
-                self.pending = None;
-                self.next_attempt = now.saturating_add(RETRY_GAP);
-                return if self.attempts_left == Some(0) {
-                    Decision::Failed(Failure::Attempts)
-                } else {
-                    Decision::AttemptTimedOut
-                };
-            }
+    fn poll_pending(
+        &mut self,
+        now: Duration,
+        observation: &Observation,
+        attempt: Attempt,
+    ) -> Decision {
+        if observation.chat.failure && !attempt.failure_observed {
+            return self.generic_failure(now, attempt);
+        }
+        if attempt.failure_observed {
+            return self.failure_window(now, attempt);
+        }
+        let new_dialogue = observation.chat_dialog_open
+            && (!attempt.before_chat_dialog_open
+                || observation.chat_dialog_fingerprint != attempt.before_chat_dialog_fingerprint);
+        if new_dialogue {
+            self.pending = None;
+            self.next_attempt = now.saturating_add(RETRY_GAP);
+            return Decision::Dialogue;
+        }
+        if progress_made(observation, &attempt) {
+            self.pending = None;
+            self.next_attempt = now.saturating_add(RETRY_GAP);
+            return Decision::AttemptResolved;
+        }
+        if now.saturating_sub(attempt.started) >= ATTEMPT_WINDOW {
+            self.pending = None;
+            self.next_attempt = now.saturating_add(RETRY_GAP);
+            return if self.attempts_left == Some(0) {
+                Decision::Failed(Failure::Attempts)
+            } else {
+                Decision::AttemptTimedOut
+            };
+        }
+        Decision::Wait
+    }
+
+    /// The first real failure line: keep the attempt pending until its stun line arrives.
+    fn generic_failure(&mut self, now: Duration, attempt: Attempt) -> Decision {
+        // Generic failures still have p_delay(0) calls before the stun.
+        // Keep this attempt pending until that real line arrives.
+        self.pending = Some(Attempt {
+            started: now,
+            failure_observed: true,
+            ..attempt
+        });
+        if self.attempts_left == Some(0) {
+            Decision::Failed(Failure::Attempts)
+        } else {
+            Decision::AttemptFailed
+        }
+    }
+
+    fn failure_window(&mut self, now: Duration, attempt: Attempt) -> Decision {
+        if now.saturating_sub(attempt.started) < ATTEMPT_WINDOW {
             return Decision::Wait;
         }
+        self.pending = None;
+        self.next_attempt = now.saturating_add(RETRY_GAP);
+        Decision::AttemptTimedOut
+    }
 
+    fn poll_idle(&mut self, now: Duration, observation: &Observation) -> Decision {
         if self.stun_active(observation.tick) || observation.chat_dialog_open {
             return Decision::Wait;
         }
-        let Some(effective) = observation.effective_thieving else {
-            return Decision::Wait;
-        };
-        let Some(required) = observation.required_level else {
+        let (Some(effective), Some(required)) =
+            (observation.effective_thieving, observation.required_level)
+        else {
             return Decision::Wait;
         };
         if level_ready(Some(effective), required) == Some(false) {
@@ -400,4 +418,22 @@ impl ThieveCore {
         }
         Decision::Dispatch
     }
+}
+
+/// Whether the observed experience, used inventory slots or target count rose past the attempt's
+/// baseline, or the chat answered it.
+fn progress_made(observation: &Observation, attempt: &Attempt) -> bool {
+    let experience_changed = observation
+        .experience
+        .zip(attempt.before_experience)
+        .is_some_and(|(after, before)| after > before);
+    let inventory_changed = observation
+        .inventory_used
+        .zip(attempt.before_inventory_used)
+        .is_some_and(|(after, before)| after > before);
+    let target_changed = observation
+        .target_count
+        .zip(attempt.before_target_count)
+        .is_some_and(|(after, before)| after > before);
+    experience_changed || inventory_changed || target_changed || observation.chat.response
 }

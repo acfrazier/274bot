@@ -18,6 +18,15 @@ impl SlotScript {
         } else {
             seat.held_tick();
         }
+        let dropped = self.discard_held_script_effects(keep);
+        if let Some(seat) = self.seat.as_mut() {
+            seat.count_dropped(dropped);
+        }
+    }
+
+    /// Drop the one-shot script effects of a held tick, keeping the abort
+    /// releases when `keep` is set. Returns how many rows were dropped.
+    fn discard_held_script_effects(&mut self, keep: bool) -> usize {
         let abort = |req: &crate::interact::InteractReq| keep && seat_reserved_row(req);
         let abort_action = |action: &crate::native::HostAction| {
             let crate::native::HostEffect::Interaction(req) = &action.effect else {
@@ -29,29 +38,27 @@ impl SlotScript {
         self.seat_native_delivery.retain(abort_action);
         dropped -= self.seat_native_delivery.len();
 
-        {
-            dropped += self.seat_interact_delivery.len() + self.compiled_interacts.len();
-            self.seat_interact_delivery
-                .retain(|queued| abort(&queued.req));
-            let mut at = 0;
-            let stamps = &mut self.compiled_interact_outcome_seqs;
-            self.compiled_interacts.retain(|req| {
-                let kept = abort(req);
-                if kept {
-                    at += 1;
-                } else {
-                    stamps.remove(at);
-                }
-                kept
-            });
-            dropped -= self.seat_interact_delivery.len() + self.compiled_interacts.len();
-        }
+        dropped += self.seat_interact_delivery.len() + self.compiled_interacts.len();
+        self.seat_interact_delivery
+            .retain(|queued| abort(&queued.req));
+        let mut at = 0;
+        let stamps = &mut self.compiled_interact_outcome_seqs;
+        self.compiled_interacts.retain(|req| {
+            let kept = abort(req);
+            if kept {
+                at += 1;
+            } else {
+                stamps.remove(at);
+            }
+            kept
+        });
+        dropped -= self.seat_interact_delivery.len() + self.compiled_interacts.len();
         if let Some(ledger) = self.native_runtime.ledger.as_mut() {
             dropped += ledger.outbox.len();
             ledger.outbox.retain(abort_action);
             dropped -= ledger.outbox.len();
         }
-        seat.count_dropped(dropped);
+        dropped
     }
 
     pub(super) fn discard_seat_gameplay_delivery(&mut self) {

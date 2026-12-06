@@ -1,6 +1,7 @@
 //! Journal-park labels, step error reasons and quest-gate evidence text.
 
 use super::*;
+use crate::native::ActionError;
 
 /// `modal root R (first text)`: the open chat page a journal park names.
 pub(super) fn chat_page_label(tick: &NativeTick<'_>) -> String {

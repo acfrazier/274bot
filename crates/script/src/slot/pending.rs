@@ -55,15 +55,15 @@ impl PendingWithdrawX {
     }
 
     pub(super) fn freeze(&mut self) {
-        if let Some(deadline) = self.deadline.take() {
-            self.remaining = deadline.saturating_duration_since(Instant::now());
-        }
+        self.remaining = self.deadline.take().map_or(self.remaining, |deadline| {
+            deadline.saturating_duration_since(Instant::now())
+        });
     }
 
     pub(super) fn resume(&mut self) {
-        if self.deadline.is_none() {
-            self.deadline = Some(Instant::now() + self.remaining);
-        }
+        self.deadline = self
+            .deadline
+            .or_else(|| Some(Instant::now() + self.remaining));
     }
 }
 

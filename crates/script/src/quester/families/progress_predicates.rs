@@ -1,4 +1,5 @@
 use super::super::compile::{CompileContext, CompileError, PredicateContext, PredicatePlan};
+use super::common::truth;
 use api::quest_progress::QuestProgress;
 use api::selected::{FactKey, Knowledge, Truth};
 use serde::Deserialize;
@@ -22,12 +23,7 @@ pub(super) fn compile_stage_in(
     if args.any.is_empty() || args.any.iter().any(|stage| stage.is_empty()) {
         return Err(CompileError::code("invalid-args"));
     }
-    if args.any.iter().any(|stage| {
-        !cx.progress
-            .stage_keys
-            .iter()
-            .any(|known| known.0.as_ref() == stage)
-    }) {
+    if args.any.iter().any(|stage| !is_known_stage(cx, stage)) {
         return Err(CompileError::code("unresolved-progress-stage"));
     }
     Ok(Arc::new(StageIn {
@@ -39,6 +35,13 @@ pub(super) fn compile_stage_in(
             .collect::<Vec<_>>()
             .into(),
     }))
+}
+
+fn is_known_stage(cx: &CompileContext<'_>, stage: &str) -> bool {
+    cx.progress
+        .stage_keys
+        .iter()
+        .any(|known| known.0.as_ref() == stage)
 }
 
 struct StageIn {
@@ -161,14 +164,6 @@ fn matching_progress<'a>(
     cx.progress
         .iter()
         .find(|progress| progress.quest == *quest && progress.evidence.run == cx.required_after.run)
-}
-
-fn truth(value: bool) -> Truth {
-    if value {
-        Truth::True
-    } else {
-        Truth::False
-    }
 }
 
 fn no_count_evidence(value: Truth) -> Truth {

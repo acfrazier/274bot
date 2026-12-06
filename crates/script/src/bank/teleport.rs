@@ -282,9 +282,14 @@ fn allowed_from(wilderness: &dyn Fn(WorldTile) -> i32, tile: WorldTile) -> bool 
 /// Total count of the rows named `item`: `Inventory.count` / `Bank.count`.
 fn count_named<R: BankRow>(rows: &[R], item: &str) -> i64 {
     rows.iter()
-        .filter(|row| row.name().is_some_and(|name| same_name(name, item)))
+        .filter(|row| names_item(*row, item))
         .map(|row| i64::from(row.count()))
         .sum()
+}
+
+/// Whether a row's posted name matches `item`.
+fn names_item<R: BankRow>(row: &R, item: &str) -> bool {
+    row.name().is_some_and(|name| same_name(name, item))
 }
 
 fn inventory_count<S: SceneView>(scene: &S, item: &str) -> i64 {
@@ -298,16 +303,39 @@ fn bank_count<S: SceneView>(scene: &S, item: &str) -> i64 {
 /// `Inventory.free()` (`Inventory.ts:129-132`): 0 until the pack's size is posted.
 fn free_slots<S: SceneView>(scene: &S) -> i64 {
     let size = i64::from(scene.inv_size().unwrap_or(0));
-    let used = scene.inv().map_or(0, |rows| {
-        rows.iter()
-            .filter(|row| row.name().is_some_and(|name| !name.is_empty()))
-            .count()
-    });
+    let used = scene.inv().map_or(0, occupied_count);
     if size > 0 {
         (size - tally(used)).max(0)
     } else {
         0
     }
+}
+
+/// The pack rows that hold an item.
+fn occupied_count<R: BankRow>(rows: &[R]) -> usize {
+    rows.iter().filter(|row| is_occupied(*row)).count()
+}
+
+/// Whether a pack or bank row holds an item, rather than an empty slot.
+fn is_occupied<R: BankRow>(row: &R) -> bool {
+    row.name().is_some_and(|name| !name.is_empty())
+}
+
+/// Whether the scene opens the gate, holds every needed item between pack and
+/// bank, and has room for the stacks the pack lacks.
+fn stock_possible<S: SceneView>(scene: &S, pick: &Pick) -> Result<bool, MagicUnposted> {
+    if !gate_open(scene, pick.gate)? {
+        return Ok(false);
+    }
+    let supplied = pick.needs.iter().all(|need| {
+        inventory_count(scene, &need.item) + bank_count(scene, &need.item) >= i64::from(need.count)
+    });
+    let stacks = pick
+        .needs
+        .iter()
+        .filter(|need| inventory_count(scene, &need.item) == 0)
+        .count();
+    Ok(supplied && tally(stacks) <= free_slots(scene))
 }
 
 /// A slot count as the `i64` the pack counts use.
@@ -332,612 +360,16 @@ struct Tile {
 
 impl Tile {
     fn world(self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        crate::reach_rules::world_tile(self.x, self.z, self.level)
     }
 }
 
-// ---- stock ----
+mod cast;
+mod depart;
+mod hop;
+mod stock;
 
-#[derive(Deserialize)]
-pub struct StockArgs {
-    name: String,
-}
-
-/// `BankTeleport.stock(name)` (`BankTeleport.ts:66-75`): withdraw what one cast still lacks, rune
-/// by rune, ignoring each withdraw's result.
-pub struct Stock {
-    needs: Vec<Need>,
-    next: usize,
-    withdrawing: bool,
-}
-
-impl Stock {
-    /// `no_content` is the refusal text when no content is selected.
-    pub fn begin<H: Host>(
-        args: StockArgs,
-        host: &H,
-        data: impl FnOnce() -> Option<Arc<SelectedGameData>>,
-        no_content: &str,
-    ) -> Start<Self, ()> {
-        let pick = match with_spell(&args.name, data, |spell| spell.pick()) {
-            Err(NoContent) => return Start::Refuse(no_content.into()),
-            Ok(None) => return Start::Done(()),
-            Ok(Some(pick)) => pick,
-        };
-        let stockable = host.observe(|scene| {
-            if !gate_open(scene, pick.gate)? {
-                return Ok(false);
-            }
-            let supplied = pick.needs.iter().all(|need| {
-                inventory_count(scene, &need.item) + bank_count(scene, &need.item)
-                    >= i64::from(need.count)
-            });
-            let stacks = pick
-                .needs
-                .iter()
-                .filter(|need| inventory_count(scene, &need.item) == 0)
-                .count();
-            Ok(supplied && tally(stacks) <= free_slots(scene))
-        });
-        match stockable {
-            Err(MagicUnposted) => Start::Refuse(MAGIC_UNPOSTED.into()),
-            Ok(false) => Start::Done(()),
-            Ok(true) => Start::Run(Self {
-                needs: pick.needs,
-                next: 0,
-                withdrawing: false,
-            }),
-        }
-    }
-
-    pub fn step<H: Host, B: BankChild<H>>(&mut self, host: &mut H, bank: &mut B) -> Ticked<(), H> {
-        loop {
-            if self.withdrawing {
-                match bank.step(host) {
-                    Tick::Done(_) => self.withdrawing = false,
-                    Tick::Wait => return Ok(Tick::Wait),
-                    Tick::Call { hook, args } => return Ok(Tick::Call { hook, args }),
-                    Tick::Fail(failure) => return Ok(Tick::Fail(failure)),
-                }
-            }
-            let Some(need) = self.needs.get(self.next) else {
-                return Ok(Tick::Done(()));
-            };
-            self.next += 1;
-            // Each rune's shortfall is read after the previous withdraw was awaited.
-            let missing =
-                i64::from(need.count) - host.observe(|scene| inventory_count(scene, &need.item));
-            if missing > 0 {
-                let mut args = BankSeatArgs::new(BankSeatOperation::WithdrawDelta);
-                args.set_item_name(Some(need.item.clone()));
-                args.set_quantity(Some(missing));
-                match bank.start(host, args) {
-                    Ok(()) => self.withdrawing = true,
-                    Err(error) => return Ok(Tick::error(error)),
-                }
-            }
-        }
-    }
-}
-
-// ---- cast ----
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CastArgs {
-    name: String,
-    #[serde(default)]
-    leave_deep_wilderness: bool,
-}
-
-/// `Game.teleport(name)`, which the surface runs for [`Cast`].
-pub trait TeleportChild<H: Host> {
-    /// Cast `name`: `Run` in flight, `Done` settled at once, `Refuse` not started.
-    fn start(&mut self, host: &mut H, name: &str) -> Start<(), bool>;
-    /// Step the cast in flight.
-    fn step(&mut self, host: &mut H) -> Tick<bool, H::Thrown>;
-}
-
-enum CastPhase {
-    /// `Traversal.walkResilient` to the exit row (`BankTeleport.ts:83-86`); `pumped` once this
-    /// ladder pass ran `await Sustain.run()` (`Traversal.ts:130`).
-    Exit { pumped: bool },
-    /// `executeTeleportHop`: the first log and the cast.
-    Hop,
-    /// `Game.teleport` is in flight.
-    Cast,
-    /// `delayUntil(nearLanding, 8000)`: the first check is the next tick.
-    Landing,
-    /// `delayTicks(2)` from the tick the landing was seen.
-    Settle { from: u64 },
-}
-
-/// `BankTeleport.cast(name, log, leaveDeepWilderness)` (`BankTeleport.ts:77-92`) with
-/// `executeTeleportHop`'s spell branch (`teleportExecute.ts:57-75`).
-pub struct Cast {
-    /// The caller's `name`, as the final log prints it.
-    name: String,
-    entry: &'static Entry,
-    to: WorldTile,
-    phase: CastPhase,
-}
-
-impl Cast {
-    /// `wilderness` is `wildernessLevelAt`; `no_content` is the refusal text when no content is
-    /// selected.
-    pub fn begin<H: Host, C: Children<H>>(
-        args: CastArgs,
-        host: &H,
-        kids: &mut C,
-        wilderness: &dyn Fn(WorldTile) -> i32,
-        data: impl FnOnce() -> Option<Arc<SelectedGameData>>,
-        no_content: &str,
-    ) -> Start<Self, bool> {
-        let pick = match with_spell(&args.name, data, |spell| spell.pick()) {
-            Err(NoContent) => return Start::Refuse(no_content.into()),
-            Ok(None) => return Start::Done(false),
-            Ok(Some(pick)) => pick,
-        };
-        let Some(tile) = host.observe(SceneView::here) else {
-            return Start::Done(false);
-        };
-        match host.observe(|scene| gate_open(scene, pick.gate)) {
-            Err(MagicUnposted) => return Start::Refuse(MAGIC_UNPOSTED.into()),
-            Ok(false) => return Start::Done(false),
-            Ok(true) => {}
-        }
-        if tile.level == pick.to.level && distance_to(tile, pick.to) < NEAR_LANDING_TILES {
-            return Start::Done(false);
-        }
-        if host.observe(|scene| short_of(scene, &pick.needs)) {
-            return Start::Done(false);
-        }
-        let phase = if allowed_from(wilderness, tile) {
-            CastPhase::Hop
-        } else if args.leave_deep_wilderness
-            && tile.level == 0
-            && DEEP_WILDERNESS_Z.contains(&tile.z)
-        {
-            kids.prepare_walk(ResilientWalk {
-                to: WorldTile {
-                    x: tile.x,
-                    z: EXIT_Z,
-                    level: 0,
-                },
-                radius: EXIT_RADIUS,
-                timeout_ms: EXIT_TIMEOUT_MS,
-                attempts: Some(EXIT_ATTEMPTS),
-                allow_teleports: false,
-            });
-            CastPhase::Exit { pumped: false }
-        } else {
-            return Start::Done(false);
-        };
-        Start::Run(Self {
-            name: args.name,
-            entry: pick.entry,
-            to: pick.to,
-            phase,
-        })
-    }
-
-    /// Whether the exit walk is in flight: the surface stops it when the run ends first.
-    pub fn walking(&self) -> bool {
-        matches!(self.phase, CastPhase::Exit { .. })
-    }
-
-    /// The failed hop: its log, then the cast's own (`BankTeleport.ts:90`); `landed` is false.
-    fn missed<H: Host>(&self, outcome: &str, host: &mut H) -> Ticked<bool, H> {
-        host.ask(
-            LOG,
-            &[json!(format!("{} teleport {outcome}", self.entry.name))],
-        )?;
-        host.ask(
-            LOG,
-            &[json!(format!(
-                "{} teleport unavailable; walking to the bank",
-                self.name
-            ))],
-        )?;
-        Ok(Tick::Done(false))
-    }
-
-    /// `nearLanding` for a transport with a `toTile` (`teleportExecute.ts:29-40`): on the
-    /// landing's level, within three tiles.
-    fn near_landing<H: Host>(&self, host: &H) -> bool {
-        host.observe(SceneView::here).is_some_and(|tile| {
-            tile.level == self.to.level && distance_to(tile, self.to) <= LAND_RADIUS
-        })
-    }
-
-    pub fn step<H: Host, C: Children<H>, T: TeleportChild<H>>(
-        &mut self,
-        host: &mut H,
-        kids: &mut C,
-        teleport: &mut T,
-        wilderness: &dyn Fn(WorldTile) -> i32,
-    ) -> Ticked<bool, H> {
-        if let Some(Err(thrown)) = host.reply() {
-            return Ok(Tick::thrown(thrown));
-        }
-        loop {
-            match &mut self.phase {
-                CastPhase::Exit { pumped } => {
-                    if !*pumped && host.has(SUSTAIN) {
-                        *pumped = true;
-                        return Ok(Tick::call(SUSTAIN, Vec::new()));
-                    }
-                    let settled = kids.step_walk(host);
-                    while let Some(line) = kids.walk_log() {
-                        if host.has(LOG) {
-                            host.ask(LOG, &[json!(line)])?;
-                        }
-                    }
-                    match settled {
-                        None => {
-                            *pumped = false;
-                            return Ok(Tick::Wait);
-                        }
-                        Some(false) => return Ok(Tick::Done(false)),
-                        Some(true) => {}
-                    }
-                    // `here = Game.tile(); if (!here || !allowed) return false`.
-                    if !host
-                        .observe(SceneView::here)
-                        .is_some_and(|tile| allowed_from(wilderness, tile))
-                    {
-                        return Ok(Tick::Done(false));
-                    }
-                    self.phase = CastPhase::Hop;
-                }
-                CastPhase::Hop => {
-                    host.ask(
-                        LOG,
-                        &[json!(format!("casting {} teleport…", self.entry.name))],
-                    )?;
-                    match teleport.start(host, self.entry.name) {
-                        Start::Run(()) => {
-                            self.phase = CastPhase::Cast;
-                            return Ok(Tick::Wait);
-                        }
-                        Start::Done(_) => return self.missed("cast failed", host),
-                        Start::Refuse(reason) => {
-                            return Ok(Tick::not_implemented(format!(
-                                "not impl: Game.teleport: {reason}"
-                            )))
-                        }
-                    }
-                }
-                CastPhase::Cast => match teleport.step(host) {
-                    Tick::Done(true) => {
-                        host.arm(LAND_WAIT_MS);
-                        self.phase = CastPhase::Landing;
-                        return Ok(Tick::Wait);
-                    }
-                    Tick::Done(false) => return self.missed("cast failed", host),
-                    Tick::Wait => return Ok(Tick::Wait),
-                    Tick::Call { hook, args } => return Ok(Tick::Call { hook, args }),
-                    Tick::Fail(failure) => return Ok(Tick::Fail(failure)),
-                },
-                CastPhase::Landing => {
-                    if self.near_landing(host) {
-                        self.phase = CastPhase::Settle {
-                            from: posted_tick(host),
-                        };
-                        return Ok(Tick::Wait);
-                    }
-                    if host.bound_reached() {
-                        return self.missed("did not land", host);
-                    }
-                    return Ok(Tick::Wait);
-                }
-                CastPhase::Settle { from } => {
-                    if posted_tick(host) < *from + SETTLE_TICKS {
-                        return Ok(Tick::Wait);
-                    }
-                    host.ask(LOG, &[json!(format!("{} teleport ok", self.entry.name))])?;
-                    return Ok(Tick::Done(true));
-                }
-            }
-        }
-    }
-}
-
-// ---- hop (event/webwalk/teleportExecute.ts) ----
-
-#[derive(Clone, Copy, Deserialize)]
-struct HopTile {
-    x: i32,
-    z: i32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HopArgs {
-    #[serde(default)]
-    teleport_id: Option<String>,
-    #[serde(default)]
-    loc_name: Option<String>,
-    #[serde(default)]
-    to_tile: Option<HopTile>,
-    #[serde(default)]
-    to_level: Option<i32>,
-}
-
-enum HopPhase {
-    CastStart,
-    Cast,
-    Landing,
-    Settle { from: u64 },
-}
-
-enum HopKind {
-    Spell {
-        entry: &'static Entry,
-        before: Option<WorldTile>,
-        to_tile: Option<HopTile>,
-        to_level: Option<i32>,
-        phase: HopPhase,
-    },
-    Unknown {
-        label: String,
-    },
-}
-
-/// `executeTeleportHop(transport, log)` (`teleportExecute.ts:52-131`): native spell branch,
-/// honest refusal on jewellery ids, and upstream's unknown-id log/false return.
-pub struct Hop {
-    kind: HopKind,
-}
-
-impl Hop {
-    pub fn begin<H: Host>(args: HopArgs, host: &H) -> Start<Self, bool> {
-        let id = args.teleport_id.as_deref().unwrap_or("");
-        if let Some(entry) = CATALOG.iter().find(|entry| entry.id == id) {
-            return Start::Run(Self {
-                kind: HopKind::Spell {
-                    entry,
-                    before: host.observe(SceneView::here),
-                    to_tile: args.to_tile,
-                    to_level: args.to_level,
-                    phase: HopPhase::CastStart,
-                },
-            });
-        }
-        if JEWELLERY_IDS.contains(&id) {
-            return Start::Refuse("jewellery teleport hops are not implemented".into());
-        }
-        let label = if !id.is_empty() {
-            id.to_owned()
-        } else {
-            args.loc_name.unwrap_or_else(|| "undefined".to_owned())
-        };
-        Start::Run(Self {
-            kind: HopKind::Unknown { label },
-        })
-    }
-
-    fn near_landing<H: Host>(
-        host: &H,
-        before: Option<WorldTile>,
-        to_tile: Option<HopTile>,
-        to_level: Option<i32>,
-    ) -> bool {
-        let Some(tile) = host.observe(SceneView::here) else {
-            return false;
-        };
-        if let Some(dest) = to_tile {
-            let level_ok = to_level.is_none_or(|level| tile.level == level);
-            return level_ok && (tile.x - dest.x).abs().max((tile.z - dest.z).abs()) <= LAND_RADIUS;
-        }
-        before.is_some_and(|prev| tile != prev)
-    }
-
-    fn emit_log<H: Host>(host: &mut H, msg: String) -> Result<(), H::Halt> {
-        if host.has(LOG) {
-            host.ask(LOG, &[json!(msg)])?;
-        }
-        Ok(())
-    }
-
-    pub fn step<H: Host, T: TeleportChild<H>>(
-        &mut self,
-        host: &mut H,
-        teleport: &mut T,
-    ) -> Ticked<bool, H> {
-        if let Some(Err(thrown)) = host.reply() {
-            return Ok(Tick::thrown(thrown));
-        }
-        match &mut self.kind {
-            HopKind::Unknown { label } => {
-                Self::emit_log(host, format!("teleport hop {label}: unknown id — repath"))?;
-                Ok(Tick::Done(false))
-            }
-            HopKind::Spell {
-                entry,
-                before,
-                to_tile,
-                to_level,
-                phase,
-            } => match phase {
-                HopPhase::CastStart => {
-                    Self::emit_log(host, format!("casting {} teleport…", entry.name))?;
-                    match teleport.start(host, entry.name) {
-                        Start::Run(()) => {
-                            *phase = HopPhase::Cast;
-                            Ok(Tick::Wait)
-                        }
-                        Start::Done(_) => {
-                            Self::emit_log(host, format!("{} teleport cast failed", entry.name))?;
-                            Ok(Tick::Done(false))
-                        }
-                        Start::Refuse(reason) => Ok(Tick::not_implemented(format!(
-                            "not impl: Game.teleport: {reason}"
-                        ))),
-                    }
-                }
-                HopPhase::Cast => match teleport.step(host) {
-                    Tick::Done(true) => {
-                        host.arm(LAND_WAIT_MS);
-                        *phase = HopPhase::Landing;
-                        Ok(Tick::Wait)
-                    }
-                    Tick::Done(false) => {
-                        Self::emit_log(host, format!("{} teleport cast failed", entry.name))?;
-                        Ok(Tick::Done(false))
-                    }
-                    Tick::Wait => Ok(Tick::Wait),
-                    Tick::Call { hook, args } => Ok(Tick::Call { hook, args }),
-                    Tick::Fail(failure) => Ok(Tick::Fail(failure)),
-                },
-                HopPhase::Landing => {
-                    if Self::near_landing(host, *before, *to_tile, *to_level) {
-                        *phase = HopPhase::Settle {
-                            from: posted_tick(host),
-                        };
-                        return Ok(Tick::Wait);
-                    }
-                    if host.bound_reached() {
-                        Self::emit_log(host, format!("{} teleport did not land", entry.name))?;
-                        return Ok(Tick::Done(false));
-                    }
-                    Ok(Tick::Wait)
-                }
-                HopPhase::Settle { from } => {
-                    if posted_tick(host) < *from + SETTLE_TICKS {
-                        return Ok(Tick::Wait);
-                    }
-                    Self::emit_log(host, format!("{} teleport ok", entry.name))?;
-                    Ok(Tick::Done(true))
-                }
-            },
-        }
-    }
-}
-
-// ---- depart ----
-
-#[derive(Deserialize)]
-pub struct DepartArgs {
-    to: Tile,
-    keep: Option<Vec<Keep>>,
-}
-
-/// One `keep` row: `{ item, count }`.
-#[derive(Deserialize)]
-struct Keep {
-    item: String,
-    count: f64,
-}
-
-/// `BankTeleport.depart(to, keep, zones, log)` (`BankTeleport.ts:28-64`) up to its route: the early
-/// returns close the bank; a spell the pack could cast refuses at the route.
-pub struct Depart {
-    closing: bool,
-}
-
-/// `available[item]`: the bank's count less what `keep` still needs from the bank after the pack
-/// (`BankTeleport.ts:32-35`). `None` for an item `depart` does not track.
-fn available<S: SceneView>(scene: &S, keep: &[Keep], item: &str) -> Option<f64> {
-    TRACKED_RUNES.contains(&item).then(|| {
-        let required = keep
-            .iter()
-            .filter(|need| same_name(&need.item, item))
-            .fold(0.0_f64, |most, need| most.max(need.count));
-        bank_count(scene, item) as f64 - (required - inventory_count(scene, item) as f64).max(0.0)
-    })
-}
-
-/// Whether the pack and bank afford `spell` from `tile` (`BankTeleport.ts:36-41`).
-fn affordable<S: SceneView>(
-    scene: &S,
-    keep: &[Keep],
-    tile: WorldTile,
-    spell: &Spell<'_>,
-    wilderness: &dyn Fn(WorldTile) -> i32,
-) -> bool {
-    unlocked(scene, spell).unwrap_or(false)
-        && allowed_from(wilderness, tile)
-        && spell.needs().all(|(item, count)| {
-            available(scene, keep, item).is_some_and(|have| have >= f64::from(count))
-        })
-        && tally(
-            spell
-                .needs()
-                .filter(|(item, _)| inventory_count(scene, item) == 0)
-                .count(),
-        ) <= free_slots(scene)
-}
-
-impl Depart {
-    /// What `depart` does before its route step: the early returns run and close the bank; a
-    /// spell to route with refuses. `no_content` is the refusal text when no content is selected.
-    pub fn begin<H: Host>(
-        args: DepartArgs,
-        host: &H,
-        wilderness: &dyn Fn(WorldTile) -> i32,
-        data: impl FnOnce() -> Option<Arc<SelectedGameData>>,
-        no_content: &str,
-    ) -> Start<Self, bool> {
-        match Self::closes_bank(&args, host, wilderness, data, no_content) {
-            Ok(true) => Start::Run(Self { closing: false }),
-            Ok(false) => Start::Refuse(NO_TELEPORT_FILTER.into()),
-            Err(reason) => Start::Refuse(reason),
-        }
-    }
-
-    /// `Ok(true)` closes the bank, `Ok(false)` has a spell to route with, `Err` cannot be decided.
-    fn closes_bank<H: Host>(
-        args: &DepartArgs,
-        host: &H,
-        wilderness: &dyn Fn(WorldTile) -> i32,
-        data: impl FnOnce() -> Option<Arc<SelectedGameData>>,
-        no_content: &str,
-    ) -> Result<bool, String> {
-        let Some(tile) = host.observe(SceneView::here) else {
-            return Ok(true);
-        };
-        let magic = host.observe(SceneView::magic).ok_or(MAGIC_UNPOSTED)?;
-        if magic < DEPART_MIN_MAGIC
-            || host.observe(|scene| bank_count(scene, "Law rune")) == 0
-            || distance_to(tile, args.to.world()) <= DEPART_WALK_TILES
-        {
-            return Ok(true);
-        }
-        let keep = args
-            .keep
-            .as_deref()
-            .ok_or("BankTeleport.depart: keep is not an array")?;
-        let data = data().ok_or_else(|| no_content.to_owned())?;
-        let route = host.observe(|scene| {
-            CATALOG
-                .iter()
-                .filter_map(|entry| Spell::of(&data, entry))
-                .any(|spell| affordable(scene, keep, tile, &spell, wilderness))
-        });
-        Ok(!route)
-    }
-
-    pub fn step<H: Host, B: BankChild<H>>(
-        &mut self,
-        host: &mut H,
-        bank: &mut B,
-    ) -> Ticked<bool, H> {
-        if !self.closing {
-            match bank.start(host, BankSeatArgs::new(BankSeatOperation::Close)) {
-                Ok(()) => self.closing = true,
-                Err(error) => return Ok(Tick::error(error)),
-            }
-        }
-        Ok(match bank.step(host) {
-            Tick::Done(closed) => Tick::Done(matches!(closed, Value::Bool(true))),
-            Tick::Wait => Tick::Wait,
-            Tick::Call { hook, args } => Tick::Call { hook, args },
-            Tick::Fail(failure) => Tick::Fail(failure),
-        })
-    }
-}
+pub use cast::*;
+pub use depart::*;
+pub use hop::*;
+pub use stock::*;

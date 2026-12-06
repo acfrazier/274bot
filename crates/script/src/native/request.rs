@@ -114,7 +114,32 @@ impl NativeKind {
     /// Keeps bankNearest and PeriodicBank as Capabilities and quest progress
     /// as a Session (§25 R5-4.6); CastNpc shares Combat's foreground (§28.2:37).
     pub const fn policy(self) -> FamilyPolicy {
-        let class = match self {
+        FamilyPolicy {
+            class: self.request_class(),
+            pause: match self {
+                Self::Gather | Self::Combat => PausePolicy::CancelOperation,
+                _ => PausePolicy::Freeze,
+            },
+            takeover: self.takeover_policy(),
+            reconnect: match self {
+                Self::QuestProgress => ReconnectPolicy::Carry,
+                _ => ReconnectPolicy::Resume,
+            },
+            sub_operation: match self {
+                Self::Gather | Self::Combat | Self::Quester => Some(ReconnectPolicy::Interrupt),
+                _ => None,
+            },
+            commands: self.command_policy(),
+            args_max_charge: MAX_START_CHARGE,
+            encoded_settings_max: match self {
+                Self::Gather => Some(GATHER_SETTINGS_MAX_BYTES),
+                _ => None,
+            },
+            source: "§25 R5-1.2, R5-4.6, R5-8.5; §28.4 pending custody",
+        }
+    }
+    const fn request_class(self) -> RequestClass {
+        match self {
             Self::Gather => RequestClass::Session(SessionFamily::Gather),
             Self::Combat => RequestClass::Session(SessionFamily::Combat),
             Self::Hunt => RequestClass::Session(SessionFamily::Hunt),
@@ -141,39 +166,22 @@ impl NativeKind {
             | Self::Clue
             | Self::Duel
             | Self::CakeStall => RequestClass::Capability,
-        };
-        FamilyPolicy {
-            class,
-            pause: match self {
-                Self::Gather | Self::Combat => PausePolicy::CancelOperation,
-                _ => PausePolicy::Freeze,
-            },
-            takeover: match self {
-                Self::Gather => TakeoverPolicy::SignalGather,
-                Self::Combat => TakeoverPolicy::CancelCombat,
-                Self::Walk => TakeoverPolicy::InterruptWalk,
-                _ => TakeoverPolicy::None,
-            },
-            reconnect: match self {
-                Self::QuestProgress => ReconnectPolicy::Carry,
-                _ => ReconnectPolicy::Resume,
-            },
-            sub_operation: match self {
-                Self::Gather | Self::Combat | Self::Quester => Some(ReconnectPolicy::Interrupt),
-                _ => None,
-            },
-            commands: match self {
-                Self::Gather | Self::Combat | Self::QuestProgress | Self::Walk => {
-                    Some(ReconnectPolicy::Carry)
-                }
-                _ => None,
-            },
-            args_max_charge: MAX_START_CHARGE,
-            encoded_settings_max: match self {
-                Self::Gather => Some(GATHER_SETTINGS_MAX_BYTES),
-                _ => None,
-            },
-            source: "§25 R5-1.2, R5-4.6, R5-8.5; §28.4 pending custody",
+        }
+    }
+    const fn takeover_policy(self) -> TakeoverPolicy {
+        match self {
+            Self::Gather => TakeoverPolicy::SignalGather,
+            Self::Combat => TakeoverPolicy::CancelCombat,
+            Self::Walk => TakeoverPolicy::InterruptWalk,
+            _ => TakeoverPolicy::None,
+        }
+    }
+    const fn command_policy(self) -> Option<ReconnectPolicy> {
+        match self {
+            Self::Gather | Self::Combat | Self::QuestProgress | Self::Walk => {
+                Some(ReconnectPolicy::Carry)
+            }
+            _ => None,
         }
     }
 }

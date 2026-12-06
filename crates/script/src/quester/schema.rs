@@ -185,10 +185,7 @@ fn strip_numeric_formats(schema: &mut serde_json::Value) {
         Value::Object(object) => {
             let numeric = match object.get("type") {
                 Some(Value::String(kind)) => matches!(kind.as_str(), "integer" | "number"),
-                Some(Value::Array(kinds)) => kinds.iter().any(|kind| {
-                    kind.as_str()
-                        .is_some_and(|kind| matches!(kind, "integer" | "number"))
-                }),
+                Some(Value::Array(kinds)) => kinds.iter().any(numeric_kind),
                 _ => false,
             };
             if numeric {
@@ -200,6 +197,13 @@ fn strip_numeric_formats(schema: &mut serde_json::Value) {
         }
         _ => {}
     }
+}
+
+/// Whether a JSON Schema `type` keyword entry names a numeric type.
+#[cfg(feature = "path-schema")]
+fn numeric_kind(kind: &serde_json::Value) -> bool {
+    kind.as_str()
+        .is_some_and(|kind| matches!(kind, "integer" | "number"))
 }
 
 #[cfg(feature = "path-schema")]

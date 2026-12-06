@@ -12,7 +12,7 @@ use super::item_arg::ItemArg;
 use crate::native::thieve::{Target, Thieve, ThieveActionArgs};
 use crate::native::thieving_core::{PICKPOCKET, STEAL_FROM};
 use crate::native::{ActionError, ActionHandle, NativeActions};
-use api::game_data::SelectedGameData;
+use api::game_data::{NpcNameRow, SelectedGameData};
 use api::snapshot::WorldTile;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -101,46 +101,12 @@ fn selected_targets(
         .iter()
         .any(|row| row.config.eq_ignore_ascii_case(selector));
     let mut targets = Vec::new();
-    for row in names.rows.iter().filter(|row| {
-        if alias_match {
-            row.config.eq_ignore_ascii_case(selector)
-        } else {
-            row.display
-                .as_deref()
-                .is_some_and(|display| display.eq_ignore_ascii_case(selector))
-        }
-    }) {
-        let actions = [PICKPOCKET, STEAL_FROM]
-            .into_iter()
-            .filter(|action| row.ops.iter().any(|op| op.eq_ignore_ascii_case(action)));
-        let has_action = row
-            .ops
-            .iter()
-            .any(|op| op.eq_ignore_ascii_case(PICKPOCKET) || op.eq_ignore_ascii_case(STEAL_FROM));
-        if !has_action {
-            continue;
-        }
-        let required_level = selected
-            .required_thieving_npc(row.id)
-            .filter(|level| *level >= 1)
-            .ok_or_else(|| CompileError::code("unknown-thieving-level"))?;
-        let respawn_ticks = selected
-            .thieving_npc_respawn_ticks(row.id)
-            .ok_or_else(|| CompileError::code("unknown-thieving-respawn"))?;
-        let display = row
-            .display
-            .as_deref()
-            .filter(|display| !display.is_empty())
-            .ok_or_else(|| CompileError::code("thieving-npc-name-unavailable"))?;
-        for action in actions {
-            targets.push(Target {
-                id: row.id,
-                display: Arc::from(display),
-                action: Arc::from(action),
-                required_level,
-                respawn_ticks,
-            });
-        }
+    for row in names
+        .rows
+        .iter()
+        .filter(|row| selects_row(row, selector, alias_match))
+    {
+        push_row_targets(selected, row, &mut targets)?;
     }
     if targets.is_empty() {
         return Err(CompileError::code("unresolved-thieving-npc"));
@@ -154,6 +120,58 @@ fn selected_targets(
         .unwrap_or_default()
         .saturating_add(1);
     Ok((Arc::from(targets), no_target_wait_ticks))
+}
+
+fn selects_row(row: &NpcNameRow, selector: &str, alias_match: bool) -> bool {
+    if alias_match {
+        row.config.eq_ignore_ascii_case(selector)
+    } else {
+        row.display
+            .as_deref()
+            .is_some_and(|display| display.eq_ignore_ascii_case(selector))
+    }
+}
+
+fn has_op(row: &NpcNameRow, op: &str) -> bool {
+    row.ops
+        .iter()
+        .any(|candidate| candidate.eq_ignore_ascii_case(op))
+}
+
+fn push_row_targets(
+    selected: &SelectedGameData,
+    row: &NpcNameRow,
+    targets: &mut Vec<Target>,
+) -> Result<(), CompileError> {
+    let actions = [PICKPOCKET, STEAL_FROM]
+        .into_iter()
+        .filter(|action| has_op(row, action));
+    let has_action = has_op(row, PICKPOCKET) || has_op(row, STEAL_FROM);
+    if !has_action {
+        return Ok(());
+    }
+    let required_level = selected
+        .required_thieving_npc(row.id)
+        .filter(|level| *level >= 1)
+        .ok_or_else(|| CompileError::code("unknown-thieving-level"))?;
+    let respawn_ticks = selected
+        .thieving_npc_respawn_ticks(row.id)
+        .ok_or_else(|| CompileError::code("unknown-thieving-respawn"))?;
+    let display = row
+        .display
+        .as_deref()
+        .filter(|display| !display.is_empty())
+        .ok_or_else(|| CompileError::code("thieving-npc-name-unavailable"))?;
+    for action in actions {
+        targets.push(Target {
+            id: row.id,
+            display: Arc::from(display),
+            action: Arc::from(action),
+            required_level,
+            respawn_ticks,
+        });
+    }
+    Ok(())
 }
 
 struct Plan {

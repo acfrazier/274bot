@@ -75,20 +75,13 @@ impl CardRegistry {
         {
             return Ok(());
         }
-        for (index, card) in cards.iter().enumerate() {
-            if registry
-                .merged
-                .iter()
-                .chain(INTERNAL_CARDS.iter())
-                .chain(cards[..index].iter())
-                .any(|existing| existing.id == card.id)
-            {
-                return Err(CardInstallError::DuplicateId(card.id));
-            }
-        }
-        let mut merged = Vec::with_capacity(registry.merged.len() + cards.len());
-        merged.extend_from_slice(registry.merged);
-        merged.extend_from_slice(cards);
+        check_unique_ids(&registry, cards)?;
+        self.publish(&mut registry, cards);
+        Ok(())
+    }
+
+    fn publish(&'static self, registry: &mut Registry, cards: &'static [CompiledCard]) {
+        let merged = merged_with(registry.merged, cards);
         let generation = merged.len() as u64;
         let previous = registry.tail.unwrap_or(&self.root);
         assert!(
@@ -111,7 +104,6 @@ impl CardRegistry {
         registry.merged = merged;
         *self.merged.write().expect("compiled card publication lock") = merged;
         self.generation.store(generation, Ordering::Release);
-        Ok(())
     }
 
     fn cards(&self) -> &'static [CompiledCard] {
@@ -125,6 +117,36 @@ impl CardRegistry {
         }
         snapshot.cards
     }
+}
+
+/// Reject the slice when one of its IDs already exists in the registry, the
+/// internal cards, or an earlier entry of the same slice.
+fn check_unique_ids(
+    registry: &Registry,
+    cards: &'static [CompiledCard],
+) -> Result<(), CardInstallError> {
+    for (index, card) in cards.iter().enumerate() {
+        if registry
+            .merged
+            .iter()
+            .chain(INTERNAL_CARDS.iter())
+            .chain(cards[..index].iter())
+            .any(|existing| existing.id == card.id)
+        {
+            return Err(CardInstallError::DuplicateId(card.id));
+        }
+    }
+    Ok(())
+}
+
+fn merged_with(
+    current: &'static [CompiledCard],
+    cards: &'static [CompiledCard],
+) -> Vec<CompiledCard> {
+    let mut merged = Vec::with_capacity(current.len() + cards.len());
+    merged.extend_from_slice(current);
+    merged.extend_from_slice(cards);
+    merged
 }
 
 static REGISTRY: CardRegistry = CardRegistry::new();
@@ -162,11 +184,12 @@ pub fn compiled_cards() -> &'static [CompiledCard] {
 }
 
 pub fn compiled_card(id: CompiledId) -> Option<&'static CompiledCard> {
-    REGISTRY
-        .cards()
-        .iter()
-        .find(|card| card.id == id)
-        .or_else(|| INTERNAL_CARDS.iter().find(|card| card.id == id))
+    card_with_id(REGISTRY.cards(), id).or_else(|| card_with_id(INTERNAL_CARDS, id))
+}
+
+/// The card in `cards` whose id is `id`.
+fn card_with_id(cards: &'static [CompiledCard], id: CompiledId) -> Option<&'static CompiledCard> {
+    cards.iter().find(|card| card.id == id)
 }
 
 pub fn compiled_id(name: &str) -> Option<CompiledId> {

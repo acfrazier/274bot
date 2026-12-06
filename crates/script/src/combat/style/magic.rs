@@ -67,19 +67,23 @@ pub(crate) fn spell_index(tables: &CombatTables, alias: &str) -> Option<u8> {
         .selected()
         .spells()
         .iter()
-        .position(|spell| {
-            spell.source_row.eq_ignore_ascii_case(alias)
-                || spell
-                    .source_row
-                    .strip_prefix("magic_spell_")
-                    .is_some_and(|row| row.eq_ignore_ascii_case(alias))
-                || spell
-                    .spellcom
-                    .split_once(':')
-                    .is_some_and(|(_, com)| com.eq_ignore_ascii_case(alias))
-                || spell.name.eq_ignore_ascii_case(alias)
-        })
+        .position(|spell| spell_matches_alias(spell, alias))
         .and_then(|index| u8::try_from(index).ok())
+}
+
+/// Whether the spell's source row, its bare row name, its spell command or its
+/// display name is `alias`, ignoring ASCII case.
+fn spell_matches_alias(spell: &SpellFact, alias: &str) -> bool {
+    spell.source_row.eq_ignore_ascii_case(alias)
+        || spell
+            .source_row
+            .strip_prefix("magic_spell_")
+            .is_some_and(|row| row.eq_ignore_ascii_case(alias))
+        || spell
+            .spellcom
+            .split_once(':')
+            .is_some_and(|(_, com)| com.eq_ignore_ascii_case(alias))
+        || spell.name.eq_ignore_ascii_case(alias)
 }
 
 /// Whether the active, visible staff tab reports this spell as selected.
@@ -95,21 +99,26 @@ pub(crate) fn observed_autocast_spell_matches(
         return false;
     }
 
-    snapshot.side_tabs().is_some_and(|tabs| {
-        tabs.value.iter().any(|tab| {
-            tab.index == 0
-                && tab.available
-                && tab.active
-                && tab.visible
-                && tab.root_component_id == controls.staff_tab_root
-                && tab.widgets.iter().any(|widget| {
-                    widget.component_id == controls.spell_text_component
-                        && widget.root_component_id == controls.staff_tab_root
-                        && !widget.hidden
-                        && widget.text.as_deref() == Some(spell.name.as_str())
-                })
-        })
-    })
+    let Some(tabs) = snapshot.side_tabs() else {
+        return false;
+    };
+    for tab in tabs.value.iter() {
+        if tab.index == 0
+            && tab.available
+            && tab.active
+            && tab.visible
+            && tab.root_component_id == controls.staff_tab_root
+            && tab.widgets.iter().any(|widget| {
+                widget.component_id == controls.spell_text_component
+                    && widget.root_component_id == controls.staff_tab_root
+                    && !widget.hidden
+                    && widget.text.as_deref() == Some(spell.name.as_str())
+            })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// The combat frame as the shared spell-requirement core's observation
@@ -185,20 +194,22 @@ pub(crate) fn applicable(
     tables: &CombatTables,
     target: Option<ActorRef>,
 ) -> bool {
-    if spell.spellcom == "magic:crumble_undead" {
-        target.is_some_and(|actor| {
-            actor.kind == ActorKind::Npc
-                && frame
-                    .npcs
-                    .iter()
-                    .find(|row| row.index == usize::from(actor.index))
-                    .and_then(|row| row.r#type)
-                    .and_then(|id| tables.npc(id as i32))
-                    .is_some_and(|row| row.undead == Some(1))
-        })
-    } else {
-        true
+    if spell.spellcom != "magic:crumble_undead" {
+        return true;
     }
+    target.is_some_and(|actor| npc_is_undead(frame, tables, actor))
+}
+
+/// Whether `actor` is an NPC in the frame whose content row is undead.
+fn npc_is_undead(frame: &Frame<'_>, tables: &CombatTables, actor: ActorRef) -> bool {
+    actor.kind == ActorKind::Npc
+        && frame
+            .npcs
+            .iter()
+            .find(|row| row.index == usize::from(actor.index))
+            .and_then(|row| row.r#type)
+            .and_then(|id| tables.npc(id as i32))
+            .is_some_and(|row| row.undead == Some(1))
 }
 
 /// Whether the spell's requirements short of runes are met (members world,
@@ -241,11 +252,11 @@ pub(crate) fn castable_wielding(
     {
         return None;
     }
-    let supplied = cast
-        .runes
-        .iter()
-        .filter(|rune| {
-            right_hand.is_some_and(|staff| {
+    let supplied = match right_hand {
+        Some(staff) => cast
+            .runes
+            .iter()
+            .filter(|rune| {
                 stands_in(
                     tables.selected().as_ref(),
                     staff,
@@ -253,8 +264,9 @@ pub(crate) fn castable_wielding(
                     observer.members_world(),
                 )
             })
-        })
-        .count();
+            .count(),
+        None => 0,
+    };
     Some(supplied as u32)
 }
 
@@ -272,6 +284,13 @@ pub(crate) fn castable(
         FrameObserver::worn(frame).right_hand,
     )
     .is_some()
+}
+
+/// Whether the worn item the spell requires by alias is the one in the right hand.
+fn worn_requirement_met(selected: &SelectedGameData, alias: &str, rhand: i32) -> bool {
+    selected
+        .item_by_alias(alias)
+        .is_some_and(|item| Some(item.id) == (rhand >= 0).then_some(rhand))
 }
 
 /// Whether the selected spell can be cast on this exact NPC with observed
@@ -295,11 +314,10 @@ pub(crate) fn castable_npc(
     (!spell.members || frame.world.members)
         && spell.level <= arbiter::stat(frame, 6).0
         && spell.component_id >= 0
-        && spell.wornrequired.as_ref().is_none_or(|alias| {
-            selected
-                .item_by_alias(alias)
-                .is_some_and(|item| Some(item.id) == (rhand >= 0).then_some(rhand))
-        })
+        && spell
+            .wornrequired
+            .as_ref()
+            .is_none_or(|alias| worn_requirement_met(selected, alias, rhand))
         && applicable
         && spell.runes.iter().all(|rune| {
             staff_provides_selected(selected, rhand, rune.id, frame.world.members)

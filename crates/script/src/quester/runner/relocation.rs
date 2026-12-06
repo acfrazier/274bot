@@ -1,6 +1,10 @@
 //! Step cancellation, teleport/relocation handling and scope moves.
 
 use super::*;
+use crate::native::ActionError;
+use crate::quester::compile::{CompiledStep, PredicateContext};
+use crate::quester::select::{sequence_for_stage, SelectionDecision};
+use api::selected::Knowledge;
 
 impl Quester {
     pub(super) fn cancel_step(&mut self, tick: &mut NativeTick<'_>) {
@@ -186,9 +190,11 @@ impl Quester {
                 &mut self.trace,
                 tick.output,
                 api::hostlog::Level::Warn,
-                self.path.id.0.as_ref(),
-                stage,
-                step,
+                RootSite {
+                    quest: self.path.id.0.as_ref(),
+                    stage,
+                    step,
+                },
                 format_args!("failed: relocated: {relocation}"),
             );
         }

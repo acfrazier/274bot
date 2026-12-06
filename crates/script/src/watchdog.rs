@@ -3,6 +3,9 @@
 //! Host `Instant` is the only clock; scripts never stamp policy.
 
 use std::time::{Duration, Instant};
+mod observe;
+mod progress;
+mod recovery;
 
 /// Warning window for local scheduler stalls and silent game-packet input.
 pub const SCHEDULER_WARN: Duration = Duration::from_secs(10);
@@ -28,6 +31,14 @@ impl Tile {
     pub fn xz(self) -> (i32, i32) {
         (self.x, self.z)
     }
+}
+
+/// One tick's liveness facts for the progress watchdog: whether the script is
+/// running, and whether the admitted pair waiter is waiting on its peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairObservation {
+    pub running: bool,
+    pub waiting: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,44 +159,6 @@ impl ProgressWatchdog {
         }
     }
 
-    /// Record the current base levels (one per skill slot, in slot order).
-    /// The first call of a run fixes its baseline. Call only from a
-    /// game-ready observation.
-    pub fn note_levels(&mut self, levels: impl Iterator<Item = i32>) {
-        let Some(progress) = self.progress.as_deref_mut() else {
-            return;
-        };
-        for (slot, level) in progress.latest.iter_mut().zip(levels) {
-            *slot = level.clamp(0, i32::from(u8::MAX)) as u8;
-        }
-        if !progress.seen {
-            progress.baseline = progress.latest;
-            progress.seen = true;
-        }
-    }
-
-    /// The Fleet window's view of the armed run, or `None` when none is
-    /// armed. Reads clocks only; it never stamps them.
-    pub fn progress(&self, now: Instant) -> Option<ScriptProgress> {
-        let run = self.progress.as_deref()?;
-        let mut gained = [0u8; SKILL_SLOTS];
-        if run.seen {
-            for (slot, (latest, base)) in
-                gained.iter_mut().zip(run.latest.iter().zip(&run.baseline))
-            {
-                *slot = latest.saturating_sub(*base);
-            }
-        }
-        Some(ScriptProgress {
-            running_for: now.saturating_duration_since(run.started),
-            idle_for: (self.state != WatchdogState::Idle
-                && !self.frozen
-                && self.pair_wait_since.is_none())
-            .then(|| self.gameplay_elapsed(now)),
-            gained,
-        })
-    }
-
     pub fn state(&self) -> WatchdogState {
         self.state
     }
@@ -210,41 +183,6 @@ impl ProgressWatchdog {
                 | WatchdogState::Recovering { .. }
                 | WatchdogState::RestartPending { .. }
         )
-    }
-
-    /// Drop in-flight recovery without consuming cooldown. AbortWalk when a
-    /// recovery walk was live, even if clocks are already frozen.
-    pub fn abort_owned_recovery(&mut self) -> WatchdogAction {
-        self.rearm_walk = false;
-        match self.state {
-            WatchdogState::Recovering { .. } => {
-                self.state = WatchdogState::Armed;
-                WatchdogAction::AbortWalk
-            }
-            WatchdogState::SamplingAnchor | WatchdogState::RestartPending { .. } => {
-                self.state = WatchdogState::Armed;
-                WatchdogAction::None
-            }
-            _ => WatchdogAction::None,
-        }
-    }
-
-    /// A recovery Resume re-entered still owes its walk ([`Self::observe`]
-    /// returns it): the route is idle because it has not been re-armed yet,
-    /// not because it failed.
-    pub fn rearm_pending(&self) -> bool {
-        self.rearm_walk
-    }
-
-    /// Operator Pause: the recovery walk stops with the script (the host
-    /// ends its route) but is not abandoned. Resume re-enters it with a
-    /// fresh walk to the same anchor. Without a live recovery this is
-    /// [`Self::abort_owned_recovery`].
-    pub fn defer_recovery(&mut self) -> WatchdogAction {
-        if let WatchdogState::Recovering { anchor, .. } = self.state {
-            self.deferred = Some(anchor);
-        }
-        self.abort_owned_recovery()
     }
 
     pub fn wait_active(&self) -> bool {
@@ -456,171 +394,10 @@ impl ProgressWatchdog {
         WatchdogAction::None
     }
 
-    pub fn on_xp(&mut self, now: Instant, xp: &[i32]) {
-        if self.state == WatchdogState::Idle {
-            self.last_xp = xp.to_vec();
-            return;
-        }
-        if self.last_xp != xp {
-            let increased = xp
-                .iter()
-                .enumerate()
-                .any(|(i, v)| self.last_xp.get(i).is_none_or(|prev| *v > *prev));
-            self.last_xp = xp.to_vec();
-            if increased {
-                self.stamp_gameplay(now);
-            }
-        }
-    }
-
-    pub fn on_anchor(
-        &mut self,
-        now: Instant,
-        player: Option<Tile>,
-        anchor: Option<Tile>,
-    ) -> WatchdogAction {
-        if self.state != WatchdogState::SamplingAnchor || self.frozen {
-            return WatchdogAction::None;
-        }
-        let Some(anchor) = anchor else {
-            return self.enter_restart(now, RestartReason::Wedge);
-        };
-        let far = player
-            .map(|p| p.level != anchor.level || chebyshev_xz(p.xz(), anchor.xz()) > ANCHOR_NEAR)
-            .unwrap_or(true);
-        if far {
-            self.rearm_walk = false;
-            self.state = WatchdogState::Recovering {
-                anchor,
-                started: now,
-            };
-            WatchdogAction::ArmWalk {
-                x: anchor.x,
-                z: anchor.z,
-                level: anchor.level,
-            }
-        } else {
-            self.enter_restart(now, RestartReason::Wedge)
-        }
-    }
-
-    /// Hold a Load run's gameplay recovery while its anchor is beyond a
-    /// walled Duel Arena fight pen. The script continues to receive ticks.
-    pub fn hold_in_fight_pen(&mut self, anchor: Tile) -> WatchdogAction {
-        if self.state != WatchdogState::SamplingAnchor || self.frozen {
-            return WatchdogAction::None;
-        }
-        self.rearm_walk = false;
-        self.state = WatchdogState::HeldInFightPen { anchor };
-        WatchdogAction::HoldInFightPen
-    }
-
-    pub fn held_fight_pen_anchor(&self) -> Option<Tile> {
-        match self.state {
-            WatchdogState::HeldInFightPen { anchor } => Some(anchor),
-            _ => None,
-        }
-    }
-
-    /// Leaving the pen starts a fresh watchdog window and restores the
-    /// ordinary gameplay recovery policy.
-    pub fn resume_after_fight_pen(&mut self, now: Instant) {
-        if self.held_fight_pen_anchor().is_some() {
-            self.state = WatchdogState::Armed;
-            self.restamp(now);
-        }
-    }
-
-    pub fn on_walk_arrived(&mut self, now: Instant) -> WatchdogAction {
-        if !matches!(self.state, WatchdogState::Recovering { .. }) {
-            return WatchdogAction::None;
-        }
-        self.last_recovery = Some(now);
-        self.stamp_gameplay(now);
-        self.rearm_walk = false;
-        self.state = WatchdogState::Armed;
-        WatchdogAction::None
-    }
-
-    pub fn on_walk_failed(&mut self, now: Instant) -> WatchdogAction {
-        if !matches!(self.state, WatchdogState::Recovering { .. }) {
-            return WatchdogAction::None;
-        }
-        self.enter_restart(now, RestartReason::WedgeWalk)
-    }
-
-    /// Guardian hold (or pause) while a recovery walk is in flight: defer,
-    /// do not consume cooldown.
-    pub fn on_hold_during_walk(&mut self) -> WatchdogAction {
-        if !matches!(self.state, WatchdogState::Recovering { .. }) {
-            return WatchdogAction::None;
-        }
-        self.rearm_walk = false;
-        self.state = WatchdogState::Armed;
-        WatchdogAction::AbortWalk
-    }
-
     /// Restart was actually applied (isolate recreated). Consumes cooldown.
     pub fn on_restart_applied(&mut self, now: Instant) {
         self.last_recovery = Some(now);
         self.arm_after_restart(now);
-    }
-
-    pub fn observe(&mut self, now: Instant, running: bool) -> WatchdogAction {
-        self.observe_with_pair_wait(now, running, false)
-    }
-
-    /// Only the admitted waiter's gameplay clock is suspended. Scheduler
-    /// failure and the peer's active-action watchdog remain fully live.
-    pub fn observe_with_pair_wait(
-        &mut self,
-        now: Instant,
-        running: bool,
-        waiting: bool,
-    ) -> WatchdogAction {
-        if waiting {
-            self.pair_wait_since.get_or_insert(now);
-        } else if let Some(since) = self.pair_wait_since.take() {
-            if let Some(last) = self.last_gameplay.as_mut() {
-                *last += now.saturating_duration_since(since.max(*last));
-            }
-        }
-        if self.state == WatchdogState::Idle || self.frozen || !running {
-            return WatchdogAction::None;
-        }
-        if let WatchdogState::RestartPending { reason } = self.state {
-            return WatchdogAction::Restart { reason };
-        }
-        if let WatchdogState::Recovering { anchor, .. } = self.state {
-            if std::mem::take(&mut self.rearm_walk) {
-                return WatchdogAction::ArmWalk {
-                    x: anchor.x,
-                    z: anchor.z,
-                    level: anchor.level,
-                };
-            }
-        }
-        if self.scheduler_elapsed(now) >= HARD_STALL {
-            return self.enter_restart(now, RestartReason::Stall);
-        }
-        if !self.warned_no_game_packets && self.game_packet_elapsed(now) >= SCHEDULER_WARN {
-            self.warned_no_game_packets = true;
-            return WatchdogAction::WarnNoGamePackets;
-        }
-        match self.state {
-            WatchdogState::Armed => {
-                if !waiting && self.gameplay_elapsed(now) >= WEDGE && self.cooldown_ok(now) {
-                    self.state = WatchdogState::SamplingAnchor;
-                    return WatchdogAction::RequestAnchor;
-                }
-                self.warn_scheduler_stall(now)
-            }
-            WatchdogState::HeldInFightPen { .. } => self.warn_scheduler_stall(now),
-            WatchdogState::SamplingAnchor | WatchdogState::Recovering { .. } => {
-                WatchdogAction::None
-            }
-            WatchdogState::Idle | WatchdogState::RestartPending { .. } => WatchdogAction::None,
-        }
     }
 
     fn enter_restart(&mut self, _now: Instant, reason: RestartReason) -> WatchdogAction {

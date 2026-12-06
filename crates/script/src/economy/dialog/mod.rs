@@ -13,7 +13,7 @@ mod facts;
 
 use super::scene::Pages;
 use super::{with_scene, Host, Poll};
-use crate::dialogue_outcome::DialogueOutcome;
+use crate::dialogue_outcome::{CombatSignal, DialogueOutcome};
 use crate::interact::InteractReq;
 use crate::quester::families::dialogue::PageAcknowledgement;
 use crate::task::dialog::{pick_preferred, CHOICE_TICKS, CONTINUE_TICKS, PAGE_ACK_MS};
@@ -332,11 +332,11 @@ impl Dialog {
         if facts.dialog_ready() {
             self.chat_seen = true;
         } else if self.chat_seen
-            && DialogueOutcome::combat_interrupted(
-                facts.dialog_ready(),
-                facts.in_combat,
-                facts.attacker_evidence && landed,
-            )
+            && DialogueOutcome::combat_interrupted(CombatSignal {
+                chat_open: facts.dialog_ready(),
+                in_combat: facts.in_combat,
+                attacker_evidence: facts.attacker_evidence && landed,
+            })
         {
             self.combat_close_seen = true;
         }

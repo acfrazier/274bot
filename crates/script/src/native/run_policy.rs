@@ -151,10 +151,10 @@ pub(crate) fn effective_policy(
         (compatibility, native) => {
             let run_auto = native
                 .and_then(|policy| policy.run_auto)
-                .or_else(|| compatibility.and_then(|policy| policy.run_auto));
+                .or(compatibility.and_then(|policy| policy.run_auto));
             let energy_min = native
                 .and_then(|policy| policy.energy_min)
-                .or_else(|| compatibility.and_then(|policy| policy.energy_min));
+                .or(compatibility.and_then(|policy| policy.energy_min));
             if compatibility.is_none() && run_auto.is_none() && energy_min.is_none() {
                 None
             } else {

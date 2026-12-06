@@ -47,10 +47,7 @@ pub fn flax_row<S: SceneView>(scene: &S, name: &str, op: &str, tile: WorldTile) 
         .locs()?
         .iter()
         .filter(|loc| loc.tile() == tile)
-        .filter(|loc| {
-            loc.name()
-                .is_some_and(|have| have.trim().to_lowercase() == want_name)
-        })
+        .filter(|loc| matches!(loc.name(), Some(have) if have.trim().to_lowercase() == want_name))
         .filter(|loc| crate::task::loc_offers(*loc, &want_op))
         .min_by_key(|loc| loc.distance())
         .cloned()
@@ -142,9 +139,40 @@ fn backpack<S: SceneView>(scene: &S) -> Option<(&[S::Item], i32)> {
 fn count_named<R: BankRow>(rows: &[R], name: &str) -> i32 {
     let wanted = name.to_lowercase();
     rows.iter()
-        .filter(|row| row.name().is_some_and(|have| have.to_lowercase() == wanted))
+        .filter(|row| matches!(row.name(), Some(have) if have.to_lowercase() == wanted))
         .map(|row| row.count())
         .sum()
+}
+
+/// The first pack row whose lowercased name holds `lowered` and offers Drop,
+/// with its name and the flax count (`Inventory.count`) before the drop.
+fn drop_target<S: SceneView>(scene: &S, lowered: &str, name: &str) -> Option<(String, i32)> {
+    let (rows, _) = backpack(scene)?;
+    let row = rows.iter().find(|row| {
+        row.name()
+            .unwrap_or_default()
+            .to_lowercase()
+            .contains(lowered)
+    })?;
+    // `InvItem.interact` returns false without a Drop op.
+    item_offers(row, "Drop").then(|| {
+        (
+            row.name().unwrap_or_default().to_owned(),
+            count_named(rows, name),
+        )
+    })
+}
+
+/// Whether the pack holds fewer flax named `name` than `before`.
+fn named_below<S: SceneView>(scene: &S, name: &str, before: i32) -> bool {
+    backpack(scene).is_some_and(|(rows, _)| count_named(rows, name) < before)
+}
+
+/// Whether the pack has no free slot left.
+fn pack_full<S: SceneView>(scene: &S) -> bool {
+    backpack(scene).is_some_and(|(rows, size)| {
+        size > 0 && i32::try_from(rows.len()).unwrap_or(i32::MAX) >= size
+    })
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -265,23 +293,8 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
         if left == 0 {
             return self.after_drop(after, host);
         }
-        let name = self.args.name.to_lowercase();
-        let found = host.observe(|scene| {
-            let (rows, _) = backpack(scene)?;
-            let row = rows.iter().find(|row| {
-                row.name()
-                    .unwrap_or_default()
-                    .to_lowercase()
-                    .contains(&name)
-            })?;
-            // `InvItem.interact` returns false without a Drop op.
-            item_offers(row, "Drop").then(|| {
-                (
-                    row.name().unwrap_or_default().to_owned(),
-                    count_named(rows, &self.args.name),
-                )
-            })
-        });
+        let lowered = self.args.name.to_lowercase();
+        let found = host.observe(|scene| drop_target(scene, &lowered, &self.args.name));
         match found {
             Some((held, before)) => {
                 // The isolate wire carries Held by name; slot-exact Held is native-only.
@@ -327,11 +340,9 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
             return Phase::Finished;
         };
         let op = &self.args.op;
-        if !(1..=target.op_len()).any(|slot| {
-            target
-                .op_label(slot)
-                .is_some_and(|have| have.eq_ignore_ascii_case(op))
-        }) {
+        if !(1..=target.op_len()).any(
+            |slot| matches!(target.op_label(slot), Some(have) if have.eq_ignore_ascii_case(op)),
+        ) {
             return Phase::Refused {
                 round,
                 ticks: REFUSED_TICKS,
@@ -374,11 +385,7 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
         if walls.is_empty() {
             return Phase::Finished;
         }
-        let full = host.observe(|scene| {
-            backpack(scene).is_some_and(|(rows, size)| {
-                size > 0 && i32::try_from(rows.len()).unwrap_or(i32::MAX) >= size
-            })
-        });
+        let full = host.observe(pack_full);
         if full {
             return Phase::Drop {
                 left: CARVE_DROP,
@@ -396,75 +403,88 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
         // Settle every transition that needs no new tick; each path ends on
         // a sent op, a back-off tick, or the end.
         loop {
-            self.phase = match std::mem::replace(&mut self.phase, Phase::Finished) {
-                Phase::Drop { left, after } => self.drop_one(left, after, host),
-                Phase::Dropping {
-                    left,
-                    after,
-                    before,
-                    mut bound,
-                } => {
-                    let dropped = host.observe(|scene| {
-                        backpack(scene)
-                            .is_some_and(|(rows, _)| count_named(rows, &self.args.name) < before)
-                    });
-                    if dropped || Self::expired(&mut bound, host) {
-                        Phase::Drop { left, after }
-                    } else {
-                        self.phase = Phase::Dropping {
-                            left,
-                            after,
-                            before,
-                            bound,
-                        };
-                        return Ok(Tick::Wait);
-                    }
-                }
-                Phase::Round(round) => self.round(round, host, can_step),
-                Phase::Refused { round, ticks } => {
-                    // The refusal tick counts as none: `delayTicks(2)` resumes
-                    // on the second tick after it.
-                    if ticks <= 1 {
-                        Phase::Round(round + 1)
-                    } else {
-                        self.phase = Phase::Refused {
-                            round,
-                            ticks: ticks - 1,
-                        };
-                        return Ok(Tick::Wait);
-                    }
-                }
-                Phase::Picking {
-                    round,
-                    tile,
-                    mut bound,
-                } => {
-                    let gone = host.observe(|scene| {
-                        flax_row(scene, &self.args.name, &self.args.op, tile).is_none()
-                    });
-                    if gone || Self::expired(&mut bound, host) {
-                        Phase::Round(round + 1)
-                    } else {
-                        self.phase = Phase::Picking { round, tile, bound };
-                        return Ok(Tick::Wait);
-                    }
-                }
-                Phase::Opened => {
-                    if !host.has(LOG) {
-                        return Ok(Tick::error("carveFlaxPocket: log is not a function"));
-                    }
-                    host.ask(LOG, &[json!("carved back out to open ground")])?;
-                    return Ok(Tick::Done(Value::Null));
-                }
+            match std::mem::replace(&mut self.phase, Phase::Finished) {
+                Phase::Opened => return Self::finish_opened(host),
                 Phase::Finished => return Ok(Tick::Done(Value::Null)),
-            };
-            // A freshly sent op waits for the next tick before its check.
-            if matches!(
-                self.phase,
-                Phase::Dropping { .. } | Phase::Picking { .. } | Phase::Refused { .. }
-            ) {
-                return Ok(Tick::Wait);
+                phase => {
+                    self.phase = self.transition(phase, host, can_step);
+                    // A freshly sent op waits for the next tick before its check.
+                    if matches!(
+                        self.phase,
+                        Phase::Dropping { .. } | Phase::Picking { .. } | Phase::Refused { .. }
+                    ) {
+                        return Ok(Tick::Wait);
+                    }
+                }
             }
         }
+    }
+
+    /// One non-terminal step. A returned `Dropping`, `Picking` or `Refused`
+    /// phase waits for the next tick.
+    fn transition<H: Host<Scene = S>, S: SceneView<Loc = L>>(
+        &mut self,
+        phase: Phase<L>,
+        host: &mut H,
+        can_step: CanStep<'_>,
+    ) -> Phase<L> {
+        match phase {
+            Phase::Drop { left, after } => self.drop_one(left, after, host),
+            Phase::Dropping {
+                left,
+                after,
+                before,
+                mut bound,
+            } => {
+                let dropped = host.observe(|scene| named_below(scene, &self.args.name, before));
+                if dropped || Self::expired(&mut bound, host) {
+                    Phase::Drop { left, after }
+                } else {
+                    Phase::Dropping {
+                        left,
+                        after,
+                        before,
+                        bound,
+                    }
+                }
+            }
+            Phase::Round(round) => self.round(round, host, can_step),
+            Phase::Refused { round, ticks } => {
+                // The refusal tick counts as none: `delayTicks(2)` resumes
+                // on the second tick after it.
+                if ticks <= 1 {
+                    Phase::Round(round + 1)
+                } else {
+                    Phase::Refused {
+                        round,
+                        ticks: ticks - 1,
+                    }
+                }
+            }
+            Phase::Picking {
+                round,
+                tile,
+                mut bound,
+            } => {
+                let gone = host.observe(|scene| {
+                    flax_row(scene, &self.args.name, &self.args.op, tile).is_none()
+                });
+                if gone || Self::expired(&mut bound, host) {
+                    Phase::Round(round + 1)
+                } else {
+                    Phase::Picking { round, tile, bound }
+                }
+            }
+            terminal @ (Phase::Opened | Phase::Finished) => terminal,
+        }
+    }
+
+    /// The open-ground exit: log it, then finish.
+    fn finish_opened<H: Host>(host: &mut H) -> Ticked<Value, H> {
+        if !host.has(LOG) {
+            return Ok(Tick::error("carveFlaxPocket: log is not a function"));
+        }
+        host.ask(LOG, &[json!("carved back out to open ground")])?;
+        Ok(Tick::Done(Value::Null))
     }
 }

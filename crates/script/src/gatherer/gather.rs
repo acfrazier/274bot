@@ -4,12 +4,18 @@ use super::supply::method_ready;
 use crate::interact::InteractReq;
 use crate::native::{defer_budget, ActionContext, ActionError, NativeMachine};
 use api::gather_methods::{known_rows, GatherCatalog, GatherMethod, TargetClass};
-use api::selected::{EntityId, Knowledge};
+use api::selected::EntityId;
+use api::snapshot::{ItemView, SnapshotView, StatView};
 use std::sync::Arc;
 use std::task::Poll;
 
+mod chat;
+mod observe;
 #[path = "gather_timing.rs"]
 mod timing;
+use chat::{contains_any, latest_chat, refusal};
+use observe::target_class;
+pub(super) use observe::{observe_target, TargetObservation};
 pub(super) use timing::item_count as timing_item_count;
 pub(crate) use timing::GatherTiming;
 
@@ -71,39 +77,7 @@ impl NativeMachine for GatherRun {
 
     fn begin(args: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
         let snapshot = cx.snapshot();
-        let Some(method) = args
-            .catalog
-            .methods()
-            .get(usize::from(args.target.method_index))
-        else {
-            return Err(ActionError::Unavailable(
-                "gather method is not in the prepared catalog".into(),
-            ));
-        };
-        if args.quest_owned
-            && !method_ready(snapshot, method, true)
-                .map_err(|reason| ActionError::Unavailable(reason.into()))?
-        {
-            return Err(ActionError::Unavailable(
-                "gather prerequisites are not observed".into(),
-            ));
-        }
-        if target_class(method, args.target.entity) != Some(TargetClass::Resource) {
-            return Err(ActionError::Unavailable(
-                "gather target is not a resource".into(),
-            ));
-        }
-        if matches!(args.target.entity, EntityId::Npc(_)) && args.target.npc_index < 0 {
-            return Err(ActionError::Unavailable(
-                "gather NPC target has no observed instance index".into(),
-            ));
-        }
-        if observe_target(snapshot, &args.catalog, &args.target) != Some(TargetObservation::Active)
-        {
-            return Err(ActionError::Unavailable(
-                "gather target is no longer observed at its selected identity".into(),
-            ));
-        }
+        admit_target(&args, snapshot)?;
         let Some(inventory) = snapshot.inventory() else {
             return Err(ActionError::Unavailable(
                 "gather inventory is not ready".into(),
@@ -140,72 +114,125 @@ impl NativeMachine for GatherRun {
             waiting_target_change: false,
             approach_request: None,
         };
-        let may_tend = machine.args.timing.as_ref().is_none_or(|timing| {
+        machine.start(snapshot, cx)?;
+        Ok(machine)
+    }
+
+    fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
+        if let Some(result) = self.poll_tend(cx) {
+            return result;
+        }
+        let snapshot = cx.snapshot();
+        let refused = self.take_receipt(cx);
+
+        let (inventory, stats) = match (snapshot.inventory(), snapshot.stats()) {
+            (Some(inventory), Some(stats)) => (inventory, stats),
+            _ => return self.await_snapshot(cx, snapshot),
+        };
+        let progressed = self.advance_counts(inventory.value, stats.value);
+        let timed_progress = self.drive_timing(cx, progressed)?;
+        if let Some(poll) = self
+            .pending_exit(cx, snapshot)
+            .or_else(|| self.inventory_exit(snapshot, inventory.value.len()))
+            .or_else(|| self.target_exit(cx, snapshot, refused))
+        {
+            return poll;
+        }
+        self.stall_poll(cx, snapshot, progressed || timed_progress)
+    }
+
+    fn cancel(&mut self) {}
+}
+
+impl GatherRun {
+    pub(super) fn timing(&self) -> Option<GatherTiming> {
+        self.args.timing
+    }
+
+    /// Whether a stray modal may be tended now: no native click is in flight.
+    fn may_tend(&self) -> bool {
+        self.args.timing.as_ref().is_none_or(|timing| {
             timing.cycle.allows_stray_tend() && !timing.cycle.has_unresolved_requests()
-        });
+        })
+    }
+
+    /// The first click of the run: a stray modal's tend, a native begin, or a timed drive.
+    fn start(
+        &mut self,
+        snapshot: SnapshotView<'_>,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<(), ActionError> {
+        let may_tend = self.may_tend();
         if let Some(args) = may_tend.then(|| OneOpArgs::stray_modal(snapshot)).flatten() {
-            machine.tend = Some(OneOp::begin(args, cx)?);
-        } else if machine
+            self.tend = Some(OneOp::begin(args, cx)?);
+        } else if self
             .args
             .timing
             .as_ref()
             .is_none_or(|timing| timing.cycle.allows_native_begin())
         {
-            machine.emit_click(cx)?;
-            if let Some(timing) = &mut machine.args.timing {
+            self.emit_click(cx)?;
+            if let Some(timing) = &mut self.args.timing {
                 let serial = snapshot
                     .local_player()
                     .and_then(|player| player.value.animation_update)
                     .map_or(0, |animation| animation.serial);
                 timing
                     .cycle
-                    .begin_native(cx.evidence().tick, serial, chat_since);
+                    .begin_native(cx.evidence().tick, serial, self.chat_since);
             }
         } else {
-            machine.drive_timing(cx, false)?;
+            self.drive_timing(cx, false)?;
         }
-        Ok(machine)
+        Ok(())
     }
 
-    fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
-        if let Some(tend) = &mut self.tend {
-            match tend.poll(cx) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Ready(Ok(_)) => {
-                    self.tend = None;
-                    // Re-select and revalidate after a skill/unlock page.
-                    return self.finish(GatherEnd::Refused);
-                }
+    /// Advance the stray modal's tend, when one is open; `Some` while it owns the tick.
+    fn poll_tend(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+    ) -> Option<Poll<Result<GatherResult, ActionError>>> {
+        let tend = self.tend.as_mut()?;
+        Some(match tend.poll(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(_)) => {
+                self.tend = None;
+                // Re-select and revalidate after a skill/unlock page.
+                self.finish(GatherEnd::Refused)
             }
-        }
-        let snapshot = cx.snapshot();
-        let refused = self
-            .request_id
+        })
+    }
+
+    /// Read and clear the latest click's receipt; `true` when the host refused it.
+    fn take_receipt(&mut self, cx: &mut ActionContext<'_>) -> bool {
+        self.request_id
             .and_then(|request_id| cx.interaction_receipt(request_id))
             .map(|receipt| {
                 self.request_id = None;
                 !receipt.accepted
             })
-            .unwrap_or(false);
+            .unwrap_or(false)
+    }
 
-        let (inventory, stats) = match (snapshot.inventory(), snapshot.stats()) {
-            (Some(inventory), Some(stats)) => (inventory, stats),
-            _ => {
-                // An unlock page can arrive before mapzoneexit restores the inventory.
-                let may_tend = self.args.timing.as_ref().is_none_or(|timing| {
-                    timing.cycle.allows_stray_tend() && !timing.cycle.has_unresolved_requests()
-                });
-                if may_tend {
-                    if let Some(args) = OneOpArgs::stray_modal(snapshot) {
-                        self.tend = Some(std::task::ready!(defer_budget(OneOp::begin(args, cx)))?);
-                    }
-                }
-                return Poll::Pending;
+    /// An unlock page can arrive before mapzoneexit restores the inventory.
+    fn await_snapshot(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+    ) -> Poll<Result<GatherResult, ActionError>> {
+        if self.may_tend() {
+            if let Some(args) = OneOpArgs::stray_modal(snapshot) {
+                self.tend = Some(std::task::ready!(defer_budget(OneOp::begin(args, cx)))?);
             }
-        };
-        let current_products = product_count(inventory.value, &self.args.target);
-        let current_xp = stat_xp(stats.value, self.args.target.skill_stat);
+        }
+        Poll::Pending
+    }
+
+    /// Fold the current pack and XP into the run's gain; `true` when either grew.
+    fn advance_counts(&mut self, items: &[ItemView], stats: &[StatView]) -> bool {
+        let current_products = product_count(items, &self.args.target);
+        let current_xp = stat_xp(stats, self.args.target.skill_stat);
         let previous_gained = self.gained;
         let previous_xp_gain = self.xp_gain;
         self.gained = current_products
@@ -213,42 +240,66 @@ impl NativeMachine for GatherRun {
             .try_into()
             .unwrap_or(u32::MAX);
         self.xp_gain = current_xp.saturating_sub(self.baseline_xp);
-        let progressed = self.gained > previous_gained || self.xp_gain > previous_xp_gain;
-        let timed_progress = self.drive_timing(cx, progressed)?;
+        self.gained > previous_gained || self.xp_gain > previous_xp_gain
+    }
+
+    /// A pending end, or a stray modal that starts its tend: `Some` owns the tick.
+    fn pending_exit(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+    ) -> Option<Poll<Result<GatherResult, ActionError>>> {
         if let Some(end) = self.pending_end {
-            return self.finish(end);
+            return Some(self.finish(end));
         }
-        let may_tend = self.args.timing.as_ref().is_none_or(|timing| {
-            timing.cycle.allows_stray_tend() && !timing.cycle.has_unresolved_requests()
-        });
-        if may_tend {
-            if let Some(args) = OneOpArgs::stray_modal(snapshot) {
-                self.tend = Some(std::task::ready!(defer_budget(OneOp::begin(args, cx)))?);
-                return Poll::Pending;
+        if !self.may_tend() {
+            return None;
+        }
+        let args = OneOpArgs::stray_modal(snapshot)?;
+        match defer_budget(OneOp::begin(args, cx)) {
+            Poll::Pending => Some(Poll::Pending),
+            Poll::Ready(Err(error)) => Some(Poll::Ready(Err(error))),
+            Poll::Ready(Ok(tend)) => {
+                self.tend = Some(tend);
+                Some(Poll::Pending)
             }
         }
+    }
 
+    /// Inventory capacity, a full pack, and a refusal the modal or chat reports.
+    fn inventory_exit(
+        &mut self,
+        snapshot: SnapshotView<'_>,
+        len: usize,
+    ) -> Option<Poll<Result<GatherResult, ActionError>>> {
         let Some(capacity) = snapshot.inventory_capacity() else {
-            return Poll::Pending;
+            return Some(Poll::Pending);
         };
-        if inventory.value.len() as i32 >= i32::from(capacity.value) {
-            return self.finish(GatherEnd::Full);
+        if len as i32 >= i32::from(capacity.value) {
+            return Some(self.finish(GatherEnd::Full));
         }
         // A live arm owns its Make menu and its content-refusal disposition.
-        if self.args.timing.as_ref().is_none_or(|timing| {
-            timing.cycle.allows_stray_tend() && !timing.cycle.has_unresolved_requests()
-        }) {
+        if self.may_tend() {
             if let Some(reason) = refusal(snapshot, &mut self.chat_since) {
-                return self.finish(reason);
+                return Some(self.finish(reason));
             }
         }
+        None
+    }
 
+    /// The target's observed state, an approach the host ended, and a refused click.
+    fn target_exit(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+        refused: bool,
+    ) -> Option<Poll<Result<GatherResult, ActionError>>> {
         let Some(target_state) = observe_target(snapshot, &self.args.catalog, &self.args.target)
         else {
-            return Poll::Pending;
+            return Some(Poll::Pending);
         };
         if target_state != TargetObservation::Active {
-            return self.finish(target_state.end());
+            return Some(self.finish(target_state.end()));
         }
         // The host refused an unreachable target, or the sent click's approach
         // stopped moving the player: the target cannot be worked from here.
@@ -258,17 +309,26 @@ impl NativeMachine for GatherRun {
             .approach_request
             .is_some_and(|request_id| cx.approach_end(request_id).is_some())
         {
-            return self.finish(GatherEnd::Idle);
+            return Some(self.finish(GatherEnd::Idle));
         }
         if refused {
-            return self.finish(GatherEnd::Refused);
+            return Some(self.finish(GatherEnd::Refused));
         }
+        None
+    }
 
+    /// Count quiet ticks toward the stall bound, then retry the click once or end idle.
+    fn stall_poll(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: SnapshotView<'_>,
+        progressed: bool,
+    ) -> Poll<Result<GatherResult, ActionError>> {
         let animated = snapshot
             .local_player()
             .is_some_and(|player| player.value.player.actor.animation != -1);
         let tick = cx.evidence().tick;
-        if progressed || timed_progress || animated {
+        if progressed || animated {
             self.quiet_ticks = 0;
             self.last_quiet_tick = tick;
         } else if self.last_quiet_tick != tick {
@@ -291,14 +351,6 @@ impl NativeMachine for GatherRun {
             return Poll::Pending;
         }
         self.finish(GatherEnd::Idle)
-    }
-
-    fn cancel(&mut self) {}
-}
-
-impl GatherRun {
-    pub(super) fn timing(&self) -> Option<GatherTiming> {
-        self.args.timing
     }
 
     fn finish(&mut self, end: GatherEnd) -> Poll<Result<GatherResult, ActionError>> {
@@ -331,6 +383,44 @@ impl GatherRun {
         Ok(())
     }
 }
+
+/// The admission checks a gather target must pass before the run begins.
+fn admit_target(args: &GatherRunArgs, snapshot: SnapshotView<'_>) -> Result<(), ActionError> {
+    let Some(method) = args
+        .catalog
+        .methods()
+        .get(usize::from(args.target.method_index))
+    else {
+        return Err(ActionError::Unavailable(
+            "gather method is not in the prepared catalog".into(),
+        ));
+    };
+    if args.quest_owned
+        && !method_ready(snapshot, method, true)
+            .map_err(|reason| ActionError::Unavailable(reason.into()))?
+    {
+        return Err(ActionError::Unavailable(
+            "gather prerequisites are not observed".into(),
+        ));
+    }
+    if target_class(method, args.target.entity) != Some(TargetClass::Resource) {
+        return Err(ActionError::Unavailable(
+            "gather target is not a resource".into(),
+        ));
+    }
+    if matches!(args.target.entity, EntityId::Npc(_)) && args.target.npc_index < 0 {
+        return Err(ActionError::Unavailable(
+            "gather NPC target has no observed instance index".into(),
+        ));
+    }
+    if observe_target(snapshot, &args.catalog, &args.target) != Some(TargetObservation::Active) {
+        return Err(ActionError::Unavailable(
+            "gather target is no longer observed at its selected identity".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn click_request(target: &TargetPlan) -> Result<InteractReq, ActionError> {
     Ok(match target.entity {
         EntityId::Loc(id) => InteractReq::Loc {
@@ -372,175 +462,4 @@ fn stat_xp(rows: &[api::snapshot::StatView], index: i32) -> i32 {
     rows.iter()
         .find(|row| row.index == index)
         .map_or(0, |row| row.xp)
-}
-
-fn latest_chat(snapshot: api::snapshot::SnapshotView<'_>) -> Option<i32> {
-    snapshot
-        .chat_lines(0)
-        .and_then(|lines| lines.value.iter().map(|line| line.sequence).max())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TargetObservation {
-    Active,
-    Depleted,
-    Hazard,
-    Gone,
-}
-
-impl TargetObservation {
-    fn end(self) -> GatherEnd {
-        match self {
-            Self::Active => unreachable!("active targets do not end a gather run"),
-            Self::Depleted => GatherEnd::Depleted,
-            Self::Hazard => GatherEnd::Hazard,
-            Self::Gone => GatherEnd::TargetGone,
-        }
-    }
-}
-
-pub(super) fn observe_target(
-    snapshot: api::snapshot::SnapshotView<'_>,
-    catalog: &GatherCatalog,
-    target: &TargetPlan,
-) -> Option<TargetObservation> {
-    let locs = snapshot.locs()?;
-    let npcs = snapshot.npcs()?;
-    let method = catalog.methods().get(usize::from(target.method_index))?;
-    Some(classify_target(
-        target,
-        method,
-        locs.value,
-        npcs.value,
-        catalog.hazard_npcs(),
-    ))
-}
-
-fn classify_target(
-    target: &TargetPlan,
-    method: &GatherMethod,
-    locs: &[api::snapshot::LocView],
-    npcs: &[api::snapshot::NpcView],
-    hazard_npcs: &[i32],
-) -> TargetObservation {
-    match target.entity {
-        EntityId::Loc(id) | EntityId::Obj(id) => {
-            if locs
-                .iter()
-                .any(|loc| loc.tile == target.tile && loc.id == id)
-            {
-                return TargetObservation::Active;
-            }
-            for loc in locs.iter().filter(|loc| loc.tile == target.tile) {
-                if let Some(class) = target_class(method, EntityId::Loc(loc.id)) {
-                    match class {
-                        TargetClass::Depleted => return TargetObservation::Depleted,
-                        TargetClass::Hazard => return TargetObservation::Hazard,
-                        TargetClass::Resource | TargetClass::Unclassified => {}
-                    }
-                }
-            }
-            if has_hazard_npc(npcs, hazard_npcs, target.tile) {
-                TargetObservation::Hazard
-            } else {
-                TargetObservation::Gone
-            }
-        }
-        EntityId::Npc(type_id) => {
-            if target.npc_index >= 0
-                && npcs.iter().any(|npc| {
-                    npc.index == target.npc_index as usize
-                        && npc.r#type.and_then(|id| i32::try_from(id).ok()) == Some(type_id)
-                        && npc.network == target.tile
-                })
-            {
-                return TargetObservation::Active;
-            }
-            for npc in npcs.iter().filter(|npc| npc.network == target.tile) {
-                let Some(id) = npc.r#type.and_then(|id| i32::try_from(id).ok()) else {
-                    continue;
-                };
-                if let Some(class) = target_class(method, EntityId::Npc(id)) {
-                    match class {
-                        TargetClass::Depleted => return TargetObservation::Depleted,
-                        TargetClass::Hazard => return TargetObservation::Hazard,
-                        TargetClass::Resource | TargetClass::Unclassified => {}
-                    }
-                }
-            }
-            if has_hazard_npc(npcs, hazard_npcs, target.tile) {
-                TargetObservation::Hazard
-            } else {
-                TargetObservation::Gone
-            }
-        }
-    }
-}
-
-fn target_class(method: &GatherMethod, entity: EntityId) -> Option<TargetClass> {
-    known_rows(&method.targets)
-        .iter()
-        .find(|target| target.entity == entity && matches!(target.respawn, Knowledge::Known(_)))
-        .map(|target| target.class)
-}
-
-fn has_hazard_npc(
-    npcs: &[api::snapshot::NpcView],
-    hazard_npcs: &[i32],
-    tile: api::snapshot::WorldTile,
-) -> bool {
-    npcs.iter().any(|npc| {
-        npc.network == tile
-            && npc
-                .r#type
-                .and_then(|id| i32::try_from(id).ok())
-                .is_some_and(|id| hazard_npcs.contains(&id))
-    })
-}
-
-fn refusal(snapshot: api::snapshot::SnapshotView<'_>, chat_since: &mut i32) -> Option<GatherEnd> {
-    if let Some(modal) = snapshot.main_modal() {
-        if modal.value.root >= 0 {
-            return Some(GatherEnd::Refused);
-        }
-    }
-    if let Some(modal) = snapshot.chat_modal() {
-        if modal.value.root >= 0 {
-            return Some(GatherEnd::Refused);
-        }
-    }
-    let lines = snapshot.chat_lines(*chat_since)?;
-    let mut newest = *chat_since;
-    for line in lines.value.iter() {
-        if line.sequence <= *chat_since {
-            continue;
-        }
-        newest = newest.max(line.sequence);
-        if contains_any(
-            &line.text,
-            &[
-                "too full",
-                "inventory is full",
-                "need a higher",
-                "not members",
-                "can't use",
-                "cannot use",
-                "need more",
-                "no bait",
-            ],
-        ) {
-            *chat_since = newest;
-            return Some(GatherEnd::Refused);
-        }
-    }
-    *chat_since = newest;
-    None
-}
-
-fn contains_any(text: &str, needles: &[&str]) -> bool {
-    needles.iter().any(|needle| {
-        text.as_bytes()
-            .windows(needle.len())
-            .any(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
-    })
 }

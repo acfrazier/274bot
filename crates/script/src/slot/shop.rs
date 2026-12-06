@@ -2,7 +2,7 @@
 //! receives the native machine's observed purchase count.
 use super::*;
 use crate::native::request::NativeKind;
-use crate::native::{ActionError, ActionHandle, NativeActions};
+use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions};
 use crate::native_shop::{BuyMachine, BuyReceipt, BuyRequest, ShopBuyByIdArgs};
 use api::script_contract::AuthorityStatus;
 use api::selected::{ClientRevision, RunKey};
@@ -17,10 +17,58 @@ struct ShopRun {
     needs_resume: bool,
 }
 
+/// Where a shop run's native action stands after this frame's start or resume.
+enum ShopGate {
+    /// The handle is in place, so this frame polls it.
+    Ready,
+    /// The action cannot start or resume this frame, so the run waits.
+    Hold,
+    /// The action failed, and the run completes with this error.
+    Finish(ActionError),
+}
+
+/// Start or resume the run's native action for this frame.
+fn advance_shop(
+    actions: &mut NativeActions,
+    run: &mut ShopRun,
+    request: BuyRequest,
+    cx: &mut ActionContext<'_>,
+) -> ShopGate {
+    if run.needs_resume {
+        match run.handle.as_mut() {
+            Some(handle) => match actions.resume_kept(NativeKind::Shop, handle, cx) {
+                Ok(()) => run.needs_resume = false,
+                Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
+                    return ShopGate::Hold;
+                }
+                Err(error) => return ShopGate::Finish(error),
+            },
+            None => run.needs_resume = false,
+        }
+    }
+    if run.handle.is_none() {
+        match actions.begin::<BuyMachine>(request, cx) {
+            Ok(handle) => run.handle = Some(handle),
+            Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
+                return ShopGate::Hold;
+            }
+            Err(error) => return ShopGate::Finish(error),
+        }
+    }
+    ShopGate::Ready
+}
+
 #[derive(Default)]
 pub(super) struct ShopSeat {
     active: Option<Box<ShopRun>>,
     values: Vec<(RequestId, Vec<u8>)>,
+}
+
+/// Whether `results` holds a successful terminal for the request `id`.
+fn done_result(results: &[crate::native::seat::SeatResult], id: RequestId) -> bool {
+    results.iter().any(|result| {
+        result.id == id && matches!(result.outcome, crate::native::seat::SeatTerminal::Done)
+    })
 }
 
 impl ShopSeat {
@@ -32,12 +80,8 @@ impl ShopSeat {
         {
             self.active = None;
         }
-        self.values.retain(|(id, _)| {
-            seat.results().iter().any(|result| {
-                result.id == *id
-                    && matches!(result.outcome, crate::native::seat::SeatTerminal::Done)
-            })
-        });
+        self.values
+            .retain(|(id, _)| done_result(seat.results(), *id));
     }
 
     fn clear_work(&mut self) {
@@ -52,10 +96,7 @@ impl ShopSeat {
     ) -> usize {
         let mut written = 0;
         for (id, value) in &self.values {
-            if !results.iter().any(|result| {
-                result.id == *id
-                    && matches!(result.outcome, crate::native::seat::SeatTerminal::Done)
-            }) {
+            if !done_result(results, *id) {
                 continue;
             }
             let Some(out) = output.get_mut(written) else {
@@ -82,34 +123,31 @@ impl SlotScript {
     }
 
     pub(super) fn start_shop(&mut self, id: RequestId, args: ShopBuyByIdArgs) {
-        let Some(item_id) = args.exact_item_id() else {
+        let Some(run) = self.admit_shop(id, args) else {
             self.finish_shop(id, 0);
             return;
         };
+        self.shop
+            .get_or_insert_with(|| Box::new(ShopSeat::default()))
+            .active = Some(run);
+    }
+
+    /// Admit a `Shop.buyById` as the slot's active run. `None` refuses it, and
+    /// a refusal changes no run state.
+    fn admit_shop(&mut self, id: RequestId, args: ShopBuyByIdArgs) -> Option<Box<ShopRun>> {
+        let item_id = args.exact_item_id()?;
         if !self.surface_active() {
-            self.finish_shop(id, 0);
-            return;
+            return None;
         }
-        let Some(selected) = self
+        let selected = self
             .surface_start
             .as_ref()
-            .and_then(|identity| identity.game_data.clone())
-        else {
-            self.finish_shop(id, 0);
-            return;
-        };
-        let Ok(revision) = compiled::selected_revision(&selected) else {
-            self.finish_shop(id, 0);
-            return;
-        };
-        let Some(generation) = self
+            .and_then(|identity| identity.game_data.clone())?;
+        let revision = compiled::selected_revision(&selected).ok()?;
+        let generation = self
             .control_generation
             .max(self.runtime_generation)
-            .checked_add(1)
-        else {
-            self.finish_shop(id, 0);
-            return;
-        };
+            .checked_add(1)?;
         let run = RunKey {
             slot: self.incarnation,
             run: generation,
@@ -118,27 +156,14 @@ impl SlotScript {
                 .as_ref()
                 .map_or(self.work_epoch, |seat| seat.run().session),
         };
-        let active_id = self
-            .shop
-            .as_ref()
-            .and_then(|shop| shop.active.as_ref())
-            .map(|active| active.id);
-        let active_live = active_id.is_some_and(|active_id| {
-            self.seat
-                .as_ref()
-                .is_some_and(|seat| seat.lookup(active_id) == AuthorityStatus::Live)
-        });
-        if active_id.is_some() && active_live {
-            self.finish_shop(id, 0);
-            return;
+        if self.active_shop_live() {
+            return None;
         }
         if let Some(shop) = self.shop.as_mut() {
             shop.active = None;
         }
         self.control_generation = generation;
-        self.shop
-            .get_or_insert_with(|| Box::new(ShopSeat::default()))
-            .active = Some(Box::new(ShopRun {
+        Some(Box::new(ShopRun {
             id,
             run,
             revision,
@@ -148,7 +173,22 @@ impl SlotScript {
             },
             handle: None,
             needs_resume: false,
-        }));
+        }))
+    }
+
+    /// Whether the slot's active shop run belongs to a seat request that is still live.
+    fn active_shop_live(&self) -> bool {
+        let Some(active_id) = self
+            .shop
+            .as_ref()
+            .and_then(|shop| shop.active.as_ref())
+            .map(|active| active.id)
+        else {
+            return false;
+        };
+        self.seat
+            .as_ref()
+            .is_some_and(|seat| seat.lookup(active_id) == AuthorityStatus::Live)
     }
 
     fn finish_shop(&mut self, id: RequestId, bought: i32) {
@@ -221,74 +261,53 @@ impl SlotScript {
             run.run.session = seat_run.session;
             run.needs_resume = run.handle.is_some();
         }
-        let result = {
-            let retained = self
-                .retained
-                .get_or_insert_with(|| Arc::new(std::sync::Mutex::new(RetainedMemory::default())));
-            let mut retained = retained
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut cx = compiled::frame_context(
-                ctx,
-                run.run,
-                run.revision,
-                &mut retained,
-                &mut self.native_runtime,
-            );
-            let mut actions = NativeActions { _private: () };
-            let mut should_poll = true;
-            let mut completed: Option<Result<BuyReceipt, ActionError>> = None;
-            if run.needs_resume {
-                match run.handle.as_mut() {
-                    Some(handle) => match actions.resume_kept(NativeKind::Shop, handle, &mut cx) {
-                        Ok(()) => run.needs_resume = false,
-                        Err(
-                            ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted,
-                        ) => {
-                            should_poll = false;
-                        }
-                        Err(error) => {
-                            completed = Some(Err(error));
-                            should_poll = false;
-                        }
-                    },
-                    None => run.needs_resume = false,
-                }
-            }
-            if should_poll && run.handle.is_none() {
-                let request = BuyRequest {
-                    item_id,
-                    quantity: run.args.quantity,
-                };
-                match actions.begin::<BuyMachine>(request, &mut cx) {
-                    Ok(handle) => run.handle = Some(handle),
-                    Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
-                        should_poll = false;
-                    }
-                    Err(error) => {
-                        completed = Some(Err(error));
-                        should_poll = false;
-                    }
-                }
-            }
-            if should_poll {
-                if let Some(handle) = run.handle.as_ref() {
-                    if let Poll::Ready(result) = actions.poll(handle, &mut cx) {
-                        completed = Some(result);
-                    }
-                }
-            }
-            completed
+        let request = BuyRequest {
+            item_id,
+            quantity: run.args.quantity,
         };
-        if let Some(result) = result {
-            self.complete_shop(
+        match self.drive_shop(ctx, &mut run, request) {
+            Some(result) => self.complete_shop(
                 &mut shop,
                 run.id,
                 result.map_or(0, |receipt| receipt.bought),
-            );
-        } else {
-            shop.active = Some(run);
+            ),
+            None => shop.active = Some(run),
         }
         self.shop = Some(shop);
+    }
+
+    /// Drive the run's native action one frame in the slot's frame context.
+    /// `Some` is the run's terminal result; `None` leaves the run going.
+    fn drive_shop(
+        &mut self,
+        ctx: &ScriptCtx<'_>,
+        run: &mut ShopRun,
+        request: BuyRequest,
+    ) -> Option<Result<BuyReceipt, ActionError>> {
+        let retained = self
+            .retained
+            .get_or_insert_with(|| Arc::new(std::sync::Mutex::new(RetainedMemory::default())));
+        let mut retained = retained
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut cx = compiled::frame_context(
+            ctx,
+            run.run,
+            run.revision,
+            &mut retained,
+            &mut self.native_runtime,
+        );
+        let mut actions = NativeActions { _private: () };
+        match advance_shop(&mut actions, run, request, &mut cx) {
+            ShopGate::Hold => None,
+            ShopGate::Finish(error) => Some(Err(error)),
+            ShopGate::Ready => match run.handle.as_ref() {
+                Some(handle) => match actions.poll(handle, &mut cx) {
+                    Poll::Ready(result) => Some(result),
+                    Poll::Pending => None,
+                },
+                None => None,
+            },
+        }
     }
 }

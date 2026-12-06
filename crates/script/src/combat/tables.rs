@@ -12,10 +12,33 @@ use api::game_data::{
     WeaponStyleFact,
 };
 
+mod validate;
+use validate::validate_combat_indexes;
+mod potions;
+use potions::build_potions;
+
 const STYLE_BITS: u8 = 0x0f;
 const PRAYER_TIERS: usize = 3;
 const MELEE_MODE_SLOTS: usize = 4;
 const COMBAT_TAB_COUNT: usize = 16;
+const TABS_BY_CODE: [CombatTab; COMBAT_TAB_COUNT] = [
+    CombatTab::Unarmed,
+    CombatTab::HeavySword,
+    CombatTab::Axe,
+    CombatTab::Blunt,
+    CombatTab::Pickaxe,
+    CombatTab::Scythe,
+    CombatTab::HackSword,
+    CombatTab::Spear,
+    CombatTab::Spiked,
+    CombatTab::StabSword,
+    CombatTab::Claw,
+    CombatTab::Polearm,
+    CombatTab::Bow,
+    CombatTab::Crossbow,
+    CombatTab::Thrown,
+    CombatTab::Staff,
+];
 type MeleeModeIndex = [[Option<usize>; MELEE_MODE_SLOTS]; COMBAT_TAB_COUNT];
 
 fn unavailable(reason: &'static str) -> ActionError {
@@ -198,6 +221,15 @@ pub struct FoodFact {
     pub message_delay: Option<i32>,
 }
 
+impl FoodFact {
+    /// A food that eats on the standard two-tick delay with no message delay.
+    pub fn is_ordinary(&self) -> bool {
+        self.eat_delay_arg == Some(2)
+            && self.message_delay.is_none_or(|delay| delay <= 0)
+            && self.heal > 0
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum CombatTab {
@@ -225,25 +257,7 @@ impl CombatTab {
     }
 
     fn from_code(code: u8) -> Option<Self> {
-        Some(match code {
-            0 => Self::Unarmed,
-            1 => Self::HeavySword,
-            2 => Self::Axe,
-            3 => Self::Blunt,
-            4 => Self::Pickaxe,
-            5 => Self::Scythe,
-            6 => Self::HackSword,
-            7 => Self::Spear,
-            8 => Self::Spiked,
-            9 => Self::StabSword,
-            10 => Self::Claw,
-            11 => Self::Polearm,
-            12 => Self::Bow,
-            13 => Self::Crossbow,
-            14 => Self::Thrown,
-            15 => Self::Staff,
-            _ => return None,
-        })
+        TABS_BY_CODE.get(usize::from(code)).copied()
     }
 }
 
@@ -457,13 +471,18 @@ impl CombatTables {
         let rows = self.selected.melee_modes();
         let observed_slot = observed_slot.filter(|slot| usize::from(*slot) < MELEE_MODE_SLOTS);
         let exact = observed_slot
-            .and_then(|slot| slots[usize::from(slot)].map(|index| (slot, index)))
+            .and_then(|slot| Some((slot, slots[usize::from(slot)]?)))
             .filter(|(_, index)| rows[*index].mode == wanted as u8)
             .or_else(|| {
-                slots.iter().enumerate().find_map(|(slot, index)| {
-                    let index = (*index)?;
-                    (rows[index].mode == wanted as u8).then_some((slot as u8, index))
-                })
+                for (slot, index) in slots.iter().enumerate() {
+                    let Some(index) = *index else {
+                        continue;
+                    };
+                    if rows[index].mode == wanted as u8 {
+                        return Some((slot as u8, index));
+                    }
+                }
+                None
             });
         if let Some((slot, index)) = exact {
             let row = &rows[index];
@@ -553,186 +572,6 @@ fn build_foods(consumption: &[ConsumptionFact]) -> Result<Vec<FoodFact>, ActionE
         }
     }
     Ok(foods)
-}
-
-fn build_potions(
-    selected: &SelectedGameData,
-    consumption: &[ConsumptionFact],
-) -> Result<[Option<PotionFamily>; 9], ActionError> {
-    let mut doses: [[Option<PotionDose>; 4]; 9] = [[None; 4]; 9];
-    let mut present = [false; 9];
-    let mut effects: [Option<(CombatStat, i32, i32)>; 9] = [None; 9];
-    for fact in consumption {
-        let Some(kind) = fact
-            .dose_family
-            .as_deref()
-            .and_then(PotionKind::from_family)
-        else {
-            continue;
-        };
-        let Some(count) = fact.dose_count.filter(|count| (1..=4).contains(count)) else {
-            return Err(unavailable("combat potion has an invalid dose count"));
-        };
-        let Some(next_stage) = fact
-            .next_stage
-            .as_deref()
-            .and_then(|alias| selected.item_by_alias(alias))
-        else {
-            return Err(unavailable("combat potion next stage is unresolved"));
-        };
-        if fact.item.id < 0
-            || next_stage.id < 0
-            || !validate_delay(fact.eat_delay_arg)
-            || !validate_delay(fact.skill_delay_arg)
-            || !validate_delay(fact.message_delay)
-        {
-            return Err(unavailable("combat potion fact has an invalid id or delay"));
-        }
-        let family_index = kind.index();
-        if fact.stat_change.len() > 1 {
-            return Err(unavailable("combat potion has multiple stat changes"));
-        }
-        if let Some(change) = fact.stat_change.first() {
-            let Some(stat) = CombatStat::from_source(&change.stat) else {
-                return Err(unavailable("combat potion has an unsupported stat change"));
-            };
-            let effect = (stat, change.base, change.percent);
-            if effects[family_index].is_some_and(|existing| existing != effect) {
-                return Err(unavailable(
-                    "combat potion family has conflicting stat changes",
-                ));
-            }
-            effects[family_index] = Some(effect);
-        }
-        let dose_slot = usize::from(count - 1);
-        if doses[family_index][dose_slot].is_some() {
-            return Err(unavailable("combat potion family has a duplicate dose"));
-        }
-        doses[family_index][dose_slot] = Some(PotionDose {
-            id: fact.item.id,
-            doses: count,
-            next_id: next_stage.id,
-            next_doses: count.saturating_sub(1),
-        });
-        present[family_index] = true;
-    }
-
-    let mut families = [None; 9];
-    for kind in PotionKind::ALL {
-        let index = kind.index();
-        if !present[index] {
-            continue;
-        }
-        for pair in doses[index].windows(2) {
-            if let [Some(lower), Some(upper)] = pair {
-                if upper.next_id != lower.id || upper.next_doses != lower.doses {
-                    return Err(unavailable("combat potion dose stages do not form a chain"));
-                }
-            }
-        }
-        let (stat, constant, percent) = effects[index]
-            .map_or((None, 0, 0), |(stat, constant, percent)| {
-                (Some(stat), constant, percent)
-            });
-        families[index] = Some(PotionFamily {
-            kind,
-            doses: doses[index],
-            stat,
-            constant,
-            percent,
-        });
-    }
-    Ok(families)
-}
-
-fn validate_combat_indexes(selected: &SelectedGameData) -> Result<(), ActionError> {
-    if let Some(facts) = selected.npc_names() {
-        if facts.rows.windows(2).any(|pair| pair[0].id >= pair[1].id) {
-            return Err(unavailable("combat NPC rows are not strictly sorted by id"));
-        }
-        if facts.rows.iter().any(|row| {
-            row.id < 0
-                || row
-                    .attackrate
-                    .is_some_and(|rate| !(0..=255).contains(&rate))
-                || row.forced_max_hit.is_some_and(|hit| hit < 0)
-        }) {
-            return Err(unavailable(
-                "combat NPC row has an invalid id, rate, or forced hit",
-            ));
-        }
-    }
-    let weapon_styles = selected.weapon_styles();
-    if selected
-        .style_seqs()
-        .windows(2)
-        .any(|pair| pair[0].seq_id >= pair[1].seq_id)
-        || selected
-            .style_spotanims()
-            .windows(2)
-            .any(|pair| pair[0].spotanim_id >= pair[1].spotanim_id)
-        || weapon_styles.windows(2).any(|pair| {
-            (pair[0].obj_id, pair[0].style_slot) >= (pair[1].obj_id, pair[1].style_slot)
-        })
-        || selected
-            .combat_tabs()
-            .windows(2)
-            .any(|pair| pair[0].tab >= pair[1].tab)
-    {
-        return Err(unavailable(
-            "combat style or tab rows are not strictly sorted",
-        ));
-    }
-    if weapon_styles.windows(2).any(|pair| {
-        pair[0].obj_id == pair[1].obj_id
-            && (pair[0].style != pair[1].style
-                || pair[0].attackrate != pair[1].attackrate
-                || pair[0].category != pair[1].category
-                || pair[0].tab != pair[1].tab)
-    }) {
-        return Err(unavailable(
-            "weapon style slots disagree on their shared observation facts",
-        ));
-    }
-    let combat_tabs = selected.combat_tabs();
-    if combat_tabs.iter().enumerate().any(|(index, row)| {
-        CombatTab::from_code(row.tab).is_none()
-            || row.root_id < 0
-            || combat_tabs[..index]
-                .iter()
-                .any(|previous| previous.root_id == row.root_id)
-    }) {
-        return Err(unavailable("combat tab row has an invalid code or root"));
-    }
-    if selected.weapon_styles().iter().any(|row| match row.tab {
-        Some(code) => match CombatTab::from_code(code) {
-            Some(tab) => combat_tabs
-                .binary_search_by_key(&tab.code(), |row| row.tab)
-                .is_err(),
-            None => true,
-        },
-        None => false,
-    }) {
-        return Err(unavailable("weapon style tab has no selected root mapping"));
-    }
-    if selected
-        .style_seqs()
-        .iter()
-        .any(|row| StyleMask::from_bits(row.style).is_none())
-        || selected
-            .style_spotanims()
-            .iter()
-            .any(|row| spotanim_style(row).is_none())
-        || selected
-            .weapon_styles()
-            .iter()
-            .any(|row| weapon_style(row).is_none())
-    {
-        return Err(unavailable(
-            "combat style row has an unsupported mask or value",
-        ));
-    }
-    Ok(())
 }
 
 fn build_melee_mode_index(

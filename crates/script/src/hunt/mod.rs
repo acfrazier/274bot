@@ -23,6 +23,12 @@
 //! - **Runs** (`hunt-leave`, `hunt-key`, `hunt-cell`, `hunt-bank`): one
 //!   token per run, ended with it.
 
+#[macro_use]
+mod effect;
+mod geometry;
+mod token;
+mod wire;
+
 pub mod bank;
 pub mod catalog;
 pub mod cell;
@@ -37,6 +43,7 @@ pub mod teleport_out;
 pub use clock::InstantTaskClock;
 pub use scene::{install_surface, Pages, Scene, Surface, Tile};
 
+pub use crate::economy::js::truthy;
 use crate::hunt::fight::Area;
 use serde_json::{json, Value};
 use std::any::Any;
@@ -142,17 +149,6 @@ pub trait Host {
     fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, Ended>;
 }
 
-/// JS truthiness of a settled value.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
-}
-
 /// `!!hook()`, or `absent` when the script has no such hook.
 pub fn flag(host: &mut dyn Host, hook: usize, absent: bool) -> Result<bool, Ended> {
     if !host.has(hook) {
@@ -182,10 +178,13 @@ pub fn text(host: &mut dyn Host, hook: usize, absent: &str) -> Result<String, En
     if !host.has(hook) {
         return Ok(absent.to_string());
     }
-    host.ask(hook, &[]).map(|v| {
-        v.as_str()
-            .map_or_else(|| absent.to_string(), str::to_string)
-    })
+    host.ask(hook, &[]).map(|v| string_or(v, absent))
+}
+
+/// A value as a string, `absent` when it is not one.
+fn string_or(v: Value, absent: &str) -> String {
+    v.as_str()
+        .map_or_else(|| absent.to_string(), str::to_string)
 }
 
 /// A whole-number answer, `None` for `null`/absent/non-numbers.
@@ -193,11 +192,19 @@ pub fn index(host: &mut dyn Host, hook: usize) -> Result<Option<i32>, Ended> {
     if !host.has(hook) {
         return Ok(None);
     }
-    host.ask(hook, &[]).map(|v| {
-        v.as_i64()
-            .or_else(|| v.as_f64().filter(|n| n.fract() == 0.0).map(|n| n as i64))
-            .and_then(|n| i32::try_from(n).ok())
-    })
+    host.ask(hook, &[]).map(whole_index)
+}
+
+/// A value as a whole-number i32, `None` for fractions or out-of-range.
+fn whole_index(v: Value) -> Option<i32> {
+    v.as_i64()
+        .or_else(|| whole_from_float(v.as_f64()))
+        .and_then(|n| i32::try_from(n).ok())
+}
+
+/// A float as an i64 when it carries no fraction.
+fn whole_from_float(n: Option<f64>) -> Option<i64> {
+    n.filter(|n| n.fract() == 0.0).map(|n| n as i64)
 }
 
 /// A list of strings (non-strings skipped), empty when absent.
@@ -205,16 +212,19 @@ pub fn names(host: &mut dyn Host, hook: usize) -> Result<Vec<String>, Ended> {
     if !host.has(hook) {
         return Ok(Vec::new());
     }
-    host.ask(hook, &[]).map(|v| {
-        v.as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    })
+    host.ask(hook, &[]).map(string_list)
+}
+
+/// A value as a list of its string rows, empty when it is not an array.
+fn string_list(v: Value) -> Vec<String> {
+    v.as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// One hunt stepper.
@@ -318,19 +328,7 @@ fn fill_area(area: &mut Area, host: &mut dyn Host, npcs: bool) -> Result<(), End
         let session = scene.since_login();
         let mut tiles: Vec<Tile> = session.here().into_iter().collect();
         if npcs {
-            session.for_each_npc(&mut |npc| {
-                tiles.push(Tile {
-                    x: npc.x,
-                    z: npc.z,
-                    level: npc.level,
-                });
-                tiles.push(Tile {
-                    x: npc.nx,
-                    z: npc.nz,
-                    level: npc.level,
-                });
-                ControlFlow::Continue(())
-            });
+            push_npc_tiles(session, &mut tiles);
         }
         tiles
     });
@@ -347,4 +345,21 @@ fn fill_area(area: &mut Area, host: &mut dyn Host, npcs: bool) -> Result<(), End
         known.insert(tile, inside);
     }
     Ok(())
+}
+
+/// The tiles an npc occupies: its own tile and its south-west path head.
+fn push_npc_tiles(session: &dyn Pages, tiles: &mut Vec<Tile>) {
+    session.for_each_npc(&mut |npc| {
+        tiles.push(Tile {
+            x: npc.x,
+            z: npc.z,
+            level: npc.level,
+        });
+        tiles.push(Tile {
+            x: npc.nx,
+            z: npc.nz,
+            level: npc.level,
+        });
+        ControlFlow::Continue(())
+    });
 }

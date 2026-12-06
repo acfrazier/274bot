@@ -381,30 +381,37 @@ impl OpenCore {
         if self.ready(facts) {
             return Decision::Opened;
         }
-        match self.state {
-            State::Idle => {}
-            State::Walking => return Decision::Wait,
-            State::Page { until, session } => {
-                if session == facts.session && tick <= until {
-                    return Decision::Wait;
-                }
-                self.state = State::Idle;
-            }
-            State::Trade(attempt) => {
-                if attempt.pending_on(tick, facts.session) || !attempt.ended(tick, facts) {
-                    return Decision::Wait;
-                }
-                self.state = State::Idle;
-                self.attempts_left = self.attempts_left.saturating_sub(1);
-                if self.attempts_left == 0 {
-                    return Self::exhausted();
-                }
-            }
+        if let Some(decision) = self.settle(facts, tick) {
+            return decision;
         }
         if facts.trade_taken {
             return Decision::Wait;
         }
         self.next(keeper())
+    }
+
+    /// Settles the open against one tick. `Some` when the open keeps waiting or
+    /// has no trades left; `None` when it may go on to the next action.
+    fn settle(&mut self, facts: &Facts, tick: u64) -> Option<Decision> {
+        match self.state {
+            State::Idle => None,
+            State::Walking => Some(Decision::Wait),
+            State::Page { until, session } => {
+                if session == facts.session && tick <= until {
+                    return Some(Decision::Wait);
+                }
+                self.state = State::Idle;
+                None
+            }
+            State::Trade(attempt) => {
+                if attempt.pending_on(tick, facts.session) || !attempt.ended(tick, facts) {
+                    return Some(Decision::Wait);
+                }
+                self.state = State::Idle;
+                self.attempts_left = self.attempts_left.saturating_sub(1);
+                (self.attempts_left == 0).then(Self::exhausted)
+            }
+        }
     }
 
     /// Trades this open may still send.

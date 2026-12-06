@@ -23,6 +23,7 @@ use api::clue_puzzle::{
     apply_puzzle_move, is_puzzle_solved, read_puzzle_board_by, solve_puzzle, Board, PuzzleRow,
     PUZZLE_BLANK_SLOT, PUZZLE_SIZE,
 };
+use api::snapshot::PuzzleBoardView;
 use api::WorldTile;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -194,13 +195,15 @@ impl StepRun for Run {
         let Some(handle) = &self.action else {
             return Poll::Ready(Err(ActionError::Cancelled));
         };
-        cx.tick.actions.poll(handle, &mut cx.tick.cx).map(|result| {
-            result.map(|()| StepOutcome {
+        match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+            Poll::Ready(Ok(())) => Poll::Ready(Ok(StepOutcome {
                 progress: None,
                 evidence: cx.tick.cx.evidence(),
                 receipt: None,
-            })
-        })
+            })),
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Pending => Poll::Pending,
+        }
     }
 
     fn cancel(&mut self, actions: &mut NativeActions) {
@@ -279,41 +282,35 @@ impl NativeMachine for Slide {
         self.seen_open = true;
         // The rows are read straight from the borrowed widget items: no
         // per-poll buffer.
+        self.board_turn(cx, tick, &view)
+    }
+
+    fn cancel(&mut self) {}
+}
+
+impl Slide {
+    /// One read of the open board: settle the click in flight, bound the
+    /// attempt, then plan the next click.
+    fn board_turn(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+        view: &PuzzleBoardView<'_>,
+    ) -> Poll<Result<(), ActionError>> {
         let Some(live) = read_puzzle_board_by(
             view.items.iter().map(|item| PuzzleRow {
                 slot: item.slot,
                 id: item.def.id,
             }),
-            |id| {
-                self.pieces
-                    .iter()
-                    .find(|(piece, _)| *piece == id)
-                    .map(|(_, target)| *target)
-            },
+            |id| piece_target(&self.pieces, id),
         ) else {
             return self.stuck(tick, OPEN_TICKS, "reinitialisation board is not readable");
         };
-        if let Some(pending) = &self.pending {
-            match cx.interaction_dispatch(pending.request) {
-                InteractionDispatch::Queued => return Poll::Pending,
-                InteractionDispatch::Unsent => self.lost_click(),
-                InteractionDispatch::Settled(receipt) if !receipt.accepted => self.lost_click(),
-                InteractionDispatch::Settled(_) if pending.want == live => {
-                    self.pending = None;
-                    self.moved += 1;
-                    self.stalls = 0;
-                }
-                InteractionDispatch::Settled(_) if tick < pending.sent + SETTLE_TICKS => {
-                    return Poll::Pending;
-                }
-                InteractionDispatch::Settled(_) => self.lost_click(),
-            }
+        if let Some(outcome) = self.settle_click(cx, tick, &live) {
+            return outcome;
         }
-        if self.stalls >= STALL_LIMIT {
-            return fail("reinitialisation clicks did not move a piece");
-        }
-        if self.moved >= MAX_MOVES {
-            return fail("reinitialisation board was not solved within the move bound");
+        if let Some(outcome) = self.spent() {
+            return outcome;
         }
         if is_puzzle_solved(&live) {
             return self.stuck(
@@ -323,6 +320,64 @@ impl NativeMachine for Slide {
             );
         }
         self.stuck_since = None;
+        self.plan_click(cx, tick, view, live)
+    }
+
+    /// Settles the click in flight. `Some` ends this tick's poll with that
+    /// result; `None` plans again from this read.
+    fn settle_click(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+        live: &Board,
+    ) -> Option<Poll<Result<(), ActionError>>> {
+        let pending = self.pending.as_ref()?;
+        let sent = pending.sent;
+        match cx.interaction_dispatch(pending.request) {
+            InteractionDispatch::Queued => Some(Poll::Pending),
+            InteractionDispatch::Unsent => {
+                self.lost_click();
+                None
+            }
+            InteractionDispatch::Settled(receipt) if !receipt.accepted => {
+                self.lost_click();
+                None
+            }
+            InteractionDispatch::Settled(_) if pending.want == *live => {
+                self.pending = None;
+                self.moved += 1;
+                self.stalls = 0;
+                None
+            }
+            InteractionDispatch::Settled(_) if tick < sent + SETTLE_TICKS => Some(Poll::Pending),
+            InteractionDispatch::Settled(_) => {
+                self.lost_click();
+                None
+            }
+        }
+    }
+
+    /// The attempt's bounds: too many clicks that moved no piece, or too many moves.
+    fn spent(&self) -> Option<Poll<Result<(), ActionError>>> {
+        if self.stalls >= STALL_LIMIT {
+            return Some(fail("reinitialisation clicks did not move a piece"));
+        }
+        if self.moved >= MAX_MOVES {
+            return Some(fail(
+                "reinitialisation board was not solved within the move bound",
+            ));
+        }
+        None
+    }
+
+    /// Emits the next slide of the solver's plan on the open board.
+    fn plan_click(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+        view: &PuzzleBoardView<'_>,
+        live: Board,
+    ) -> Poll<Result<(), ActionError>> {
         let Some(&slot) = solve_puzzle(&live).as_deref().and_then(<[usize]>::first) else {
             return fail("reinitialisation board has no plan");
         };
@@ -352,10 +407,6 @@ impl NativeMachine for Slide {
         }
     }
 
-    fn cancel(&mut self) {}
-}
-
-impl Slide {
     /// The click was refused, dropped or never produced its board: count it
     /// and plan again from the next read.
     fn lost_click(&mut self) {
@@ -437,6 +488,14 @@ impl Slide {
         }
         Poll::Pending
     }
+}
+
+/// The slot a piece belongs in, when the piece is one of the board's pieces.
+fn piece_target(pieces: &[(i32, u8)], id: i32) -> Option<u8> {
+    pieces
+        .iter()
+        .find(|(piece, _)| *piece == id)
+        .map(|(_, target)| *target)
 }
 
 fn fail(reason: &'static str) -> Poll<Result<(), ActionError>> {

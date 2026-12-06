@@ -9,13 +9,7 @@ pub(super) fn method_off(method: &GatherMethod, tool: i32) -> Option<OffReason> 
         Some(OffReason::NotInRelease)
     } else if method.tick_arm.kind == TickArmKind::None {
         Some(OffReason::NoDelayVariable)
-    } else if method
-        .tick_arm
-        .for_tool(tool)
-        .map(|row| row.no_gain)
-        .or(method.tick_arm.no_gain)
-        .unwrap_or(true)
-    {
+    } else if no_gain_for_tool(method, tool).unwrap_or(true) {
         Some(OffReason::NoGain)
     } else {
         None
@@ -37,11 +31,7 @@ pub(super) fn technique_scope(prepared: &Prepared, members: Option<bool>) -> Tec
             .iter()
             .enumerate()
             .fold(0_u64, |covered, (position, &index)| {
-                let has_arm = prepared.catalog.methods().get(index).is_some_and(|method| {
-                    method.id.0.as_ref() != "woodcutting.normal"
-                        && method.tick_arm.kind != TickArmKind::None
-                });
-                if has_arm && position < u64::BITS as usize {
+                if has_technique_arm(prepared, index) && position < u64::BITS as usize {
                     covered | (1_u64 << position)
                 } else {
                     covered
@@ -51,6 +41,22 @@ pub(super) fn technique_scope(prepared: &Prepared, members: Option<bool>) -> Tec
         0
     };
     TechniqueScope { active, covered }
+}
+
+/// Whether the method at `index` has a technique arm the Knife technique can use.
+fn has_technique_arm(prepared: &Prepared, index: usize) -> bool {
+    prepared.catalog.methods().get(index).is_some_and(|method| {
+        method.id.0.as_ref() != "woodcutting.normal" && method.tick_arm.kind != TickArmKind::None
+    })
+}
+
+/// The content's no-gain fact for `tool`: its own row, else the arm default.
+fn no_gain_for_tool(method: &GatherMethod, tool: i32) -> Option<bool> {
+    method
+        .tick_arm
+        .for_tool(tool)
+        .map(|row| row.no_gain)
+        .or(method.tick_arm.no_gain)
 }
 
 /// A tool is void only when Knife can arm for every selected method and the
@@ -68,13 +74,17 @@ pub(super) fn tier_void(prepared: &Prepared, scope: &TechniqueScope, tool: i32) 
     if scope.covered & all_methods != all_methods {
         return false;
     }
-    prepared.methods.iter().all(|&index| {
-        prepared.catalog.methods().get(index).and_then(|method| {
-            method
-                .tick_arm
-                .for_tool(tool)
-                .map(|row| row.no_gain)
-                .or(method.tick_arm.no_gain)
-        }) == Some(true)
-    })
+    prepared
+        .methods
+        .iter()
+        .all(|&index| method_gives_no_gain(prepared, index, tool))
+}
+
+fn method_gives_no_gain(prepared: &Prepared, index: usize, tool: i32) -> bool {
+    prepared
+        .catalog
+        .methods()
+        .get(index)
+        .and_then(|method| no_gain_for_tool(method, tool))
+        == Some(true)
 }

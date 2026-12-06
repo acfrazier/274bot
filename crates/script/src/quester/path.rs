@@ -367,32 +367,26 @@ impl PredicateDocument {
         match self {
             Self::All(items) if items.is_empty() => Some(true),
             Self::Any(items) if items.is_empty() => Some(false),
-            Self::All(items) => {
-                let mut all_true = true;
-                for item in items {
-                    match item.constant_truth() {
-                        Some(false) => return Some(false),
-                        Some(true) => {}
-                        None => all_true = false,
-                    }
-                }
-                all_true.then_some(true)
-            }
-            Self::Any(items) => {
-                let mut all_false = true;
-                for item in items {
-                    match item.constant_truth() {
-                        Some(true) => return Some(true),
-                        Some(false) => {}
-                        None => all_false = false,
-                    }
-                }
-                all_false.then_some(false)
-            }
+            Self::All(items) => fold_constant(items, false),
+            Self::Any(items) => fold_constant(items, true),
             Self::Not(inner) => inner.constant_truth().map(|value| !value),
             Self::Fact { .. } => None,
         }
     }
+}
+
+/// Folds the constant truth of `items`: one item equal to `decisive` decides
+/// the whole list; otherwise every item must be the opposite constant.
+fn fold_constant(items: &[PredicateDocument], decisive: bool) -> Option<bool> {
+    let mut all_neutral = true;
+    for item in items {
+        match item.constant_truth() {
+            Some(value) if value == decisive => return Some(decisive),
+            Some(_) => {}
+            None => all_neutral = false,
+        }
+    }
+    all_neutral.then_some(!decisive)
 }
 
 /// Inclusive world box `[x1, z1, x2, z2, level]`.
