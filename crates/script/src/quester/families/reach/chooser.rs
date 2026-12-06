@@ -262,15 +262,22 @@ fn npc_offers(npc: &api::snapshot::NpcView, op: &str) -> bool {
         .any(|action| action.eq_ignore_ascii_case(op))
 }
 
+/// The loc a pick wants: the loc of `id` (or of `name` when there is no `id`),
+/// offering `op` when set and standing on `target_tile` when set.
+#[derive(Clone, Copy, Debug)]
+pub struct LocQuery<'a> {
+    pub id: Option<i32>,
+    pub name: Option<&'a str>,
+    pub op: Option<&'a str>,
+    pub target_tile: Option<WorldTile>,
+}
+
 /// An explicit `target_tile` selects that exact loc; without one any matching
 /// loc in the area is fungible.
 pub fn choose_loc<'a>(
     cx: &'a ActionContext<'_>,
-    id: Option<i32>,
-    name: Option<&str>,
-    op: Option<&str>,
+    query: LocQuery<'_>,
     area: Area,
-    target_tile: Option<WorldTile>,
     avoid: &Avoid,
 ) -> Pick<&'a api::snapshot::LocView> {
     let Some(locs) = cx.snapshot().locs() else {
@@ -281,28 +288,21 @@ pub fn choose_loc<'a>(
         area,
         locs.value
             .iter()
-            .filter(|loc| loc_matches(loc, id, name, op, target_tile, avoid)),
+            .filter(|loc| loc_matches(loc, query, avoid)),
         |loc| (Target::loc(loc), loc.distance),
     )
 }
 
 /// Whether `loc` is the wanted loc (by ID, or by name when no ID is given),
 /// offers `op` when set, stands on `target_tile` when set, and is not avoided.
-fn loc_matches(
-    loc: &api::snapshot::LocView,
-    id: Option<i32>,
-    name: Option<&str>,
-    op: Option<&str>,
-    target_tile: Option<WorldTile>,
-    avoid: &Avoid,
-) -> bool {
-    let identity = match id {
+fn loc_matches(loc: &api::snapshot::LocView, query: LocQuery<'_>, avoid: &Avoid) -> bool {
+    let identity = match query.id {
         Some(id) => loc.id == id,
-        None => name.is_some_and(|want| loc_named(loc, want)),
+        None => query.name.is_some_and(|want| loc_named(loc, want)),
     };
     identity
-        && op.is_none_or(|op| loc_offers(loc, op))
-        && target_tile.is_none_or(|tile| loc.tile == tile)
+        && query.op.is_none_or(|op| loc_offers(loc, op))
+        && query.target_tile.is_none_or(|tile| loc.tile == tile)
         && !avoid.contains(AvoidKey::Tile(loc.tile))
 }
 

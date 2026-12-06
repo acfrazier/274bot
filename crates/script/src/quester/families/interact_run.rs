@@ -262,11 +262,13 @@ impl InteractRun {
         let (id, name, radius) = selector;
         let loc = reach::choose_loc(
             cx,
-            id,
-            name,
-            Some(&self.op),
+            reach::LocQuery {
+                id,
+                name,
+                op: Some(&self.op),
+                target_tile: None,
+            },
             reach::Area::new(self.tile, radius),
-            None,
             none,
         )
         .reachable()
@@ -291,11 +293,13 @@ impl InteractRun {
         let (id, name, radius) = selector;
         reach::choose_loc(
             cx,
-            id,
-            name,
-            Some(&self.op),
+            reach::LocQuery {
+                id,
+                name,
+                op: Some(&self.op),
+                target_tile: Some(pick),
+            },
             reach::Area::new(self.tile, radius),
-            Some(pick),
             none,
         )
         .reachable()

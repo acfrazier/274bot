@@ -218,7 +218,15 @@ impl DepositLoop {
             only: None,
             best_effort_skipped: 0,
         };
-        match ops::deposit_next(&spec, side, pack, expired, true) {
+        match ops::deposit_next(
+            &spec,
+            side,
+            pack,
+            ops::DepositObservation {
+                view_wait_expired: expired,
+                same_session: true,
+            },
+        ) {
             DepositScan::Click(click) => self.prepare_click(snapshot, click),
             DepositScan::WaitView => self.wait_or_fail(now, expired),
             DepositScan::ViewExpired => DepositStep::Fail,

@@ -34,11 +34,13 @@ impl UseOnRun {
     ) -> Result<SelectedUseOnTarget, Poll<Result<StepOutcome, ActionError>>> {
         let pick = reach::choose_loc(
             &cx.tick.cx,
-            Some(self.target_id),
-            None,
-            None,
+            reach::LocQuery {
+                id: Some(self.target_id),
+                name: None,
+                op: None,
+                target_tile: self.target_tile,
+            },
             self.area(),
-            self.target_tile,
             avoid,
         );
         let Some(loc) = pick.any() else {

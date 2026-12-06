@@ -439,11 +439,13 @@ impl Run {
             let none = reach::Avoid::default();
             reach::choose_loc(
                 &cx.tick.cx,
-                Some(self.door_id),
-                Some(&self.door_name),
-                Some("Open"),
+                reach::LocQuery {
+                    id: Some(self.door_id),
+                    name: Some(&self.door_name),
+                    op: Some("Open"),
+                    target_tile: None,
+                },
                 reach::loc_area(Some(self.tile), self.radius, None, self.approach),
-                None,
                 &none,
             )
             .any()

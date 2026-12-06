@@ -236,8 +236,7 @@ fn wanted_protect<'a>(scan: ProtectScan<'a>) -> Option<&'a api::game_data::Praye
         },
         tables,
         tick,
-        shield,
-        antifire,
+        policy::Defences { shield, antifire },
     )
 }
 

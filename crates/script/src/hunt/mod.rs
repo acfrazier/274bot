@@ -43,6 +43,7 @@ pub mod teleport_out;
 pub use clock::InstantTaskClock;
 pub use scene::{install_surface, Pages, Scene, Surface, Tile};
 
+pub use crate::economy::js::truthy;
 use crate::hunt::fight::Area;
 use serde_json::{json, Value};
 use std::any::Any;
@@ -146,17 +147,6 @@ pub trait Host {
     fn has(&mut self, hook: usize) -> bool;
     /// Call it now. `Err` has already recorded the throw or the stop.
     fn ask(&mut self, hook: usize, args: &[Value]) -> Result<Value, Ended>;
-}
-
-/// JS truthiness of a settled value.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
 }
 
 /// `!!hook()`, or `absent` when the script has no such hook.

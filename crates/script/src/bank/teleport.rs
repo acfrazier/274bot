@@ -360,11 +360,7 @@ struct Tile {
 
 impl Tile {
     fn world(self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        crate::reach_rules::world_tile(self.x, self.z, self.level)
     }
 }
 

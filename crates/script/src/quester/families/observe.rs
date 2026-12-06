@@ -119,11 +119,13 @@ pub(super) fn loc_within_interaction_range(
 ) -> bool {
     reach::choose_loc(
         cx,
-        range.id,
-        range.name,
-        range.op,
+        reach::LocQuery {
+            id: range.id,
+            name: range.name,
+            op: range.op,
+            target_tile: range.target_tile,
+        },
         reach::Area::new(None, range.radius),
-        range.target_tile,
         &reach::Avoid::default(),
     )
     .select(range.reachable_only)

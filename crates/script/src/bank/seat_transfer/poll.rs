@@ -219,12 +219,14 @@ impl Transfer {
             }
         };
         match ops::close_progress(
-            open,
+            ops::CloseFlags {
+                open,
+                same_login: cx.run().session == self.login_session,
+                deadline_reached: timeout_reached,
+            },
             side,
             generation,
             wait.baseline,
-            cx.run().session == self.login_session,
-            timeout_reached,
         ) {
             CloseScan::Complete | CloseScan::AlreadyShut => {
                 Turn::Ready(Ok(TransferValue::Bool(true)))

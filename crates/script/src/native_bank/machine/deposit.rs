@@ -133,7 +133,15 @@ fn next_scan(
     }
     let spec = deposit_spec(&machine.request.action, machine.best_effort_skipped)
         .expect("deposit actions have a deposit spec");
-    ops::deposit_next(&spec, side, pack, view_wait_expired, same_session)
+    ops::deposit_next(
+        &spec,
+        side,
+        pack,
+        ops::DepositObservation {
+            view_wait_expired,
+            same_session,
+        },
+    )
 }
 
 /// Waits for the side view a deposit clicks from. A sweep arms its bound

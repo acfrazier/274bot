@@ -348,11 +348,13 @@ impl MakeRun {
             .map(|player| player.value.player.network);
         let pick = reach::choose_loc(
             &cx.tick.cx,
-            Some(trigger.loc_id),
-            None,
-            trigger.op.as_deref(),
+            reach::LocQuery {
+                id: Some(trigger.loc_id),
+                name: None,
+                op: trigger.op.as_deref(),
+                target_tile: None,
+            },
             reach::Area::new(Some(trigger.anchor), reach::PROBE_RADIUS),
-            None,
             &reach::Avoid::default(),
         );
         let locally_reachable = pick.reachable().is_some();

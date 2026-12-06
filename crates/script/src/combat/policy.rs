@@ -77,8 +77,7 @@ pub fn wanted_protect_hunt<'a>(
     projectiles: HuntProjectileScan<'_>,
     tables: &'a CombatTables,
     tick: u16,
-    shield: bool,
-    antifire: bool,
+    defences: Defences,
 ) -> Option<&'a PrayerFact> {
     wanted_protect_with(
         threats,
@@ -88,7 +87,7 @@ pub fn wanted_protect_hunt<'a>(
         },
         tables,
         tick,
-        Defences { shield, antifire },
+        defences,
     )
 }
 

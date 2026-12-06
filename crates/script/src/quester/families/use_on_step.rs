@@ -195,11 +195,13 @@ impl UseOnRun {
         match self.kind.as_ref() {
             "loc" => reach::choose_loc(
                 cx,
-                Some(self.target_id),
-                None,
-                None,
+                reach::LocQuery {
+                    id: Some(self.target_id),
+                    name: None,
+                    op: None,
+                    target_tile: self.target_tile,
+                },
                 self.area(),
-                self.target_tile,
                 avoid,
             )
             .any()

@@ -143,6 +143,15 @@ pub fn side_observation<R: BankRow>(main_open: bool, side_root: i32, rows: &[R])
     (main_open && side_root >= 0).then_some(rows)
 }
 
+/// The per-scan facts a deposit reads beyond its specification and rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DepositObservation {
+    /// The UntilEmpty view wait has expired.
+    pub view_wait_expired: bool,
+    /// The poll is still in the bank session the deposit started in.
+    pub same_session: bool,
+}
+
 /// The next deposit step. `side` / `pack` `None` is not posted; `Some(&[])`
 /// is posted. `view_wait_expired` expires only the UntilEmpty view wait;
 /// it never turns a deposit with current candidates into success. Like
@@ -152,9 +161,12 @@ pub fn deposit_next<R: BankRow>(
     spec: &DepositSpec<'_>,
     side: Option<&[R]>,
     pack: Option<&[R]>,
-    view_wait_expired: bool,
-    same_session: bool,
+    observed: DepositObservation,
 ) -> DepositScan {
+    let DepositObservation {
+        view_wait_expired,
+        same_session,
+    } = observed;
     if !same_session {
         return DepositScan::SessionGone;
     }

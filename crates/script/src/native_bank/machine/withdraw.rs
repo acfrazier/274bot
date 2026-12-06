@@ -124,16 +124,23 @@ impl BankMachine {
         let Some(view) = HeldView::read(cx, item_id) else {
             return PhaseStep::Pending;
         };
-        let goal = WithdrawGoal::exact_at_least(
-            item_id,
-            item_name,
-            item_id,
-            qty,
-            view.available,
+        let goal = WithdrawGoal::exact_at_least(ops::WithdrawSpec {
+            bank_item_id: item_id,
+            name: item_name,
+            lands_as_id: item_id,
+            count: qty,
+            available: view.available,
+            baseline: view.held,
+            generation: self.session,
+        });
+        match ops::withdraw_progress(
+            &goal,
             view.held,
-            self.session,
-        );
-        match ops::withdraw_progress(&goal, view.held, view.full, self.same_session(cx)) {
+            ops::WithdrawFlags {
+                pack_full: view.full,
+                same_session: self.same_session(cx),
+            },
+        ) {
             Progress::Complete => return PhaseStep::Ready(Ok(self.receipt(true))),
             Progress::SessionGone => {
                 return self.session_lost(cx, "bank closed during withdraw");
@@ -197,17 +204,23 @@ impl BankMachine {
         let Some(view) = HeldView::read(cx, item_id) else {
             return PhaseStep::Pending;
         };
-        let goal = WithdrawGoal::exact_at_least(
-            item_id,
-            item_name,
-            item_id,
-            qty,
-            view.available,
+        let goal = WithdrawGoal::exact_at_least(ops::WithdrawSpec {
+            bank_item_id: item_id,
+            name: item_name,
+            lands_as_id: item_id,
+            count: qty,
+            available: view.available,
+            baseline: view.held,
+            generation: self.session,
+        });
+        if ops::withdraw_progress(
+            &goal,
             view.held,
-            self.session,
-        );
-        if ops::withdraw_progress(&goal, view.held, view.full, self.same_session(cx))
-            == Progress::SessionGone
+            ops::WithdrawFlags {
+                pack_full: view.full,
+                same_session: self.same_session(cx),
+            },
+        ) == Progress::SessionGone
         {
             return PhaseStep::Ready(Err(ActionError::Failed(Arc::from(
                 "bank closed during tier withdraw",
@@ -238,16 +251,23 @@ impl BankMachine {
         let Some(view) = HeldView::read(cx, item_id) else {
             return PhaseStep::Pending;
         };
-        let goal = WithdrawGoal::exact_equal(
-            item_id,
-            item_name,
-            item_id,
-            target,
-            view.available,
+        let goal = WithdrawGoal::exact_equal(ops::WithdrawSpec {
+            bank_item_id: item_id,
+            name: item_name,
+            lands_as_id: item_id,
+            count: target,
+            available: view.available,
+            baseline: view.held,
+            generation: self.session,
+        });
+        match ops::withdraw_progress(
+            &goal,
             view.held,
-            self.session,
-        );
-        match ops::withdraw_progress(&goal, view.held, view.full, self.same_session(cx)) {
+            ops::WithdrawFlags {
+                pack_full: view.full,
+                same_session: self.same_session(cx),
+            },
+        ) {
             Progress::Complete => {
                 self.withdraw_index = self.withdraw_index.saturating_add(1);
                 return PhaseStep::Continue;

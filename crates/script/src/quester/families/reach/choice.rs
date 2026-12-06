@@ -1,5 +1,5 @@
 use super::args::{Choice, ReachKind};
-use super::chooser::{choose_loc, choose_npc, Area, Avoid, AvoidKey, Pick};
+use super::chooser::{choose_loc, choose_npc, Area, Avoid, AvoidKey, LocQuery, Pick};
 use super::ground::{choose_ground, held_count, selected_ground_area};
 use super::machine::Reach;
 use super::walk::walk_request;
@@ -45,11 +45,13 @@ impl Reach {
                 cx,
                 choose_loc(
                     cx,
-                    *id,
-                    name.as_deref(),
-                    Some(op),
+                    LocQuery {
+                        id: *id,
+                        name: name.as_deref(),
+                        op: Some(op),
+                        target_tile: self.args.target_tile,
+                    },
                     loc_area(self.args.anchor, PROBE_RADIUS, self.args.target_tile, ap),
-                    self.args.target_tile,
                     &avoid,
                 ),
                 op,
@@ -60,16 +62,18 @@ impl Reach {
                 cx,
                 choose_loc(
                     cx,
-                    None,
-                    Some(name),
-                    Some(op),
+                    LocQuery {
+                        id: None,
+                        name: Some(name),
+                        op: Some(op),
+                        target_tile: self.args.target_tile,
+                    },
                     loc_area(
                         self.args.anchor,
                         self.args.radius,
                         self.args.target_tile,
                         ap,
                     ),
-                    self.args.target_tile,
                     &avoid,
                 ),
                 op,
@@ -294,22 +298,26 @@ pub fn target_available(cx: &ActionContext<'_>, query: AvailabilityQuery<'_>) ->
         ReachKind::Loc { id, name } => near_pick_available(
             choose_loc(
                 cx,
-                *id,
-                name.as_deref(),
-                Some(op),
+                LocQuery {
+                    id: *id,
+                    name: name.as_deref(),
+                    op: Some(op),
+                    target_tile,
+                },
                 loc_area(anchor, PROBE_RADIUS, target_tile, approach),
-                target_tile,
                 &none,
             ),
             approach,
         ),
         ReachKind::Name { name } => choose_loc(
             cx,
-            None,
-            Some(name),
-            Some(op),
+            LocQuery {
+                id: None,
+                name: Some(name),
+                op: Some(op),
+                target_tile,
+            },
             loc_area(anchor, radius, target_tile, approach),
-            target_tile,
             &none,
         )
         .usable()

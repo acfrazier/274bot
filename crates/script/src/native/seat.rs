@@ -255,5 +255,6 @@ mod publish;
 mod push;
 mod revoke;
 mod start;
+pub(crate) use start::StartFlags;
 mod state;
 mod walks;

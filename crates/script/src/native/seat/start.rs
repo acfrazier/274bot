@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Flags a seat start carries beyond its stamp and kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartFlags {
+    /// The owner aborted the start before it was acknowledged.
+    pub cancelled: bool,
+    /// An API foreground is busy and this start is its Session root.
+    pub api_foreground: bool,
+}
+
 impl<R> GameplaySeat<R> {
     /// Consume one carried start after the watermark and controls. A credit-
     /// deferred start stays in the producer's custody and is retried in order.
@@ -12,7 +21,14 @@ impl<R> GameplaySeat<R> {
         kind: NativeKind,
         cancelled: bool,
     ) -> Result<Admission, SeatError> {
-        self.start_with_api_foreground(stamp, kind, cancelled, false)
+        self.start_with_api_foreground(
+            stamp,
+            kind,
+            StartFlags {
+                cancelled,
+                api_foreground: false,
+            },
+        )
     }
 
     /// The public CastNpc operation returns false while an API foreground is
@@ -22,9 +38,12 @@ impl<R> GameplaySeat<R> {
         &mut self,
         stamp: RequestStamp,
         kind: NativeKind,
-        cancelled: bool,
-        api_foreground: bool,
+        flags: StartFlags,
     ) -> Result<Admission, SeatError> {
+        let StartFlags {
+            cancelled,
+            api_foreground,
+        } = flags;
         let id = stamp.id();
         if let Some(admission) = self.start_gate(&stamp, cancelled)? {
             return Ok(admission);

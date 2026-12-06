@@ -2,6 +2,7 @@
 //! that moves one decoded batch through the real seat.
 
 use super::*;
+use crate::native::seat::StartFlags;
 
 /// True when the seat holds no live, result or revoked/expired authority for
 /// `id`: the row's owner is unknown to the seat.
@@ -235,8 +236,14 @@ impl SlotScript {
                 .seat
                 .as_mut()
                 .expect("armed")
-                .start_with_api_foreground(stamp, start.kind, cancelled, api_foreground)
-            {
+                .start_with_api_foreground(
+                    stamp,
+                    start.kind,
+                    StartFlags {
+                        cancelled,
+                        api_foreground,
+                    },
+                ) {
                 Ok(admission) => admission,
                 Err(error) => {
                     self.pending_logs

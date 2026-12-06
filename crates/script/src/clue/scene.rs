@@ -40,14 +40,7 @@ pub(super) const SQUARE: i32 = 64;
 /// Planes `0..=3`.
 pub(super) const LEVELS: i32 = 4;
 
-/// A world tile: the same three fields the posted `here` fact and every
-/// posted scene row carry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Tile {
-    pub x: i32,
-    pub z: i32,
-    pub level: i32,
-}
+pub use crate::hunt::scene::{network_tile, Tile};
 
 /// Chebyshev distance, widened: `max(|dx|, |dz|)` over the whole `i32` range
 /// so a decoded tile and a posted tile can never overflow the subtraction.
@@ -56,16 +49,6 @@ pub(super) fn chebyshev(a: Tile, b: Tile) -> i64 {
     let dx = (i64::from(a.x) - i64::from(b.x)).abs();
     let dz = (i64::from(a.z) - i64::from(b.z)).abs();
     dx.max(dz)
-}
-
-/// Decode an actor's posted south-west path head, never its rendered tile.
-/// A non-positive size means the network position was not posted.
-pub fn network_tile(nx: i32, nz: i32, level: i32, size: i32) -> Option<Tile> {
-    (size > 0).then_some(Tile {
-        x: nx,
-        z: nz,
-        level,
-    })
 }
 
 /// A selected `trail_coord` token → the tile it packs.

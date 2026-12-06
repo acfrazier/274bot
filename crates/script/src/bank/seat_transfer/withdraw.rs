@@ -65,9 +65,14 @@ impl Transfer {
             .map_or(&[][..], |observed| observed.value);
         let held = ops::count_id(pack, wait.goal.lands_as_id);
         let full = ops::pack_full(pack, pack_capacity(snapshot));
-        if let Some(settled) =
-            withdraw_outcome(ops::withdraw_progress(&wait.goal, held, full, same_session))
-        {
+        if let Some(settled) = withdraw_outcome(ops::withdraw_progress(
+            &wait.goal,
+            held,
+            ops::WithdrawFlags {
+                pack_full: full,
+                same_session,
+            },
+        )) {
             return Turn::Ready(Ok(TransferValue::Bool(settled)));
         }
         if held > wait.baseline {
@@ -137,8 +142,10 @@ impl Transfer {
         let progress = ops::withdraw_progress(
             &wait.goal,
             ops::count_id(pack, wait.goal.lands_as_id),
-            full,
-            same_session,
+            ops::WithdrawFlags {
+                pack_full: full,
+                same_session,
+            },
         );
         if let Some(settled) = withdraw_outcome(progress) {
             return Turn::Ready(Ok(TransferValue::Bool(settled)));
@@ -178,8 +185,10 @@ impl Transfer {
         ops::withdraw_progress(
             goal,
             ops::count_id(pack, goal.lands_as_id),
-            ops::pack_full(pack, pack_capacity(snapshot)),
-            self.same_bank_session(cx, goal.generation),
+            ops::WithdrawFlags {
+                pack_full: ops::pack_full(pack, pack_capacity(snapshot)),
+                same_session: self.same_bank_session(cx, goal.generation),
+            },
         )
     }
 
@@ -296,9 +305,11 @@ fn load_all_outcome(
         (Some(inv), Some(bank)) if same_session => ops::load_all_progress(
             wait.used_before,
             ops::occupied(inv.value),
-            ops::pack_full(inv.value, pack_capacity(snapshot)),
             ops::count_id(bank.value, wait.item_id),
-            true,
+            ops::WithdrawFlags {
+                pack_full: ops::pack_full(inv.value, pack_capacity(snapshot)),
+                same_session: true,
+            },
         ),
         _ if !same_session => Progress::SessionGone,
         _ => Progress::Incomplete,

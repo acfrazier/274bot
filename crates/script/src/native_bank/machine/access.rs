@@ -1,6 +1,8 @@
 //! The access phases of a bank session: the stand or teller, the bank object,
 //! the item table, and the close.
 
+mod npc_context;
+
 use super::{emit_or_wait, open_generation, BankMachine, Phase, PhaseStep};
 use crate::bank::npc;
 use crate::bank::ops::{self, CloseBaseline};
@@ -11,6 +13,7 @@ use crate::native_bank::request::BankAction;
 use crate::native_bank::stand::{AccessKind, BankStandAccess};
 use api::named_banks::BankOperation;
 use api::snapshot::{LocView, WorldTile};
+use npc_context::{npc_intent, NativeNpcContext};
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -174,11 +177,13 @@ fn click_object(
     // `reachable_only` object probe.
     let Some(loc) = crate::quester::families::reach::choose_loc(
         cx,
-        Some(candidate_id),
-        None,
-        Some(operation.op),
+        crate::quester::families::reach::LocQuery {
+            id: Some(candidate_id),
+            name: None,
+            op: Some(operation.op),
+            target_tile: Some(candidate_tile),
+        },
         crate::quester::families::reach::Area::new(None, BANK_OBJECT_RADIUS),
-        Some(candidate_tile),
         &crate::quester::families::reach::Avoid::default(),
     )
     .reachable() else {
@@ -666,12 +671,14 @@ impl BankMachine {
         // whatever the other facts say.
         let same_login = session.is_some() && cx.evidence().run == run;
         match ops::close_progress(
-            session.is_some_and(|s| s.open),
+            ops::CloseFlags {
+                open: session.is_some_and(|s| s.open),
+                same_login,
+                deadline_reached: self.deadline_reached(cx.evidence().tick),
+            },
             session.map_or(-1, |s| s.side),
             session.map_or(baseline.generation, |s| s.generation),
             baseline,
-            same_login,
-            self.deadline_reached(cx.evidence().tick),
         ) {
             ops::CloseScan::Complete | ops::CloseScan::AlreadyShut => {
                 PhaseStep::Ready(Ok(self.receipt(true)))
@@ -685,116 +692,4 @@ impl BankMachine {
             }
         }
     }
-}
-
-struct NativeNpcContext<'a, 'frame> {
-    cx: &'a mut ActionContext<'frame>,
-    deadline: &'a mut Option<BankDeadline>,
-    /// The core emitted a request in this step.
-    sent: bool,
-}
-
-impl npc::Context for NativeNpcContext<'_, '_> {
-    type Error = ActionError;
-
-    fn bank_open(&self) -> bool {
-        self.cx
-            .snapshot()
-            .bank_session()
-            .is_some_and(|session| session.value.open)
-    }
-
-    fn bank_loaded(&self) -> bool {
-        self.cx.snapshot().bank().is_some()
-    }
-
-    fn chat(&self) -> npc::Chat {
-        let snapshot = self.cx.snapshot();
-        let tick = self.cx.evidence().tick;
-        match snapshot.chat_modal() {
-            Some(chat) => npc::Chat {
-                tick,
-                modal: chat.value.root,
-                can_continue: chat.value.continue_component_id >= 0,
-            },
-            None => npc::Chat {
-                tick,
-                modal: -1,
-                can_continue: false,
-            },
-        }
-    }
-
-    fn banker(&self, name: &str, op: npc::NpcOp<'_>) -> Option<npc::Banker> {
-        let snapshot = self.cx.snapshot();
-        let here = snapshot.local_player()?.value.player.network;
-        let npcs = snapshot.npcs()?;
-        let (banker, action) = npc::banker_scan(npcs.value, here, name, op)?;
-        Some(npc::Banker {
-            name: banker.name.as_ref()?.clone(),
-            action: action.to_owned(),
-            index: i32::try_from(banker.index).ok()?,
-        })
-    }
-
-    fn choice(&self, choose: &str) -> Option<i32> {
-        self.cx
-            .snapshot()
-            .chat_options()?
-            .value
-            .iter()
-            .position(|option| npc::option_matches(&option.text, choose))
-            .and_then(|index| i32::try_from(index + 1).ok())
-    }
-
-    fn arm(&mut self, millis: u64) {
-        let ticks = ops::observed_ticks_for_millis(millis);
-        *self.deadline = Some(BankDeadline::after(self.cx.evidence().tick, ticks));
-    }
-
-    fn expired(&mut self) -> bool {
-        (*self.deadline).is_some_and(|deadline| deadline.reached(self.cx.evidence().tick))
-    }
-
-    fn emit(&mut self, request: InteractReq) -> Result<(), Self::Error> {
-        self.cx.emit(request)?;
-        self.sent = true;
-        Ok(())
-    }
-}
-
-fn npc_intent(access: &BankStandAccess) -> Result<npc::Intent<'_>, ActionError> {
-    let declared = access.bank.definition.and_then(|definition| definition.npc);
-    let name: &str = match declared {
-        Some(npc) => npc.name,
-        None => access.name.as_deref().unwrap_or(""),
-    };
-    if name.trim().is_empty() {
-        return Err(ActionError::Unavailable(Arc::from(
-            "bank teller has no declared or packed NPC name",
-        )));
-    }
-    let op = match declared {
-        Some(npc) if !npc.op.trim().is_empty() => npc::NpcOp::Name(npc.op),
-        Some(_) => {
-            return Err(ActionError::Unavailable(Arc::from(
-                "bank teller has no declared NPC operation",
-            )));
-        }
-        None if access.stand_op > 0 => npc::NpcOp::Index(access.stand_op),
-        None => {
-            return Err(ActionError::Unavailable(Arc::from(
-                "bank teller has no packed NPC action index",
-            )));
-        }
-    };
-    let choose: &str = match access
-        .bank
-        .definition
-        .and_then(|definition| definition.choose)
-    {
-        Some(choose) => choose,
-        None => access.choose.as_deref().unwrap_or(""),
-    };
-    Ok(npc::Intent { name, op, choose })
 }

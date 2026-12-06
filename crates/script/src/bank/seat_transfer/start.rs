@@ -148,15 +148,15 @@ impl Transfer {
         let pack = snapshot
             .inventory()
             .map_or(&[][..], |observed| observed.value);
-        let goal = WithdrawGoal::available_limited(
-            row.def.id,
-            Arc::from(row_name(row).unwrap_or_default()),
+        let goal = WithdrawGoal::available_limited(ops::WithdrawSpec {
+            bank_item_id: row.def.id,
+            name: Arc::from(row_name(row).unwrap_or_default()),
             lands_as_id,
-            quantity,
+            count: quantity,
             available,
-            ops::count_id(pack, lands_as_id),
+            baseline: ops::count_id(pack, lands_as_id),
             generation,
-        );
+        });
         let click = ops::withdraw_click(row, ops::withdraw_remaining(&goal, goal.baseline), &goal)?;
         Some((click, goal))
     }
@@ -185,15 +185,15 @@ impl Transfer {
         }
         let free = size - used;
         let lands_as_id = landing_id(row, self.args.note_intent);
-        let goal = WithdrawGoal::available_limited(
-            row.def.id,
-            Arc::from(row.def.name.as_deref().unwrap_or_default()),
+        let goal = WithdrawGoal::available_limited(ops::WithdrawSpec {
+            bank_item_id: row.def.id,
+            name: Arc::from(row.def.name.as_deref().unwrap_or_default()),
             lands_as_id,
-            free,
-            row.count,
-            ops::count_id(inv, lands_as_id),
+            count: free,
+            available: row.count,
+            baseline: ops::count_id(inv, lands_as_id),
             generation,
-        );
+        });
         let planned = match ops::load_click(row, free, &goal) {
             Some(LoadClick::All(click)) => Some(Phase::Emit {
                 request: click,

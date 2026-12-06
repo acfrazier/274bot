@@ -29,14 +29,28 @@ pub fn close_begin(open: bool) -> Option<CloseScan> {
     (!open).then_some(CloseScan::AlreadyShut)
 }
 
+/// The per-poll facts a close reads beyond the bank's own session fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloseFlags {
+    /// The main bank interface is open.
+    pub open: bool,
+    /// The poll is still in the login session that started the close.
+    pub same_login: bool,
+    /// The close deadline has passed.
+    pub deadline_reached: bool,
+}
+
 pub fn close_progress(
-    open: bool,
+    flags: CloseFlags,
     side: i32,
     generation: u64,
     baseline: CloseBaseline,
-    same_login: bool,
-    deadline_reached: bool,
 ) -> CloseScan {
+    let CloseFlags {
+        open,
+        same_login,
+        deadline_reached,
+    } = flags;
     if !same_login || (open && generation != baseline.generation) {
         return CloseScan::SessionReplaced;
     }

@@ -27,7 +27,7 @@ pub(super) fn num(v: Option<&Value>) -> f64 {
 }
 
 pub(super) fn flag(v: Option<&Value>) -> bool {
-    crate::hunt::truthy(v.unwrap_or(&Value::Null))
+    crate::economy::js::truthy(v.unwrap_or(&Value::Null))
 }
 
 pub(super) fn field<'a>(v: Option<&'a Value>, key: &str) -> Option<&'a Value> {

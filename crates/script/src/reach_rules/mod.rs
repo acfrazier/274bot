@@ -46,6 +46,11 @@ pub use wall::{
 
 pub use api::query::loc_approach::APPROACH_RANGE;
 
+/// A world tile from its three posted fields.
+pub fn world_tile(x: i32, z: i32, level: i32) -> WorldTile {
+    WorldTile { x, z, level }
+}
+
 /// What a reach decision measures against.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {

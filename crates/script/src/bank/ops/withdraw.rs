@@ -39,74 +39,74 @@ pub struct WithdrawGoal {
     pub policy: CompletePolicy,
 }
 
+/// One withdraw request's bank row and session facts. `count` is the caller's
+/// argument: the exact final count for the exact policies, the add-count for
+/// [`WithdrawGoal::available_limited`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithdrawSpec {
+    pub bank_item_id: i32,
+    pub name: Arc<str>,
+    pub lands_as_id: i32,
+    pub count: i32,
+    pub available: i32,
+    pub baseline: i32,
+    pub generation: u64,
+}
+
 impl WithdrawGoal {
-    /// Native `Withdraw` / `WithdrawAny` / BankBudget: `final_count` is the
+    /// Native `Withdraw` / `WithdrawAny` / BankBudget: `count` is the
     /// exact inventory count, whatever the stock.
-    pub fn exact_at_least(
-        bank_item_id: i32,
-        name: Arc<str>,
-        lands_as_id: i32,
-        final_count: i32,
-        available: i32,
-        baseline: i32,
-        generation: u64,
-    ) -> Self {
+    pub fn exact_at_least(spec: WithdrawSpec) -> Self {
+        let WithdrawSpec {
+            bank_item_id,
+            name,
+            lands_as_id,
+            count,
+            available,
+            baseline,
+            generation,
+        } = spec;
         Self {
             bank_item_id,
             name,
-            requested: final_count,
+            requested: count,
             lands_as_id,
             baseline,
             available,
-            target: final_count,
+            target: count,
             generation,
             policy: CompletePolicy::ExactAtLeast,
         }
     }
 
     /// Native `WithdrawTo`: exact equality; overshoot is rejected.
-    pub fn exact_equal(
-        bank_item_id: i32,
-        name: Arc<str>,
-        lands_as_id: i32,
-        final_count: i32,
-        available: i32,
-        baseline: i32,
-        generation: u64,
-    ) -> Self {
+    pub fn exact_equal(spec: WithdrawSpec) -> Self {
         Self {
             policy: CompletePolicy::ExactEqual,
-            ..Self::exact_at_least(
-                bank_item_id,
-                name,
-                lands_as_id,
-                final_count,
-                available,
-                baseline,
-                generation,
-            )
+            ..Self::exact_at_least(spec)
         }
     }
 
     /// Frozen `withdrawX*`: add `requested`, clipped once to the stock at
     /// begin. Later stock only bounds a click.
-    pub fn available_limited(
-        bank_item_id: i32,
-        name: Arc<str>,
-        lands_as_id: i32,
-        requested: i32,
-        available: i32,
-        baseline: i32,
-        generation: u64,
-    ) -> Self {
+    pub fn available_limited(spec: WithdrawSpec) -> Self {
+        let WithdrawSpec {
+            bank_item_id,
+            name,
+            lands_as_id,
+            count,
+            available,
+            baseline,
+            generation,
+        } = spec;
         Self {
             bank_item_id,
             name,
-            requested,
+            requested: count,
             lands_as_id,
             baseline,
             available,
-            target: baseline.saturating_add(requested.min(available).max(0)),
+            target: baseline.saturating_add(count.min(available).max(0)),
             generation,
             policy: CompletePolicy::AvailableLimited,
         }
@@ -180,13 +180,21 @@ pub enum Progress {
     SessionGone,
 }
 
+/// The pack facts and session check a withdraw progress read consumes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WithdrawFlags {
+    /// The pack has no free slot.
+    pub pack_full: bool,
+    /// The poll is still in the bank session the withdraw started in.
+    pub same_session: bool,
+}
+
 /// Whether `goal` is done with `now_held` of its landing id held.
-pub fn withdraw_progress(
-    goal: &WithdrawGoal,
-    now_held: i32,
-    pack_full: bool,
-    same_session: bool,
-) -> Progress {
+pub fn withdraw_progress(goal: &WithdrawGoal, now_held: i32, flags: WithdrawFlags) -> Progress {
+    let WithdrawFlags {
+        pack_full,
+        same_session,
+    } = flags;
     if !same_session {
         return Progress::SessionGone;
     }
@@ -252,10 +260,13 @@ pub fn load_click<R: BankRow>(row: &R, free_slots: i32, goal: &WithdrawGoal) -> 
 pub fn load_all_progress(
     used_before: i32,
     used_now: i32,
-    pack_full: bool,
     bank_count_now: i32,
-    same_session: bool,
+    flags: WithdrawFlags,
 ) -> Progress {
+    let WithdrawFlags {
+        pack_full,
+        same_session,
+    } = flags;
     if !same_session {
         Progress::SessionGone
     } else if used_now > used_before || pack_full || bank_count_now == 0 {

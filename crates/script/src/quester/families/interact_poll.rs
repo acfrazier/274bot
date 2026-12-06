@@ -380,8 +380,19 @@ impl InteractRun {
         let (id, name, radius) = self.loc_selector()?;
         let none = reach::Avoid::default();
         let area = reach::loc_area(self.tile, radius, self.pinned_tile(), self.approach);
-        let choose =
-            |pinned| reach::choose_loc(&cx.tick.cx, id, name, Some(&self.op), area, pinned, &none);
+        let choose = |pinned| {
+            reach::choose_loc(
+                &cx.tick.cx,
+                reach::LocQuery {
+                    id,
+                    name,
+                    op: Some(&self.op),
+                    target_tile: pinned,
+                },
+                area,
+                &none,
+            )
+        };
         let mut pick = choose(self.pinned_tile());
         if matches!(pick, reach::Pick::None) && self.target_tile.is_none() {
             pick = choose(None);
@@ -440,8 +451,19 @@ impl InteractRun {
         };
         let none = reach::Avoid::default();
         let area = reach::Area::new(Some(anchor), radius);
-        let choose =
-            |pinned| reach::choose_loc(&cx.tick.cx, id, name, Some(&self.op), area, pinned, &none);
+        let choose = |pinned| {
+            reach::choose_loc(
+                &cx.tick.cx,
+                reach::LocQuery {
+                    id,
+                    name,
+                    op: Some(&self.op),
+                    target_tile: pinned,
+                },
+                area,
+                &none,
+            )
+        };
         let mut pick = choose(self.pinned_tile());
         if matches!(pick, reach::Pick::None) && self.target_tile.is_none() {
             // The round's fungible pick is gone: choose again.
