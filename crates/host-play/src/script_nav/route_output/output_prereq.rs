@@ -1,0 +1,318 @@
+use super::*;
+
+impl RouteJobOutcome {
+    pub(in super::super) fn current_route(&self) -> Option<&CompactRoute> {
+        match self {
+            Self::Route(route) => Some(route),
+            Self::Bank {
+                route, final_route, ..
+            } => Some(route.as_ref().unwrap_or(final_route)),
+            Self::NoPath => None,
+        }
+    }
+}
+
+impl RoutePrereqContent {
+    pub(crate) fn refusal_observation(
+        &self,
+        leg: usize,
+        crossing: api::prereq_steps::CrossingId,
+        edge_gates: &[api::selected::QuestGate],
+        matched: nav_executor::RefusalMatch,
+    ) -> Option<Arc<api::prereq_knowledge::RefusalObservation>> {
+        let leg = u16::try_from(leg).ok()?;
+        let mut ordinal = 0usize;
+        let candidate = self
+            .refusal_candidates
+            .iter()
+            .zip(self.refusal_texts.iter())
+            .find_map(|(candidate, (text_crossing, _))| {
+                if *text_crossing != crossing {
+                    return None;
+                }
+                let current = ordinal;
+                ordinal += 1;
+                (current == usize::from(matched.text)).then_some(candidate)
+            })?;
+        if candidate.leg != leg || !edge_gates.contains(&candidate.gate) {
+            return None;
+        }
+        let group = self
+            .gate_groups
+            .iter()
+            .find(|group| group.leg == leg && group.crossing == crossing)?;
+        if !group
+            .gates
+            .iter()
+            .all(|gate| edge_gates.contains(&gate.gate))
+        {
+            return None;
+        }
+        Some(Arc::new(api::prereq_knowledge::RefusalObservation {
+            crossing,
+            leg,
+            gates: Arc::clone(&group.gates),
+            matched: api::prereq_knowledge::CatalogRef {
+                row: candidate.row,
+                entry: candidate.crossing_entry,
+            },
+            fact: api::prereq_knowledge::Fact {
+                quest: candidate.quest.clone(),
+                signal: candidate.signal.clone(),
+                possible: candidate.possible,
+                after: candidate.after,
+                refused: Some(candidate.refused),
+                source: api::prereq_knowledge::FactSource::Refusal {
+                    row: candidate.row,
+                    entry: candidate.page_entry,
+                },
+                observed: EvidenceStamp {
+                    run: self.run,
+                    tick: matched.tick,
+                    sequence: matched.sequence,
+                },
+            },
+        }))
+    }
+
+    pub(crate) fn retained_bytes(&self) -> Option<usize> {
+        let (content_layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(std::alloc::Layout::new::<Self>())
+            .ok()?;
+        let mut bytes = content_layout.pad_to_align().size();
+        for allocation in [
+            arc_slice_heap_bytes::<api::prereq_steps::ActionableGate>(self.gates.len())?,
+            arc_slice_heap_bytes::<RouteGateGroup>(self.gate_groups.len())?,
+            arc_slice_heap_bytes::<nav_executor::CrossingPass>(self.crossing_passes.len())?,
+            arc_slice_heap_bytes::<(api::prereq_steps::CrossingId, Arc<str>)>(
+                self.refusal_texts.len(),
+            )?,
+            arc_slice_heap_bytes::<RouteRefusalCandidate>(self.refusal_candidates.len())?,
+        ] {
+            bytes = bytes.checked_add(allocation)?;
+        }
+        for group in self.gate_groups.iter() {
+            bytes = bytes.checked_add(
+                arc_slice_heap_bytes::<api::prereq_steps::ActionableGate>(group.gates.len())?,
+            )?;
+        }
+        Some(bytes)
+    }
+}
+
+pub(crate) fn route_prereq_content(
+    catalog: &api::prereq_steps::PrereqCatalog,
+    run: api::selected::RunKey,
+    gates: Arc<[api::prereq_steps::ActionableGate]>,
+) -> Option<Arc<RoutePrereqContent>> {
+    if gates.is_empty() {
+        return None;
+    }
+    // Proved crossings need no repair row. They must not discard refusal
+    // metadata for later registered crossings on the same accepted route.
+    let mut registered: Option<Vec<api::prereq_steps::ActionableGate>> = None;
+    for (index, gate) in gates.iter().enumerate() {
+        if catalog.for_journal(&gate.gate).is_some()
+            || catalog.for_gate(&gate.gate, &gate.crossing).is_some()
+        {
+            if let Some(registered) = registered.as_mut() {
+                registered.push(gate.clone());
+            }
+        } else {
+            if gate.truth != api::selected::Truth::True {
+                return None;
+            }
+            if registered.is_none() {
+                let mut retained = Vec::new();
+                retained.try_reserve_exact(gates.len() - 1).ok()?;
+                retained.extend_from_slice(&gates[..index]);
+                registered = Some(retained);
+            }
+        }
+    }
+    let gates = registered.map_or(gates, Arc::from);
+    if gates.is_empty() {
+        return None;
+    }
+
+    let mut grouped = Vec::<(
+        u16,
+        api::prereq_steps::CrossingId,
+        Vec<api::prereq_steps::ActionableGate>,
+    )>::new();
+    grouped.try_reserve_exact(gates.len()).ok()?;
+    for gate in gates.iter() {
+        if let Some((leg, crossing, group)) = grouped.last_mut() {
+            if *leg == gate.leg && *crossing == gate.crossing {
+                group.try_reserve(1).ok()?;
+                group.push(gate.clone());
+                continue;
+            }
+        }
+        let mut group = Vec::new();
+        group.try_reserve_exact(1).ok()?;
+        group.push(gate.clone());
+        grouped.push((gate.leg, gate.crossing, group));
+    }
+    let mut gate_groups = Vec::new();
+    gate_groups.try_reserve_exact(grouped.len()).ok()?;
+    for (leg, crossing, group) in grouped {
+        gate_groups.push(RouteGateGroup {
+            leg,
+            crossing,
+            gates: group.into(),
+        });
+    }
+
+    let mut crossing_passes = Vec::<nav_executor::CrossingPass>::new();
+    crossing_passes.try_reserve_exact(gates.len()).ok()?;
+    let mut ambiguous_passes = Vec::<api::prereq_steps::CrossingId>::new();
+    ambiguous_passes.try_reserve_exact(gates.len()).ok()?;
+    let mut refusal_entries = Vec::<(
+        api::prereq_steps::CrossingId,
+        Arc<str>,
+        RouteRefusalCandidate,
+    )>::new();
+    let mut refusal_conflicts = Vec::<api::prereq_steps::CrossingId>::new();
+    refusal_conflicts.try_reserve_exact(gates.len()).ok()?;
+
+    for group in &gate_groups {
+        for gate in group.gates.iter() {
+            // Journal evidence is acquired before route acceptance. It does
+            // not invent a server crossing message or refusal classifier.
+            if catalog.for_journal(&gate.gate).is_some() {
+                continue;
+            }
+            let (row_index, row) = catalog.for_gate(&gate.gate, &gate.crossing)?;
+            let (crossing_entry, entry) = row.crossing(&gate.crossing)?;
+            let pass = nav_executor::CrossingPass {
+                crossing: entry.crossing,
+                message: Arc::clone(&entry.pass.message),
+                landing: entry.pass.landing,
+                delay_ticks: entry.delay.ticks,
+            };
+            if !ambiguous_passes.contains(&gate.crossing) {
+                if let Some(existing) = crossing_passes
+                    .iter()
+                    .find(|existing| existing.crossing == gate.crossing)
+                {
+                    if existing != &pass {
+                        ambiguous_passes.push(gate.crossing);
+                    }
+                } else {
+                    crossing_passes.try_reserve(1).ok()?;
+                    crossing_passes.push(pass);
+                }
+            }
+
+            if refusal_conflicts.contains(&gate.crossing) {
+                continue;
+            }
+            for (page_index, page) in row.probe.refuse.iter().enumerate() {
+                let Some(page_entry) = u8::try_from(page_index).ok() else {
+                    refusal_conflicts.push(gate.crossing);
+                    break;
+                };
+                let Some(after) = row.after_for(page.proves) else {
+                    continue;
+                };
+                let candidate = RouteRefusalCandidate {
+                    leg: gate.leg,
+                    gate: gate.gate.clone(),
+                    row: row_index,
+                    crossing_entry,
+                    page_entry,
+                    quest: row.establishes.quest.clone(),
+                    signal: row.establishes.signal.clone(),
+                    possible: page.proves,
+                    after,
+                    refused: row.establishes.values,
+                };
+                if let Some((_, _, existing)) =
+                    refusal_entries.iter().find(|(crossing, text, _)| {
+                        *crossing == gate.crossing && text.as_ref() == page.page.as_ref()
+                    })
+                {
+                    if existing != &candidate {
+                        refusal_conflicts.push(gate.crossing);
+                        break;
+                    }
+                    continue;
+                }
+                let text_count = refusal_entries
+                    .iter()
+                    .filter(|(crossing, _, _)| *crossing == gate.crossing)
+                    .count();
+                if text_count > usize::from(u8::MAX) {
+                    refusal_conflicts.push(gate.crossing);
+                    break;
+                }
+                refusal_entries.try_reserve(1).ok()?;
+                refusal_entries.push((gate.crossing, Arc::clone(&page.page), candidate));
+            }
+        }
+    }
+
+    crossing_passes.retain(|pass| !ambiguous_passes.contains(&pass.crossing));
+    refusal_entries.retain(|(crossing, _, _)| !refusal_conflicts.contains(crossing));
+    let mut refusal_texts = Vec::new();
+    let mut refusal_candidates = Vec::new();
+    refusal_texts
+        .try_reserve_exact(refusal_entries.len())
+        .ok()?;
+    refusal_candidates
+        .try_reserve_exact(refusal_entries.len())
+        .ok()?;
+    for (crossing, text, candidate) in refusal_entries {
+        refusal_texts.push((crossing, text));
+        refusal_candidates.push(candidate);
+    }
+
+    Some(Arc::new(RoutePrereqContent {
+        run,
+        gates,
+        gate_groups: gate_groups.into(),
+        crossing_passes: crossing_passes.into(),
+        refusal_texts: refusal_texts.into(),
+        refusal_candidates: refusal_candidates.into(),
+    }))
+}
+
+pub(in super::super) fn route_assessment_future_layout_bytes(
+    world: &Arc<NavWorld>,
+    lease: &NavLease,
+    admission: crate::admission::Admission,
+) -> Option<usize> {
+    let future = assess_route_outcome_cooperative(
+        Arc::clone(world),
+        lease.clone(),
+        admission,
+        RouteJobOutcome::NoPath,
+    );
+    Some(std::mem::size_of_val(&future))
+}
+
+pub(in super::super) async fn assess_route_outcome_cooperative(
+    world: Arc<NavWorld>,
+    lease: NavLease,
+    admission: crate::admission::Admission,
+    outcome: RouteJobOutcome,
+) -> Result<
+    (
+        RouteJobOutcome,
+        Option<Arc<script::combat::risk::RouteAssessment>>,
+        bool,
+    ),
+    RouteJobError,
+> {
+    let Some(route) = outcome.current_route() else {
+        return Ok((outcome, None, true));
+    };
+    let view = nav_planner::producer::compact_route_view(&lease, route)
+        .map_err(|_| RouteJobError::ResultShape)?;
+    let mut yield_unit = crate::admission::route_yield_unit;
+    let assessment =
+        crate::admission::assess_view_cooperative(view, &world, &admission, &mut yield_unit).await;
+    let permitted = crate::admission::permits_view(view, &world, &admission, &assessment);
+    Ok((outcome, Some(assessment), permitted))
+}
