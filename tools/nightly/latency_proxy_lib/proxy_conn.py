@@ -107,6 +107,8 @@ class _ConnectionPump:
                 self._record_sent(stats, send_at, arrival, is_server_to_client)
         except Exception as error:
             self.fail(f"sender_failed: {error!r}")
+        finally:
+            queue.close_waiter()
 
     def _record_sent(self, stats: _DirectionStats, send_at: float, arrival: float,
                      is_server_to_client: bool) -> None:

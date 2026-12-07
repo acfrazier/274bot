@@ -470,6 +470,29 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(summary["samples"], 100_000)
         self.assertAlmostEqual(summary["mean"], 49.5, places=3)
 
+    def test_direction_queue_abort_wakes_pending_wait_immediately(self):
+        from latency_proxy_lib.proxy_queue import DirectionQueue
+
+        queue = DirectionQueue(1024)
+        now = time.monotonic()
+        self.assertTrue(queue.push(now, now + 10.0, b"delayed"))
+        result: list[object] = []
+
+        def consumer() -> None:
+            result.append(queue.pop_wait())
+
+        thread = threading.Thread(target=consumer, daemon=True)
+        thread.start()
+        time.sleep(0.05)
+        started = time.monotonic()
+        queue.abort()
+        thread.join(timeout=2.0)
+        elapsed = time.monotonic() - started
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result, [None])
+        self.assertLess(elapsed, 0.5)
+        self.assertIsNone(queue._kq)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
