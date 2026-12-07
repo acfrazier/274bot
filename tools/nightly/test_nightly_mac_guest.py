@@ -119,6 +119,29 @@ def make_source(root: Path) -> Path:
     return source
 
 
+@contextlib.contextmanager
+def local_timezone(name: str):
+    """Pin the process timezone for the block and restore it afterwards.
+
+    Cutoff assertions compare local-time results, so those tests must not
+    depend on the runner's zone. `time.tzset` is POSIX-only; without it the
+    tests that use this skip.
+    """
+    if not hasattr(time, "tzset"):
+        raise unittest.SkipTest("local timezone override requires time.tzset")
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
+
+
 class SourcePinTests(unittest.TestCase):
     def test_defaults_to_configured_release_then_dev(self):
         # Parses the branch file format (comments and blank lines skipped, order kept), not the
@@ -667,7 +690,12 @@ class NightlyOrchestrationTests(unittest.TestCase):
             "NIGHTLY_MAC_DISK_ROOT": str(disk_root),
         }
         values.update(overrides or {})
-        return nightly.Settings(values)
+        # The controller scenarios isolate the guest protocol, so the
+        # production 120 GiB floor must not make them depend on the host
+        # machine's free disk. Explicit archive floor checks remain in
+        # RunArchiveTests.
+        with mock.patch.object(nightly, "MIN_FREE_GIB", 0):
+            return nightly.Settings(values)
 
     def make_archived_run(self, settings, branch: str, job: str, commit: str, suffix=None) -> Path:
         suffix = suffix or ("-mac" if job == "main" else "-mac-quest")
@@ -1858,14 +1886,10 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
                 )
                 self.assertEqual(variant_env["NIGHTLY_RUN_SUFFIX"], "-mac")
 
-    @unittest.skipUnless(hasattr(time, "tzset"), "local timezone override requires time.tzset")
     def test_next_cutoff_uses_local_calendar_date_across_dst(self):
         import datetime as dt
 
-        previous_tz = os.environ.get("TZ")
-        try:
-            os.environ["TZ"] = "America/New_York"
-            time.tzset()
+        with local_timezone("America/New_York"):
             cases = (
                 ("2027-03-13T20:00:00-05:00", "2027-03-14T07:30:00-04:00"),
                 ("2026-10-31T20:00:00-04:00", "2026-11-01T07:30:00-05:00"),
@@ -1874,75 +1898,72 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
                 with self.subTest(start=start):
                     cutoff = nightly.next_cutoff(dt.datetime.fromisoformat(start), (7, 30))
                     self.assertEqual(cutoff.isoformat(), expected)
-        finally:
-            if previous_tz is None:
-                os.environ.pop("TZ", None)
-            else:
-                os.environ["TZ"] = previous_tz
-            time.tzset()
 
 
     def test_cutoff_status_preserves_tart_vm_marker_and_calculates_next_morning(self):
         import datetime as dt
 
-        with tempfile.TemporaryDirectory() as temporary:
-            settings = self.make_settings(
-                Path(temporary), {"NIGHTLY_MAC_CUTOFF_LOCAL": "07:30"}
-            )
-            moment = [dt.datetime.fromisoformat("2026-11-24T20:00:00-05:00")]
-            controller = nightly.NightlyOrchestrator(
-                settings, ["dev"], clock=lambda: moment[0]
-            )
-            controller.vm.session_id = "nightly-test"
-            controller.write_status("running")
-            status = settings.status.read_text(encoding="utf-8")
-            self.assertIn("vm_id=nightly-test\n", status)
-            self.assertIn("next_stop=2026-11-25T07:30:00-05:00\n", status)
-            self.assertIn("cutoff_reached=false\n", status)
-            self.assertFalse(controller.cutoff_reached())
-            moment[0] = dt.datetime.fromisoformat("2026-11-25T07:30:00-05:00")
-            self.assertTrue(controller.cutoff_reached())
+        with local_timezone("America/New_York"):
+            with tempfile.TemporaryDirectory() as temporary:
+                settings = self.make_settings(
+                    Path(temporary), {"NIGHTLY_MAC_CUTOFF_LOCAL": "07:30"}
+                )
+                moment = [dt.datetime.fromisoformat("2026-11-24T20:00:00-05:00")]
+                controller = nightly.NightlyOrchestrator(
+                    settings, ["dev"], clock=lambda: moment[0]
+                )
+                controller.vm.session_id = "nightly-test"
+                controller.write_status("running")
+                status = settings.status.read_text(encoding="utf-8")
+                self.assertIn("vm_id=nightly-test\n", status)
+                self.assertIn("next_stop=2026-11-25T07:30:00-05:00\n", status)
+                self.assertIn("cutoff_reached=false\n", status)
+                self.assertFalse(controller.cutoff_reached())
+                moment[0] = dt.datetime.fromisoformat("2026-11-25T07:30:00-05:00")
+                self.assertTrue(controller.cutoff_reached())
 
     def test_cutoff_is_recorded_when_quiet_lock_is_also_set(self):
         import datetime as dt
 
-        with tempfile.TemporaryDirectory() as temporary:
-            settings = self.make_settings(
-                Path(temporary), {"NIGHTLY_MAC_CUTOFF_LOCAL": "07:30"}
-            )
-            now = dt.datetime.fromisoformat("2026-11-25T07:30:00-05:00")
-            controller = nightly.NightlyOrchestrator(
-                settings, ["dev"], vm_factory=FakeVM, clock=lambda: now
-            )
-            controller.owned_lock = True
-            settings.quiet_lock.touch()
+        with local_timezone("America/New_York"):
+            with tempfile.TemporaryDirectory() as temporary:
+                settings = self.make_settings(
+                    Path(temporary), {"NIGHTLY_MAC_CUTOFF_LOCAL": "07:30"}
+                )
+                now = dt.datetime.fromisoformat("2026-11-25T07:30:00-05:00")
+                controller = nightly.NightlyOrchestrator(
+                    settings, ["dev"], vm_factory=FakeVM, clock=lambda: now
+                )
+                controller.owned_lock = True
+                settings.quiet_lock.touch()
 
-            self.assertTrue(controller.sync_nightly_stop())
-            self.assertTrue(controller.cutoff_reached_flag)
-            self.assertIn(
-                "cutoff_reached=true\n", settings.status.read_text(encoding="utf-8")
-            )
+                self.assertTrue(controller.sync_nightly_stop())
+                self.assertTrue(controller.cutoff_reached_flag)
+                self.assertIn(
+                    "cutoff_reached=true\n", settings.status.read_text(encoding="utf-8")
+                )
 
     def test_cutoff_reached_before_first_job_is_a_clean_no_guest_exit(self):
         import datetime as dt
 
-        with tempfile.TemporaryDirectory() as temporary:
-            settings = self.make_settings(
-                Path(temporary),
-                {
-                    "NIGHTLY_MAC_JOBS": "main",
-                    "NIGHTLY_MAC_CUTOFF_LOCAL": "20:00",
-                },
-            )
-            now = dt.datetime.fromisoformat("2026-11-24T20:00:00-05:00")
-            vm = FakeVM(settings, lambda: 1000)
-            controller = nightly.NightlyOrchestrator(
-                settings, ["dev"], vm_factory=lambda *_: vm, clock=lambda: now
-            )
-            with mock.patch.object(controller, "check_disk", return_value=1000 * nightly.GIB):
-                self.assertEqual(controller.run(), 0)
-            self.assertEqual(vm.start_calls, 0)
-            self.assertFalse(settings.lock_dir.exists())
+        with local_timezone("America/New_York"):
+            with tempfile.TemporaryDirectory() as temporary:
+                settings = self.make_settings(
+                    Path(temporary),
+                    {
+                        "NIGHTLY_MAC_JOBS": "main",
+                        "NIGHTLY_MAC_CUTOFF_LOCAL": "20:00",
+                    },
+                )
+                now = dt.datetime.fromisoformat("2026-11-24T20:00:00-05:00")
+                vm = FakeVM(settings, lambda: 1000)
+                controller = nightly.NightlyOrchestrator(
+                    settings, ["dev"], vm_factory=lambda *_: vm, clock=lambda: now
+                )
+                with mock.patch.object(controller, "check_disk", return_value=1000 * nightly.GIB):
+                    self.assertEqual(controller.run(), 0)
+                self.assertEqual(vm.start_calls, 0)
+                self.assertFalse(settings.lock_dir.exists())
 
 
     def test_all_in_guest_is_an_explicit_opt_in_fallback(self):
@@ -1972,36 +1993,37 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
     def test_cutoff_between_host_jobs_skips_the_next_job_cleanly(self):
         import datetime as dt
 
-        with tempfile.TemporaryDirectory() as temporary:
-            settings = self.make_settings(
-                Path(temporary),
-                {
-                    "NIGHTLY_MAC_JOBS": "main,quest",
-                    "NIGHTLY_MAC_STEPS": "lanes",
-                    "NIGHTLY_MAC_CUTOFF_LOCAL": "20:01",
-                    "NIGHTLY_MAC_ALL_IN_GUEST": "0",
-                },
-            )
-            moment = [dt.datetime.fromisoformat("2026-11-24T20:00:00-05:00")]
-            vm = FakeVM(settings, lambda: 1000)
-            host_jobs = []
+        with local_timezone("America/New_York"):
+            with tempfile.TemporaryDirectory() as temporary:
+                settings = self.make_settings(
+                    Path(temporary),
+                    {
+                        "NIGHTLY_MAC_JOBS": "main,quest",
+                        "NIGHTLY_MAC_STEPS": "lanes",
+                        "NIGHTLY_MAC_CUTOFF_LOCAL": "20:01",
+                        "NIGHTLY_MAC_ALL_IN_GUEST": "0",
+                    },
+                )
+                moment = [dt.datetime.fromisoformat("2026-11-24T20:00:00-05:00")]
+                vm = FakeVM(settings, lambda: 1000)
+                host_jobs = []
 
-            def host_job(branch, job, steps):
-                host_jobs.append((branch, job, tuple(steps)))
-                moment[0] = dt.datetime.fromisoformat("2026-11-24T20:01:00-05:00")
-                return 0
+                def host_job(branch, job, steps):
+                    host_jobs.append((branch, job, tuple(steps)))
+                    moment[0] = dt.datetime.fromisoformat("2026-11-24T20:01:00-05:00")
+                    return 0
 
-            controller = nightly.NightlyOrchestrator(
-                settings, ["dev"], vm_factory=lambda *_: vm,
-                host_job_runner=host_job, clock=lambda: moment[0],
-            )
-            controller.pins = {"dev": "a" * 40}
-            controller.prepare_host = lambda: None
-            controller.publish_host_runs = lambda: None
-            with mock.patch.object(controller, "check_disk", return_value=1000 * nightly.GIB):
-                self.assertEqual(controller.run(), 0)
-            self.assertEqual(host_jobs, [("dev", "main", ("lanes",))])
-            self.assertEqual(vm.start_calls, 0)
+                controller = nightly.NightlyOrchestrator(
+                    settings, ["dev"], vm_factory=lambda *_: vm,
+                    host_job_runner=host_job, clock=lambda: moment[0],
+                )
+                controller.pins = {"dev": "a" * 40}
+                controller.prepare_host = lambda: None
+                controller.publish_host_runs = lambda: None
+                with mock.patch.object(controller, "check_disk", return_value=1000 * nightly.GIB):
+                    self.assertEqual(controller.run(), 0)
+                self.assertEqual(host_jobs, [("dev", "main", ("lanes",))])
+                self.assertEqual(vm.start_calls, 0)
 
     def test_unconfigured_cutoff_writes_null_next_stop(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2048,10 +2070,8 @@ class MacHeadlessWorkRootTests(unittest.TestCase):
             root = Path(temporary)
             # The floor probe reads disk_root, but nothing may be written
             # there; production points NIGHTLY_MAC_DISK_ROOT at "/" while the
-            # writable scratch root is NIGHTLY_MAC_ROOT. The 120 GiB default
-            # floor would depend on the host disk, so the test drops it.
-            with mock.patch.object(nightly, "MIN_FREE_GIB", 0):
-                settings = self.make_settings(root)
+            # writable scratch root is NIGHTLY_MAC_ROOT.
+            settings = self.make_settings(root)
             settings.disk_root.chmod(0o555)
             try:
                 controller = nightly.NightlyOrchestrator(settings, ["dev"])
@@ -2076,8 +2096,7 @@ class MacHeadlessWorkRootTests(unittest.TestCase):
     def test_check_disk_floors_disk_root_only_not_a_distinct_root(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with mock.patch.object(nightly, "MIN_FREE_GIB", 5):
-                settings = self.make_settings(root)
+            settings = self.make_settings(root)
             controller = nightly.NightlyOrchestrator(settings, ["dev"])
             # settings.root may be a different volume below the floor; the
             # floor binds disk_root only, so check_disk must probe disk_root
