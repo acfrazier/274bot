@@ -162,18 +162,6 @@ pub(super) fn text(value: &str) -> Result<Text, String> {
     Text::new(value).map_err(|e| format!("navpois text: {e}"))
 }
 
-pub(super) fn kind_rank(kind: PoiKind) -> u8 {
-    match kind {
-        PoiKind::Bank => 0,
-        PoiKind::Shop => 1,
-        PoiKind::Altar => 2,
-        PoiKind::Label { .. } => 3,
-        PoiKind::MapSymbol { .. } => 4,
-        PoiKind::Transport => 5,
-        PoiKind::Teleport => 6,
-    }
-}
-
 pub(super) fn evidence_eq(a: &CapabilityEvidence, b: &CapabilityEvidence) -> bool {
     a == b
 }

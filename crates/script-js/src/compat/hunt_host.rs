@@ -13,8 +13,8 @@ use api::game_data::SelectedGameData;
 use api::line_of_sight::CollisionQuery;
 use script::combat::tables::CombatTables;
 use script::hunt::scene::{
-    CarryRef, ChatLineRef, DoorCrossingRef, ItemRef, LocRef, NpcRef, Pages, Projectile,
-    Scene as HuntScene, Skill, Skills, Surface, Tile, Varp,
+    CarryRef, ChatLineRef, DoorCrossingRef, ItemRef, LocRef, NpcRef, Pages, PagesRows, PagesState,
+    Projectile, Scene as HuntScene, Skill, Skills, Surface, Tile, Varp,
 };
 use script::native::ActionError;
 use serde_json::Value;
@@ -22,6 +22,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 mod pages;
+mod pages_rows;
 
 impl From<observed::Tile> for Tile {
     fn from(t: observed::Tile) -> Self {

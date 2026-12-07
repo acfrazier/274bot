@@ -171,11 +171,7 @@ pub struct CookSurface {
 
 impl CookSurface {
     pub fn tile(&self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        WorldTile::new(self.x, self.z, self.level)
     }
 }
 

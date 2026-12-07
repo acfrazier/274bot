@@ -69,7 +69,18 @@ impl Sources {
             game_shim: read("crates/script-js/src/shim/game.js"),
             shop_shim: read("crates/script-js/src/shim/shop.js"),
             live_map: read("tools/live-map/map.toml"),
-            luau_bindings: read("crates/script-luau/src/bindings/mod.rs"),
+            luau_bindings: {
+                let mut source = read("crates/script-luau/src/bindings/mod.rs");
+                source.push('\n');
+                source.push_str(&strip_module_docs(&read(
+                    "crates/script-luau/src/bindings/session.rs",
+                )));
+                source.push('\n');
+                source.push_str(&strip_module_docs(&read(
+                    "crates/script-luau/src/bindings/world.rs",
+                )));
+                source
+            },
             luau_convert: read_convert_dir(&root),
         }
     }
@@ -93,6 +104,17 @@ fn read_convert_dir(root: &Path) -> String {
         source.push('\n');
     }
     source
+}
+
+/// Drops `//!` module doc lines so several binding files can be concatenated
+/// into one `syn::parse_file` input; inner doc comments are only valid at the
+/// very top of a file, and the binding bodies are what the witness checks read.
+fn strip_module_docs(source: &str) -> String {
+    source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn seat_rows(source: &str) -> Result<BTreeSet<String>, String> {

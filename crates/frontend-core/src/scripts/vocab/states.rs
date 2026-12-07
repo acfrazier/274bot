@@ -91,6 +91,15 @@ impl CardSource {
     }
 }
 
+/// The short badge a card paints for where its metadata came from.
+pub fn source_badge(source: CardSource) -> &'static str {
+    match source {
+        CardSource::Catalog => "Catalog",
+        CardSource::File => "File",
+        CardSource::Builtin => "Builtin",
+    }
+}
+
 /// How a card runs in the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CardRuntime {

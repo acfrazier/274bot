@@ -311,7 +311,7 @@ pub(crate) fn risk_tables_build_peak_bytes(world: &NavWorld) -> Option<usize> {
         .checked_add(std::mem::size_of_val(&future))
 }
 
-pub(crate) fn unknown_assessment(
+pub fn unknown_assessment(
     why: UnknownWhy,
     reason: &'static str,
     admission: &Admission,

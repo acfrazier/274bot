@@ -51,8 +51,8 @@ pub use prestart_zones::{
     START_ZONE_UNAVAILABLE_NOTICE,
 };
 pub use vocab::{
-    format_setting_value, CardRuntime, CardSource, CompiledCardId, OwnedSchema, SchemaRef,
-    ScriptChoice, ScriptRunState, SettingView, StatusView,
+    format_setting_value, source_badge, CardRuntime, CardSource, CompiledCardId, OwnedSchema,
+    SchemaRef, ScriptChoice, ScriptRunState, SettingView, StatusView,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
 pub use vocab::{LoadFailureView, LoadStage};

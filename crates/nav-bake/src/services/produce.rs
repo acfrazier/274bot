@@ -6,8 +6,8 @@ use nav_planner::map::formats::{
     Coverage, CoverageLevel, CoverageReason, ServicePois, NAVPOIS_VERSION,
 };
 use nav_planner::map::poi::{
-    classify_definition, Capability, CapabilityEvidence, Definition, EntityKind, Footprint, PoiKey,
-    PoiKind, PoiRecord, ServiceTrigger, SourceSpace,
+    classify_definition, kind_rank, Capability, CapabilityEvidence, Definition, EntityKind,
+    Footprint, PoiKey, PoiKind, PoiRecord, ServiceTrigger, SourceSpace,
 };
 use nav_planner::map::Rows;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -17,8 +17,8 @@ use super::bank::{analyse_bank_handlers, BankAnalysis};
 use super::config::{bind_pack_ids, pack_ids, NamedConfig};
 use super::maps::{scan_maps, LocHit, NpcHit};
 use super::pois::{
-    emit_label_records, entity_loc, entity_npc, evidence_eq, kind_rank, mapfunction, poi_record,
-    push_issue, source_service, text, unresolved_rows,
+    emit_label_records, entity_loc, entity_npc, evidence_eq, mapfunction, poi_record, push_issue,
+    source_service, text, unresolved_rows,
 };
 use super::scripts::load_script_tree;
 

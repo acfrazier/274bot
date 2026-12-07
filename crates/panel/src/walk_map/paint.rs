@@ -2,7 +2,7 @@
 
 use api::snapshot::WorldTile;
 use dear_imgui_rs::DrawListMut;
-use nav_planner::map::poi::PoiKind;
+use nav_planner::map::poi::{kind_rank, PoiKind};
 use nav_planner::map::spatial::View;
 use nav_planner::tile::Tile;
 use nav_planner::transport::WildernessZone;
@@ -10,7 +10,7 @@ use nav_planner::world::NavWorld;
 
 use frontend_core::walk_map::display_walk_name_into;
 
-use super::labels::{content_priority, dist2_to_centre, kind_rank, LabelRect, MapLabelCandidate};
+use super::labels::{content_priority, dist2_to_centre, LabelRect, MapLabelCandidate};
 use super::overlay::OverlayColors;
 use super::viewport::{canvas_point, MapCanvas};
 use crate::theme::TEXT_DIM;

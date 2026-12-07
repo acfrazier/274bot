@@ -17,11 +17,7 @@ pub enum RenderPolicyLabel {
 impl RenderPolicyLabel {
     /// End-user label in the warning line.
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OnlySelected => "only selected",
-            Self::RenderAll => "render-all",
-            Self::Headless => "headless",
-        }
+        self.to_host().as_str()
     }
 
     pub(crate) fn from_host(label: host::RenderPolicyLabel) -> Self {

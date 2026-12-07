@@ -41,7 +41,7 @@ pub mod scene;
 pub mod teleport_out;
 
 pub use clock::InstantTaskClock;
-pub use scene::{install_surface, Pages, Scene, Surface, Tile};
+pub use scene::{install_surface, Pages, PagesRows, PagesState, Scene, Surface, Tile};
 
 pub use crate::economy::js::truthy;
 use crate::hunt::fight::Area;
