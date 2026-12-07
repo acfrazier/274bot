@@ -204,20 +204,30 @@ fn compress_game_data_packs(
     Ok(pack_identities)
 }
 
-fn main() -> io::Result<()> {
+fn emit_build_directives() {
     println!("cargo:rustc-check-cfg=cfg(no_local_game_data)");
     println!("cargo:rustc-check-cfg=cfg(no_local_game_data_377)");
     println!("cargo:rerun-if-env-changed=GITHUB_ACTIONS");
+    println!("cargo:rerun-if-env-changed=BOT_NO_LOCAL_GAME_DATA");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/catalog_codegen.rs");
     println!("cargo:rerun-if-changed=src/test_support/local_asset_path.rs");
     println!("cargo:rerun-if-changed=src/test_support/local_asset_path_377.rs");
+}
+
+fn main() -> io::Result<()> {
+    emit_build_directives();
 
     let manifest_dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     fs::write(out.join("game_data_pack_identities.rs"), "&[]\n")?;
     if env::var_os("CARGO_FEATURE_EMBEDDED_GAME_DATA").is_none() {
+        return Ok(());
+    }
+    if local_asset_path::no_local_game_data() {
+        println!("cargo:rustc-cfg=no_local_game_data");
+        println!("cargo:rustc-cfg=no_local_game_data_377");
         return Ok(());
     }
 

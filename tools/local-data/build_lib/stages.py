@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -37,15 +38,41 @@ def resolve_roots(repo_root, environment) -> Roots:
     return Roots(root, target_dir, game_data_dir, nav_root, projection, bun)
 
 
-def selected_revisions(environment):
-    """REVISIONS plus 377 only when both 377 engine and content are provided."""
+def _env_truthy(environment, name):
+    """Whether an environment variable is set to a truthy value."""
+    value = environment.get(name)
+    return bool(value) and value.strip().lower() in ("1", "true", "yes")
+
+
+def selected_revisions(environment, *, stderr=None):
+    """REVISIONS plus 377 only when both 377 roots are provided and complete.
+
+    When both 377 variables are set but the engine root lacks
+    ``data/pack/server/obj.dat``, revision 377 is skipped with a notice so
+    the 274+289 build still runs; ``BOT_REQUIRE_377`` keeps 377 selected so
+    missing inputs fail loudly instead. Providing only one of the two 377
+    variables remains an error.
+    """
     has_377_engine = bool(environment.get("GAME_DATA_377_ENGINE"))
     has_377_content = bool(environment.get("GAME_DATA_377_CONTENT"))
     if has_377_engine != has_377_content:
         raise ValueError(
             "GAME_DATA_377_ENGINE and GAME_DATA_377_CONTENT must be provided together"
         )
-    return REVISIONS + (("377",) if has_377_engine else ())
+    if not has_377_engine:
+        return REVISIONS
+    engine = Path(environment["GAME_DATA_377_ENGINE"]).expanduser()
+    if (engine / "data/pack/server/obj.dat").is_file() or _env_truthy(
+        environment, "BOT_REQUIRE_377"
+    ):
+        return REVISIONS + ("377",)
+    stream = stderr if stderr is not None else sys.stderr
+    print(
+        f"local-data: skipping revision 377 (missing data/pack/server/obj.dat "
+        f"under {engine}); set BOT_REQUIRE_377=1 to fail",
+        file=stream,
+    )
+    return REVISIONS
 
 
 def generate_stage1(runner, root, environment, revisions, bun):

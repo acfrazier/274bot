@@ -359,6 +359,10 @@ fn steps() -> Vec<Step> {
             .iter()
             .map(|(lane, command)| shell(&format!("test-{lane}"), command)),
     );
+    result.push(shell(
+        "test-no-local-data",
+        "\"${CARGO:-cargo}\" test --target-dir target/no-local-data --workspace --lib --tests",
+    ));
     result.push(Step {
         name: "ci-self-check".to_owned(),
         kind: StepKind::SelfCheck,

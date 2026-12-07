@@ -84,6 +84,55 @@ fn remove_v8_dirs(target_debug: &Path) -> usize {
     removed
 }
 
+const HOSTED_NO_DATA_KEEP_VARS: &[&str] = &[
+    "PATH",
+    "CARGO",
+    "RUSTC",
+    "RUSTUP_TOOLCHAIN",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SDKROOT",
+    "DEVELOPER_DIR",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "TERM",
+];
+
+fn prepare_hosted_no_data_home(
+    root: &Path,
+    process: &mut Command,
+) -> Result<Option<PathBuf>, String> {
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME is not set for the hosted no-data lane".to_owned())?;
+    let temp_home =
+        root.join("target/xtask-ci/homes")
+            .join(format!("{}-{}", std::process::id(), step_nonce()));
+    fs::create_dir_all(&temp_home).map_err(io_error)?;
+    let cargo_home = env_os_or("CARGO_HOME", home.join(".cargo"));
+    let rustup_home = env_os_or("RUSTUP_HOME", home.join(".rustup"));
+    process.env_clear();
+    for key in HOSTED_NO_DATA_KEEP_VARS {
+        if let Some(value) = env::var_os(key) {
+            process.env(key, value);
+        }
+    }
+    process.env("CARGO_HOME", cargo_home);
+    process.env("RUSTUP_HOME", rustup_home);
+    process.env("HOME", &temp_home);
+    apply_common_ci_vars(process);
+    process.env("GITHUB_ACTIONS", "true");
+    process.env("BOT_NO_LOCAL_GAME_DATA", "1");
+    Ok(Some(temp_home))
+}
+
 fn run_test_step(step: &Step, command: &str, root: &Path, log: &mut File) -> Result<i32, String> {
     writeln!(log, "== {}: {command}", step.name).map_err(io_error)?;
     clear_stale_v8_cache(root, log);
@@ -95,7 +144,11 @@ fn run_test_step(step: &Step, command: &str, root: &Path, log: &mut File) -> Res
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("WAYLAND_SOCKET");
     configure_common_environment(&mut process, root);
-    let temp_home = prepare_local_test_home(root, &mut process)?;
+    let temp_home = if step.name == "test-no-local-data" {
+        prepare_hosted_no_data_home(root, &mut process)?
+    } else {
+        prepare_local_test_home(root, &mut process)?
+    };
     let result = run_logged(process, log);
     cleanup_temp_home(temp_home)?;
     result
@@ -167,8 +220,7 @@ pub(super) fn clear_cargo_run_package_environment(
     }
 }
 
-pub(super) fn configure_common_environment(process: &mut Command, root: &Path) {
-    clear_cargo_run_package_environment(process, env::vars_os().map(|(name, _)| name));
+fn apply_common_ci_vars(process: &mut Command) {
     process
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -177,6 +229,11 @@ pub(super) fn configure_common_environment(process: &mut Command, root: &Path) {
     if env::var_os("CARGO_TERM_COLOR").is_none() {
         process.env("CARGO_TERM_COLOR", "never");
     }
+}
+
+pub(super) fn configure_common_environment(process: &mut Command, root: &Path) {
+    clear_cargo_run_package_environment(process, env::vars_os().map(|(name, _)| name));
+    apply_common_ci_vars(process);
     if env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
         return;
     }

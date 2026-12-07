@@ -2,6 +2,9 @@
 mod local_asset_path;
 #[path = "test_support/local_asset_path_377.rs"]
 mod local_asset_path_377;
+#[cfg(test)]
+#[path = "test_support/local_asset_path_tests.rs"]
+mod local_asset_path_tests;
 
 pub use local_asset_path::local_asset_path;
 pub use local_asset_path_377::local_asset_path_377;
