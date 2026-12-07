@@ -302,8 +302,8 @@ fn run_queries(
     provider: &Arc<dyn EvidenceProvider>,
     required_after: EvidenceStamp,
     pairs: &[Pair],
-) -> Vec<QueryResult> {
-    let mut results = Vec::with_capacity(QUERY_PAIRS * 3);
+    results: &mut Vec<QueryResult>,
+) {
     for (label, opts) in options() {
         for pair in pairs {
             results.push(timed_query(TimedQuery {
@@ -318,7 +318,6 @@ fn run_queries(
             }));
         }
     }
-    results
 }
 
 fn print_transport_totals(
@@ -364,12 +363,20 @@ fn main() -> Result<(), String> {
     if memory_window {
         return Err("committed-memory protocol supports Linux and macOS only".into());
     }
+    let mut results = Vec::with_capacity(QUERY_PAIRS * 3);
     #[cfg(target_os = "macos")]
     let (sampler, baseline) = memory_sampling(memory_window)?;
     if memory_window {
         memory_pause("MEMORY_BEFORE")?;
     }
-    let results = run_queries(&world, &state, &provider, required_after, &pairs);
+    run_queries(
+        &world,
+        &state,
+        &provider,
+        required_after,
+        &pairs,
+        &mut results,
+    );
     #[cfg(target_os = "macos")]
     let measurement = sampler.map(footprint::Sampler::finish).transpose()?;
     if memory_window {

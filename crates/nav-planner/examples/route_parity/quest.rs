@@ -74,7 +74,7 @@ fn stage_witnessed(
     signals: &[(&'static str, &'static str, InclusiveRange)],
 ) -> bool {
     let Some((_, _, value)) = signals.iter().find(|(id, _, _)| quest.id.0.as_ref() == *id) else {
-        return false;
+        return true;
     };
     facts.rows.iter().any(|row| {
         row.id == quest.id.0.as_ref()

@@ -78,8 +78,8 @@ pub fn quest_accounts(data: &api::game_data::SelectedGameData) -> Result<QuestAc
 
 pub fn build(corpus: &mut Corpus) -> Result<Vec<Value>, String> {
     let accounts = quest_accounts(&corpus.data)?;
-    let mut cases = initial_cases(corpus);
     let zones = corpus.world.graph.zones.take();
+    let mut cases = initial_cases(corpus);
     cases.extend(rat_item_cases(corpus));
     cases.extend(entrana_ape_cases(corpus));
     corpus.world.graph.zones = zones;
