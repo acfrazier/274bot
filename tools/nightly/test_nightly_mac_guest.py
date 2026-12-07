@@ -20,6 +20,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+if os.name == "nt":
+    raise unittest.SkipTest("macOS nightly controller tests require POSIX")
+
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("nightly_mac_guest", HERE / "nightly-mac-guest.py")
 if SPEC is None or SPEC.loader is None:
@@ -2031,6 +2034,66 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
         self.assertIn("tail -n +3", poll_commands[1])
         self.assertIn("tail -n +1", poll_commands[2])
         self.assertIn("new log contents", output.getvalue())
+
+
+class MacHeadlessWorkRootTests(unittest.TestCase):
+    """The headless workspace lives under the writable scratch root even when
+    the free-space floor volume (disk_root) is a read-only mount."""
+
+    def make_settings(self, root, overrides=None):
+        return NightlyOrchestrationTests().make_settings(root, overrides)
+
+    def test_prepare_host_succeeds_when_disk_root_is_read_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # The floor probe reads disk_root, but nothing may be written
+            # there; production points NIGHTLY_MAC_DISK_ROOT at "/" while the
+            # writable scratch root is NIGHTLY_MAC_ROOT. The 120 GiB default
+            # floor would depend on the host disk, so the test drops it.
+            with mock.patch.object(nightly, "MIN_FREE_GIB", 0):
+                settings = self.make_settings(root)
+            settings.disk_root.chmod(0o555)
+            try:
+                controller = nightly.NightlyOrchestrator(settings, ["dev"])
+                controller.stage_input_tree = lambda input_root: input_root.mkdir()
+                tools = {"python": sys.executable}
+                with mock.patch.object(nightly, "guest_bootstrap", return_value=tools), \
+                        mock.patch("shutil.disk_usage") as disk_usage:
+                    disk_usage.return_value = mock.Mock(free=1000 * nightly.GIB)
+                    controller.prepare_host()
+                self.assertEqual(controller.host_tools, tools)
+                self.assertEqual(controller.host_work.parent, settings.root)
+                self.assertTrue(controller.host_work.is_dir())
+                self.assertTrue(
+                    controller.host_work.name.startswith(".nightly-mac-headless-")
+                )
+                self.assertTrue(disk_usage.call_args_list)
+                for call in disk_usage.call_args_list:
+                    self.assertEqual(call.args, (str(settings.disk_root),))
+            finally:
+                settings.disk_root.chmod(0o755)
+
+    def test_check_disk_floors_disk_root_only_not_a_distinct_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with mock.patch.object(nightly, "MIN_FREE_GIB", 5):
+                settings = self.make_settings(root)
+            controller = nightly.NightlyOrchestrator(settings, ["dev"])
+            # settings.root may be a different volume below the floor; the
+            # floor binds disk_root only, so check_disk must probe disk_root
+            # alone and never fail the night on the root volume.
+            devices = {str(settings.root): 11, str(settings.disk_root): 22}
+            with mock.patch(
+                    "os.stat",
+                    side_effect=lambda path: SimpleNamespace(st_dev=devices[str(path)])), \
+                    mock.patch("shutil.disk_usage",
+                               side_effect=[mock.Mock(free=1000 * nightly.GIB)]) as disk_usage:
+                free = controller.check_disk()
+            self.assertEqual(free, 1000 * nightly.GIB)
+            self.assertEqual(
+                [call.args[0] for call in disk_usage.call_args_list],
+                [str(settings.disk_root)],
+            )
 
 class TartSupervisorIncrementalLogTests(unittest.TestCase):
     def test_overlapping_guest_log_poll_does_not_duplicate_start_line(self):

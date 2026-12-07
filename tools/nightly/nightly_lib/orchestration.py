@@ -44,9 +44,16 @@ def run_branch(branch: str, parallel: int, only: list[str] | None, only_lanes: l
           "branch_list": kwargs.get("branch_list"), "self_update": kwargs.get("self_update")}
     _setup_state(st)
     _source_tree(st)
-    _validate_cells(st)
-    _expected_state(st)
-    previous = _unchanged_previous(st)
+    try:
+        run_nightly.load_tree_contract(st)
+        _validate_cells(st)
+        _expected_state(st)
+        previous = _unchanged_previous(st)
+    except RuntimeError as error:
+        # A broken tree contract fails this branch, not the night: record
+        # the failure, run no build, lanes or cells, and write the complete
+        # summary so the next branch starts cleanly.
+        return run_nightly.fail_broken_contract(st, error)
     if previous is not None:
         return _write_unchanged(st, previous)
     _init_run_state(st)
@@ -134,7 +141,7 @@ def _validate_cells(st: dict) -> None:
     cells: list[str] = []
     try:
         if st["tree"] is not None:
-            cells = run_nightly.catalog_cells(st["tree"])
+            cells = run_nightly.tree_cells(st["tree"])
     except (OSError, ValueError, RuntimeError) as error:
         st["build_ok"] = False
         st["build_error"] = (st["build_error"] or "") + f"; cell list: {error}"
@@ -225,7 +232,7 @@ def _expected_state(st: dict) -> None:
         **st["ident"],
         catalog_commit=st["catalog_commit"], runner_commit=st["runner_commit"],
         profile=run_nightly.PROFILE, parallel=st["parallel"], cell_cap_s=run_nightly.CELL_CAP_S,
-        cell_caps_s=run_nightly.CELL_CAPS_S, run_deadline_s=run_nightly.RUN_DEADLINE_S,
+        cell_caps_s=run_nightly.effective_cell_caps(), run_deadline_s=run_nightly.RUN_DEADLINE_S,
     )
     st["catalog_before"] = (run_nightly.catalog_proof_identity(run_nightly.CATALOG)
                             if st["build_ok"] and not st["input_unavailable"] and st["cells"] and st["cell_steps"] else None)
@@ -514,7 +521,7 @@ def _build_meta(st: dict) -> dict:
         branch_list=st["branch_list_info"], self_update=st["self_update_info"],
         **st["ident"], started=st["started"], finished=run_nightly.now_iso(),
         wall_s=round(run_nightly.time.monotonic() - st["started_wall"], 1), parallel=st["parallel"],
-        cell_cap_s=run_nightly.CELL_CAP_S, cell_caps_s=run_nightly.CELL_CAPS_S, run_deadline_s=run_nightly.RUN_DEADLINE_S, profile=run_nightly.PROFILE,
+        cell_cap_s=run_nightly.CELL_CAP_S, cell_caps_s=run_nightly.effective_cell_caps(), run_deadline_s=run_nightly.RUN_DEADLINE_S, profile=run_nightly.PROFILE,
         interrupted=run_nightly._stop.is_set() or run_nightly._quiet_lock_reason is not None, quiet_lock=run_nightly._quiet_lock_reason,
         steps=st["steps"], session=st["session"], unavailable=st["unavailable"],
         build=dict(ok=st["build_ok"], ran=st["build_ran"], wall_s=st["build_wall"], error=st["build_error"],
@@ -522,7 +529,7 @@ def _build_meta(st: dict) -> dict:
                    panel_play_sha256=run_nightly.sha256(st["binaries"]["panel-play"]) if st["binaries"].get("panel-play", run_nightly.Path()).is_file() else None),
         engine=run_nightly.engine_summary(st["engine_status"], st["local_identity"]),
         catalog_commit=st["catalog_commit"], runner_commit=st["runner_commit"],
-        tree=str(st["tree"]) if st["tree"] else None,
+        tree=str(st["tree"]) if st["tree"] else None, tree_contract=st["tree_contract"],
     )
 
 

@@ -169,9 +169,16 @@ def parse_latency_bands(text: str) -> list[int]:
     return bands
 
 
+def effective_cell_caps() -> dict:
+    """The caps this run enforces: a contract tree's caps under the operator overrides."""
+    if run_nightly.TREE_CELL_CAPS_S:
+        return {**run_nightly.TREE_CELL_CAPS_S, **run_nightly.OPERATOR_CELL_CAPS_S}
+    return dict(run_nightly.CELL_CAPS_S)
+
+
 def cell_cap_s(cell: str) -> int:
-    """The outer cap for one cell: its own cap, else the night's cap."""
-    return run_nightly.CELL_CAPS_S.get(cell, run_nightly.CELL_CAP_S)
+    """The outer cap for one cell: its effective cap, else the night's cap."""
+    return run_nightly.effective_cell_caps().get(cell, run_nightly.CELL_CAP_S)
 
 
 def parse_engine_slots(raw: str, default_host: str = "127.0.0.1") -> list[tuple[str, int, int]]:

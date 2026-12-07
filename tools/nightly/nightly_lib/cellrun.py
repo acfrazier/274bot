@@ -379,12 +379,16 @@ def _lane_pack(tree: Path | None, require_generated: bool) -> str:
     """The nav pack for lanes: the tested tree's generated pack, or the fixture."""
     if tree is None or not (tree / "tools/local-data/build.py").is_file():
         return str(run_nightly.NAV_FIXTURE)
-    pack_path = tree / "target" / "local-data" / "nav" / str(run_nightly.REVISION) / "274bot.navpack"
+    outputs = run_nightly.tree_required_outputs(tree, str(run_nightly.REVISION))
     if require_generated:
-        for output in (pack_path, pack_path.with_suffix(".navflags")):
-            if not output.is_file():
-                raise RuntimeError(f"local-data generator omitted required output: {output}")
-    return str(pack_path)
+        for output in outputs:
+            path = tree / output
+            if not path.is_file():
+                raise RuntimeError(f"local-data generator omitted required output: {path}")
+    for output in outputs:
+        if output.endswith(".navpack"):
+            return str(tree / output)
+    return str(tree / outputs[0])
 
 
 def _generated_inputs(env: dict, tree: Path) -> None:
@@ -469,8 +473,12 @@ def lane_list(tree: Path | None, *, require_generated: bool = True) -> list[tupl
     integration test that needs an interactive desktop (the console session).
     `cargo fmt` runs per crate: a workspace-root fmt hits OS error 206 on Windows.
     """
-    vendor = ["--manifest-path", "vendor/fr-client-rust/Cargo.toml"]
     assets = run_nightly.lane_asset_env(tree, require_generated=require_generated)
+    contract_lanes = run_nightly.tree_lanes(tree)
+    if contract_lanes is not None:
+        return [(lane["name"], list(lane["args"]),
+                 assets if lane["name"].startswith("test-") else {}) for lane in contract_lanes]
+    vendor = ["--manifest-path", "vendor/fr-client-rust/Cargo.toml"]
     # The runner follows dev, but a night also tests release branches
     # that predate the S1 script-js split. The script-load lane must
     # name the crate the tested tree has: script-js after S1, or

@@ -98,11 +98,7 @@ def frontend_bins() -> list[str]:
 def cargo_frontends(tree: Path, env: dict, build_log: Path, bins: list[str], timeout: float | None) -> None:
     pkgs = ["tui" if name == "tui-play" else "panel" for name in bins]
     cmd = ["cargo", "build", "--locked", "--release"]
-    if pkgs and all(
-        (tree / "crates" / pkg / "Cargo.toml").is_file()
-        and "scenario-luau =" in run_nightly.rtext(tree / "crates" / pkg / "Cargo.toml")
-        for pkg in pkgs
-    ):
+    if pkgs and run_nightly.frontends_have_luau(tree, pkgs):
         cmd += ["--features", "scenario-luau"]
     for pkg, name in zip(pkgs, bins):
         cmd += ["-p", pkg, "--bin", name]

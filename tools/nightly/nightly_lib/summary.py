@@ -199,3 +199,42 @@ def write_unchanged_summary(run_dir: Path, expected: dict, ctx: dict) -> Path:
     run_nightly.wtext(run_dir / "DONE", finished + "\n")
     run_nightly.log(f"{expected['branch']}: SKIPPED-UNCHANGED; using complete run {previous.name}")
     return run_dir
+
+
+def fail_broken_contract(st: dict, error: RuntimeError) -> "run_nightly.Path":
+    """A broken tree contract fails this branch only: fill the state the skipped
+    phases would have set, run nothing, and write the complete FAIL summary."""
+    st["tree_contract"] = "broken"
+    st["build_ok"], st["build_error"] = False, str(error)
+    st["skips"], st["cells"] = {}, []
+    st["band_wanted"] = run_nightly.LATENCY_BANDS if st["latency_bands"] is None else st["latency_bands"]
+    st["latency_enabled"] = False
+    st["latency_names"], st["latency_active"] = [], False
+    st["cell_steps"] = [name for name in run_nightly.STEPS if name in ("panel", "tui")]
+    st["step_deadlines"] = {name: run_nightly.STEP_DEADLINE_S[name] for name in run_nightly.STEPS}
+    st["branch_list_info"] = st["branch_list"] or {"source": "unknown", "commit": "", "note": ""}
+    st["self_update_info"] = st["self_update"] or {"status": "unknown", "from": "", "to": "", "detail": ""}
+    st["catalog_commit"] = run_nightly.git_head(run_nightly.CATALOG)
+    st["runner_commit"] = run_nightly.current_runner_commit()
+    st["expected"] = dict(
+        job=run_nightly.JOB, branch=st["branch"], commit=st["commit"], commit_full=st["commit_full"],
+        revision=int(run_nightly.REVISION), cells_file=st["cells_file"],
+        branch_list=st["branch_list_info"], self_update=st["self_update_info"],
+        **st["ident"],
+        catalog_commit=st["catalog_commit"], runner_commit=st["runner_commit"],
+        profile=run_nightly.PROFILE, parallel=st["parallel"], cell_cap_s=run_nightly.CELL_CAP_S,
+        cell_caps_s=run_nightly.effective_cell_caps(), run_deadline_s=run_nightly.RUN_DEADLINE_S,
+    )
+    st["catalog_before"] = None
+    st["local_identity"] = None
+    st["lane_names"] = None
+    st["cell_base"] = run_nightly.CellResult(cell="", result="NOT_RUN", branch=st["branch"],
+                                             commit=st["commit"], platform=st["ident"]["platform"])
+    st["lane_base"] = run_nightly.LaneResult(lane="", result="NOT_RUN", branch=st["branch"],
+                                             commit=st["commit"], platform=st["ident"]["platform"])
+    st["work"] = run_nightly.ROOT / "work" / st["run_dir"].name
+    st["lanes"], st["panel"], st["results"] = [], [], []
+    st["engine_status"] = "not started"
+    st["build_ran"], st["build_wall"] = False, 0.0
+    st["latency_rows"], st["latency_meta"] = [], None
+    return run_nightly._write_summary(st)

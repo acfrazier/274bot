@@ -148,12 +148,17 @@ QUESTER_QUEUE_DEADLINE_S = 7200  # crates/scenario/src/scenarios/quester.rs QUEU
 CELL_CAPS_DEFAULT_S = {"jive_kbd": 3600, "quester_queue": 7500}
 
 
-
-
+# The operator's NIGHTLY_CELL_CAPS_S overrides stay separate from the
+# defaults: a contract tree's caps sit under them, never over them.
 try:
-    CELL_CAPS_S = parse_cell_caps(os.environ.get("NIGHTLY_CELL_CAPS_S", ""), CELL_CAPS_DEFAULT_S)
+    OPERATOR_CELL_CAPS_S = parse_cell_caps(os.environ.get("NIGHTLY_CELL_CAPS_S", ""), {})
 except ValueError as error:
     raise SystemExit(f"NIGHTLY_CELL_CAPS_S: {error}") from error
+CELL_CAPS_S = {**CELL_CAPS_DEFAULT_S, **OPERATOR_CELL_CAPS_S}
+
+# The tested tree's contract cell caps. Empty until a contract tree is
+# loaded; effective_cell_caps then merges them under the operator overrides.
+TREE_CELL_CAPS_S: dict = {}
 
 
 
@@ -703,10 +708,12 @@ ORDER = ["FAIL", "TIMEOUT", "ERROR", "UNAVAILABLE", "NOT_RUN", "SKIP", "PASS"]
 # modules load.
 for _module_name in ("settings", "proc", "fs", "disk", "gitops", "selfupdate",
                      "api_drift", "trees", "data", "engine", "records", "cellenv",
-                     "cellrun", "latency", "summary", "unchanged", "orchestration"):
+                     "cellrun", "latency", "summary", "unchanged", "tree_contract",
+                     "orchestration"):
     _module = importlib.import_module(f"nightly_lib.{_module_name}")
     for _name in dir(_module):
-        if _name.startswith("__") or _name in ("annotations", "run_nightly"):
+        if (_name.startswith("__") or _name in ("annotations", "run_nightly")
+                or (_module_name == "tree_contract" and _name.startswith("_"))):
             continue
         globals().setdefault(_name, getattr(_module, _name))
 del _module_name, _module, _name

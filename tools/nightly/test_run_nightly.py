@@ -4244,17 +4244,27 @@ class RunDeadlineDefaultTests(unittest.TestCase):
     def test_windows_main_has_no_default_whole_night_deadline(self):
         env = {key: value for key, value in os.environ.items() if not key.startswith("NIGHTLY_")}
         env["NIGHTLY_JOB"] = "main"
-        code = (
-            "import argparse, concurrent.futures, datetime, hashlib, json, os, pathlib, "
-            "platform, re, shutil, signal, socket, stat, statistics, subprocess, sys, tarfile, "
-            "tempfile, threading, time, types, typing, urllib.request, zoneinfo; "
-            "fake_pathlib = types.ModuleType('pathlib'); "
-            "fake_pathlib.__dict__.update(pathlib.__dict__); "
-            "fake_pathlib.Path = pathlib.PosixPath; sys.modules['pathlib'] = fake_pathlib; "
-            "sys.modules['msvcrt'] = types.ModuleType('msvcrt'); "
-            "os.name = 'nt'; sys.platform = 'win32'; "
-            "import run_nightly as rn; print(rn.IS_WINDOWS, rn.JOB, rn.RUN_DEADLINE_S)"
-        )
+        probe = "import run_nightly as rn; print(rn.IS_WINDOWS, rn.JOB, rn.RUN_DEADLINE_S)"
+        if os.name == "nt":
+            # A real Windows host already has the real pathlib and msvcrt and
+            # os.name == "nt"; forcing a PosixPath stand-in there would fail with
+            # "cannot instantiate 'PosixPath' on your system", so import directly.
+            code = probe
+        else:
+            # Elsewhere the runner is made to believe it is Windows: a PosixPath
+            # stand-in for Path, an empty msvcrt, and os.name/sys.platform set to
+            # Windows after the standard modules are already imported.
+            code = (
+                "import argparse, concurrent.futures, datetime, hashlib, json, os, pathlib, "
+                "platform, re, shutil, signal, socket, stat, statistics, subprocess, sys, tarfile, "
+                "tempfile, threading, time, types, typing, urllib.request, zoneinfo; "
+                "fake_pathlib = types.ModuleType('pathlib'); "
+                "fake_pathlib.__dict__.update(pathlib.__dict__); "
+                "fake_pathlib.Path = pathlib.PosixPath; sys.modules['pathlib'] = fake_pathlib; "
+                "sys.modules['msvcrt'] = types.ModuleType('msvcrt'); "
+                "os.name = 'nt'; sys.platform = 'win32'; "
+                + probe
+            )
         result = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env,
                                 capture_output=True, text=True)
 

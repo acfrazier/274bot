@@ -34,6 +34,21 @@ class _RunOutcome:
         self.error: Optional[BaseException] = None
 
 
+def _floor_free(settings: nightly_mac_guest.Settings, path: Path) -> int:
+    """The free space on `path`'s volume, refused at or below the floor."""
+    try:
+        free = shutil.disk_usage(str(path)).free
+    except OSError as error:
+        raise nightly_mac_guest.DiskFloorError(f"cannot read scratch free space: {error}") from error
+    if free <= settings.min_free_bytes:
+        free_gib = free / nightly_mac_guest.GIB
+        raise nightly_mac_guest.DiskFloorError(
+            f"{path} has {free_gib:.1f} GiB free, at or below the "
+            f"{settings.min_free_gib} GiB floor"
+        )
+    return free
+
+
 class NightlyOrchestrator(HostJobsMixin, StagingMixin):
     def __init__(self, settings: nightly_mac_guest.Settings, branches: Sequence[str],
                  vm_factory: Callable[..., nightly_mac_guest.TartVM] = nightly_mac_guest.TartVM,
@@ -107,17 +122,11 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
         return quiet or cutoff
 
     def check_disk(self) -> int:
-        try:
-            free = shutil.disk_usage(str(self.settings.disk_root)).free
-        except OSError as error:
-            raise nightly_mac_guest.DiskFloorError(f"cannot read scratch free space: {error}") from error
-        if free <= self.settings.min_free_bytes:
-            free_gib = free / nightly_mac_guest.GIB
-            raise nightly_mac_guest.DiskFloorError(
-                f"scratch has {free_gib:.1f} GiB free, at or below the "
-                f"{self.settings.min_free_gib} GiB floor"
-            )
-        return free
+        # The floor binds disk_root only. settings.root carries the headless
+        # workspace (prepare_host writes it there) but may be a different,
+        # smaller volume than the floor probe; a floor on it would fail a night
+        # mid-run on a volume the workspace never fills.
+        return _floor_free(self.settings, self.settings.disk_root)
 
     def acquire_lock(self) -> bool:
         self.settings.root.mkdir(parents=True, exist_ok=True)
@@ -174,8 +183,12 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
         if self.host_tools is not None:
             return
         self.check_disk()
+        # disk_root is only the free-space floor probe and may be a read-only
+        # mount (production sets NIGHTLY_MAC_DISK_ROOT=/); the workspace is
+        # written under the scratch root instead.
+        self.settings.root.mkdir(parents=True, exist_ok=True)
         self.host_work = Path(tempfile.mkdtemp(
-            prefix=".nightly-mac-headless-", dir=str(self.settings.disk_root)
+            prefix=".nightly-mac-headless-", dir=str(self.settings.root)
         ))
         self.host_root = self.host_work / "nightly"
         self.host_home = self.host_work / "guest-home"

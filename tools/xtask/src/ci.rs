@@ -327,6 +327,10 @@ fn steps() -> Vec<Step> {
             "release-tool-tests",
             "python3 -B -m unittest discover -s tools/release/tests",
         ),
+        python(
+            "nightly-tool-tests",
+            "-m unittest discover -s tools/nightly -t tools/nightly",
+        ),
         Step {
             name: "crate-edges-selftest".to_owned(),
             kind: StepKind::CrateEdges { self_test: true },

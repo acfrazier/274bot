@@ -228,6 +228,35 @@ jobs:
       - name: Release tool tests
         run: cargo run --locked -p xtask -- ci release-tool-tests
 
+  nightly_tool_tests:
+    name: nightly-tool-tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pinned labels like the rest of ci.yml; these jobs run plain Python
+        # unit tests, so the pinned runners need no special tooling.
+        include:
+          - os: ubuntu-24.04
+            python: python3
+          - os: macos-15
+            python: python3
+          - os: windows-2022
+            python: python
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize pinned client
+        run: git submodule update --init --recursive -- vendor/fr-client-rust
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.14.8"
+          check-latest: false
+      - name: Nightly tool unit tests
+        env:
+          PYTHON3: ${{ matrix.python }}
+        run: cargo run --locked -p xtask -- ci nightly-tool-tests
+
   test_lanes:
     name: test (${{ matrix.lane }})
     if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/') }}
